@@ -1,3 +1,3 @@
-Let the log's storage evolve: a log commit may name the format it is stored in, and one that does is refused as needing a newer Cabaret. No commit written today names one, so every existing log reads as before.
+Let the log's storage evolve by format. A log commit names the format it is written in, the first being the one that names none, so every existing log reads as before. Each format's types live frozen in a module of their own, and reading converts forward to the latest, which is all the rest of Cabaret knows. A commit naming a format this Cabaret does not know is refused as needing a newer one.
 
-Actions now refuse fields they do not know rather than dropping them, and a test holds every action to how logs already store it.
+Actions now refuse fields they do not know rather than dropping them, and a test holds every action to how logs already store it. `docs/agent/log-evolution.md` records the reasoning and how to add a format.
