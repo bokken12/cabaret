@@ -2,6 +2,7 @@
 //! change's ref, on the commits it saw, and reading folds them in the order that graph implies.
 
 use serde::{Deserialize, Serialize};
+use strum::VariantNames;
 
 use crate::{
     ForgeEventId, Reviewing, RevisionId, TimestampS, change_id::ChangeId, error::Result, identity::Identity,
@@ -9,9 +10,11 @@ use crate::{
 };
 
 // TODO-someday(joel): move log to its own crate?
-// TODO-someday(joel): allow format evolution. protos? versioned?
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "kebab-case")]
+/// Logs last as long as their repository, so how an action is stored never changes. Storing one
+/// any other way takes a new format of log commit, which earlier Cabarets refuse to read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, VariantNames)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+#[strum(serialize_all = "kebab-case")]
 pub enum LogAction {
     AddOwner { owner: Identity },
     AddParent { parent: ChangeId },

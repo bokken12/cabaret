@@ -31,6 +31,8 @@ const ACTIONS_FILE: &str = "actions.jsonl";
 const DESCRIPTION_FILE: &str = "description.md";
 /// Present only in a commit imported from a forge, holding the id of the event it records.
 const FORGE_EVENT_FILE: &str = "forge-event";
+/// Present only in a commit stored some later way than this Cabaret knows, naming which.
+const FORMAT_FILE: &str = "format";
 
 /// The text of `name` in `tree`, or `None` when no file is there.
 fn file(tree: &Tree<'_>, name: &str) -> Result<Option<String>> {
@@ -55,6 +57,12 @@ impl LogCommit {
     fn read(repo: &Repository, id: ObjectId) -> Result<Self> {
         let commit = repo.find_commit(id)?;
         let tree = commit.tree()?;
+        if let Some(format) = file(&tree, FORMAT_FILE)? {
+            Err(format!(
+                "log commit {id} is written in format {}, which takes a newer Cabaret than this one to read",
+                format.trim()
+            ))?;
+        }
         let text = file(&tree, ACTIONS_FILE)?.ok_or_else(|| format!("log commit {id} has no {ACTIONS_FILE}"))?;
         let actions = log::parse(&text)?;
         let forge_event = file(&tree, FORGE_EVENT_FILE)?.map(|event| event.parse()).transpose()?;

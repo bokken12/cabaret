@@ -343,6 +343,12 @@ impl Fixture {
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
+    /// A log commit naming `format` as how it is stored, as a later Cabaret might have written.
+    pub fn formatted_commit(&self, format: &str, parents: &[RevisionId], seconds: i64) -> RevisionId {
+        let files = BTreeMap::from([("format".into(), format.into())]);
+        self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
+    }
+
     /// Point `change`'s log ref at `revision`.
     pub fn move_log(&self, change: &str, revision: RevisionId) {
         self.repo.reference(id(change).log_ref(), revision.0, PreviousValue::Any, "fixture").unwrap();

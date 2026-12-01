@@ -82,6 +82,16 @@ fn a_log_commit_must_take_what_it_refers_to_as_a_parent() {
 }
 
 #[test]
+fn log_commit_in_later_format_takes_newer_cabaret_to_read() {
+    let fixture = child();
+    let later = fixture.formatted_commit("2\n", &[fixture.log_head("child")], 10);
+    fixture.move_log("child", later);
+    let error = fixture.cabaret.snapshot(&id("child")).unwrap_err();
+    expect!["log commit LATER is written in format 2, which takes a newer Cabaret than this one to read"]
+        .assert_eq(&format!("{error:?}").replace(&later.to_string(), "LATER"));
+}
+
+#[test]
 fn edits_already_in_effect_write_nothing() {
     let fixture = child();
     fixture.root("other", &[]);
