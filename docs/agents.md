@@ -8,7 +8,7 @@ That said, in the present day many developers are working with agents, and they 
 
 The core difficulty here seems to be the many-to-many mapping. It is both possible that one agent session may contribute to many changes sliced thinly, and that many agent sessions may contribute to one larger change.
 
-If Cabaret can figure out a way to do this well, it may attempt to surface relevant sessions to a given review and make it easy to revisit them. Cabaret will not otherwise try to impose opinions about which agent harnesses as user should prefer or how or even whether they should use them.
+If Cabaret can figure out a way to do this well, it may attempt to surface relevant sessions to a given review and make it easy to revisit them. Cabaret will not otherwise try to impose opinions about which agent harnesses a user should prefer or how or even whether they should use them.
 
 The cleanest way to do so appears to be through Zed/Jetbrain's Agent Client Protocol (ACP). I will try and get the required functionality out of this so that I do not find myself building support for a zoo of harnesses, although may end up needing to abandon it and go custom.
 

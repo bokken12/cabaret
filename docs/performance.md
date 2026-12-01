@@ -18,4 +18,4 @@ After performing this sort of an operation, Cabaret can typically cache the resu
 
 By far Cabaret's most expensive page to render is its home page, since it attempts to render a representation of all changes relevant to a user (those they own, must review, or have checked out). This can require computing state for all changes to see which are relevant.
 
-Cabaret is willing to do this sometimes lossily: missing out on spotting new changes to be attentive of until the appropriate fetch omputation has been performed (in the background in most UIs).
+Cabaret is willing to do this sometimes lossily: missing out on spotting new changes to be attentive of until the appropriate fetch computation has been performed (in the background in most UIs).

@@ -66,7 +66,7 @@ What should one call the final step after approval?
 
 Also fairly happy with any of these, although I think "release" perhaps falsely implies rollout, and "submit" perhaps falsely implies a merge queue.
 
-Tenatative: I'm going to call this "land". If this turns out badly, my second choice is "merge".
+Tentative: I'm going to call this "land". If this turns out badly, my second choice is "merge".
 
 ## Comments
 
@@ -84,7 +84,7 @@ What should one call the page surveying your reviews, changes, and workspaces?
 - Graphite calls this "inbox"
 - Gerrit has a "dashboard" with an "attention set"
 
-because I want to reclaim "TODO" in place of "CR", I need a new hame. I'm thinking "home", although I could be persuaded to "inbox"
+because I want to reclaim "TODO" in place of "CR", I need a new name. I'm thinking "home", although I could be persuaded to "inbox"
 
 ## Working trees
 
