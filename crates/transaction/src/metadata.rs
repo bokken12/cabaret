@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use cabaret_types::{
     ChangeId, ChangeIdRef, ForgeEventId, Identity, RepoPath, Result, Reviewing, RevisionId, TimestampS, TreeId,
-    log::{self, ForgeEvent, LogAction},
+    log::{self, ForgeEvent, Format, LogAction},
 };
 use gix::{
     ObjectId, Repository, Tree,
@@ -31,7 +31,7 @@ const ACTIONS_FILE: &str = "actions.jsonl";
 const DESCRIPTION_FILE: &str = "description.md";
 /// Present only in a commit imported from a forge, holding the id of the event it records.
 const FORGE_EVENT_FILE: &str = "forge-event";
-/// Present only in a commit stored some later way than this Cabaret knows, naming which.
+/// Names the format the commit is written in, see [`Format::named`].
 const FORMAT_FILE: &str = "format";
 
 /// The text of `name` in `tree`, or `None` when no file is there.
@@ -57,14 +57,15 @@ impl LogCommit {
     fn read(repo: &Repository, id: ObjectId) -> Result<Self> {
         let commit = repo.find_commit(id)?;
         let tree = commit.tree()?;
-        if let Some(format) = file(&tree, FORMAT_FILE)? {
-            Err(format!(
+        let named = file(&tree, FORMAT_FILE)?;
+        let format = Format::named(named.as_deref()).ok_or_else(|| {
+            format!(
                 "log commit {id} is written in format {}, which takes a newer Cabaret than this one to read",
-                format.trim()
-            ))?;
-        }
+                named.unwrap_or_default()
+            )
+        })?;
         let text = file(&tree, ACTIONS_FILE)?.ok_or_else(|| format!("log commit {id} has no {ACTIONS_FILE}"))?;
-        let actions = log::parse(&text)?;
+        let actions = log::parse(format, &text)?;
         let forge_event = file(&tree, FORGE_EVENT_FILE)?.map(|event| event.parse()).transpose()?;
         let referenced: BTreeSet<ObjectId> =
             actions.iter().filter_map(LogAction::revision).map(ObjectId::from).collect();

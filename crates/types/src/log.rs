@@ -1,34 +1,34 @@
 //! The log each change's metadata is stored as: every write commits its own actions behind the
 //! change's ref, on the commits it saw, and reading folds them in the order that graph implies.
 
-use serde::{Deserialize, Serialize};
-use strum::VariantNames;
+use serde::de::DeserializeOwned;
 
-use crate::{
-    ForgeEventId, Reviewing, RevisionId, TimestampS, change_id::ChangeId, error::Result, identity::Identity,
-    repo_path::RepoPath,
-};
+use crate::{ForgeEventId, RevisionId, TimestampS, error::Result, identity::Identity};
 
 // TODO-someday(joel): move log to its own crate?
-/// Logs last as long as their repository, so how an action is stored never changes. Storing one
-/// any other way takes a new format of log commit, which earlier Cabarets refuse to read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, VariantNames)]
-#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
-#[strum(serialize_all = "kebab-case")]
-pub enum LogAction {
-    AddOwner { owner: Identity },
-    AddParent { parent: ChangeId },
-    Endorse { endorser: Identity },
-    // TODO-someday(joel): `files: NEBTreeSet<RepoPath>`
-    Forget { reviewer: Identity, file: RepoPath },
-    Mark { reviewer: Identity, file: RepoPath, revision: RevisionId },
-    RemoveOwner { owner: Identity },
-    RemoveParent { parent: ChangeId },
-    SetArchived { archived: bool },
-    SetPermanent { permanent: bool },
-    SetReviewing { reviewing: Reviewing },
-    SetTitle { title: Option<String> },
-    Unendorse { endorser: Identity },
+mod v1;
+
+/// An action as the latest format stores it, which is how everything but reading older formats
+/// knows it.
+pub use v1::Action as LogAction;
+
+/// How a log commit is stored. Logs last as long as their repository, so a format never changes
+/// once a Cabaret has written it: storing anything differently takes a new one, read by
+/// converting from the format before, which earlier Cabarets refuse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    V1,
+}
+
+impl Format {
+    /// The format of a log commit that names `name`, or none; `None` when this Cabaret knows no
+    /// such format, as of one a later Cabaret wrote.
+    pub fn named(name: Option<&str>) -> Option<Self> {
+        match name {
+            None => Some(Self::V1),
+            Some(_) => None,
+        }
+    }
 }
 
 impl LogAction {
@@ -55,12 +55,19 @@ pub struct ForgeEvent {
     pub actions: Vec<LogAction>,
 }
 
-/// The actions stored as `text`, in the order they were taken.
-pub fn parse(text: &str) -> Result<Vec<LogAction>> {
+/// One value per line of `text`, each a JSON object.
+fn lines<T: DeserializeOwned>(text: &str) -> Result<Vec<T>> {
     text.lines().map(|line| Ok(serde_json::from_str(line)?)).collect()
 }
 
-/// `actions` as they are stored: one JSON object per line.
+/// The actions a log commit of `format` stores as `text`, in the order they were taken.
+pub fn parse(format: Format, text: &str) -> Result<Vec<LogAction>> {
+    match format {
+        Format::V1 => lines(text),
+    }
+}
+
+/// `actions` as the latest format stores them: one JSON object per line.
 pub fn render(actions: &[LogAction]) -> Result<String> {
     let mut text = String::new();
     for action in actions {

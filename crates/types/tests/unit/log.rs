@@ -1,14 +1,14 @@
-//! How log actions are stored, which every log already written holds Cabaret to.
+//! How each format of log commit stores actions, which every log already written holds Cabaret to.
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_types::log::{self, LogAction};
-use expect_test::expect;
+use cabaret_types::log::{self, Format, LogAction};
+use expect_test::{Expect, expect};
 use strum::VariantNames;
 
-/// Actions as logs hold them. Lines are only ever added, never edited: Cabaret must read
-/// whatever it once wrote.
-const STORED: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
+/// Every action as the first format stores it. Lines are only ever added, never edited: Cabaret
+/// must read whatever it once wrote.
+const V1: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
 {"action":"add-parent","parent":"main"}
 {"action":"endorse","endorser":"alice@example.com"}
 {"action":"forget","reviewer":"alice@example.com","file":"src/greeting.txt"}
@@ -27,13 +27,21 @@ const STORED: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
 {"action":"unendorse","endorser":"alice@example.com"}
 "#;
 
-#[test]
-fn stored_actions_parse() {
+/// Each line of `stored` over the action it is read as.
+fn check(format: Format, stored: &str, expected: &Expect) {
     let mut out = String::new();
-    for (line, action) in STORED.lines().zip(log::parse(STORED).unwrap()) {
+    for (line, action) in stored.lines().zip(log::parse(format, stored).unwrap()) {
         writeln!(out, "{line}\n  {action:?}").unwrap();
     }
-    expect![[r#"
+    expected.assert_eq(&out);
+}
+
+#[test]
+fn v1_actions_parse() {
+    check(
+        Format::V1,
+        V1,
+        &expect![[r#"
         {"action":"add-owner","owner":"alice@example.com"}
           AddOwner { owner: Identity("alice@example.com") }
         {"action":"add-parent","parent":"main"}
@@ -68,27 +76,28 @@ fn stored_actions_parse() {
           SetTitle { title: None }
         {"action":"unendorse","endorser":"alice@example.com"}
           Unendorse { endorser: Identity("alice@example.com") }
-    "#]].assert_eq(&out);
+    "#]],
+    );
 }
 
 #[test]
-fn actions_render_as_stored() {
-    assert_eq!(log::render(&log::parse(STORED).unwrap()).unwrap(), STORED);
+fn actions_render_as_latest_format_stores_them() {
+    assert_eq!(log::render(&log::parse(Format::V1, V1).unwrap()).unwrap(), V1);
 }
 
 #[test]
-fn every_action_is_among_stored() {
+fn every_action_is_among_those_latest_format_stores() {
     #[derive(serde::Deserialize)]
     struct Tagged {
         action: String,
     }
     let stored: BTreeSet<String> =
-        STORED.lines().map(|line| serde_json::from_str::<Tagged>(line).unwrap().action).collect();
+        V1.lines().map(|line| serde_json::from_str::<Tagged>(line).unwrap().action).collect();
     assert_eq!(stored, LogAction::VARIANTS.iter().map(|name| (*name).to_owned()).collect());
 }
 
 #[test]
 fn action_with_unknown_field_does_not_parse() {
-    let error = log::parse(r#"{"action":"add-owner","owner":"alice@example.com","since":10}"#).unwrap_err();
+    let error = log::parse(Format::V1, r#"{"action":"add-owner","owner":"alice@example.com","since":10}"#).unwrap_err();
     expect!["unknown field `since`, expected `owner`"].assert_eq(&format!("{error:?}"));
 }
