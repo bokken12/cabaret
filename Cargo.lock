@@ -1955,6 +1955,9 @@ name = "nonempty-collections"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13a571cdad743dddbe802d9d50e3154b922dbc2fe1ca9a6f77e2a29ed0ecbb42"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "once_cell"

@@ -7,10 +7,11 @@ use crate::{ForgeEventId, RevisionId, TimestampS, error::Result, identity::Ident
 
 // TODO-someday(joel): move log to its own crate?
 mod v1;
+mod v2;
 
 /// An action as the latest format stores it, which is how everything but reading older formats
 /// knows it.
-pub use v1::Action as LogAction;
+pub use v2::Action as LogAction;
 
 /// How a log commit is stored. Logs last as long as their repository, so a format never changes
 /// once a Cabaret has written it: storing anything differently takes a new one, read by
@@ -18,15 +19,27 @@ pub use v1::Action as LogAction;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     V1,
+    V2,
 }
 
 impl Format {
+    pub const LATEST: Self = Self::V2;
+
     /// The format of a log commit that names `name`, or none; `None` when this Cabaret knows no
     /// such format, as of one a later Cabaret wrote.
     pub fn named(name: Option<&str>) -> Option<Self> {
         match name {
             None => Some(Self::V1),
+            Some("2") => Some(Self::V2),
             Some(_) => None,
+        }
+    }
+
+    /// What a log commit of this format names it as, see [`Self::named`].
+    pub fn name(self) -> Option<&'static str> {
+        match self {
+            Self::V1 => None,
+            Self::V2 => Some("2"),
         }
     }
 }
@@ -63,7 +76,8 @@ fn lines<T: DeserializeOwned>(text: &str) -> Result<Vec<T>> {
 /// The actions a log commit of `format` stores as `text`, in the order they were taken.
 pub fn parse(format: Format, text: &str) -> Result<Vec<LogAction>> {
     match format {
-        Format::V1 => lines(text),
+        Format::V1 => Ok(lines::<v1::Action>(text)?.into_iter().map(LogAction::from).collect()),
+        Format::V2 => lines(text),
     }
 }
 

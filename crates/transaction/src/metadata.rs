@@ -22,6 +22,7 @@ use gix::{
         transaction::{Change as RefChange, LogChange, PreviousValue, RefEdit, RefLog},
     },
 };
+use nonempty_collections::NEBTreeSet;
 
 use crate::transaction::Transaction;
 
@@ -135,8 +136,8 @@ fn actions(repo: &Repository, head: ObjectId) -> Result<Vec<LogAction>> {
     Ok(actions)
 }
 
-/// A log commit's tree: `actions`, the description as it then is, and the forge event it records
-/// if any.
+/// A log commit's tree: `actions` in the latest format, the description as it then is, and the
+/// forge event it records if any.
 fn write_tree(
     repo: &Repository,
     actions: &str,
@@ -145,6 +146,7 @@ fn write_tree(
 ) -> Result<TreeId> {
     let mut files = vec![(ACTIONS_FILE, actions.to_owned()), (DESCRIPTION_FILE, description.to_owned())];
     files.extend(forge_event.map(|event| (FORGE_EVENT_FILE, event.to_string())));
+    files.extend(Format::LATEST.name().map(|name| (FORMAT_FILE, name.to_owned())));
     let mut entries = Vec::new();
     for (name, text) in files {
         entries.push(Entry {
@@ -317,11 +319,15 @@ impl<'txn> Metadata<'txn> {
             LogAction::Endorse { endorser } => {
                 self.endorsers.insert(endorser.clone());
             }
-            LogAction::Forget { reviewer, file } => {
-                self.review.entry(reviewer.clone()).or_default().remove(file);
+            LogAction::Forget { reviewer, files } => {
+                let reviewed = self.review.entry(reviewer.clone()).or_default();
+                for file in files {
+                    reviewed.remove(file);
+                }
             }
-            LogAction::Mark { reviewer, file, revision } => {
-                self.review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
+            LogAction::Mark { reviewer, files, revision } => {
+                let reviewed = self.review.entry(reviewer.clone()).or_default();
+                reviewed.extend(files.iter().map(|file| (file.clone(), *revision)));
             }
             LogAction::RemoveOwner { owner } => {
                 self.owners.remove(owner);
@@ -374,14 +380,26 @@ impl<'txn> Metadata<'txn> {
         }
         for (reviewer, files) in &before.review {
             let kept = |file: &RepoPath| self.review.get(reviewer).is_some_and(|files| files.contains_key(file));
-            for file in files.keys().filter(|file| !kept(file)) {
-                actions.push(LogAction::Forget { reviewer: reviewer.clone(), file: file.clone() });
+            let forgotten: BTreeSet<RepoPath> = files.keys().filter(|file| !kept(file)).cloned().collect();
+            if let Some(files) = NEBTreeSet::try_from_set(forgotten) {
+                actions.push(LogAction::Forget { reviewer: reviewer.clone(), files });
             }
         }
         for (reviewer, files) in &self.review {
             let previous = |file: &RepoPath| before.review.get(reviewer).and_then(|files| files.get(file));
+            let mut marked: BTreeMap<RevisionId, NEBTreeSet<RepoPath>> = BTreeMap::new();
             for (file, revision) in files.iter().filter(|(file, revision)| previous(file) != Some(revision)) {
-                actions.push(LogAction::Mark { reviewer: reviewer.clone(), file: file.clone(), revision: *revision });
+                match marked.entry(*revision) {
+                    btree_map::Entry::Vacant(slot) => {
+                        slot.insert(NEBTreeSet::new(file.clone()));
+                    }
+                    btree_map::Entry::Occupied(mut slot) => {
+                        slot.get_mut().insert(file.clone());
+                    }
+                }
+            }
+            for (revision, files) in marked {
+                actions.push(LogAction::Mark { reviewer: reviewer.clone(), files, revision });
             }
         }
         actions

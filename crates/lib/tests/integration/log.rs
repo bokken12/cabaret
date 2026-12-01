@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use cabaret_lib::{RevisionId, log::LogAction};
 use expect_test::expect;
+use nonempty_collections::NEBTreeSet;
 
 use super::fixture::{Fixture, alice, bob, id, short};
 
@@ -19,7 +20,7 @@ fn child() -> Fixture {
 fn title(title: &str) -> LogAction { LogAction::SetTitle { title: Some(title.into()) } }
 
 fn mark(revision: RevisionId) -> LogAction {
-    LogAction::Mark { reviewer: alice(), file: "greeting.txt".parse().unwrap(), revision }
+    LogAction::Mark { reviewer: alice(), files: NEBTreeSet::new("greeting.txt".parse().unwrap()), revision }
 }
 
 #[test]
@@ -84,11 +85,40 @@ fn a_log_commit_must_take_what_it_refers_to_as_a_parent() {
 #[test]
 fn log_commit_in_later_format_takes_newer_cabaret_to_read() {
     let fixture = child();
-    let later = fixture.formatted_commit("2", &[fixture.log_head("child")], 10);
+    let later = fixture.stored_commit(Some("3"), "", &[fixture.log_head("child")], 10);
     fixture.move_log("child", later);
     let error = fixture.cabaret.snapshot(&id("child")).unwrap_err();
-    expect!["log commit LATER is written in format 2, which takes a newer Cabaret than this one to read"]
+    expect!["log commit LATER is written in format 3, which takes a newer Cabaret than this one to read"]
         .assert_eq(&format!("{error:?}").replace(&later.to_string(), "LATER"));
+}
+
+#[test]
+fn log_commit_in_first_format_still_reads() {
+    let fixture = child();
+    let tip = fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    let actions = format!(
+        r#"{{"action":"mark","reviewer":"{reviewer}","file":"greeting.txt","revision":"{tip}"}}
+{{"action":"mark","reviewer":"{reviewer}","file":"farewell.txt","revision":"{tip}"}}
+{{"action":"forget","reviewer":"{reviewer}","file":"farewell.txt"}}
+"#,
+        reviewer = alice()
+    );
+    fixture.move_log("child", fixture.stored_commit(None, &actions, &[fixture.log_head("child"), tip], 10));
+    expect![[r#"{Identity("alice@example.com"): {"greeting.txt": RevisionId(Sha1(TIP))}}"#]]
+        .assert_eq(&format!("{:?}", fixture.snapshot("child").review).replace(&tip.to_string(), "TIP"));
+}
+
+#[test]
+fn marking_files_at_one_revision_takes_one_action() {
+    let fixture = child();
+    let tip = fixture.commit("child", &[("greeting.txt", "hi\n"), ("farewell.txt", "bye\n")]);
+    fixture.cabaret.mark(&id("child"), &[".".parse().unwrap()], None).unwrap();
+    expect![[r#"
+        message "{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"files\":[\"farewell.txt\",\"greeting.txt\"],\"revision\":\"TIP\"}\n"
+        actions.jsonl "{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"files\":[\"farewell.txt\",\"greeting.txt\"],\"revision\":\"TIP\"}\n"
+        description.md ""
+        format "2"
+    "#]].assert_eq(&fixture.metadata("child").replace(&tip.to_string(), "TIP"));
 }
 
 #[test]

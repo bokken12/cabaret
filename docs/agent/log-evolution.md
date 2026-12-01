@@ -23,6 +23,11 @@ The unit of versioning is the **log commit**. It is the largest unit that can ca
 
 This follows OCaml stable types as used at Jane Street: `Stable.V1`, `Stable.V2` with a `V1 → V2` conversion, and `type t = Stable.V2.t`. The appeal is that there are no evolution rules to remember. A new format may add, remove, rename, split or combine anything inside a log commit, because the conversion is an arbitrary function over the whole commit's actions. The cost is that the code keeps every old format's types forever.
 
+## Formats
+
+- **1**, named by having no `format` file: one action per line of `actions.jsonl`, with `mark` and `forget` each taking one file.
+- **2**: `mark` and `forget` each take a set of files. Its conversion from 1 turns each into an action on the one file.
+
 ## Adding A Format
 
 1. Add `log/vN.rs` with the new types, restating those that did not change, and a conversion from the previous format's actions.

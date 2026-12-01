@@ -17,7 +17,7 @@ use std::{
 
 use cabaret_lib::{
     Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Identity, Pathspec, Reviewing, RevisionId, TreeId,
-    log::{self, LogAction},
+    log::{self, Format, LogAction},
     safeguard::SafeguardKind,
 };
 use expect_test::expect;
@@ -328,6 +328,7 @@ impl Fixture {
         let files = BTreeMap::from([
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
+            ("format".into(), Format::LATEST.name().unwrap().into()),
         ]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
@@ -339,13 +340,22 @@ impl Fixture {
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
             ("forge-event".into(), event.into()),
+            ("format".into(), Format::LATEST.name().unwrap().into()),
         ]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
-    /// A log commit naming `format` as how it is stored, as a later Cabaret might have written.
-    pub fn formatted_commit(&self, format: &str, parents: &[RevisionId], seconds: i64) -> RevisionId {
-        let files = BTreeMap::from([("format".into(), format.into())]);
+    /// A log commit storing `actions` as given and naming `format` if any, as a Cabaret of another
+    /// format might have written.
+    pub fn stored_commit(
+        &self,
+        format: Option<&str>,
+        actions: &str,
+        parents: &[RevisionId],
+        seconds: i64,
+    ) -> RevisionId {
+        let mut files = BTreeMap::from([("actions.jsonl".into(), actions.into())]);
+        files.extend(format.map(|format| ("format".into(), format.into())));
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
