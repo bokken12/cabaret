@@ -1,0 +1,1 @@
+Importing a pull request's opening endorses the change as the pull request's author. GitHub does not let an author approve their own pull request, so the author was an owner who could never endorse, and every imported pull request refused to land. A log that already imported an opening keeps it as it was.
