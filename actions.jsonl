@@ -1,0 +1,6 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/github.rs","revision":"595ea8dd4999b19d8fcd07df1fc3ee7a15c9b397"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"595ea8dd4999b19d8fcd07df1fc3ee7a15c9b397"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/export.rs","revision":"595ea8dd4999b19d8fcd07df1fc3ee7a15c9b397"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/lib.rs","revision":"595ea8dd4999b19d8fcd07df1fc3ee7a15c9b397"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/metadata.rs","revision":"595ea8dd4999b19d8fcd07df1fc3ee7a15c9b397"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"595ea8dd4999b19d8fcd07df1fc3ee7a15c9b397"}
