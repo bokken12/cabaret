@@ -37,8 +37,8 @@ impl Cabaret {
         let logs = format!("{}*", ChangeIdRef::LOG_REF_PREFIX);
         let origin_logs = format!("+{logs}:{}*", ChangeIdRef::ORIGIN_LOG_REF_PREFIX);
         remote.replace_refspecs(["+refs/heads/*:refs/remotes/origin/*", origin_logs.as_str()], Direction::Fetch)?;
-        // Only asked for, so that origin advertises which branch it holds as HEAD.
         let seen = origin_branches(&repo)?;
+        // Only asked for, so that origin advertises which branch it holds as HEAD.
         let head = gix::refspec::parse("HEAD".into(), gix::refspec::parse::Operation::Fetch)?.to_owned();
         let options = gix::remote::ref_map::Options { extra_refspecs: vec![head], ..Default::default() };
         let fetched = remote
@@ -275,12 +275,15 @@ fn github(repo: &gix::Repository) -> Result<Option<GitHub>> {
     GitHub::connect(owner, name)
 }
 
-/// Origin's branches as last fetched, by the ref each is kept at.
+/// Origin's branches as last fetched, by the ref each is kept at. Its `HEAD`, which only names
+/// one of them, is left out.
 fn origin_branches(repo: &gix::Repository) -> Result<BTreeMap<FullName, RevisionId>> {
     let mut branches = BTreeMap::new();
     for reference in repo.references()?.prefixed("refs/remotes/origin/")? {
         let reference = reference?;
-        branches.insert(reference.name().to_owned(), RevisionId(reference.into_fully_peeled_id()?.detach()));
+        if let Some(tip) = reference.target().try_id() {
+            branches.insert(reference.name().to_owned(), RevisionId(tip.to_owned()));
+        }
     }
     Ok(branches)
 }
