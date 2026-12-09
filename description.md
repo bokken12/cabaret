@@ -1,0 +1,1 @@
+An owner that is a forge account, such as `github:alice`, is asked only to endorse a change, not to review its files: a forge approves a change whole and marks no files, so such an owner could never finish reviewing and blocked every landing.
