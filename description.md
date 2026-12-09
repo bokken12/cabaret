@@ -1,0 +1,1 @@
+Tests that landing refuses conflict markers a rebase committed, both as a fast-forward and into a root, and drops the bug entry describing that as broken, since land already checks the child's own conflicts.
