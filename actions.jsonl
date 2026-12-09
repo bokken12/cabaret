@@ -1,4 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"8da1b663c574e1fb96bfb04416513067e8729115"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land.rs","revision":"8da1b663c574e1fb96bfb04416513067e8729115"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/identity.rs","revision":"8da1b663c574e1fb96bfb04416513067e8729115"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"8da1b663c574e1fb96bfb04416513067e8729115"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
