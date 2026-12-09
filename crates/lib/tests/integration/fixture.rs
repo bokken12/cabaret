@@ -227,6 +227,15 @@ impl Fixture {
         revision
     }
 
+    /// Refuse pushes to `change`'s branch, as a forge protecting it would.
+    pub fn protect(&self, change: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = self.repo.git_dir().join("hooks/update");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, format!("#!/bin/sh\n[ \"$1\" != refs/heads/{change} ]\n")).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     /// Point HEAD at `change` and materialize its tip in the worktree and index.
     pub fn checkout(&self, change: &str) { self.populate(&self.repo, change); }
 
