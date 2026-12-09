@@ -174,6 +174,21 @@ fn leaves_branches_origin_rewrote_under_unpushed_commits() {
 }
 
 #[test]
+fn reports_branches_origin_refuses_and_pushes_rest() {
+    let (origin, clone) = synced();
+    origin.protect("main");
+    let before = origin.tip("main");
+    clone.commit("main", &[("main.txt", "main\n")]);
+    clone.commit("child", &[("child.txt", "child\n")]);
+    clone.cabaret.set_title(&id("child"), Some("Retitled".into())).unwrap();
+    let kept = clone.cabaret.sync().unwrap();
+    expect![[r#"{"main": "origin refused it: [remote rejected] (hook declined)"}"#]].assert_eq(&format!("{kept:?}"));
+    assert_eq!(origin.tip("main"), before);
+    assert_eq!(origin.tip("child"), clone.tip("child"));
+    assert_eq!(origin.log_head("child"), clone.log_head("child"));
+}
+
+#[test]
 fn leaves_plain_branches() {
     let (origin, clone) = synced();
     origin.branch("theirs", "main");

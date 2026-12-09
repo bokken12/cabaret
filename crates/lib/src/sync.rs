@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    process::Command,
+    process::{Command, Output},
 };
 
 use cabaret_config::{ForgeCursor, ForgeExporting, Scope};
@@ -85,12 +85,10 @@ impl Cabaret {
         let pushed = Command::new("git")
             .arg("--git-dir")
             .arg(repo.common_dir())
-            .args(["push", "--quiet", "origin"])
+            .args(["push", "--porcelain", "origin"])
             .args(&refspecs)
             .output()?;
-        if !pushed.status.success() {
-            Err(format!("pushing to origin failed: {}", String::from_utf8_lossy(&pushed.stderr).trim_end()))?;
-        }
+        apart.extend(refused_branches(&pushed)?);
         self.export_forge()?;
         Ok(apart)
     }
@@ -277,6 +275,7 @@ fn github(repo: &gix::Repository) -> Result<Option<GitHub>> {
     GitHub::connect(owner, name)
 }
 
+<<<<<<< sync-follows-rewritten-origin
 /// Origin's branches as last fetched, by the ref each is kept at.
 fn origin_branches(repo: &gix::Repository) -> Result<BTreeMap<FullName, RevisionId>> {
     let mut branches = BTreeMap::new();
@@ -287,6 +286,28 @@ fn origin_branches(repo: &gix::Repository) -> Result<BTreeMap<FullName, Revision
     Ok(branches)
 }
 
+||||||| base
+=======
+/// The branches a `git push --porcelain` was refused, each with origin's reason, such as a
+/// protected branch or a push that raced another. The other refs of a push still land, so a
+/// refused branch is one more left apart. A refused log, or a push that failed without refusing
+/// any ref, is an error.
+fn refused_branches(pushed: &Output) -> Result<BTreeMap<ChangeId, String>> {
+    let mut refused = BTreeMap::new();
+    for line in pushed.stdout.to_str()?.lines() {
+        let Some(rejected) = line.strip_prefix("!\t") else { continue };
+        let (refs, reason) = rejected.split_once('\t').ok_or_else(|| format!("unreadable push result: {line}"))?;
+        let (_, to) = refs.split_once(':').ok_or_else(|| format!("unreadable push result: {line}"))?;
+        let Some(branch) = to.strip_prefix("refs/heads/") else { Err(format!("origin refused {to}: {reason}"))? };
+        refused.insert(branch.parse()?, format!("origin refused it: {reason}"));
+    }
+    if !pushed.status.success() && refused.is_empty() {
+        Err(format!("pushing to origin failed: {}", String::from_utf8_lossy(&pushed.stderr).trim_end()))?;
+    }
+    Ok(refused)
+}
+
+>>>>>>> sync-push-results
 /// The changes named by the refs under `prefix`.
 fn changes_under(repo: &gix::Repository, prefix: &str) -> Result<Vec<ChangeId>> {
     let mut changes = Vec::new();
