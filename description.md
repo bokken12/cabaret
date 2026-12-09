@@ -1,0 +1,1 @@
+Syncing follows an origin branch whose history another tool rewrote, such as a force-pushed pull request, when origin's branch as it stood before the fetch held everything the local one does. A branch with commits origin never had still stays diverged. A workspace on the branch carries its local changes across as it does for a fast-forward.
