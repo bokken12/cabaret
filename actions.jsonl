@@ -1,2 +1,1 @@
-{"action":"remove-parent","parent":"sync-push-results"}
-{"action":"add-parent","parent":"main"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/sync.rs","revision":"235b5af50c744c3e8a7164966c6d63374eba45e6"}
