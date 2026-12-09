@@ -1,0 +1,1 @@
+Apply `pnpm fmt` to the two files that drifted from it: `timeline.graphql` and a trailing blank line in `docs/safeguards.md`.
