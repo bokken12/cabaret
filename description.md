@@ -1,0 +1,1 @@
+Syncing reads the push's result per ref. A branch origin refuses, such as a protected one or one that raced another push, is reported among the branches left apart, while the logs and other branches still push and the forge export still runs. Before, one refused branch failed the whole sync.
