@@ -62,7 +62,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 ## Open Questions
 
 - **Pull request authors never endorse.** GitHub does not let an author approve their own pull request, so every imported one has an owner who has not endorsed. Opening could count as endorsing.
-- **Owners need not review every line.** The intended end state is that an owner must endorse and is offered every file, but is not required to review each. Until then a GitHub approver who marks nothing blocks landing, and is overridden.
+- **Owners need not review every line.** The intended end state is that an owner must endorse and is offered every file, but is not required to review each. Forge accounts are already there: one is asked only to endorse, since it marks no files.
 - **Base changes do not strictly replace parents.** An event can only remove the old base and add the new one, so a parent added only in Cabaret survives.
 - **Cost of polling.** Listing is one REST request per sync and each imported pull request one GraphQL request, one after another; neither is conditional yet, though REST lists support `ETag`s.
 - **A sync fails when the forge does.** An error from GitHub, a rate limit included, fails the whole sync before it pushes.

@@ -3,7 +3,8 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    Error,
+    Error, Identity,
+    log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
 use expect_test::expect;
@@ -252,6 +253,24 @@ fn unendorsed_refuses_unless_allowed() {
         "child",
         &BTreeSet::from([SafeguardKind::Unendorsed]),
     ));
+}
+
+#[test]
+fn forge_account_owner_need_only_endorse() {
+    let fixture = diverged();
+    let carol = Identity("github:carol".into());
+    let event = |id: &str, time, action| ForgeEvent {
+        id: id.parse().unwrap(),
+        author: carol.clone(),
+        time,
+        actions: vec![action],
+    };
+    let requested = event("requested", 20, LogAction::AddOwner { owner: carol.clone() });
+    fixture.cabaret.import_forge_events(&id("child"), &[requested]).unwrap();
+    expect!["refused: not all owners have endorsed (remaining: github:carol)"].assert_eq(&land(&fixture, "child"));
+    let approved = event("approved", 30, LogAction::Endorse { endorser: carol.clone() });
+    fixture.cabaret.import_forge_events(&id("child"), &[approved]).unwrap();
+    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
 }
 
 #[test]

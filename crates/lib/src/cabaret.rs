@@ -916,13 +916,15 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
 }
 
 /// Owners with files left to review, since owners are to review every file of their changes.
+/// A forge account is not among them: a forge approves a change whole, which is its endorsing,
+/// and marks no files.
 fn unreviewed(
     metadata: &Metadata<'_>,
     branch: &Branch<'_>,
     parents: &BTreeSet<ChangeId>,
 ) -> Result<BTreeSet<Identity>> {
     let mut reviewers = BTreeSet::new();
-    for owner in &metadata.owners {
+    for owner in metadata.owners.iter().filter(|owner| !owner.is_forge_account()) {
         if !branch.review_files(parents, metadata.reviewed(owner), &[])?.is_empty() {
             reviewers.insert(owner.clone());
         }
