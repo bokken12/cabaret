@@ -59,7 +59,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 1. **Outbound approval.** Endorsing approves, with the endorser's own token.
 2. **Landing through the forge**, including recognising squash merges.
 
-Needed before the import runs against a real repository: `cab sync` reporting push results per ref, and following a branch another tool force-pushed.
+Needed before the import runs against a real repository: `cab sync` following a branch another tool force-pushed.
 
 ## Open Questions
 
