@@ -275,7 +275,6 @@ fn github(repo: &gix::Repository) -> Result<Option<GitHub>> {
     GitHub::connect(owner, name)
 }
 
-<<<<<<< sync-follows-rewritten-origin
 /// Origin's branches as last fetched, by the ref each is kept at.
 fn origin_branches(repo: &gix::Repository) -> Result<BTreeMap<FullName, RevisionId>> {
     let mut branches = BTreeMap::new();
@@ -286,8 +285,6 @@ fn origin_branches(repo: &gix::Repository) -> Result<BTreeMap<FullName, Revision
     Ok(branches)
 }
 
-||||||| base
-=======
 /// The branches a `git push --porcelain` was refused, each with origin's reason, such as a
 /// protected branch or a push that raced another. The other refs of a push still land, so a
 /// refused branch is one more left apart. A refused log, or a push that failed without refusing
@@ -307,7 +304,6 @@ fn refused_branches(pushed: &Output) -> Result<BTreeMap<ChangeId, String>> {
     Ok(refused)
 }
 
->>>>>>> sync-push-results
 /// The changes named by the refs under `prefix`.
 fn changes_under(repo: &gix::Repository, prefix: &str) -> Result<Vec<ChangeId>> {
     let mut changes = Vec::new();

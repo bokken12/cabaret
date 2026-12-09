@@ -59,8 +59,6 @@ Every imported commit carries its forge event id. Nothing links a local write to
 1. **Outbound approval.** Endorsing approves, with the endorser's own token.
 2. **Landing through the forge**, including recognising squash merges.
 
-Needed before the import runs against a real repository: `cab sync` following a branch another tool force-pushed.
-
 ## Open Questions
 
 - **Pull request authors never endorse.** GitHub does not let an author approve their own pull request, so every imported one has an owner who has not endorsed. Opening could count as endorsing.
