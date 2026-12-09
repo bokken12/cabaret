@@ -137,6 +137,42 @@ fn leaves_diverged_branches() {
     assert_eq!(clone.tip("child"), ours);
 }
 
+/// As [`synced`], but origin has since rewritten `child`, dropping a commit the clone had synced.
+fn rewritten() -> (Fixture, Fixture) {
+    let (origin, clone) = synced();
+    origin.commit("child", &[("dropped.txt", "dropped\n")]);
+    assert!(clone.cabaret.sync().unwrap().is_empty());
+    origin.branch("child", "main");
+    origin.commit("child", &[("child.txt", "child\n")]);
+    (origin, clone)
+}
+
+#[test]
+fn follows_origin_rewritten_over_pushed_branch() {
+    let (origin, clone) = rewritten();
+    clone.checkout("child");
+    clone.write("greeting.txt", "hello, bob\n");
+    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert_eq!(clone.tip("child"), origin.tip("child"));
+    expect![[r#"
+        dirty
+        child.txt "child\n"
+        greeting.txt "hello, bob\n"
+    "#]]
+    .assert_eq(&clone.worktree());
+}
+
+#[test]
+fn leaves_branches_origin_rewrote_under_unpushed_commits() {
+    let (origin, clone) = rewritten();
+    let ours = clone.commit("child", &[("local.txt", "local\n")]);
+    let theirs = origin.tip("child");
+    let kept = clone.cabaret.sync().unwrap();
+    expect![[r#"{"child": "diverged from origin"}"#]].assert_eq(&format!("{kept:?}"));
+    assert_eq!(clone.tip("child"), ours);
+    assert_eq!(origin.tip("child"), theirs);
+}
+
 #[test]
 fn leaves_plain_branches() {
     let (origin, clone) = synced();
