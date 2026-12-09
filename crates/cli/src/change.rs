@@ -128,6 +128,9 @@ pub enum ChangeCommand {
     Land {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
+        /// Say whether the change can land, and what refuses it if not, without landing it.
+        #[arg(long)]
+        dry_run: bool,
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
@@ -260,7 +263,12 @@ impl ChangeCommand {
             ChangeCommand::Endorse { change, undo, allow } => {
                 endorse(cabaret, &or_current(change)?, undo, &BTreeSet::from_iter(allow))?;
             }
-            ChangeCommand::Land { change, allow } => {
+            ChangeCommand::Land { change, dry_run: true, allow } => {
+                let change = or_current(change)?;
+                let parent = cabaret.land_dry_run(&change, &BTreeSet::from_iter(allow))?;
+                println!("{change} can land into {parent}");
+            }
+            ChangeCommand::Land { change, dry_run: false, allow } => {
                 let change = or_current(change)?;
                 let parent = cabaret.land(&change, &BTreeSet::from_iter(allow))?;
                 println!("landed {change} into {parent}");

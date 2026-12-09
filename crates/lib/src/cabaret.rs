@@ -386,6 +386,20 @@ impl Cabaret {
     // TODO-someday(joel): an option, perhaps the default, to fix the parents of the landed
     // change's children, which are otherwise each left to fix their own.
     pub fn land(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<ChangeId> {
+        self.land_recording(change_id, allow, true)
+    }
+
+    /// What [`Self::land`] would return, refuse or fail with, landing nothing.
+    pub fn land_dry_run(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<ChangeId> {
+        self.land_recording(change_id, allow, false)
+    }
+
+    fn land_recording(
+        &self,
+        change_id: &ChangeIdRef,
+        allow: &BTreeSet<SafeguardKind>,
+        record: bool,
+    ) -> Result<ChangeId> {
         let parent_id = self.store.query(|txn| landing_parent(txn, change_id))?;
         // The child's branch is declared so it cannot move between the merge and the archive.
         let branches = [BranchOp::Update(&parent_id), BranchOp::Update(change_id)];
@@ -394,6 +408,7 @@ impl Cabaret {
                 Err(format!("{change_id} is archived"))?;
             }
             let parents = &child.parents;
+            let before = parent.tip;
             let merged = parent.merge(child_branch, "land")?;
             let conflicts: BTreeSet<RepoPath> =
                 child_branch.conflicted_files(parents)?.into_iter().chain(merged.iter().flatten().cloned()).collect();
@@ -429,7 +444,10 @@ impl Cabaret {
             {
                 txn.check(Safeguard::Uncommitted { workspace });
             }
-            if !child.permanent {
+            if !record {
+                // Back where it was, so the transaction has nothing to write.
+                parent.tip = before;
+            } else if !child.permanent {
                 child.archived = true;
             }
             Ok(parent_id.clone())

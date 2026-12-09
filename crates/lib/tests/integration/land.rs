@@ -71,6 +71,28 @@ fn change_merged_into_parent_and_archived() {
 }
 
 #[test]
+fn dry_run_answers_as_landing_would_and_lands_nothing() {
+    let fixture = diverged();
+    let dry_run =
+        |allow: &[SafeguardKind]| match fixture.cabaret.land_dry_run(&id("child"), &allow.iter().copied().collect()) {
+            Ok(parent) => format!("can land into {parent}"),
+            Err(error) => format!("{error:?}"),
+        };
+    let ready = fixture.state();
+    expect!["can land into main"].assert_eq(&dry_run(&[]));
+    assert_eq!(fixture.state(), ready);
+    fixture.commit("child", &[("later.txt", "later\n")]);
+    fixture.cabaret.set_owners(&id("child"), &[alice(), bob()].into(), &BTreeSet::new()).unwrap();
+    let unready = fixture.state();
+    expect!["refused: not all review obligations have been fulfilled (remaining: alice@example.com, bob@example.com); not all owners have endorsed (remaining: bob@example.com)"]
+        .assert_eq(&dry_run(&[]));
+    expect!["refused: not all owners have endorsed (remaining: bob@example.com)"]
+        .assert_eq(&dry_run(&[SafeguardKind::Unreviewed]));
+    expect!["can land into main"].assert_eq(&dry_run(&[SafeguardKind::Unreviewed, SafeguardKind::Unendorsed]));
+    assert_eq!(fixture.state(), unready);
+}
+
+#[test]
 fn parent_that_has_not_moved_fast_forwards() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
