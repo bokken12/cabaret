@@ -46,6 +46,7 @@ impl Response {
 #[derive(Debug, Deserialize)]
 pub struct Data {
     pub repository: Option<Repository>,
+    pub viewer: Option<Actor>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -314,6 +315,13 @@ impl TimelineItem {
     }
 }
 
+/// A pull request as [`GitHub::find`] finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub number: u64,
+    pub author: Identity,
+}
+
 /// A pull request as listing finds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Updated {
@@ -329,6 +337,7 @@ pub struct Updated {
 #[derive(Debug, Deserialize)]
 struct Listed {
     number: u64,
+    user: Option<Actor>,
     state: String,
     updated_at: String,
     head: ListedBranch,
@@ -429,9 +438,23 @@ impl GitHub {
         }
     }
 
-    /// The number of the pull request whose head is the branch `head` of this repository: the
-    /// open one, or unless only `open` will do, whichever changed most recently.
-    pub fn find(&self, head: &str, open: bool) -> Result<Option<u64>> {
+    /// The account the token authenticates. Asked over GraphQL, which also answers the tokens
+    /// that are no user's, such as an app's.
+    pub fn viewer(&self) -> Result<Identity> {
+        let query = serde_json::to_vec(&json!({ "query": "query { viewer { login } }" }))?;
+        let response: Response = self.request("POST", &format!("{API}/graphql"), Some(&query))?;
+        match response.data.and_then(|data| data.viewer) {
+            Some(viewer) if response.errors.is_empty() => Ok(identity(Some(&viewer))),
+            _ => {
+                let messages: Vec<_> = response.errors.into_iter().map(|error| error.message).collect();
+                Err(format!("GitHub would not say whose token this is: {}", messages.join("; ")))?
+            }
+        }
+    }
+
+    /// The pull request whose head is the branch `head` of this repository: the open one, or
+    /// unless only `open` will do, whichever changed most recently.
+    pub fn find(&self, head: &str, open: bool) -> Result<Option<Found>> {
         let state = match open {
             true => "open",
             false => "all",
@@ -442,13 +465,23 @@ impl GitHub {
             self.owner, self.name
         );
         let listed: Vec<Listed> = self.request("GET", &url, None)?;
-        Ok(listed.first().map(|pull_request| pull_request.number))
+        Ok(listed
+            .first()
+            .map(|pull_request| Found { number: pull_request.number, author: identity(pull_request.user.as_ref()) }))
     }
 
     /// Open a pull request to merge the branch `head` into the branch `base`.
     pub fn open(&self, head: &str, base: &str, title: &str) -> Result<()> {
         let url = format!("{API}/repos/{}/{}/pulls", self.owner, self.name);
         let body = serde_json::to_vec(&json!({ "head": head, "base": base, "title": title }))?;
+        self.request::<IgnoredAny>("POST", &url, Some(&body))?;
+        Ok(())
+    }
+
+    /// Approve pull request `number` as it now stands, as the account the token authenticates.
+    pub fn approve(&self, number: u64) -> Result<()> {
+        let url = format!("{API}/repos/{}/{}/pulls/{number}/reviews", self.owner, self.name);
+        let body = serde_json::to_vec(&json!({ "event": "APPROVE" }))?;
         self.request::<IgnoredAny>("POST", &url, Some(&body))?;
         Ok(())
     }

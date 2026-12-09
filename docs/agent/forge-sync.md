@@ -55,16 +55,20 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - `Cabaret::forge_exports`, which says what exporting would do without doing it: for each open change you own with one parent, open its forge change once it is up for review, or bring that forge change's title and parent level with it. It compares the change with `Metadata::forge`, the fold of its forge events alone.
 - The export in `cab sync`, after pushing: it carries out `forge_exports` against GitHub, opening a pull request or editing its title and base. It is off unless the repository sets `cabaret.forge.export` (`cab config forge-export set true`), since it writes where people who do not use Cabaret will see.
 
+- Outbound approval, in the same export: a change you endorse has its forge change approved as the account your token authenticates, asked of GitHub once a sync, unless that account opened it. The forge's word on your account is yours too: when the forge has since said the account does not approve (a dismissal, or asking for changes), the import takes your endorsement back, export on or off, and endorsing again approves again. `Metadata::forge_endorsement` tells an endorsement made knowing of the forge's word from one it overtook.
+
 ## Remaining
 
-1. **Outbound approval.** Endorsing approves, with the endorser's own token.
-2. **Landing through the forge**, including recognising squash merges.
+1. **Landing through the forge**, including recognising squash merges.
 
 ## Open Questions
 
 - **Owners need not review every line.** The intended end state is that an owner must endorse and is offered every file, but is not required to review each. Forge accounts are already there: one is asked only to endorse, since it marks no files.
 - **Base changes do not strictly replace parents.** An event can only remove the old base and add the new one, so a parent added only in Cabaret survives.
-- **Cost of polling.** Listing is one REST request per sync and each imported pull request one GraphQL request, one after another; neither is conditional yet, though REST lists support `ETag`s.
+- **Taking an endorsement back does not export.** The forge's approval stands.
+- **An approval made on the forge does not endorse as you.** It endorses as the account, an owner of its own beside you.
+- **A token that is no user's**, such as an app's, is asked who it is like any other, and its account is then what approves.
+- **Cost of polling.** Asking whose token it is is one GraphQL request per sync. Listing is one REST request per sync and each imported pull request one GraphQL request, one after another; neither is conditional yet, though REST lists support `ETag`s.
 - **A sync fails when the forge does.** An error from GitHub, a rate limit included, fails the whole sync before it pushes.
 - **Paging is untested.** No recorded pull request has more than one page of events.
 - **A per-repository setting** saying a dedicated bridge exists, so other devices stop polling.

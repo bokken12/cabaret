@@ -6,7 +6,7 @@ use std::{
 use cabaret_config::{ForgeCursor, ForgeExporting, Scope};
 use cabaret_forge::github::{GitHub, PullRequest};
 use cabaret_transaction::BranchOp;
-use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent};
+use cabaret_types::{ChangeId, ChangeIdRef, Identity, Result, Reviewing, RevisionId, log::ForgeEvent};
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
 
 use crate::cabaret::Cabaret;
@@ -18,6 +18,8 @@ pub enum ForgeExport {
     Open { change: ChangeId, title: String, parent: ChangeId },
     /// The forge change's title or parent, whichever is given, is not the change's.
     Edit { change: ChangeId, title: Option<String>, parent: Option<ChangeId> },
+    /// You endorse the change, and your forge account has yet to approve its forge change.
+    Approve { change: ChangeId },
 }
 
 impl Cabaret {
@@ -49,7 +51,17 @@ impl Cabaret {
         for change_id in changes_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
             self.store.merge_origin_log(&change_id)?;
         }
-        self.import_forge()?;
+        let forge = match github(&self.reloaded()?)? {
+            Some(github) => {
+                let account = github.viewer()?;
+                Some((github, account))
+            }
+            None => None,
+        };
+        if let Some((github, account)) = &forge {
+            self.import_forge(github)?;
+            self.withdraw_overtaken_endorsements(account)?;
+        }
 
         let mut synced = BTreeSet::new();
         for reference in &fetched.ref_map.remote_refs {
@@ -89,19 +101,19 @@ impl Cabaret {
             .args(&refspecs)
             .output()?;
         apart.extend(refused_branches(&pushed)?);
-        self.export_forge()?;
+        if let Some((github, account)) = &forge {
+            self.export_forge(github, account)?;
+        }
         Ok(apart)
     }
 
     // TODO-someday(joel): a repository setting saying a dedicated bridge imports, so that other
     // devices stop asking the forge.
     /// Import the history of each of origin's pull requests that has changed since the last
-    /// import, or of each open one the first time. Does nothing when origin is not on a forge
-    /// Cabaret knows, or nothing here authenticates to it: whoever can reach the forge imports
-    /// for everyone, through the logs.
-    fn import_forge(&self) -> Result<()> {
+    /// import, or of each open one the first time. Whoever can reach the forge imports for
+    /// everyone, through the logs.
+    fn import_forge(&self, github: &GitHub) -> Result<()> {
         let repo = self.reloaded()?;
-        let Some(github) = github(&repo)? else { return Ok(()) };
         let cursor = cabaret_config::get::<ForgeCursor>(&repo)?;
         let updated = github.updated(cursor.map(|cursor| cursor.0))?;
         for pull_request in &updated {
@@ -122,13 +134,12 @@ impl Cabaret {
     /// [`Self::forge_exports`]. Runs after pushing, since a forge change needs its branch on
     /// origin, and only where the repository has asked for it: unlike importing, it writes where
     /// people who have never heard of Cabaret will see.
-    fn export_forge(&self) -> Result<()> {
+    fn export_forge(&self, github: &GitHub, account: &Identity) -> Result<()> {
         let repo = self.reloaded()?;
         if cabaret_config::get::<ForgeExporting>(&repo)?.unwrap_or_default() == ForgeExporting::Off {
             return Ok(());
         }
-        let Some(github) = github(&repo)? else { return Ok(()) };
-        for export in self.forge_exports()? {
+        for export in self.forge_exports(Some(account))? {
             match export {
                 // Another device may have opened it since the last import.
                 ForgeExport::Open { change, title, parent } => {
@@ -137,10 +148,19 @@ impl Cabaret {
                     }
                 }
                 ForgeExport::Edit { change, title, parent } => {
-                    let number = github
+                    let found = github
                         .find(&change.to_string(), false)?
                         .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?;
-                    github.edit(number, title.as_deref(), parent.map(|parent| parent.to_string()).as_deref())?;
+                    github.edit(found.number, title.as_deref(), parent.map(|parent| parent.to_string()).as_deref())?;
+                }
+                // GitHub lets no one approve their own, and a log that imported the opening
+                // before it endorsed holds nothing saying the author has.
+                ForgeExport::Approve { change } => {
+                    if let Some(found) = github.find(&change.to_string(), true)?
+                        && found.author != *account
+                    {
+                        github.approve(found.number)?;
+                    }
                 }
             }
         }
@@ -177,19 +197,33 @@ impl Cabaret {
         self.store.import_forge_events(&change_id, &pull_request.events()?)
     }
 
-    /// What exporting would do: for each open change you own that lands into one parent, open
+    /// What exporting would do. For each open change you own that lands into one parent: open
     /// its forge change once it is up for review, or bring that forge change's title and parent
     /// level with it. A forge event folds after every write that did not see it, so a change
-    /// differs from its forge change only by writes made knowing what the forge had.
-    pub fn forge_exports(&self) -> Result<Vec<ForgeExport>> {
+    /// differs from its forge change only by writes made knowing what the forge had. And for
+    /// each open change you endorse, yours or not: approve its forge change as `account`, your
+    /// account on the forge, unless the forge has it approving already or took its approval back
+    /// since you endorsed; see [`Self::withdraw_overtaken_endorsements`].
+    // TODO-someday(joel): taking an endorsement back here leaves the forge's approval standing.
+    pub fn forge_exports(&self, account: Option<&Identity>) -> Result<Vec<ForgeExport>> {
         self.store.query(|txn| {
             let you = txn.identity()?;
             let mut exports = Vec::new();
             for change in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
                 let metadata = txn.metadata(&change)?;
+                if metadata.archived {
+                    continue;
+                }
+                if let Some(account) = account
+                    && metadata.endorsers.contains(&you)
+                    && metadata.forge()?.is_some()
+                    && metadata.forge_endorsement(account, &you)?.is_none_or(|forge| !forge.endorsed && forge.answered)
+                {
+                    exports.push(ForgeExport::Approve { change: change.clone() });
+                }
                 // TODO-someday(joel): a change with several parents has no one branch to be its base.
                 let [parent] = metadata.parents.iter().collect::<Vec<_>>()[..] else { continue };
-                if metadata.archived || !metadata.owners.contains(&you) {
+                if !metadata.owners.contains(&you) {
                     continue;
                 }
                 match metadata.forge()? {
@@ -213,6 +247,33 @@ impl Cabaret {
             }
             Ok(exports)
         })
+    }
+
+    /// Take back your endorsement of each open change whose forge change has since said that
+    /// `account`, your account on the forge, does not approve: its approval was dismissed, or it
+    /// asked for changes. The forge's word on an account is its holder's too, so an endorsement
+    /// stands against it only when made again knowing of it. Returns the changes.
+    pub fn withdraw_overtaken_endorsements(&self, account: &Identity) -> Result<BTreeSet<ChangeId>> {
+        let you = self.identity()?;
+        let overtaken = self.store.query(|txn| {
+            let mut overtaken = BTreeSet::new();
+            for change in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
+                let metadata = txn.metadata(&change)?;
+                if !metadata.archived
+                    && metadata.endorsers.contains(&you)
+                    && metadata
+                        .forge_endorsement(account, &you)?
+                        .is_some_and(|forge| !forge.endorsed && !forge.answered)
+                {
+                    overtaken.insert(change);
+                }
+            }
+            Ok(overtaken)
+        })?;
+        for change in &overtaken {
+            self.unendorse(change)?;
+        }
+        Ok(overtaken)
     }
 
     /// Record in `change_id`'s log those of `events`, from its forge change's history, that it

@@ -33,8 +33,38 @@ fn opened(title: &str) -> ForgeEvent {
     }
 }
 
+/// Alice's account on the forge.
+fn account() -> Identity { Identity("github:alice".into()) }
+
 fn check(fixture: &Fixture, expected: &Expect) {
-    expected.assert_eq(&format!("{:?}", fixture.cabaret.forge_exports().unwrap()));
+    expected.assert_eq(&format!("{:?}", fixture.cabaret.forge_exports(Some(&account())).unwrap()));
+}
+
+/// An event of `child`'s forge change, which bob opened, taking `actions`.
+fn event(id: &str, time: i64, actions: Vec<LogAction>) -> ForgeEvent {
+    ForgeEvent { id: id.parse().unwrap(), author: Identity("github:bob".into()), time, actions }
+}
+
+fn import(fixture: &Fixture, event: ForgeEvent) {
+    fixture.cabaret.import_forge_events(&id("child"), &[event]).unwrap();
+}
+
+/// Bob opening `child`'s forge change as the change has it.
+fn opened_by_bob() -> ForgeEvent {
+    let actions = vec![
+        LogAction::AddOwner { owner: Identity("github:bob".into()) },
+        LogAction::SetTitle { title: Some("child".into()) },
+        LogAction::AddParent { parent: id("main") },
+    ];
+    event("opened", 20, actions)
+}
+
+/// `child` with a forge change bob opened, which alice endorses here.
+fn endorsed() -> Fixture {
+    let fixture = child();
+    import(&fixture, opened_by_bob());
+    fixture.endorse("child");
+    fixture
 }
 
 #[test]
@@ -88,4 +118,43 @@ fn changes_of_others_or_archived_are_left_alone() {
         .unwrap();
     fixture.archive("child");
     check(&fixture, &expect!["[]"]);
+}
+
+#[test]
+fn approves_forge_change_once_endorsed_until_forge_has_it() {
+    let fixture = child();
+    fixture.endorse("child");
+    check(&fixture, &expect!["[]"]);
+    let fixture = endorsed();
+    check(&fixture, &expect![[r#"[Approve { change: "child" }]"#]]);
+    expect!["[]"].assert_eq(&format!("{:?}", fixture.cabaret.forge_exports(None).unwrap()));
+    import(&fixture, event("approved", 30, vec![LogAction::Endorse { endorser: account() }]));
+    check(&fixture, &expect!["[]"]);
+    assert!(fixture.cabaret.withdraw_overtaken_endorsements(&account()).unwrap().is_empty());
+}
+
+#[test]
+fn approval_forge_took_back_withdraws_endorsement_until_made_again() {
+    let fixture = endorsed();
+    import(&fixture, event("approved", 30, vec![LogAction::Endorse { endorser: account() }]));
+    import(&fixture, event("dismissed", 40, vec![LogAction::Unendorse { endorser: account() }]));
+    check(&fixture, &expect!["[]"]);
+    expect![[r#"{"child"}"#]]
+        .assert_eq(&format!("{:?}", fixture.cabaret.withdraw_overtaken_endorsements(&account()).unwrap()));
+    expect!["{}"].assert_eq(&format!("{:?}", fixture.snapshot("child").endorsers));
+    check(&fixture, &expect!["[]"]);
+    fixture.endorse("child");
+    check(&fixture, &expect![[r#"[Approve { change: "child" }]"#]]);
+    assert!(fixture.cabaret.withdraw_overtaken_endorsements(&account()).unwrap().is_empty());
+}
+
+#[test]
+fn endorsement_made_before_seeing_forge_refusal_is_withdrawn() {
+    let fixture = child();
+    fixture.endorse("child");
+    import(&fixture, opened_by_bob());
+    import(&fixture, event("changes-requested", 30, vec![LogAction::Unendorse { endorser: account() }]));
+    check(&fixture, &expect!["[]"]);
+    expect![[r#"{"child"}"#]]
+        .assert_eq(&format!("{:?}", fixture.cabaret.withdraw_overtaken_endorsements(&account()).unwrap()));
 }

@@ -185,6 +185,15 @@ fn description(repo: &Repository, id: ObjectId) -> Result<String> {
     Ok(file(&repo.find_commit(id)?.tree()?, DESCRIPTION_FILE)?.unwrap_or_default())
 }
 
+/// What a change's forge change last said of an account's endorsement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForgeEndorsement {
+    pub endorsed: bool,
+    /// Whether a write here of the account holder's own endorsement was made having seen it,
+    /// and so answers it rather than being overtaken by it.
+    pub answered: bool,
+}
+
 /// A change's metadata as of one instant: everything about it except where its branch points.
 #[derive(Clone, Debug)]
 pub struct Metadata<'txn> {
@@ -304,6 +313,46 @@ impl<'txn> Metadata<'txn> {
             forge.apply(action);
         }
         Ok(Some(forge))
+    }
+
+    /// What this change's forge events last said of `account`'s endorsement, `None` when they
+    /// never have, and whether a write here of `holder`'s endorsement, the account holder's
+    /// own identity, has seen that event.
+    pub fn forge_endorsement(&self, account: &Identity, holder: &Identity) -> Result<Option<ForgeEndorsement>> {
+        let Some(head) = self.commit else { return Ok(None) };
+        let commits = commits(&self.txn.repo, head)?;
+        let endorsement = |commit: &LogCommit, of: &Identity| {
+            commit.actions.iter().rev().find_map(|action| match action {
+                LogAction::Endorse { endorser } if endorser == of => Some(true),
+                LogAction::Unendorse { endorser } if endorser == of => Some(false),
+                _ => None,
+            })
+        };
+        let latest = commits
+            .iter()
+            .filter(|(_, commit)| commit.forge_event.is_some())
+            .filter_map(|(id, commit)| Some((commit.fold_order(*id), endorsement(commit, account)?)))
+            .max();
+        let Some(((_, _, event), endorsed)) = latest else { return Ok(None) };
+
+        let mut children: BTreeMap<ObjectId, Vec<ObjectId>> = BTreeMap::new();
+        for (id, commit) in &commits {
+            for parent in &commit.parents {
+                children.entry(*parent).or_default().push(*id);
+            }
+        }
+        let mut seen_by = BTreeSet::new();
+        let mut frontier = vec![event];
+        while let Some(id) = frontier.pop() {
+            if seen_by.insert(id) {
+                frontier.extend(children.get(&id).into_iter().flatten());
+            }
+        }
+        let answered = seen_by.iter().any(|id| {
+            let commit = &commits[id];
+            commit.forge_event.is_none() && endorsement(commit, holder).is_some()
+        });
+        Ok(Some(ForgeEndorsement { endorsed, answered }))
     }
 
     fn apply(&mut self, action: &LogAction) {
