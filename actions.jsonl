@@ -1,0 +1,3 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"235b5af50c744c3e8a7164966c6d63374eba45e6"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"235b5af50c744c3e8a7164966c6d63374eba45e6"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"235b5af50c744c3e8a7164966c6d63374eba45e6"}
