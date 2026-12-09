@@ -7,7 +7,7 @@ use cabaret_config::{ForgeCursor, ForgeExporting, Scope};
 use cabaret_forge::github::{GitHub, PullRequest};
 use cabaret_transaction::BranchOp;
 use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent};
-use gix::{bstr::ByteSlice, protocol::handshake::Ref, remote::Direction};
+use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
 
 use crate::cabaret::Cabaret;
 
@@ -37,6 +37,7 @@ impl Cabaret {
         let logs = format!("{}*", ChangeIdRef::LOG_REF_PREFIX);
         let origin_logs = format!("+{logs}:{}*", ChangeIdRef::ORIGIN_LOG_REF_PREFIX);
         remote.replace_refspecs(["+refs/heads/*:refs/remotes/origin/*", origin_logs.as_str()], Direction::Fetch)?;
+        let seen = origin_branches(&repo)?;
         // Only asked for, so that origin advertises which branch it holds as HEAD.
         let head = gix::refspec::parse("HEAD".into(), gix::refspec::parse::Operation::Fetch)?.to_owned();
         let options = gix::remote::ref_map::Options { extra_refspecs: vec![head], ..Default::default() };
@@ -71,7 +72,7 @@ impl Cabaret {
         let mut refspecs = vec![format!("{logs}:{logs}")];
         let mut apart = BTreeMap::new();
         for change_id in synced {
-            match self.sync_branch(&change_id) {
+            match self.sync_branch(&change_id, seen.get(&change_id.origin_branch_ref()).copied()) {
                 Ok(true) => refspecs.push(format!("{0}:{0}", change_id.branch_ref())),
                 Ok(false) => {}
                 Err(error) => {
@@ -220,11 +221,15 @@ impl Cabaret {
         self.store.import_forge_events(change_id, events)
     }
 
-    /// Bring `change_id`'s branch level with origin's as last fetched, by creating it or
-    /// fast-forwarding it, returning whether origin's is behind instead and so wants pushing. A
-    /// branch only ever fast-forwards, so it fails, moving nothing, if the two have diverged or
-    /// if its workspace's local changes would conflict with origin's.
-    fn sync_branch(&self, change_id: &ChangeIdRef) -> Result<bool> {
+    /// Bring `change_id`'s branch level with origin's as last fetched, by creating it or moving
+    /// it there, returning whether origin's is behind instead and so wants pushing. A branch
+    /// fast-forwards, or follows an origin whose history another tool rewrote when origin's
+    /// branch as `seen` before the fetch held everything the local one does, so that nothing is
+    /// left behind. It fails, moving nothing, if the two have otherwise diverged or if its
+    /// workspace's local changes would conflict with origin's.
+    // TODO-someday(joel): a fetch by another tool between the rewrite and this sync leaves `seen`
+    // already rewritten, and the branch diverged; following then needs a record of our own.
+    fn sync_branch(&self, change_id: &ChangeIdRef, seen: Option<RevisionId>) -> Result<bool> {
         let repo = self.store.repo.to_thread_local();
         let local = repo.try_find_reference(&change_id.branch_ref())?.is_some();
         let Some(origin) = repo.try_find_reference(&change_id.origin_branch_ref())? else { return Ok(local) };
@@ -240,7 +245,13 @@ impl Cabaret {
                 return Ok(branch.tip != origin);
             }
             if !txn.is_predecessor(branch.tip, origin)? {
-                Err("diverged from origin")?;
+                let pushed = match seen {
+                    Some(seen) => txn.is_predecessor(branch.tip, seen)?,
+                    None => false,
+                };
+                if !pushed {
+                    Err("diverged from origin")?;
+                }
             }
             let from = branch.tip;
             branch.tip = origin;
@@ -262,6 +273,19 @@ fn github(repo: &gix::Repository) -> Result<Option<GitHub>> {
     };
     let Some((owner, name)) = GitHub::repository(&url) else { return Ok(None) };
     GitHub::connect(owner, name)
+}
+
+/// Origin's branches as last fetched, by the ref each is kept at. Its `HEAD`, which only names
+/// one of them, is left out.
+fn origin_branches(repo: &gix::Repository) -> Result<BTreeMap<FullName, RevisionId>> {
+    let mut branches = BTreeMap::new();
+    for reference in repo.references()?.prefixed("refs/remotes/origin/")? {
+        let reference = reference?;
+        if let Some(tip) = reference.target().try_id() {
+            branches.insert(reference.name().to_owned(), RevisionId(tip.to_owned()));
+        }
+    }
+    Ok(branches)
 }
 
 /// The branches a `git push --porcelain` was refused, each with origin's reason, such as a
