@@ -30,6 +30,7 @@ fn reviewed() {
             change highlight-next-step
             PR_kwDOSmvcWM8AAAABG1q_Gg at 1791258786 by github:alice
               {"action":"add-owner","owner":"github:alice"}
+              {"action":"endorse","endorser":"github:alice"}
               {"action":"set-title","title":"Highlight the next action beneath the lump of metadata"}
               {"action":"add-parent","parent":"main"}
               {"action":"set-reviewing","reviewing":"owners"}
@@ -57,6 +58,7 @@ fn renamed_and_retargeted() {
             change rebase-outcome
             PR_kwDOSmvcWM71arpc at 1784817105 by github:carol
               {"action":"add-owner","owner":"github:carol"}
+              {"action":"endorse","endorser":"github:carol"}
               {"action":"set-title","title":"rebase-outcome"}
               {"action":"add-parent","parent":"fix-and-commit"}
               {"action":"set-reviewing","reviewing":"owners"}
@@ -81,6 +83,7 @@ fn drafted_dismissed_reopened() {
             change drafted
             PR_drafted at 1767225600 by github:ghost
               {"action":"add-owner","owner":"github:ghost"}
+              {"action":"endorse","endorser":"github:ghost"}
               {"action":"set-title","title":"Drafted"}
               {"action":"add-parent","parent":"main"}
               {"action":"set-reviewing","reviewing":"none"}

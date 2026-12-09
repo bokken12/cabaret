@@ -122,6 +122,7 @@ fn pull_request_history_becomes_change_of_its_head_branch() {
         rebase-outcome
           parents main
           owners github:carol
+          endorsers github:carol
           archived
           reviewing owners
           title Report a conflicted rebase as its outcome, not a failure

@@ -203,6 +203,7 @@ impl PullRequest {
     /// This pull request's history as the events importing records, oldest first. Opening it is
     /// the first, under the pull request's own id, and sets what later events then change: GitHub
     /// keeps no event for it, so how it began is read back from the first event to change each.
+    /// Opening also endorses as the author, whom GitHub does not let approve their own.
     // TODO-someday(joel): what a review asks of its author's files is not recorded: owners are to
     // endorse, and may come to review only what they choose to.
     pub fn events(&self) -> Result<Vec<ForgeEvent>> {
@@ -229,7 +230,8 @@ impl PullRequest {
             &self.created_at,
             self.author.as_ref(),
             vec![
-                LogAction::AddOwner { owner: author },
+                LogAction::AddOwner { owner: author.clone() },
+                LogAction::Endorse { endorser: author },
                 LogAction::SetTitle { title: Some(title.unwrap_or(&self.title).clone()) },
                 LogAction::AddParent { parent: base.unwrap_or(&self.base_ref_name).parse()? },
                 LogAction::SetReviewing { reviewing: reviewing(draft.unwrap_or(self.is_draft)) },
