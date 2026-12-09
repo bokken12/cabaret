@@ -1,0 +1,1 @@
+Adds `cab change land --dry-run`, which says whether a change can land and what refuses it if not, landing nothing. It runs land's own checks through `Cabaret::land_dry_run`, so the two cannot disagree, and takes the same `--allow` flags. It exits zero only when the land would go ahead, for a forge check or another frontend to ask.
