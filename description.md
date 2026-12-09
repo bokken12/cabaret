@@ -1,0 +1,1 @@
+Bump jiff to 1.1.0, napi to 3.17.0, napi-derive to 3.8.0, serde to 1.0.230, serde_json to 1.0.157, oxfmt to 0.82.0, oxlint to 1.97.0, @napi-rs/cli to 3.12.0, pnpm to 11.29.0 and Rust to 1.100.1, and refresh both lockfiles.
