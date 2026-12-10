@@ -78,14 +78,8 @@ pub struct PullRequest {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BodyEdits {
-    pub page_info: MorePages,
+    pub page_info: PageInfo,
     pub nodes: Vec<BodyEdit>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MorePages {
-    pub has_next_page: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -248,9 +242,8 @@ impl PullRequest {
         if self.timeline_items.page_info.has_next_page {
             Err(format!("pull request {} is missing the later pages of its events", self.id))?;
         }
-        // TODO-someday(joel): page through the edits of a body edited more than a page's worth.
         if self.user_content_edits.page_info.has_next_page {
-            Err(format!("pull request {} has more edits of its body than one page holds", self.id))?;
+            Err(format!("pull request {} is missing the earlier pages of its body's edits", self.id))?;
         }
         let (opened, edits) = match self.user_content_edits.nodes.split_last() {
             Some((opened, edits)) if self.includes_created_edit => (Some(opened), edits),
@@ -417,6 +410,31 @@ struct ListedRepository {
 }
 
 const API: &str = "https://api.github.com";
+/// What has been read of a connection that GitHub serves a page at a time.
+struct Page<Node> {
+    nodes: Vec<Node>,
+    /// Where the next page starts. Asking again from the end of the last page gives an empty one.
+    after: Option<String>,
+}
+
+impl<Node> Default for Page<Node> {
+    fn default() -> Self { Self { nodes: Vec::new(), after: None } }
+}
+
+impl<Node> Page<Node> {
+    /// Take in a page, returning whether another follows it.
+    fn take(&mut self, nodes: &mut Vec<Node>, info: &PageInfo) -> Result<bool> {
+        self.nodes.append(nodes);
+        if info.has_next_page && info.end_cursor.is_none() {
+            Err("GitHub promised a next page without saying where it starts")?;
+        }
+        if let Some(cursor) = &info.end_cursor {
+            self.after = Some(cursor.clone());
+        }
+        Ok(info.has_next_page)
+    }
+}
+
 /// How many pull requests one page of a listing holds, the most GitHub allows.
 const PER_PAGE: usize = 100;
 
@@ -478,22 +496,30 @@ impl GitHub {
         Ok(updated)
     }
 
-    /// Pull request `number` with every page of its events.
+    /// Pull request `number` with every page of its events and of its body's edits.
     pub fn pull_request(&self, number: u64) -> Result<PullRequest> {
-        let mut after: Option<String> = None;
-        let mut earlier = Vec::new();
+        let mut events = Page::default();
+        let mut edits = Page::default();
         loop {
-            let variables = json!({ "owner": self.owner, "name": self.name, "number": number, "after": after });
+            let variables = json!({
+                "owner": self.owner,
+                "name": self.name,
+                "number": number,
+                "after": events.after,
+                "editsAfter": edits.after,
+            });
             let query = serde_json::to_vec(&json!({ "query": TIMELINE_QUERY, "variables": variables }))?;
             let response: Response = self.request("POST", &format!("{API}/graphql"), Some(&query))?;
             let mut pull_request = response.pull_request()?;
-            earlier.append(&mut pull_request.timeline_items.nodes);
-            if !pull_request.timeline_items.page_info.has_next_page {
-                pull_request.timeline_items.nodes = earlier;
+            let more_events =
+                events.take(&mut pull_request.timeline_items.nodes, &pull_request.timeline_items.page_info)?;
+            let more_edits =
+                edits.take(&mut pull_request.user_content_edits.nodes, &pull_request.user_content_edits.page_info)?;
+            if !more_events && !more_edits {
+                pull_request.timeline_items.nodes = events.nodes;
+                pull_request.user_content_edits.nodes = edits.nodes;
                 return Ok(pull_request);
             }
-            let cursor = pull_request.timeline_items.page_info.end_cursor;
-            after = Some(cursor.ok_or("GitHub promised a next page of events without saying where it starts")?);
         }
     }
 

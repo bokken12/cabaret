@@ -1,4 +1,4 @@
-query ($owner: String!, $name: String!, $number: Int!, $after: String) {
+query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAfter: String) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       id
@@ -13,9 +13,10 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String) {
       }
       body
       includesCreatedEdit
-      userContentEdits(first: 100) {
+      userContentEdits(first: 100, after: $editsAfter) {
         pageInfo {
           hasNextPage
+          endCursor
         }
         nodes {
           id
