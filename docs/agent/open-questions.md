@@ -223,9 +223,12 @@ A change whose tip holds an obligations or role file that cannot be read, or a r
 
 ## What Review Means
 
-### 5. Review state after a land
+### 5. Review left on a landed change
 
-Decided: the trunk is a parent everyone has reviewed, and `review.md`'s cases for any other parent are to be built as written. Not built: landing leaves marks untouched, so whoever reviewed the child sees its diff again in the parent. Left open: which revision a landed change's remaining review is against, presumably the tip it landed at with the bases it then had.
+Review is carried across a land into a parent with parents of its own (`carry_review` in `crates/lib/src/cabaret.rs`), and never into a root. Left open:
+
+- A landed change presents no diff, its parent having taken everything in, so whoever had review left on it is shown nothing to review. Review that is to stay on the landed change, as it does for a land into the trunk, needs to be measured against the tip it landed at with the bases it then had, which nothing records.
+- Review is carried only for whoever reviews both changes. An owner of the parent alone reads the child's work in the parent, and an owner of the child alone has nothing carried.
 
 ### 6. Obligations that a change edits
 
