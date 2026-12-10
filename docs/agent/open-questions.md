@@ -121,14 +121,9 @@ A commit is the act of saying a piece of work is whole. `publish.md`'s alternati
 
 It gets a pull request once its parents have coalesced into one, and not before. A pull request into a synthetic merge of the parents is possible, and would be a great deal to keep level.
 
-## Who Cabaret Is For
+### Reviewers have push access
 
-### 2. Reviewers need push access
-
-Review state lives in `refs/cabaret/changes/*` on origin, and reviewer comments are commits on the change's branch. Someone who cannot push to origin can neither review nor comment, and pull requests from forks are skipped on import. This rules out the usual open-source shape, where contributors and many reviewers work from forks.
-
-- Accept it: Cabaret is for teams who share write access.
-- Give each identity its own log namespace (Radicle's per-peer refs, noted in `git-merge.md`) so a fork can carry a reviewer's log.
+Review state and comments are written to origin, so reviewing needs push access, and pull requests from forks are not imported. Cabaret is for teams who share write access to one repository. A log namespace per identity, which a fork could carry, is not pursued.
 
 ## What Review Means
 
