@@ -203,7 +203,8 @@ impl PullRequest {
     /// This pull request's history as the events importing records, oldest first. Opening it is
     /// the first, under the pull request's own id, and sets what later events then change: GitHub
     /// keeps no event for it, so how it began is read back from the first event to change each.
-    /// Opening also endorses as the author, whom GitHub does not let approve their own.
+    /// GitHub does not let an author approve their own, so the author endorses by having it ready
+    /// for review: on opening it so, and on each later marking of it as ready.
     // TODO-someday(joel): what a review asks of its author's files is not recorded: owners are to
     // endorse, and may come to review only what they choose to.
     pub fn events(&self) -> Result<Vec<ForgeEvent>> {
@@ -224,21 +225,20 @@ impl PullRequest {
             TimelineItem::ConvertToDraftEvent { .. } => Some(false),
             _ => None,
         });
+        let draft = draft.unwrap_or(self.is_draft);
         let author = identity(self.author.as_ref());
-        let mut events = vec![event(
-            &self.id,
-            &self.created_at,
-            self.author.as_ref(),
-            vec![
-                LogAction::AddOwner { owner: author.clone() },
-                LogAction::Endorse { endorser: author },
-                LogAction::SetTitle { title: Some(title.unwrap_or(&self.title).clone()) },
-                LogAction::AddParent { parent: base.unwrap_or(&self.base_ref_name).parse()? },
-                LogAction::SetReviewing { reviewing: reviewing(draft.unwrap_or(self.is_draft)) },
-            ],
-        )?];
+        let mut actions = vec![LogAction::AddOwner { owner: author.clone() }];
+        if !draft {
+            actions.push(LogAction::Endorse { endorser: author.clone() });
+        }
+        actions.extend([
+            LogAction::SetTitle { title: Some(title.unwrap_or(&self.title).clone()) },
+            LogAction::AddParent { parent: base.unwrap_or(&self.base_ref_name).parse()? },
+            LogAction::SetReviewing { reviewing: reviewing(draft) },
+        ]);
+        let mut events = vec![event(&self.id, &self.created_at, self.author.as_ref(), actions)?];
         for item in items {
-            events.extend(item.event()?);
+            events.extend(item.event(&author)?);
         }
         Ok(events)
     }
@@ -253,8 +253,8 @@ fn reviewing(draft: bool) -> Reviewing {
 }
 
 impl TimelineItem {
-    /// `None` for an event that changes nothing a change records.
-    fn event(&self) -> Result<Option<ForgeEvent>> {
+    /// `None` for an event that changes nothing a change records. `author` is the pull request's.
+    fn event(&self, author: &Identity) -> Result<Option<ForgeEvent>> {
         let (id, at, actor, actions) = match self {
             Self::RenamedTitleEvent { id, created_at, actor, current_title, .. } => {
                 (id, created_at, actor, vec![LogAction::SetTitle { title: Some(current_title.clone()) }])
@@ -292,12 +292,24 @@ impl TimelineItem {
             Self::ReviewDismissedEvent { id, created_at, actor, review: Some(review) } => {
                 (id, created_at, actor, vec![LogAction::Unendorse { endorser: identity(review.author.as_ref()) }])
             }
-            Self::ReadyForReviewEvent { id, created_at, actor } => {
-                (id, created_at, actor, vec![LogAction::SetReviewing { reviewing: reviewing(false) }])
-            }
-            Self::ConvertToDraftEvent { id, created_at, actor } => {
-                (id, created_at, actor, vec![LogAction::SetReviewing { reviewing: reviewing(true) }])
-            }
+            Self::ReadyForReviewEvent { id, created_at, actor } => (
+                id,
+                created_at,
+                actor,
+                vec![
+                    LogAction::Endorse { endorser: author.clone() },
+                    LogAction::SetReviewing { reviewing: reviewing(false) },
+                ],
+            ),
+            Self::ConvertToDraftEvent { id, created_at, actor } => (
+                id,
+                created_at,
+                actor,
+                vec![
+                    LogAction::Unendorse { endorser: author.clone() },
+                    LogAction::SetReviewing { reviewing: reviewing(true) },
+                ],
+            ),
             Self::ReopenedEvent { id, created_at, actor } => {
                 (id, created_at, actor, vec![LogAction::SetArchived { archived: false }])
             }
