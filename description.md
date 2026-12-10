@@ -1,0 +1,1 @@
+Adds docs/agent/open-questions.md: design decisions settled with Joel that docs/ does not yet state, and the questions still open, for agents to implement from.
