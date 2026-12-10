@@ -134,10 +134,7 @@ Review state lives in `refs/cabaret/changes/*` on origin, and reviewer comments 
 
 ### 5. Review state after a land
 
-Decided: the trunk is a parent everyone has reviewed. Left open:
-
-- `review.md`'s cases for a parent with review state of its own are not built: landing leaves marks untouched, so whoever reviewed the child sees its diff again in the parent.
-- Which revision a landed change's remaining review is against: the tip it landed at, with the bases it then had.
+Decided: the trunk is a parent everyone has reviewed, and `review.md`'s cases for any other parent are to be built as written. Not built: landing leaves marks untouched, so whoever reviewed the child sees its diff again in the parent. Left open: which revision a landed change's remaining review is against, presumably the tip it landed at with the bases it then had.
 
 ### 6. Obligations that a change edits
 
@@ -169,9 +166,8 @@ Decided: a command builds the change that reverts a landed one. Left open:
 
 ### 14. Landing through the forge
 
-Decided: the forge performs the land when there is one. Left open:
+Decided: the forge performs the land whenever the change has a forge change, whatever its parent. Left open:
 
-- Whether a land into a parent that is not the trunk also goes through the forge, as a merge of one pull request into another's branch.
 - `cab change land` then asks the forge to merge and learns the result on the next import. What it reports when the forge refuses, or queues the merge.
 - Getting the title and description into the forge's merge commit, and recognising a squash (`forge-sync.md`).
 
@@ -179,9 +175,13 @@ Decided: the forge performs the land when there is one. Left open:
 
 Decided: squashing is supported and discouraged. Left open: whether Cabaret repairs the children of a squashed change, each of which must merge with a parent holding the same work under another commit, or leaves them to rebase and resolve.
 
-### 16. Landing again
+### 16. Work left on a landed change
 
-`transactions.md` says a landed change that receives more commits may be landed again. A landed change is archived, its workspace is offered for removal, and its pull request is merged and cannot be reopened. Is landing again real, or should a commit to a landed change be refused in favour of a new change?
+Commits can reach a change after it landed, most often from a device that had not yet heard of the land. The work must not be lost, and the path may be fussy. Proposed, not yet confirmed:
+
+- Committing to an archived change is allowed and leaves it archived. Nothing is unarchived on its own, since a land seen late would otherwise reopen changes at random.
+- An archived change whose tip its parent does not contain shows as holding unlanded work, to its owners, with unarchiving as the next step.
+- Unarchiving makes it an ordinary open change, to be reviewed and landed again. Its earlier forge change is merged and cannot be reopened, so export opens a new one from the same branch, and the change's forge state is that of its latest forge change.
 
 ## Changes And Their Names
 
