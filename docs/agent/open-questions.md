@@ -142,6 +142,22 @@ Commits can reach a change after it landed, most often from a device that had no
 
 A workspace with uncommitted changes is left alone, and its branch with it, so files never change under a running agent or an open editor. The change shows as behind origin, and the merge with origin happens at the next commit or an explicit sync. Because starting work far behind origin stores up merging, being behind is nudged: syncing is offered as the next step.
 
+### Review is the conversation
+
+A reviewer comments by committing a `TODO` into the change. That commit gives every owner the file to review again, which is how the comment is seen. The author answers beneath it or acts on it and commits, which gives the reviewer review in turn. Lines that only add or remove a `TODO` are reviewed like any others. The same back and forth is expected in the description.
+
+### Forge comments are imported
+
+A comment made on the forge reaches Cabaret as a comment in the log, anchored to its file and revision, so nothing said there is lost to those in Cabaret. Nothing is sent the other way.
+
+### Converting to draft withdraws the author's endorsement
+
+A pull request converted back to draft imports as its author unendorsing and `reviewing` returning to `none`, the reverse of marking it ready.
+
+### Children of a squashed change rebase like any other
+
+No repair is attempted. Each child merges with the parent that now holds the squash, and conflicts are resolved by hand. Being made to squash may itself be a safeguard, so that it is never done without being told what it costs.
+
 ## What Review Means
 
 ### 5. Review state after a land
@@ -177,10 +193,6 @@ Decided: the forge performs the land whenever the change has a forge change, wha
 - `cab change land` then asks the forge to merge and learns the result on the next import. What it reports when the forge refuses, or queues the merge.
 - Getting the title and description into the forge's merge commit, and recognising a squash (`forge-sync.md`).
 
-### 15. Children of a squashed change
-
-Decided: squashing is supported and discouraged. Left open: whether Cabaret repairs the children of a squashed change, each of which must merge with a parent holding the same work under another commit, or leaves them to rebase and resolve.
-
 ## Changes And Their Names
 
 ### 18. Cleaning up dead logs
@@ -196,19 +208,25 @@ Decided: a log stays at its name until its change is archived and long inactive,
 
 ## Comments
 
-### 20. The two kinds of comment
+### 20. Comments in the log
 
-Decided: a `TODO` in the code for things to fix, a comment in the log for discussion. Left open:
+Decided: a `TODO` in the code is the main comment, and forge comments are imported. Left open:
 
-- A `TODO` written by a reviewer is a commit, so it moves the tip and gives every other reviewer a diff. Is that diff shown, or are lines that only add or remove a `TODO` left out of review?
-- Writing one needs a workspace for a change the reviewer may only be reading.
-- Whose `TODO`s block a land: only those added within the change?
-- What a log comment anchors to once its line is gone, and whether it can be resolved.
-- Whether a forge review comment asking for a fix can become a `TODO`, or always imports as discussion.
+- What an imported comment anchors to once its line is gone, and where it is shown: beside the diff, on the change's page, or both.
+- Whether Cabaret users can write log comments themselves, for a deleted line, a file with no comment syntax, or the change as a whole, or whether those go in the description.
+- Whose `TODO`s block a land: only those added within the change, as `cab change todo` searches?
+- Writing a `TODO` needs a workspace for a change the reviewer may only be reading.
 
 ### 21. Descriptions
 
-A description is the message of the log's commits, merged three ways, not an action. It does not sync with the forge in either direction, so a pull request Cabaret opens has an empty body, which is the first thing a reviewer on the forge reads. Should a description become an action, or a file in the log commit, so that it folds and syncs like the title?
+A description is a place to converse and edit together, like the code, so two people editing at once must both keep their words: among Cabaret's writers it stays a three-way text merge with conflicts kept as text. It should also reach the forge, whose pull request body is one value set whole. Those pull against each other, and Cabaret's users are favoured where they do. Proposed, not confirmed:
+
+- The description moves from the log commit's message to a file in the log commit, merged three ways when logs merge, as now.
+- Export sets the pull request's body to the folded description whenever they differ, conflict text included.
+- An edit made on the forge imports as an event that replaces the description. By the fold's rule for forge events it beats a Cabaret edit that had not seen it, which is the one case where words are lost; they remain in the log's history.
+- Merging a forge edit three ways, against the body last exported, would lose nothing. It needs a record of what was exported, and is left for later.
+
+To check when building: whether GitHub's API gives each body edit an id and time, as an event needs.
 
 ## Committing And Syncing
 
