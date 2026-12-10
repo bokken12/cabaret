@@ -1,15 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/endorse.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/home.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/next_step.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/obligations.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/reviewing.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/page.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/branch.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/lib.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/safeguard.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/shared_config.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/tests/unit/mod.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/tests/unit/shared_config.rs","revision":"f10693bdb33cd9a3c6af622426735c7ce0cd86a4"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
