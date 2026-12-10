@@ -1,1 +1,3 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/types/tests/unit/roles.rs","revision":"1a51f291f2e7b8e21bb6371a2b0cef686d8671e4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/lib.rs","revision":"dd8a9f7e551d6482ae4e6d902c722c9d7858c51d"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/obligations.rs","revision":"dd8a9f7e551d6482ae4e6d902c722c9d7858c51d"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/tests/unit/obligations.rs","revision":"dd8a9f7e551d6482ae4e6d902c722c9d7858c51d"}
