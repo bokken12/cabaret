@@ -192,6 +192,20 @@ follow = "dave@example.com"
 
 What every device must agree on is a file in the tree at the root, such as `.cabaret/config.toml`. The minimum number of owners is one such setting. The merge driver and conflict style are another: conflicted merges are committed, so two people who meet the same conflict must write the same tree (`conflicts.md`).
 
+### A description merges among Cabaret's writers and is set whole on the forge
+
+A description is a place to converse and edit together, like the code, so two people editing at once both keep their words. A forge's pull request body is one value set whole. Where the two pull against each other, Cabaret's users are favoured.
+
+- Among Cabaret's writers a description is merged three ways, with conflicts kept as text. It is held as a file in the log commit, not as the commit's message.
+- Export sets the pull request's body to the description whenever they differ, conflict text included.
+- An edit made on the forge imports as an event that replaces the description. By the fold's rule for forge events it beats a Cabaret edit that had not seen it. That is the one case where words drop out, and they remain in the log's history.
+
+Merging a forge edit three ways, against the body last exported, would lose nothing. It needs a record of what was exported, and is left for later.
+
+### Review of an altered obligation is at the level of the obligation
+
+Someone whose obligation a change adds or removes reviews that alteration as the obligation asked: one who was to follow follows it, and the change does not wait for them; one whose review was blocking blocks it.
+
 ## What Review Means
 
 ### 5. Review state after a land
@@ -203,7 +217,6 @@ Decided: the trunk is a parent everyone has reviewed, and `review.md`'s cases fo
 Decided: obligations are read from the tip, and whoever a change alters the obligations of reviews that alteration. Left open:
 
 - Obligations inherit down the tree, so an edit to one file, or a new `inherit = false`, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed. The same goes for an edit to a role.
-- Whether that review is blocking for someone whose obligation was only to follow.
 - The root config file's name and the names of its settings.
 
 ## Landing
@@ -246,16 +259,9 @@ Decided: a `TODO` in the code is the main comment, and forge comments are import
 - Whose `TODO`s block a land: only those added within the change, as `cab change todo` searches?
 - Writing a `TODO` needs a workspace for a change the reviewer may only be reading.
 
-### 21. Descriptions
+### 21. Reading a description edit from the forge
 
-A description is a place to converse and edit together, like the code, so two people editing at once must both keep their words: among Cabaret's writers it stays a three-way text merge with conflicts kept as text. It should also reach the forge, whose pull request body is one value set whole. Those pull against each other, and Cabaret's users are favoured where they do. Proposed, not confirmed:
-
-- The description moves from the log commit's message to a file in the log commit, merged three ways when logs merge, as now.
-- Export sets the pull request's body to the folded description whenever they differ, conflict text included.
-- An edit made on the forge imports as an event that replaces the description. By the fold's rule for forge events it beats a Cabaret edit that had not seen it, which is the one case where words are lost; they remain in the log's history.
-- Merging a forge edit three ways, against the body last exported, would lose nothing. It needs a record of what was exported, and is left for later.
-
-To check when building: whether GitHub's API gives each body edit an id and time, as an event needs.
+Decided: how a description merges and syncs. To check when building: whether GitHub's API gives each edit of a pull request's body an id and a time, as an event needs. If it gives only the current body, an edit is seen as the body differing from what was last exported, which needs that to be recorded.
 
 ## Committing And Syncing
 
