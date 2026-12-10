@@ -137,7 +137,6 @@ Review state lives in `refs/cabaret/changes/*` on origin, and reviewer comments 
 Decided: the trunk is a parent everyone has reviewed. Left open:
 
 - `review.md`'s cases for a parent with review state of its own are not built: landing leaves marks untouched, so whoever reviewed the child sees its diff again in the parent.
-- Review left on a landed change is done on the archived change, so marks are still written to a log that has moved to the archive namespace (question 18), by people who must therefore still fetch it.
 - Which revision a landed change's remaining review is against: the tip it landed at, with the bases it then had.
 
 ### 6. Obligations that a change edits
