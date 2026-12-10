@@ -1,0 +1,1 @@
+A description's line endings are stored as newlines, so one written on Windows is not exported to the forge again on every sync.
