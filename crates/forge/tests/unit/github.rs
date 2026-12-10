@@ -83,11 +83,11 @@ fn drafted_dismissed_reopened() {
             change drafted
             PR_drafted at 1767225600 by github:ghost
               {"action":"add-owner","owner":"github:ghost"}
-              {"action":"endorse","endorser":"github:ghost"}
               {"action":"set-title","title":"Drafted"}
               {"action":"add-parent","parent":"main"}
               {"action":"set-reviewing","reviewing":"none"}
             RFRE_1 at 1767312000 by github:alice
+              {"action":"endorse","endorser":"github:ghost"}
               {"action":"set-reviewing","reviewing":"owners"}
             RRE_1 at 1767312001 by github:alice
               {"action":"add-owner","owner":"github:bob"}
@@ -96,6 +96,7 @@ fn drafted_dismissed_reopened() {
             RRRE_1 at 1767484801 by github:alice
               {"action":"remove-owner","owner":"github:bob"}
             CTDE_1 at 1767571200 by github:alice
+              {"action":"unendorse","endorser":"github:ghost"}
               {"action":"set-reviewing","reviewing":"none"}
             CE_1 at 1767657600 by github:alice
               {"action":"set-archived","archived":true}
