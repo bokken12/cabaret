@@ -6,19 +6,31 @@ Questions already tracked elsewhere are not repeated: forge sync's are in `forge
 
 ## Decided
 
-Nothing yet.
+### The first audience is a monorepo organisation
+
+Of one person with agents, a partly adopted GitHub team, and a monorepo organisation, the last is the one Cabaret must work end to end for next. So obligations, roles, enforcement, shared identity, and cost at scale are the product, and questions below are weighed for that audience first.
+
+### Every owner reviews every file
+
+Landing asks each owner to have reviewed every file at its current revision and to have endorsed, the author included. This is what the code does. Coverage by any one other reader, and endorsement alone, were both turned down.
+
+Still to square with this:
+
+- `forge-sync.md` lists as its intended end state that an owner must endorse but need not review each file. That no longer holds for owners in general.
+- A forge account marks no files, so an owner known only as `github:alice` cannot meet this rule. Its approval reading as a review of everything (`review.md`) is the exception that keeps such a change landable.
+- An agent that owns what it wrote must review it too (question 11).
+
+### Landing always writes a merge commit
+
+A land never fast-forwards, into the trunk or into any other parent. The merge commit's message carries the change's title and description. `git log --first-parent` is then the list of changes for anyone without Cabaret, bisecting by first parent tests one change at a time, and a landed change has one hash to name and revert.
+
+Not built: `Branch::merge` fast-forwards a branch with nothing of its own, which is right for a rebase and wrong for a land.
+
+### Comments live in the code and in the log
+
+A `TODO` in the code is for something to fix, and blocks a land. A comment in the log, anchored to a file and revision, is for discussion, and is what syncs with a forge's review comments. Question 20 keeps what this leaves open.
 
 ## Who Cabaret Is For
-
-### 1. The first audience
-
-Three audiences want different things, and several questions below resolve differently for each:
-
-- **One person and their agents.** Trust is total, the forge is optional, and what matters is workspaces, review speed, and telling agent work apart.
-- **A team on GitHub, partly adopted.** Forge sync is the product. Most reviewers only ever press Approve, and anything Cabaret enforces that GitHub does not is advisory.
-- **A monorepo organisation.** Obligations, roles, enforcement, and performance at tens of thousands of changes are the product.
-
-The docs argue for the third, the code serves the first, and forge sync is being built for the second. Which is the next one that has to work end to end?
 
 ### 2. Reviewers need push access
 
@@ -28,19 +40,6 @@ Review state lives in `refs/cabaret/changes/*` on origin, and reviewer comments 
 - Give each identity its own log namespace (Radicle's per-peer refs, noted in `git-merge.md`) so a fork can carry a reviewer's log.
 
 ## What Review Means
-
-### 3. Who must review what, before obligations exist
-
-Three statements disagree:
-
-- `obligations.md`: owners are assigned every file and must also endorse.
-- `forge-sync.md`: the intended end state is that an owner must endorse but need not review each file.
-- The code: landing is refused while any owner has a file left to review, and while any owner has not endorsed.
-
-If owners need not review files and obligations files do not exist yet, nothing requires that any line was read by anyone. If they must, a human owner of an agent's change and the agent itself both read every file, and a human reviews their own writing. The rule that seems to be wanted is about coverage rather than about each person: every changed file has been reviewed at its current revision by enough people, and separately every owner vouches for the whole.
-
-- Does an author's own mark count toward coverage of what they wrote?
-- Is "enough" one, or one other than whoever wrote that revision?
 
 ### 4. Endorsement never goes stale
 
@@ -109,14 +108,6 @@ An agent has its own identity and owns what it creates, so it must endorse befor
 
 ## Landing
 
-### 12. Landing fast-forwards
-
-`Branch::merge` fast-forwards a branch that has nothing of its own. A change rebased onto the trunk's tip, which is the usual state at land, therefore lands with no merge commit. The trunk's first-parent history then runs through the change's work-in-progress commits, and nothing in git records that a change landed, which revision it landed at, or what it was called.
-
-`commits.md` promises that a change is what you revert and that commits are not for humans. Both lean on being able to find a change in the trunk's history.
-
-- Lean: a land always writes a merge commit, whose message carries the change's title and description. Then `git log --first-parent` is the list of changes for anyone without Cabaret, bisecting by first parent tests one change at a time, and a landed change has one hash.
-
 ### 13. Reverting a change
 
 Not built. Reverting a merge in git records the merge as still applied, so landing the same branch again brings nothing back until the revert is itself reverted. What is `cab`'s revert: a new change whose diff is the inverse, with the original reopened how?
@@ -169,18 +160,15 @@ A change with several parents gets no pull request, so to teammates who do not u
 
 ## Comments
 
-### 20. Where a comment lives
+### 20. The two kinds of comment
 
-The docs and the video script say a comment is a `TODO` written into the code and committed to the change. The earlier editor had composed comments with their own storage. Writing comments into the code has consequences that need answers:
+Decided: a `TODO` in the code for things to fix, a comment in the log for discussion. Left open:
 
-- A reviewer's comment is a commit, so it moves the tip and gives every other reviewer a diff to review. Removing it does so again.
-- It needs a workspace for a change the reviewer may only be reading.
-- Files with no comment syntax, generated files, deleted lines, and remarks about the change as a whole have nowhere to put one.
-- Replies, authorship and resolution have no structure, so "is this addressed" is a text search.
-- Syncing with a forge's review comments means mapping a line of code to a comment object and back, including after either side edits it.
-- Does an unresolved `TODO` block a land, and whose `TODO`s count: only those added in this change?
-
-Options: in the code only; in the log only, anchored to file and revision; or both, with the code for things to fix and the log for discussion.
+- A `TODO` written by a reviewer is a commit, so it moves the tip and gives every other reviewer a diff. Is that diff shown, or are lines that only add or remove a `TODO` left out of review?
+- Writing one needs a workspace for a change the reviewer may only be reading.
+- Whose `TODO`s block a land: only those added within the change?
+- What a log comment anchors to once its line is gone, and whether it can be resolved.
+- Whether a forge review comment asking for a fix can become a `TODO`, or always imports as discussion.
 
 ### 21. Descriptions
 
