@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangedFile, Error, FileDiff, Pathspec, RepoPath, Result, RevisionId, TreeId,
+    ChangeId, ChangeIdRef, ChangedFile, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result,
+    RevisionId, Role, RoleName, Roles, TreeId,
 };
 use gix::{
     bstr::ByteSlice,
@@ -15,6 +16,19 @@ use gix::{
 use nonempty_collections::NEBTreeSet;
 
 use crate::{transaction::Transaction, tree};
+
+/// Where a directory keeps the obligations on it and all below it.
+const OBLIGATIONS_FILE: &str = ".cabaret/obligations.toml";
+/// Holds a file per role, named for it, at the root alone.
+const ROLES_DIRECTORY: &str = ".cabaret/roles";
+
+/// The files each person is still asked to review by obligations files, apart by whether a land
+/// waits for them.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Asked {
+    pub block: BTreeMap<Identity, BTreeSet<RepoPath>>,
+    pub follow: BTreeMap<Identity, BTreeSet<RepoPath>>,
+}
 
 #[derive(Clone, Debug)]
 pub struct Branch<'txn> {
@@ -109,6 +123,74 @@ impl<'txn> Branch<'txn> {
         }
         files.sort_by(|a, b| a.file.path().cmp(b.file.path()));
         Ok(files)
+    }
+
+    /// Whose review the obligations files at this branch's tip still ask for, of the files it
+    /// changes against `parents`. A file is governed by the obligations file of its directory and
+    /// of each directory above, up to one that does not inherit. Whoever has nothing left to read
+    /// of a file, by their marks in `review`, has reviewed it.
+    // TODO-someday(joel): whoever the change alters the obligations of, by editing these files or
+    // a role, is to review that alteration.
+    // TODO-someday(joel): cache by tip, bases and marks; home asks this of every change up for
+    // review by all.
+    pub fn asked(
+        &self,
+        parents: &BTreeSet<ChangeId>,
+        review: &BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>,
+    ) -> Result<Asked> {
+        let tip = self.txn.repo.find_commit(self.tip.0)?.tree()?;
+        let mut obligations: BTreeMap<Option<RepoPath>, Option<Obligations>> = BTreeMap::new();
+        let mut governed = Vec::new();
+        for file in self.changed_files(parents, &[])? {
+            let mut directory = directory(file.path());
+            loop {
+                if !obligations.contains_key(&directory) {
+                    let path = obligations_file(directory.as_ref());
+                    let read = text(&tip, &path)?.map(|text| text.parse::<Obligations>());
+                    let read = read.transpose().map_err(|error| format!("{path}: {error:?}"))?;
+                    obligations.insert(directory.clone(), read);
+                }
+                let inherits = obligations[&directory].as_ref().is_none_or(|obligations| obligations.inherit);
+                governed.push((file.path().clone(), directory.clone()));
+                match directory {
+                    Some(inner) if inherits => directory = self::directory(&inner),
+                    _ => break,
+                }
+            }
+        }
+        let mut applying = Vec::new();
+        for (path, directory) in &governed {
+            for rule in obligations[directory].iter().flat_map(|obligations| &obligations.rules) {
+                if rule.applies_to(directory.as_ref(), path)? {
+                    applying.push((path, directory, rule));
+                }
+            }
+        }
+        if applying.is_empty() {
+            return Ok(Asked::default());
+        }
+
+        let roles = roles(&tip)?;
+        let mut left = BTreeMap::new();
+        for (reviewer, marks) in review {
+            let files = self.review_files(parents, marks, &[])?;
+            left.insert(reviewer, files.into_iter().map(|file| file.path().clone()).collect::<BTreeSet<_>>());
+        }
+        let mut asked = Asked::default();
+        for (path, directory, rule) in applying {
+            let reviewed: BTreeSet<Identity> =
+                left.iter().filter(|(_, left)| !left.contains(path)).map(|(reviewer, _)| (*reviewer).clone()).collect();
+            for (demand, asked) in [(&rule.block, &mut asked.block), (&rule.follow, &mut asked.follow)] {
+                let Some(demand) = demand else { continue };
+                let people = demand
+                    .asked(&roles, &reviewed)
+                    .map_err(|error| format!("{}: {error:?}", obligations_file(directory.as_ref())))?;
+                for person in people.into_iter().flatten() {
+                    asked.entry(person).or_default().insert(path.clone());
+                }
+            }
+        }
+        Ok(asked)
     }
 
     /// The files whose tip holds conflict markers, as a conflicting [`Self::merge`] commits them
@@ -209,4 +291,42 @@ impl<'txn> Branch<'txn> {
         self.tip = txn.commit(tree, vec![self.tip, other.tip], message)?;
         Ok(Some(conflicts))
     }
+}
+
+/// The directory holding `path`; `None` for the root.
+fn directory(path: &RepoPath) -> Option<RepoPath> {
+    let (directory, _) = path.as_ref().rsplit_once('/')?;
+    Some(directory.parse().expect("the directory of a path is a path"))
+}
+
+fn obligations_file(directory: Option<&RepoPath>) -> String {
+    match directory {
+        Some(directory) => format!("{directory}/{OBLIGATIONS_FILE}"),
+        None => OBLIGATIONS_FILE.to_owned(),
+    }
+}
+
+/// The text of the file at `path` in `tree`; `None` when nothing is there.
+fn text(tree: &gix::Tree<'_>, path: &str) -> Result<Option<String>> {
+    let Some(entry) = tree.lookup_entry_by_path(path)? else { return Ok(None) };
+    let read = || Ok::<_, Error>(String::from_utf8(entry.object()?.try_into_blob()?.take_data())?);
+    Ok(Some(read().map_err(|error| format!("{path}: {error:?}"))?))
+}
+
+/// The roles `tree` declares.
+fn roles(tree: &gix::Tree<'_>) -> Result<Roles> {
+    let mut declared = BTreeMap::new();
+    if let Some(directory) = tree.lookup_entry_by_path(ROLES_DIRECTORY)? {
+        for entry in directory.object()?.try_into_tree()?.iter() {
+            let path = format!("{ROLES_DIRECTORY}/{}", entry?.filename());
+            let read = || {
+                let name: RoleName = path.rsplit_once('/').expect("a role's file is in a directory").1.parse()?;
+                let text = text(tree, &path)?.expect("the file was just listed");
+                Ok::<_, Error>((name, text.parse::<Role>()?))
+            };
+            let (name, role) = read().map_err(|error| format!("{path}: {error:?}"))?;
+            declared.insert(name, role);
+        }
+    }
+    Ok(Roles::resolve(&declared).map_err(|error| format!("{ROLES_DIRECTORY}: {error:?}"))?)
 }
