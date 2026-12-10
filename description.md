@@ -1,0 +1,1 @@
+AGENTS.md names the folder agents write to as docs/agent, which is what it is called.
