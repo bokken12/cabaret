@@ -6,7 +6,7 @@ mod transaction;
 mod tree;
 mod workspace;
 
-pub use branch::Branch;
+pub use branch::{Asked, Branch};
 pub use metadata::Metadata;
 pub use revision::Revision;
 pub use store::{BranchOp, Store, WorkspaceOp};

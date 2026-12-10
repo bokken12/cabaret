@@ -15,6 +15,7 @@ mod layout;
 mod locking;
 mod log;
 mod next_step;
+mod obligations;
 mod owners;
 mod parents;
 mod permanence;

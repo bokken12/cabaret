@@ -159,11 +159,11 @@ impl Cabaret {
     }
 
     /// The files of `change_id` this repository's identity has left to review, restricted to
-    /// `pathspecs` (all when empty); see `Branch::review_files`.
+    /// `pathspecs` (all when empty); see [`review_diffs`].
     pub fn review_files(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
         self.store.query(|txn| {
-            let metadata = txn.metadata(change_id)?;
-            txn.branch(change_id)?.review_files(&metadata.parents, metadata.reviewed(&txn.identity()?), pathspecs)
+            let diffs = review_diffs(txn.metadata(change_id)?, txn.branch(change_id)?, &txn.identity()?, pathspecs)?;
+            Ok(diffs.into_iter().map(|diff| diff.file).collect())
         })
     }
 
@@ -235,7 +235,7 @@ impl Cabaret {
                         .map(|file| FileDiff::new(file, base, tip))
                         .collect()
                 }
-                DiffView::Review => branch.review_diffs(parents, metadata.reviewed(&txn.identity()?), pathspecs)?,
+                DiffView::Review => review_diffs(metadata, branch, &txn.identity()?, pathspecs)?,
                 DiffView::Workspace => {
                     let workspace = txn.workspace(workspace_id.as_ref().expect("looked up above").to_ref())?;
                     // One read of the disk, so every file listed is in the saved commit.
@@ -675,9 +675,10 @@ impl Cabaret {
         self.store.update_metadata(&BTreeSet::new(), change_id, |txn, metadata| {
             let branch = txn.branch(change_id)?;
             let revision = head.unwrap_or(branch.tip);
-            let parents = metadata.parents.clone();
-            let review = metadata.review.entry(txn.identity()?).or_default();
-            let left = branch.review_files(&parents, review, &[])?;
+            let you = txn.identity()?;
+            let left: Vec<ChangedFile> =
+                review_diffs(metadata, branch, &you, &[])?.into_iter().map(|diff| diff.file).collect();
+            let review = metadata.review.entry(you).or_default();
             let mut files = BTreeSet::new();
             let mut unmatched = Vec::new();
             for pathspec in pathspecs {
@@ -708,9 +709,11 @@ impl Cabaret {
     pub fn endorse(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
         self.store.update_metadata(allow, change_id, |txn, metadata| {
             let you = txn.identity()?;
-            if !txn.branch(change_id)?.review_files(&metadata.parents, metadata.reviewed(&you), &[])?.is_empty() {
+            if !review_diffs(metadata, txn.branch(change_id)?, &you, &[])?.is_empty() {
                 txn.check(Safeguard::Unreviewed { reviewers: NEBTreeSet::new(you.clone()) });
             }
+            // TODO-someday(joel): the first endorsement is to put the change up for review by its
+            // owners, and the last of two or more owners' by all.
             metadata.endorsers.insert(you);
             Ok(())
         })
@@ -806,13 +809,15 @@ impl Cabaret {
                 .filter(|(_, metadata)| !metadata.archived && metadata.owners.contains(viewer))
                 .map(|(id, _)| id.clone())
                 .collect();
+            // TODO-someday(joel): follow review stays due after a land, so is to keep an archived
+            // change here.
             let mut to_review = BTreeSet::new();
-            for id in &owned {
-                let metadata = changes[id];
-                if metadata.reviewing == Reviewing::None {
-                    continue;
-                }
-                if !txn.branch(id)?.review_files(&metadata.parents, metadata.reviewed(viewer), &[])?.is_empty() {
+            for (id, metadata) in &changes {
+                let asked = match metadata.owners.contains(viewer) {
+                    true => metadata.reviewing != Reviewing::None,
+                    false => metadata.reviewing == Reviewing::All,
+                };
+                if asked && !metadata.archived && !review_diffs(metadata, txn.branch(id)?, viewer, &[])?.is_empty() {
                     to_review.insert(id.clone());
                 }
             }
@@ -899,13 +904,20 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
     if branch.changed_files(parents.as_ref(), &[])?.is_empty() {
         return Ok(Some(NextStep::AddCode));
     }
-    let unreviewed = unreviewed(metadata, branch, parents.as_ref())?;
-    if metadata.reviewing == Reviewing::None && !unreviewed.is_empty() {
-        return Ok(Some(NextStep::RequestReview));
+    let mut unreviewed = unreviewed(metadata, branch, parents.as_ref())?;
+    let awaited = !unreviewed.is_empty();
+    match metadata.reviewing {
+        Reviewing::None => unreviewed.clear(),
+        Reviewing::Owners => unreviewed.retain(|reviewer| metadata.owners.contains(reviewer)),
+        Reviewing::All => {}
     }
-    if let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed) {
-        return Ok(Some(NextStep::Review { reviewers }));
+    match NEBTreeSet::try_from_set(unreviewed) {
+        Some(reviewers) => return Ok(Some(NextStep::Review { reviewers })),
+        None if awaited => return Ok(Some(NextStep::RequestReview)),
+        None => {}
     }
+    // TODO-someday(joel): a change is expected to have the repository's minimum number of owners
+    // before it goes on to all; adding owners is the step for one with fewer.
     if let Some(owners) = NEBTreeSet::try_from_set(metadata.unendorsed()) {
         return Ok(Some(NextStep::Endorse { owners }));
     }
@@ -915,9 +927,33 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
     }))
 }
 
-/// Owners with files left to review, since owners are to review every file of their changes.
-/// A forge account is not among them: a forge approves a change whole, which is its endorsing,
-/// and marks no files.
+/// The files `reviewer` has left to review of a change, restricted to `pathspecs` (all when
+/// empty); see `Branch::review_diffs`. An owner reviews every file. Anyone else reviews the files
+/// that obligations ask them for, and only once the change is up for review by all.
+fn review_diffs(
+    metadata: &Metadata<'_>,
+    branch: &Branch<'_>,
+    reviewer: &Identity,
+    pathspecs: &[Pathspec],
+) -> Result<Vec<FileDiff>> {
+    let parents = &metadata.parents;
+    let mut diffs = branch.review_diffs(parents, metadata.reviewed(reviewer), pathspecs)?;
+    if metadata.owners.contains(reviewer) {
+        return Ok(diffs);
+    }
+    if metadata.reviewing != Reviewing::All {
+        return Ok(Vec::new());
+    }
+    let asked = branch.asked(parents, &metadata.review)?;
+    let asked: BTreeSet<&RepoPath> =
+        [&asked.block, &asked.follow].into_iter().filter_map(|asked| asked.get(reviewer)).flatten().collect();
+    diffs.retain(|diff| asked.contains(diff.file.path()));
+    Ok(diffs)
+}
+
+/// Those a land waits for the review of: owners with files left, since owners are to review every
+/// file of their changes, and whoever a blocking obligation still asks. A forge account is not
+/// among them: a forge approves a change whole, which is its endorsing, and marks no files.
 fn unreviewed(
     metadata: &Metadata<'_>,
     branch: &Branch<'_>,
@@ -929,6 +965,7 @@ fn unreviewed(
             reviewers.insert(owner.clone());
         }
     }
+    reviewers.extend(branch.asked(parents, &metadata.review)?.block.into_keys());
     Ok(reviewers)
 }
 
