@@ -18,6 +18,15 @@ fn renamed(event: &str, time: i64, title: &str) -> ForgeEvent {
     }
 }
 
+fn described(event: &str, time: i64, description: Option<&str>) -> ForgeEvent {
+    ForgeEvent {
+        id: event.parse().unwrap(),
+        author: Identity("github:carol".into()),
+        time,
+        actions: vec![LogAction::SetDescription { description: description.map(str::to_owned) }],
+    }
+}
+
 /// `child` on `main`, described, its log otherwise holding just its creation.
 fn child() -> Fixture {
     let fixture = Fixture::new();
@@ -153,4 +162,71 @@ fn pull_request_from_fork_is_skipped() {
     let forked = serde_json::from_str::<Response>(response).unwrap().pull_request().unwrap();
     fixture.cabaret.import_pull_request(&forked, true).unwrap();
     assert!(!fixture.has_log("highlight-next-step"));
+}
+
+#[test]
+fn description_set_on_forge_replaces_one_here() {
+    let fixture = child();
+    fixture
+        .cabaret
+        .import_forge_events(&id("child"), &[described("edited-1", 20, Some("Edited on forge.\n"))])
+        .unwrap();
+    expect![[r#"
+        message "import\n"
+        actions.jsonl ""
+        description.md "Edited on forge.\n"
+        format "v2"
+    "#]]
+    .assert_eq(&fixture.metadata("child"));
+    let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
+    expect![[r#"
+        message "{\"action\":\"set-description\",\"description\":\"Edited on forge.\\n\"}\n"
+        actions.jsonl "{\"action\":\"set-description\",\"description\":\"Edited on forge.\\n\"}\n"
+        description.md ""
+        forge-event "edited-1"
+        format "v2"
+    "#]]
+    .assert_eq(&fixture.metadata_at(event));
+}
+
+#[test]
+fn latest_description_set_on_forge_is_one_kept() {
+    let fixture = child();
+    let events = [described("edited-2", 30, Some("Later.")), described("edited-1", 20, Some("Earlier."))];
+    fixture.cabaret.import_forge_events(&id("child"), &events).unwrap();
+    expect![[r#"Some("Later.")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").description));
+}
+
+#[test]
+fn forge_saying_back_earlier_description_leaves_later_one() {
+    let fixture = child();
+    fixture.cabaret.set_description(&id("child"), Some("Rewritten since.".into())).unwrap();
+    fixture.cabaret.import_forge_events(&id("child"), &[described("edited-1", 20, Some("Described."))]).unwrap();
+    expect![[r#"Some("Rewritten since.")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").description));
+}
+
+#[test]
+fn description_pull_request_opened_with_describes_new_log() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.branch("child", "main");
+    let opened = ForgeEvent {
+        id: "opened-1".parse().unwrap(),
+        author: Identity("github:carol".into()),
+        time: 10,
+        actions: vec![
+            LogAction::AddParent { parent: id("main") },
+            LogAction::SetDescription { description: Some("Opened with this.\n".into()) },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[opened]).unwrap();
+    expect![[r#"Some("Opened with this.\n")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").description));
+}
+
+// TODO(joel): a description cleared on the forge should clear it here; see `Metadata::import`.
+#[test]
+fn description_cleared_on_forge_stays_here() {
+    let fixture = child();
+    fixture.cabaret.import_forge_events(&id("child"), &[described("edited-1", 20, None)]).unwrap();
+    expect![[r#"Some("Described.")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").description));
 }

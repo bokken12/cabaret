@@ -197,6 +197,7 @@ A description is a place to converse and edit together, like the code, so two pe
 - Among Cabaret's writers a description is merged three ways, with conflicts kept as text. It is held as a file in the log commit, not as the commit's message.
 - Export sets the pull request's body to the description whenever they differ, conflict text included.
 - An edit made on the forge imports as an event that replaces the description. By the fold's rule for forge events it beats a Cabaret edit that had not seen it. That is the one case where words drop out, and they remain in the log's history.
+- An event setting the description to a text the log has held before changes nothing. It is the forge saying back what was exported to it, which arrives a sync later and must not undo an edit made meanwhile.
 
 Merging a forge edit three ways, against the body last exported, would lose nothing. It needs a record of what was exported, and is left for later.
 
@@ -256,10 +257,6 @@ Decided: a `TODO` in the code is the main comment, and forge comments are import
 - Whether Cabaret users write log comments themselves, or say such things in the description.
 - Whose `TODO`s block a land: only those added within the change, as `cab change todo` searches?
 - Writing a `TODO` needs a workspace for a change the reviewer may only be reading.
-
-### 21. Reading a description edit from the forge
-
-Decided: how a description merges and syncs. To check when building: whether GitHub's API gives each edit of a pull request's body an id and a time, as an event needs. If it gives only the current body, an edit is seen as the body differing from what was last exported, which needs that to be recorded.
 
 ## Committing And Syncing
 

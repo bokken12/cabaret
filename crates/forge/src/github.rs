@@ -66,7 +66,43 @@ pub struct PullRequest {
     /// Whether the head branch lives in a fork rather than beside the base.
     pub is_cross_repository: bool,
     pub author: Option<Actor>,
+    pub body: String,
+    /// Whether the oldest of the edits is the body as the pull request was opened with, which
+    /// GitHub keeps only once the body has been edited.
+    pub includes_created_edit: bool,
+    pub user_content_edits: BodyEdits,
     pub timeline_items: TimelineItems,
+}
+
+/// The texts a pull request's body has held, latest first.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BodyEdits {
+    pub page_info: MorePages,
+    pub nodes: Vec<BodyEdit>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MorePages {
+    pub has_next_page: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BodyEdit {
+    pub id: String,
+    pub edited_at: String,
+    pub editor: Option<Actor>,
+    /// The whole body as the edit left it; `None` for an empty one, and for one whose text was
+    /// since deleted from the history.
+    pub diff: Option<String>,
+    pub deleted_at: Option<String>,
+}
+
+/// A pull request's body as a description: line endings as git keeps them, and none when empty.
+fn description(body: Option<&str>) -> Option<String> {
+    body.map(|body| body.replace("\r\n", "\n")).filter(|body| !body.is_empty())
 }
 
 /// `None` wherever GitHub gives one stands for an account since deleted.
@@ -204,13 +240,28 @@ impl PullRequest {
     /// the first, under the pull request's own id, and sets what later events then change: GitHub
     /// keeps no event for it, so how it began is read back from the first event to change each.
     /// GitHub does not let an author approve their own, so the author endorses by having it ready
-    /// for review: on opening it so, and on each later marking of it as ready.
+    /// for review: on opening it so, and on each later marking of it as ready. Each edit of the
+    /// body is an event too, setting the description to the body it left.
     // TODO-someday(joel): what a review asks of its author's files is not recorded: owners are to
     // endorse, and may come to review only what they choose to.
     pub fn events(&self) -> Result<Vec<ForgeEvent>> {
         if self.timeline_items.page_info.has_next_page {
             Err(format!("pull request {} is missing the later pages of its events", self.id))?;
         }
+        // TODO-someday(joel): page through the edits of a body edited more than a page's worth.
+        if self.user_content_edits.page_info.has_next_page {
+            Err(format!("pull request {} has more edits of its body than one page holds", self.id))?;
+        }
+        let (opened, edits) = match self.user_content_edits.nodes.split_last() {
+            Some((opened, edits)) if self.includes_created_edit => (Some(opened), edits),
+            _ => (None, &self.user_content_edits.nodes[..]),
+        };
+        let opened_with = match opened {
+            Some(BodyEdit { deleted_at: Some(_), .. }) => None,
+            Some(opened) => Some(description(opened.diff.as_deref())),
+            None if edits.is_empty() => Some(description(Some(&self.body))),
+            None => None,
+        };
         let items = &self.timeline_items.nodes;
         let title = items.iter().find_map(|item| match item {
             TimelineItem::RenamedTitleEvent { previous_title, .. } => Some(previous_title),
@@ -236,9 +287,14 @@ impl PullRequest {
             LogAction::AddParent { parent: base.unwrap_or(&self.base_ref_name).parse()? },
             LogAction::SetReviewing { reviewing: reviewing(draft) },
         ]);
+        actions.extend(opened_with.map(|description| LogAction::SetDescription { description }));
         let mut events = vec![event(&self.id, &self.created_at, self.author.as_ref(), actions)?];
         for item in items {
             events.extend(item.event(&author)?);
+        }
+        for edit in edits.iter().rev().filter(|edit| edit.deleted_at.is_none()) {
+            let actions = vec![LogAction::SetDescription { description: description(edit.diff.as_deref()) }];
+            events.push(event(&edit.id, &edit.edited_at, edit.editor.as_ref(), actions)?);
         }
         Ok(events)
     }

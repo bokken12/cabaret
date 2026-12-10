@@ -11,6 +11,22 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String) {
       author {
         login
       }
+      body
+      includesCreatedEdit
+      userContentEdits(first: 100) {
+        pageInfo {
+          hasNextPage
+        }
+        nodes {
+          id
+          editedAt
+          editor {
+            login
+          }
+          diff
+          deletedAt
+        }
+      }
       timelineItems(
         first: 100
         after: $after

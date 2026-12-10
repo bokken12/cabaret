@@ -41,7 +41,9 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - A pull request is opened when review is requested, by a device of one of the change's owners, once the change adds something to its parent.
 - Identities imported from GitHub are `github:<login>` and are never mapped to an email while importing, which would make devices write different commits.
 - The token is `GITHUB_TOKEN`, else `gh auth token`.
-- Descriptions do not sync in either direction.
+- A pull request's body is the change's description. Each edit of the body is an event that sets the description; opening carries the body it was opened with. GitHub gives every edit an id, a time and the whole body it left (`userContentEdits`), and keeps the opening body as the oldest edit once there is a later one.
+- Importing puts the latest newly imported body in the description, unless the log has held that text before: that is GitHub saying back what was exported, and must not undo a later edit made here. So a body cleared on GitHub is not cleared here, every log having held an empty description.
+- Descriptions are not yet exported.
 - The log stays strict: a device that meets an action it does not know must update.
 
 ## Built
