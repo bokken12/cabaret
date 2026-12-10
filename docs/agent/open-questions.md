@@ -52,37 +52,19 @@ A role is defined in a file under a directory such as `.cabaret/`, naming its me
 
 Creating a change does not endorse it. Its owner writes it, reviews their own files, and then endorses, which says it is ready for others; endorsing is what puts the change up for review. Nobody else is asked to look before then.
 
-### Endorsement is permanent
+A draft on the forge is the same state: importing one does not endorse it, and its author's endorsement comes when it is marked ready.
 
-An endorsement holds however the change evolves. It vouches for the change's intent; reviewing every file at its current revision is what catches later commits, and every owner must do that too. A forge approval, which can say nothing finer, means the same thing.
+### Owners review before anyone obliged
 
-### An archived log moves to an archive namespace
+Review runs in two stages. First every owner reviews and endorses. Only then are those the obligations files name asked. An agent's change therefore goes: the agent reviews its own work and adds the relevant person as an owner; that person reviews; then file reviewers see it. A minimum number of owners, or of human owners, may later be needed to make sure a person stands in that first stage; not yet.
 
-Once archived, a change's log leaves `refs/cabaret/changes/` for a namespace that is not fetched by default. This frees the name for a new change and bounds the refs every device carries. It does not move while an open change still has it as a parent. Question 18 keeps how.
+### A forge account only endorses
 
-### The trunk is a parent everyone has reviewed
+An identity known only as a forge account is never asked to review files. It owns what it opened or was requested on, and the change waits for its approval, which is its endorsement. So someone who has never used Cabaret needs no mapping and no obligations, and the forge's own flow is all they see.
 
-Landing into the trunk follows the same rules as landing into any parent, with the trunk standing as fully reviewed by everyone. Of `review.md`'s cases only the two with a reviewed parent can then arise: a reviewer who had finished the child has nothing left, and one who had not keeps that review on the child, archived, to get to afterwards. Review state is never carried into the trunk.
+### Roles are read from the tip
 
-### The forge lands when there is one
-
-Where origin is on a forge, landing asks the forge to merge, since a protected trunk refuses a local merge pushed to it. The forge is asked for a merge commit; where the repository allows only something else, that is used. With no forge, landing merges locally. A change is then archived by importing the forge's merge, so the log never says landed before origin's branch does.
-
-### Squashing is supported and discouraged
-
-A repository that only allows squashing can still land through Cabaret. It is a degraded configuration: a squash throws away the history a change shares with its children, so each must merge with the same work under another commit. Cabaret says so each time it squashes.
-
-### Sync merges an honest divergence and refuses a rewritten one
-
-When origin and the local branch have each gained commits, sync merges them, and a conflict leaves the change conflicted like any other merge. When either side's history was rewritten, the branch shows as diverged and Cabaret does nothing more: that was done with git and is fixed with git.
-
-### Obligations are read from the tip, and their edits are reviewed by those they affect
-
-A change's obligations are those in its own tree. Whoever a change alters the obligations of, by adding or removing them, must review that alteration, so nobody is taken off review without seeing it. Reading from the base as well was the alternative, and was judged less clear.
-
-### A change can be reverted by building its inverse
-
-A command takes a landed change, archived or not, and creates the change that undoes it. That change is reviewed like any other, so whoever was obliged to review the original's files is obliged again.
+A change reads roles from its own tree, as it does obligations, and the same rule holds: whoever's review an edit to a role alters must review that edit.
 
 ## Who Cabaret Is For
 
@@ -119,12 +101,9 @@ Forge sync turns requested reviewers into owners, on the grounds that there is n
 - What does a GitHub approval from a non-owner mean? `review.md` says it reads as having reviewed everything, forever.
 - Do obligations replace `CODEOWNERS`, generate it, or read it? A partly adopted team has one already, and GitHub enforces only that one.
 
-### 8. Reading roles
+### 8. The roles file
 
-Decided: roles are files in the tree. Left open:
-
-- Which tree: a change's own tip, as with obligations, or the trunk's. Read from the tip, a change that adds its author to a role takes effect within itself, and the rule for obligations applies: whoever's review it alters must review it.
-- The file's format and place, and whether a role can name another role.
+Decided: roles are files in the tree, read from the tip. Left open: the file's format and place, and whether a role can name another role. Iron's handling of obligation and role edits is the comparison to read.
 
 ## Identity And Trust
 
@@ -134,7 +113,113 @@ Decided: one identity per person, with forge accounts flattened to emails. Left 
 
 - **The forge's public email.** No upkeep, but it is shown only when the person chooses, and can change. `forge-sync.md` imports `github:<login>` precisely because a mapping applied while importing makes devices write different commits for one event.
 - **A file in the tree**, beside the roles, giving each person's email and forge accounts. Every device agrees. Lean: this, applied when the log is read rather than when it is written, so imports stay identical and a mapping added later repairs old events.
-- An account with no mapping still has to be something: an owner who can endorse through the forge and nothing else.
+- Once an account is mapped to an email, is that person asked to review files like any owner, even on a change they were only requested on through the forge?
+
+With this settled, the TODO in `identity.md` resolves towards dropping `cabaret.alias`, and an agent is simply another identity that owns changes.
+
+### 11. The two stages of review
+
+Decided: a creator's endorsement opens review, and owners go before anyone obliged. Left open:
+
+- `Reviewing` already has `none`, `owners` and `all`. Do the stages move it on their own, to `owners` at the first endorsement and to `all` once every owner has reviewed and endorsed, or does someone set it?
+- A commit after the second stage has begun gives owners files to review again. Do those obliged keep reviewing meanwhile, or wait?
+- Whether withdrawing an endorsement moves the change back a stage.
+- An agent's session may be gone when its endorsement is wanted. Another owner can remove it, with a safeguard.
+
+## Landing always writes a merge commit
+
+A land never fast-forwards, into the trunk or into any other parent. The merge commit's message carries the change's title and description. `git log --first-parent` is then the list of changes for anyone without Cabaret, bisecting by first parent tests one change at a time, and a landed change has one hash to name and revert.
+
+Not built: `Branch::merge` fast-forwards a branch with nothing of its own, which is right for a rebase and wrong for a land.
+
+### Comments live in the code and in the log
+
+A `TODO` in the code is for something to fix, and blocks a land. A comment in the log, anchored to a file and revision, is for discussion, and is what syncs with a forge's review comments. Question 20 keeps what this leaves open.
+
+### Blocking obligations are advisory
+
+Cabaret does not enforce review against someone set on evading it, for a monorepo organisation as for anyone. `assumptions.md` stands: users are not malicious, and protection belongs to another layer. A blocking obligation differs from a follow one in what landing refuses by default and what the next step asks for, and a safeguard can be allowed past. A required CI check and a landing service were turned down.
+
+This means a mark naming its reviewer inside the action is acceptable, and log commits need no signatures.
+
+### One identity per person, with forge accounts flattened into it
+
+A person is their email. A forge account is not a second identity to be bridged by aliases but a name for the same person, flattened to their email wherever it can be, so that an approval seen on the forge and an endorsement made in Cabaret are the same person's. Aliases are to be minimised or removed. Whether a change may land must still compute the same on every device, so whatever does the flattening is shared. Question 9 keeps how.
+
+### Approvals come in from the forge and are not synced out
+
+An approval on the forge is imported as an endorsement. Nothing keeps the forge level with endorsements made in Cabaret. The one outward act: endorsing a change that has a forge change also approves it there, at that moment, when the endorser's device is authenticated to the forge. It is part of the action, tried once, and not retried or reconciled.
+
+### Roles are files in the tree
+
+A role is defined in a file under a directory such as `.cabaret/`, naming its members. Membership changes by landing a change that edits the file, so it is versioned and reviewed like everything else. A repository-level store outside the tree was the alternative.
+
+### A creator endorses explicitly, and that opens review
+
+Creating a change does not endorse it. Its owner writes it, reviews their own files, and then endorses, which says it is ready for others; endorsing is what puts the change up for review. Nobody else is asked to look before then.
+
+A draft on the forge is the same state: importing one does not endorse it, and its author's endorsement comes when it is marked ready.
+
+### Owners review before anyone obliged
+
+Review runs in two stages. First every owner reviews and endorses. Only then are those the obligations files name asked. An agent's change therefore goes: the agent reviews its own work and adds the relevant person as an owner; that person reviews; then file reviewers see it. A minimum number of owners, or of human owners, may later be needed to make sure a person stands in that first stage; not yet.
+
+### A forge account only endorses
+
+An identity known only as a forge account is never asked to review files. It owns what it opened or was requested on, and the change waits for its approval, which is its endorsement. So someone who has never used Cabaret needs no mapping and no obligations, and the forge's own flow is all they see.
+
+### Roles are read from the tip
+
+A change reads roles from its own tree, as it does obligations, and the same rule holds: whoever's review an edit to a role alters must review that edit.
+
+## Who Cabaret Is For
+
+### 2. Reviewers need push access
+
+Review state lives in `refs/cabaret/changes/*` on origin, and reviewer comments are commits on the change's branch. Someone who cannot push to origin can neither review nor comment, and pull requests from forks are skipped on import. This rules out the usual open-source shape, where contributors and many reviewers work from forks.
+
+- Accept it: Cabaret is for teams who share write access.
+- Give each identity its own log namespace (Radicle's per-peer refs, noted in `git-merge.md`) so a fork can carry a reviewer's log.
+
+## What Review Means
+
+### 5. Review state after a land
+
+Decided: the trunk is a parent everyone has reviewed. Left open:
+
+- `review.md`'s cases for a parent with review state of its own are not built: landing leaves marks untouched, so whoever reviewed the child sees its diff again in the parent.
+- Review left on a landed change is done on the archived change, so marks are still written to a log that has moved to the archive namespace (question 18), by people who must therefore still fetch it.
+- Which revision a landed change's remaining review is against: the tip it landed at, with the bases it then had.
+
+### 6. Obligations that a change edits
+
+Decided: obligations are read from the tip, and whoever a change alters the obligations of reviews that alteration. Left open:
+
+- Obligations inherit down the tree, so an edit to one file, or a new do-not-inherit marker, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed.
+- Whether that review is blocking for someone whose obligation was only to follow.
+- "Three days have passed" makes readiness depend on a clock. It needs a named start (review requested, last commit), and that time has to come from the log.
+
+### 7. Obligated reviewers and the forge
+
+Forge sync turns requested reviewers into owners, on the grounds that there is no separate reviewer. Obligations create exactly that: someone who must review some files, does not own the change, and need not endorse. Once they exist:
+
+- Does a requested reviewer stay an owner, or become an obligated non-owner?
+- What does a GitHub approval from a non-owner mean? `review.md` says it reads as having reviewed everything, forever.
+- Do obligations replace `CODEOWNERS`, generate it, or read it? A partly adopted team has one already, and GitHub enforces only that one.
+
+### 8. The roles file
+
+Decided: roles are files in the tree, read from the tip. Left open: the file's format and place, and whether a role can name another role. Iron's handling of obligation and role edits is the comparison to read.
+
+## Identity And Trust
+
+### 9. Flattening forge accounts to emails
+
+Decided: one identity per person, with forge accounts flattened to emails. Left open is where the mapping comes from:
+
+- **The forge's public email.** No upkeep, but it is shown only when the person chooses, and can change. `forge-sync.md` imports `github:<login>` precisely because a mapping applied while importing makes devices write different commits for one event.
+- **A file in the tree**, beside the roles, giving each person's email and forge accounts. Every device agrees. Lean: this, applied when the log is read rather than when it is written, so imports stay identical and a mapping added later repairs old events.
+- Once an account is mapped to an email, is that person asked to review files like any owner, even on a change they were only requested on through the forge?
 
 With this settled, the TODO in `identity.md` resolves towards dropping `cabaret.alias`, and an agent is simply another identity that owns changes.
 
@@ -262,7 +347,7 @@ Decided: one identity per person, with forge accounts flattened to emails. Left 
 
 - **The forge's public email.** No upkeep, but it is shown only when the person chooses, and can change. `forge-sync.md` imports `github:<login>` precisely because a mapping applied while importing makes devices write different commits for one event.
 - **A file in the tree**, beside the roles, giving each person's email and forge accounts. Every device agrees. Lean: this, applied when the log is read rather than when it is written, so imports stay identical and a mapping added later repairs old events.
-- An account with no mapping still has to be something: an owner who can endorse through the forge and nothing else.
+- Once an account is mapped to an email, is that person asked to review files like any owner, even on a change they were only requested on through the forge?
 
 With this settled, the TODO in `identity.md` resolves towards dropping `cabaret.alias`, and an agent is simply another identity that owns changes.
 
