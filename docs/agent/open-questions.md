@@ -160,14 +160,17 @@ No repair is attempted. Each child merges with the parent that now holds the squ
 
 ### The obligations and roles files
 
-Both are TOML, in a `.cabaret/` directory. Should that prove too hidden, a visible file beside the code is the alternative.
+Both live in a `.cabaret/` directory, and obligations are TOML. Should that prove too hidden, a visible file beside the code is the alternative.
 
-Roles are one file at the root, `.cabaret/roles.toml`. A role lists its members, each an email or another role; a name with no `@` is a role, and a role that reaches itself is an error.
+Each role is a file of its own at the root, `.cabaret/roles/<name>`, holding one member per line, each an email or another role. A name with no `@` is a role, and a role that reaches itself is an error.
 
-```toml
-storage = ["alice@example.com", "bob@example.com"]
-infra = ["carol@example.com", "storage"]
 ```
+alice@example.com
+bob@example.com
+infra
+```
+
+One file per role, rather than one file of all roles, lets an obligations rule govern a single role's membership, keeps every member on a line of their own so that concurrent edits merge, and makes the roles a change touches the files it changed.
 
 Obligations are a file `.cabaret/obligations.toml` in any directory, governing that directory and all below it.
 
@@ -189,6 +192,10 @@ follow = "dave@example.com"
 - A rule that waits for time to pass is left out for now.
 - The minimum number of owners is set once for the repository.
 
+### Repository-wide settings live in a root config file
+
+What every device must agree on is a file in the tree at the root, such as `.cabaret/config.toml`. The minimum number of owners is one such setting. The merge driver and conflict style are another: conflicted merges are committed, so two people who meet the same conflict must write the same tree (`conflicts.md`).
+
 ## What Review Means
 
 ### 5. Review state after a land
@@ -201,7 +208,7 @@ Decided: obligations are read from the tip, and whoever a change alters the obli
 
 - Obligations inherit down the tree, so an edit to one file, or a new `inherit = false`, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed. The same goes for an edit to a role.
 - Whether that review is blocking for someone whose obligation was only to follow.
-- Where the repository's minimum number of owners is written, and what it is called.
+- The root config file's name and the names of its settings.
 
 ## Landing
 
