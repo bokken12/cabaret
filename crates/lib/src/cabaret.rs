@@ -734,8 +734,10 @@ impl Cabaret {
     }
 
     /// Set `change_id`'s description; `None` or an empty text clears it.
+    /// Line endings are stored as `\n` whatever the platform wrote, so the same text is the same
+    /// description everywhere it is compared.
     pub fn set_description(&self, change_id: &ChangeIdRef, description: Option<String>) -> Result<()> {
-        let description = description.filter(|text| !text.is_empty());
+        let description = description.map(|text| text.replace("\r\n", "\n")).filter(|text| !text.is_empty());
         self.store.update_metadata(&BTreeSet::new(), change_id, |_txn, metadata| {
             metadata.description = description;
             Ok(())
