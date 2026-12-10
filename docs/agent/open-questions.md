@@ -204,6 +204,22 @@ Merging a forge edit three ways, against the body last exported, would lose noth
 
 Someone whose obligation a change adds or removes reviews that alteration as the obligation asked: one who was to follow follows it, and the change does not wait for them; one whose review was blocking blocks it.
 
+### Landing weighs every obligation, whatever the stage
+
+`Reviewing` says who is being asked now. Landing asks a different question, whether everyone who must review has, and so is refused while a blocking obligation is unmet even on a change still up for review by its owners alone.
+
+### Only owners and the obliged have review
+
+Anyone can read a change's diff. Only its owners and those its obligations ask have files to review and can mark them.
+
+### An obligations or role file is reviewed by those above it, by itself, and by those it alters
+
+Such a file is a file like any other: the obligations files above it govern it, and so does it itself, since a rule for everything in a directory should not except the file that holds the rule. Besides that, whoever a change to it alters the obligations of reviews it. Being reviewed only as an ordinary file was turned down. The alteration is shown as review of the obligations or role file; Iron instead shows each file whose obligations changed as having a diff in its metadata, which remains an option.
+
+### A broken obligations or role file is a state of the change
+
+A change whose tip holds an obligations or role file that cannot be read, or a rule naming a role that does not exist, is broken in the way a conflicted change is. It is shown red on home, its owners' next step is to fix the file, it is not shown to those who do not own it, and landing it is refused by a safeguard. Nothing else fails on its account.
+
 ## What Review Means
 
 ### 5. Review state after a land
