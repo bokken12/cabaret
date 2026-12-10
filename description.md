@@ -1,0 +1,1 @@
+Sync merges origin's branch into one both have committed to, committing conflicts as a rebase does, and pushes the merge. An origin whose history was rewritten is still followed when nothing local would be lost and otherwise refused, now saying to fix it with git. A workspace with uncommitted changes is never moved: its branch is left and reported as behind origin.
