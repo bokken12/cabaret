@@ -91,9 +91,9 @@ Where origin is on a forge, landing asks the forge to merge, since a protected t
 
 A repository that only allows squashing can still land through Cabaret. It is a degraded configuration: a squash throws away the history a change shares with its children, so each must merge with the same work under another commit. Cabaret says so each time it squashes.
 
-### Sync merges an honest divergence and refuses a rewritten one
+### Sync assumes a divergence is honest
 
-When origin and the local branch have each gained commits, sync merges them, and a conflict leaves the change conflicted like any other merge. When either side's history was rewritten, the branch shows as diverged and Cabaret does nothing more: that was done with git and is fixed with git.
+When origin and the local branch have each gained commits, sync merges them, and a conflict leaves the change conflicted like any other merge. Cabaret does not try to tell this from a history that was rewritten, which it cannot do reliably: a rewrite done locally, or one another tool fetched first, looks the same. Whoever rewrites history with git works around Cabaret while doing it, by turning background sync off (`cab config sync-interval set 0`) and syncing by hand when the branch is as they want it. No record of what was last synced is kept for the purpose.
 
 ### Obligations are read from the tip, and their edits are reviewed by those they affect
 
@@ -263,11 +263,11 @@ Decided: how a description merges and syncs. To check when building: whether Git
 
 ## Committing And Syncing
 
-### 23. Telling a merge from a rewrite
+### 23. What is left of rewrite handling in sync
 
-Decided: sync merges a branch both sides have committed to, and leaves a rewritten one broken. Left open:
+Decided: sync assumes a divergence is honest. Left open:
 
-- The test for a rewrite. Sync already keeps origin's tip as last seen: origin's new tip not containing it means origin was rewritten. The same is needed for the local side.
+- Sync still recognises one rewrite, origin's tip no longer containing what was last fetched, and then follows origin when nothing local would be lost and refuses otherwise. Whether that stays, or goes for the sake of one rule.
 - Two devices that merge the same pair write different commits and diverge once more. This settles after one further merge, since pushes race, but a merge commit written from its two parents alone would not diverge at all.
 
 ## Cost
