@@ -1,4 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"663946c3b86ab9a0630e4f78b784de8d49c4121e"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_review.rs","revision":"663946c3b86ab9a0630e4f78b784de8d49c4121e"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mod.rs","revision":"663946c3b86ab9a0630e4f78b784de8d49c4121e"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"663946c3b86ab9a0630e4f78b784de8d49c4121e"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
