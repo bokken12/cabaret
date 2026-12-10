@@ -1,0 +1,1 @@
+Records two decisions in docs/agent/open-questions.md: how descriptions merge and sync with the forge, and that review of an altered obligation keeps the obligation's level.
