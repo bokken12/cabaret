@@ -19,7 +19,7 @@ fn governed(governing: &[(&str, &str)]) -> Fixture {
     fixture.commit("child", &[("db/schema.sql", "create\n"), ("docs/guide.md", "guide\n"), ("src/main.rs", "main\n")]);
     fixture.mark_all("child");
     fixture.endorse("child");
-    fixture.cabaret.set_reviewing(&id("child"), Reviewing::All, &BTreeSet::new()).unwrap();
+    fixture.review_by_all("child");
     fixture
 }
 
@@ -139,8 +139,8 @@ fn change_not_up_for_review_by_all_asks_nobody_obliged() {
         nothing awaiting review by bob@example.com
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
-    expect!["request review"].assert_eq(&next_step(&fixture));
-    fixture.cabaret.set_reviewing(&id("child"), Reviewing::All, &BTreeSet::new()).unwrap();
+    expect!["add owners"].assert_eq(&next_step(&fixture));
+    fixture.review_by_all("child");
     expect!["review by bob@example.com"].assert_eq(&next_step(&fixture));
     expect!["refused: not all review obligations have been fulfilled (remaining: bob@example.com)"]
         .assert_eq(&land(&fixture));

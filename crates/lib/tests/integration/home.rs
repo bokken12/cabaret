@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Reviewing, Tag};
+use cabaret_lib::Tag;
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, id};
@@ -249,7 +249,7 @@ fn changes_await_review_only_once_up_for_it() {
     fixture.commit("draft", &[("draft.txt", "draft\n")]);
     fixture.create("everyone", "main", &alice());
     fixture.commit("everyone", &[("everyone.txt", "everyone\n")]);
-    fixture.cabaret.set_reviewing(&id("everyone"), Reviewing::All, &BTreeSet::new()).unwrap();
+    fixture.review_by_all("everyone");
     expect![[r#"
         Review
         ○   everyone

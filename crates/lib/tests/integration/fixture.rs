@@ -180,6 +180,12 @@ impl Fixture {
         self.cabaret.set_reviewing(&id(change), Reviewing::Owners, &BTreeSet::new()).unwrap();
     }
 
+    /// Put `change` up for review by all, however few its owners.
+    pub fn review_by_all(&self, change: &str) {
+        let allow = BTreeSet::from([SafeguardKind::FewOwners]);
+        self.cabaret.set_reviewing(&id(change), Reviewing::All, &allow).unwrap();
+    }
+
     /// Mark every file the fixture's identity has left to review in `change` reviewed at its tip.
     pub fn mark_all(&self, change: &str) {
         let files = self.cabaret.review_files(&id(change), &[]).unwrap();
