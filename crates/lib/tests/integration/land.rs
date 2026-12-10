@@ -57,6 +57,7 @@ fn change_merged_into_parent_and_archived() {
           owners alice@example.com
           endorsers alice@example.com
           archived
+          reviewing owners
           title child
           base child
           diff (empty)

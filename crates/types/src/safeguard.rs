@@ -25,6 +25,8 @@ pub enum Safeguard {
     Conflicted { files: NEBTreeSet<RepoPath> },
     /// The change adds nothing to its parent.
     Empty { parent: ChangeId },
+    /// The change has fewer owners than it is to have before it goes up for review by all.
+    FewOwners { owners: usize, minimum: usize },
     /// Parents that will land and be archived, leaving a permanent change nowhere lasting to land.
     ImpermanentParents { parents: NEBTreeSet<ChangeId> },
     // TODO-someday(joel): perhaps this should be made impossible by inserting a trivial ancestor?
@@ -76,6 +78,9 @@ impl fmt::Display for Safeguard {
             Self::BaseMoves { removed } => write!(f, "its diff would take in the work of {}", joined(removed)),
             Self::Conflicted { files } => write!(f, "conflicts in {}", joined(files)),
             Self::Empty { parent } => write!(f, "it adds nothing to {parent}"),
+            Self::FewOwners { owners, minimum } => {
+                write!(f, "it has fewer owners ({owners}) than the {minimum} it is to have before all review it")
+            }
             Self::ImpermanentParents { parents } => {
                 let verb = if parents.len().get() == 1 { "is" } else { "are" };
                 write!(f, "{} {verb} not permanent", joined(parents))

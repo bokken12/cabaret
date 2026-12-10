@@ -699,22 +699,30 @@ impl Cabaret {
                     unmatched.join(", ")
                 ))?;
             }
+            let marked = files.iter().any(|file| review.get(file) != Some(&revision));
             review.extend(files.iter().map(|file| (file.clone(), revision)));
+            if marked {
+                open_to_all(metadata, branch)?;
+            }
             Ok(files)
         })
     }
 
     /// Record that this repository's identity approves `change_id` as a whole, which holds however
     /// the change evolves after, unlike review. Endorsing with files left to review is refused.
+    /// An owner's endorsement puts a change up for review by its owners, if by no one before.
     pub fn endorse(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
         self.store.update_metadata(allow, change_id, |txn, metadata| {
             let you = txn.identity()?;
             if !review_diffs(metadata, txn.branch(change_id)?, &you, &[])?.is_empty() {
                 txn.check(Safeguard::Unreviewed { reviewers: NEBTreeSet::new(you.clone()) });
             }
-            // TODO-someday(joel): the first endorsement is to put the change up for review by its
-            // owners, and the last of two or more owners' by all.
-            metadata.endorsers.insert(you);
+            if metadata.endorsers.insert(you.clone()) {
+                if metadata.reviewing == Reviewing::None && metadata.owners.contains(&you) {
+                    metadata.reviewing = Reviewing::Owners;
+                }
+                open_to_all(metadata, txn.branch(change_id)?)?;
+            }
             Ok(())
         })
     }
@@ -785,6 +793,12 @@ impl Cabaret {
                 return Ok(());
             }
             txn.check_owner(change_id)?;
+            if reviewing == Reviewing::All {
+                let minimum = txn.branch(change_id)?.config()?.minimum_owners.get();
+                if metadata.owners.len() < minimum {
+                    txn.check(Safeguard::FewOwners { owners: metadata.owners.len(), minimum });
+                }
+            }
             metadata.reviewing = reviewing;
             Ok(())
         })
@@ -905,6 +919,13 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
         return Ok(Some(NextStep::AddCode));
     }
     let mut unreviewed = unreviewed(metadata, branch, parents.as_ref())?;
+    if metadata.reviewing == Reviewing::Owners
+        && unreviewed.is_disjoint(&metadata.owners)
+        && metadata.unendorsed().is_empty()
+        && metadata.owners.len() < branch.config()?.minimum_owners.get()
+    {
+        return Ok(Some(NextStep::AddOwners));
+    }
     let awaited = !unreviewed.is_empty();
     match metadata.reviewing {
         Reviewing::None => unreviewed.clear(),
@@ -916,8 +937,6 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
         None if awaited => return Ok(Some(NextStep::RequestReview)),
         None => {}
     }
-    // TODO-someday(joel): a change is expected to have the repository's minimum number of owners
-    // before it goes on to all; adding owners is the step for one with fewer.
     if let Some(owners) = NEBTreeSet::try_from_set(metadata.unendorsed()) {
         return Ok(Some(NextStep::Endorse { owners }));
     }
@@ -925,6 +944,25 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
         [into] => NextStep::Land { into: (*into).clone() },
         _ => NextStep::LandParents { parents },
     }))
+}
+
+/// Put a change up for review by all once its owners are done with it: each has reviewed every
+/// file and endorsed, and they are as many as the repository asks. Only from review by owners:
+/// a change up for review by no one waits for an owner to endorse it.
+fn open_to_all(metadata: &mut Metadata<'_>, branch: &Branch<'_>) -> Result<()> {
+    if metadata.reviewing != Reviewing::Owners
+        || !metadata.unendorsed().is_empty()
+        || metadata.owners.len() < branch.config()?.minimum_owners.get()
+    {
+        return Ok(());
+    }
+    for owner in metadata.owners.iter().filter(|owner| !owner.is_forge_account()) {
+        if !branch.review_files(&metadata.parents, metadata.reviewed(owner), &[])?.is_empty() {
+            return Ok(());
+        }
+    }
+    metadata.reviewing = Reviewing::All;
+    Ok(())
 }
 
 /// The files `reviewer` has left to review of a change, restricted to `pathspecs` (all when

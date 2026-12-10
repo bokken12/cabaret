@@ -35,6 +35,8 @@ pub enum NextStep {
     Review {
         reviewers: NEBTreeSet<Identity>,
     },
+    /// Its owners are done, and too few for it to go up for review by all.
+    AddOwners,
     /// Owners yet to endorse it, since every owner is to approve a change before it lands.
     Endorse {
         owners: NEBTreeSet<Identity>,
@@ -402,6 +404,7 @@ fn next_step(step: Option<&NextStep>, owner: bool, viewer: &Identity, hints: Hin
         NextStep::Review { reviewers } => {
             (reviewers.contains(viewer).then_some("r"), format!("review by {}", joined(reviewers)), BTreeSet::new())
         }
+        NextStep::AddOwners => (None, "add owners".to_owned(), BTreeSet::new()),
         NextStep::Endorse { owners } => {
             (owners.contains(viewer).then_some("!e"), format!("endorsement by {}", joined(owners)), BTreeSet::new())
         }
