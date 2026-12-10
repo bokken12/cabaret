@@ -91,9 +91,9 @@ Where origin is on a forge, landing asks the forge to merge, since a protected t
 
 A repository that only allows squashing can still land through Cabaret. It is a degraded configuration: a squash throws away the history a change shares with its children, so each must merge with the same work under another commit. Cabaret says so each time it squashes.
 
-### Sync merges an honest divergence and refuses a rewritten one
+### Sync assumes a divergence is honest
 
-When origin and the local branch have each gained commits, sync merges them, and a conflict leaves the change conflicted like any other merge. When either side's history was rewritten, the branch shows as diverged and Cabaret does nothing more: that was done with git and is fixed with git.
+When origin and the local branch have each gained commits, sync merges them, and a conflict leaves the change conflicted like any other merge. Cabaret does not try to tell this from a history that was rewritten, which it cannot do reliably: a rewrite done locally, or one another tool fetched first, looks the same. Whoever rewrites history with git works around Cabaret while doing it, by turning background sync off (`cab config sync-interval set 0`) and syncing by hand when the branch is as they want it. No record of what was last synced is kept for the purpose.
 
 ### Obligations are read from the tip, and their edits are reviewed by those they affect
 
@@ -279,11 +279,12 @@ Decided: how a description merges and syncs. To check when building: whether Git
 
 ## Committing And Syncing
 
-### 23. Telling a merge from a rewrite
+### 23. What is left of rewrite handling in sync
 
-Decided: sync merges a branch both sides have committed to, and leaves a rewritten one broken. Left open:
+Decided: sync assumes a divergence is honest. Left open:
 
-- The test for a rewrite. Sync already keeps origin's tip as last seen: origin's new tip not containing it means origin was rewritten. The same is needed for the local side.
+- Sync recognises one rewrite, origin's tip no longer containing what was last fetched. It then follows origin when nothing local would be lost, which stays: a teammate's force push is not undone by a stale local copy. When the local branch has commits origin never had it refuses; whether that should merge instead is undecided.
+- A local branch is sometimes work in hand and sometimes a copy left from earlier that its holder has forgotten, and only the first should ever send anything up. One way to tell them apart is to keep no local branch that is level with origin and held by no workspace, so that a local branch exists only where there is unpushed work or a workspace. Every reader of a change's tip would then fall back to origin's ref, which is a wide change to the transaction layer, and branches would vanish from `git branch`. Following origin when nothing local would be lost already covers the forgotten copy, except when another tool fetched the rewrite first.
 - Two devices that merge the same pair write different commits and diverge once more. This settles after one further merge, since pushes race, but a merge commit written from its two parents alone would not diverge at all.
 
 ## Cost
