@@ -135,8 +135,8 @@ fn actions(repo: &Repository, head: ObjectId) -> Result<Vec<LogAction>> {
     Ok(actions)
 }
 
-/// A log commit's tree: `actions`, the description as it then is, and the forge event it records
-/// if any.
+/// A log commit's tree: `actions` in the latest format, the description as it then is, and the
+/// forge event it records if any.
 fn write_tree(
     repo: &Repository,
     actions: &str,
@@ -144,6 +144,7 @@ fn write_tree(
     forge_event: Option<&ForgeEventId>,
 ) -> Result<TreeId> {
     let mut files = vec![(ACTIONS_FILE, actions.to_owned()), (DESCRIPTION_FILE, description.to_owned())];
+    files.extend(log::LATEST.name().map(|format| (FORMAT_FILE, format.to_owned())));
     files.extend(forge_event.map(|event| (FORGE_EVENT_FILE, event.to_string())));
     let mut entries = Vec::new();
     for (name, text) in files {
@@ -273,7 +274,8 @@ impl<'txn> Metadata<'txn> {
         self.txn.maximal_changes(&candidates)
     }
 
-    /// Fold `id`'s log and read its description.
+    /// Fold `id`'s log and read its description, which is the head's file whatever a forge event
+    /// set it to along the way.
     pub fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
         let Some(reference) = txn.repo.try_find_reference(&id.log_ref())? else {
             return Ok(Metadata::new(txn, id.to_owned(), None));
@@ -330,6 +332,7 @@ impl<'txn> Metadata<'txn> {
                 self.parents.remove(parent);
             }
             LogAction::SetArchived { archived } => self.archived = *archived,
+            LogAction::SetDescription { description } => self.description.clone_from(description),
             LogAction::SetPermanent { permanent } => self.permanent = *permanent,
             LogAction::SetReviewing { reviewing } => self.reviewing = *reviewing,
             LogAction::SetTitle { title } => self.title.clone_from(title),
