@@ -21,9 +21,10 @@ enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
-    /// Exchange change logs and branches with origin: merge its logs into yours, fast-forward
-    /// your branches to its, then push yours back. Only origin's default branch and those of open
-    /// changes with logs are exchanged; the rest are fetched as refs/remotes/origin/*.
+    /// Exchange change logs and branches with origin: merge its logs and branches into yours,
+    /// then push yours back. A branch whose workspace has uncommitted changes is left as it is.
+    /// Only origin's default branch and those of open changes with logs are exchanged; the rest
+    /// are fetched as refs/remotes/origin/*.
     Sync,
     /// Show your open changes as a stack graph.
     Home {

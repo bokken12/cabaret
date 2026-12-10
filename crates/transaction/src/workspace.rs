@@ -21,7 +21,7 @@ use gix::{
     bstr::{BString, ByteSlice},
     fs::SharedPermissions,
     index::entry::{Flags, Stage, Stat},
-    merge::{blob::builtin_driver::text::Labels, tree::TreatAsUnresolved},
+    merge::blob::builtin_driver::text::Labels,
     objs::tree::EntryKind,
     refs::{
         Target,
@@ -222,13 +222,6 @@ impl<'txn> Workspace<'txn> {
         let merged = repo.find_tree(merge.tree.write()?.detach())?;
         let (written, _) = self.write_paths(&repo, &disk, &merged)?;
         write_index(&repo, &repo.find_commit(branch.tip)?.tree()?, &written)
-    }
-
-    /// Whether [`Self::fast_forward`] would leave conflict markers.
-    pub fn fast_forward_conflicts(&self, from: RevisionId, branch: &Branch<'_>) -> Result<bool> {
-        let repo = self.repo()?;
-        let (_, merge) = merge_local_changes(&repo, from, branch)?;
-        Ok(merge.has_unresolved_conflicts(TreatAsUnresolved::default()))
     }
 
     /// The files that differ between HEAD's tree and what is on disk at the paths `pathspecs`

@@ -5,7 +5,7 @@ use std::{
 
 use cabaret_config::{ForgeCursor, ForgeExporting, Scope};
 use cabaret_forge::github::{GitHub, PullRequest};
-use cabaret_transaction::BranchOp;
+use cabaret_transaction::{Branch, BranchOp, Status};
 use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent};
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
 
@@ -221,14 +221,19 @@ impl Cabaret {
         self.store.import_forge_events(change_id, events)
     }
 
-    /// Bring `change_id`'s branch level with origin's as last fetched, by creating it or moving
-    /// it there, returning whether origin's is behind instead and so wants pushing. A branch
-    /// fast-forwards, or follows an origin whose history another tool rewrote when origin's
-    /// branch as `seen` before the fetch held everything the local one does, so that nothing is
-    /// left behind. It fails, moving nothing, if the two have otherwise diverged or if its
-    /// workspace's local changes would conflict with origin's.
+    /// Bring `change_id`'s branch level with origin's as last fetched, returning whether origin's
+    /// is then behind and so wants pushing. A branch origin is ahead of fast-forwards. One that
+    /// both have committed to takes origin's by a merge, committed with any conflicts as a rebase
+    /// commits them. One whose history origin rewrote follows it when origin's branch as `seen`
+    /// before the fetch held everything the local one does, so that nothing is left behind, and
+    /// otherwise fails: that was done with git, and is fixed with git. It also fails, moving
+    /// nothing, rather than move a workspace with uncommitted changes, which is left behind
+    /// origin until they are committed.
     // TODO-someday(joel): a fetch by another tool between the rewrite and this sync leaves `seen`
-    // already rewritten, and the branch diverged; following then needs a record of our own.
+    // already rewritten, and the branch is merged with what origin dropped; telling needs a
+    // record of our own.
+    // TODO-someday(joel): a local branch rewritten with git reads as one both have committed to,
+    // and is merged; telling needs a record of the tip this repository last pushed.
     fn sync_branch(&self, change_id: &ChangeIdRef, seen: Option<RevisionId>) -> Result<bool> {
         let repo = self.store.repo.to_thread_local();
         let local = repo.try_find_reference(&change_id.branch_ref())?.is_some();
@@ -244,23 +249,33 @@ impl Cabaret {
             if txn.is_predecessor(origin, branch.tip)? {
                 return Ok(branch.tip != origin);
             }
-            if !txn.is_predecessor(branch.tip, origin)? {
-                let pushed = match seen {
-                    Some(seen) => txn.is_predecessor(branch.tip, seen)?,
-                    None => false,
-                };
-                if !pushed {
-                    Err("diverged from origin")?;
+            let behind = txn.is_predecessor(branch.tip, origin)?;
+            let rewritten = match seen {
+                Some(seen) if !behind && !txn.is_predecessor(seen, origin)? => {
+                    if !txn.is_predecessor(branch.tip, seen)? {
+                        Err(
+                            "origin rewrote its history, and this branch has commits origin never had; fix it with git",
+                        )?;
+                    }
+                    true
                 }
-            }
-            let from = branch.tip;
-            branch.tip = origin;
+                _ => false,
+            };
             if let Some(workspace) = branch.workspace()?
-                && txn.workspace(workspace.to_ref())?.fast_forward_conflicts(from, branch)?
+                && txn.workspace(workspace.to_ref())?.status()? != Status::Clean
             {
-                Err(format!("local changes in workspace {workspace} conflict with origin's"))?;
+                // TODO-someday(joel): offer syncing as the next step of a change left behind.
+                Err(format!("behind origin: workspace {workspace} has uncommitted changes"))?;
             }
-            Ok(false)
+            if rewritten {
+                branch.tip = origin;
+                return Ok(false);
+            }
+            // TODO-someday(joel): two repositories merging the same pair write different commits,
+            // and so merge once more; a commit written from its parents alone would be the same.
+            let theirs = Branch::new(txn, format!("origin/{change_id}").parse()?, origin);
+            branch.merge(&theirs, "sync")?;
+            Ok(!behind)
         })
     }
 }
