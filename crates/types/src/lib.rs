@@ -32,7 +32,7 @@ pub use file_version::FileVersion;
 pub use forge_event_id::ForgeEventId;
 pub use identity::Identity;
 pub use line_diff::{LineCounts, is_binary, line_diff};
-pub use obligations::{Demand, Obligations, Rule};
+pub use obligations::{Alternative, Demand, Obligations, Part, Rule};
 pub use pathspec::Pathspec;
 pub use repo_path::RepoPath;
 pub use reviewing::Reviewing;

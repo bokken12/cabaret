@@ -53,33 +53,49 @@ follow = "storage"
                         ),
                     ],
                     block: Some(
-                        Either(
-                            Role {
-                                count: 1,
-                                role: RoleName(
-                                    "storage",
+                        Demand(
+                            [
+                                Alternative(
+                                    [
+                                        Role {
+                                            count: 1,
+                                            role: RoleName(
+                                                "storage",
+                                            ),
+                                        },
+                                    ],
                                 ),
-                            },
-                            Both(
-                                Role {
-                                    count: 3,
-                                    role: RoleName(
-                                        "infra",
-                                    ),
-                                },
-                                Person(
-                                    Identity(
-                                        "alice@example.com",
-                                    ),
+                                Alternative(
+                                    [
+                                        Role {
+                                            count: 3,
+                                            role: RoleName(
+                                                "infra",
+                                            ),
+                                        },
+                                        Person(
+                                            Identity(
+                                                "alice@example.com",
+                                            ),
+                                        ),
+                                    ],
                                 ),
-                            ),
+                            ],
                         ),
                     ),
                     follow: Some(
-                        Person(
-                            Identity(
-                                "dave@example.com",
-                            ),
+                        Demand(
+                            [
+                                Alternative(
+                                    [
+                                        Person(
+                                            Identity(
+                                                "dave@example.com",
+                                            ),
+                                        ),
+                                    ],
+                                ),
+                            ],
                         ),
                     ),
                 },
@@ -100,12 +116,20 @@ follow = "storage"
                     ],
                     block: None,
                     follow: Some(
-                        Role {
-                            count: 1,
-                            role: RoleName(
-                                "storage",
-                            ),
-                        },
+                        Demand(
+                            [
+                                Alternative(
+                                    [
+                                        Role {
+                                            count: 1,
+                                            role: RoleName(
+                                                "storage",
+                                            ),
+                                        },
+                                    ],
+                                ),
+                            ],
+                        ),
                     ),
                 },
             ],
