@@ -1,0 +1,1 @@
+Importing a pull request reads every page of its body's edits, as it does of its events, so a body edited more than a hundred times no longer fails the import.
