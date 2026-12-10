@@ -38,7 +38,16 @@ This means a mark naming its reviewer inside the action is acceptable, and log c
 
 ### Forge accounts stay separate and on the sidelines
 
-A forge account is its own identity and is not mapped to an email, by the forge's public email or by a file in the tree. It is used as little as possible: it owns what it opened or was requested on, and it endorses by approving. Whether a change may land is computed from the log alone and is the same on every device. Aliases are to be minimised or removed. Question 9 keeps what is left of them.
+A forge account is its own identity and is not mapped to an email, by the forge's public email or by a file in the tree. It is used as little as possible: it owns what it opened or was requested on, and it endorses by approving. Whether a change may land is computed from the log alone and is the same on every device.
+
+### There are no aliases
+
+An identity is one email, and nothing declares that another identity counts as you. The two uses aliases had are met otherwise:
+
+- **An agent** is a separate person. It adds its human as an owner when a change is ready for them, as a direct report would, and that is what puts the change on their home. A person has no oversight of their agent that they would not have of a colleague.
+- **A forge account.** Someone who opened a pull request on the forge and wants to operate the change from Cabaret adds their email as a second owner. People are expected to work mostly on one side, so nothing more is planned for those on both.
+
+Not built: `cabaret.alias`, its commands, and the recording of the authenticated forge account as an alias during sync are still in the code, and `identity.md` still describes them.
 
 ### Approvals come in from the forge and are not synced out
 
@@ -60,7 +69,7 @@ Review runs in two stages. First every owner reviews and endorses. Only then are
 
 `Reviewing` records the stage and advances on its own: to `owners` at the first endorsement, and to `all` once every owner has reviewed and endorsed. It never moves back on its own. A later commit gives owners files to review again but leaves the change with everyone, since commits, a reviewer's `TODO` among them, are part of reviewing and should not pull a change out from under those midway through it. An owner narrows it by hand when, say, a rewrite makes further file review a waste.
 
-A change is expected to have a second owner, so that someone other than its creator reviews it before the second stage. A lone owner who has reviewed and endorsed is told to add owners as the next step.
+A change is expected to have a second owner, so that someone other than its creator reviews it before the second stage. So the move to `all` happens on its own only when there are at least two owners; a lone owner who has reviewed and endorsed is told to add owners as the next step. Setting `all` by hand with one owner is a safeguard like any other, and can be allowed past, as a repository of one person will.
 
 ### A forge account only endorses
 
@@ -111,13 +120,109 @@ Decided: roles are files in the tree, read from the tip. Left open: the file's f
 
 ## Identity And Trust
 
-### 9. What is left of aliases
+### 11. An absent owner
 
-Decided: forge accounts stay separate identities, and aliases are to be minimised. Left open:
+An agent's session may be gone when its endorsement is wanted, and every owner must endorse before a land. Another owner can remove it, past the `RemovesOthers` safeguard. Is that enough, or does an agent that has handed a change to its human step down as owner?
 
-- Someone who opens a pull request on the forge owns the change as `github:alice`, and then wants to operate it from Cabaret as `alice@example.com`, who is not an owner. A device knows which forge account its own credentials are for, so this one bridge needs no declared alias: is acting as your own authenticated forge account the whole of what remains?
-- A person requested on the forge who works in Cabaret endorses there, and the approval that goes with it (see Decided) comes back as the forge account's endorsement. Without credentials on that device the forge account still waits.
-- Whether an agent working under its own email still needs to read as its person on home, or co-ownership covers it. This is the TODO in `identity.md`.
+## Landing always writes a merge commit
+
+A land never fast-forwards, into the trunk or into any other parent. The merge commit's message carries the change's title and description. `git log --first-parent` is then the list of changes for anyone without Cabaret, bisecting by first parent tests one change at a time, and a landed change has one hash to name and revert.
+
+Not built: `Branch::merge` fast-forwards a branch with nothing of its own, which is right for a rebase and wrong for a land.
+
+### Comments live in the code and in the log
+
+A `TODO` in the code is for something to fix, and blocks a land. A comment in the log, anchored to a file and revision, is for discussion, and is what syncs with a forge's review comments. Question 20 keeps what this leaves open.
+
+### Blocking obligations are advisory
+
+Cabaret does not enforce review against someone set on evading it, for a monorepo organisation as for anyone. `assumptions.md` stands: users are not malicious, and protection belongs to another layer. A blocking obligation differs from a follow one in what landing refuses by default and what the next step asks for, and a safeguard can be allowed past. A required CI check and a landing service were turned down.
+
+This means a mark naming its reviewer inside the action is acceptable, and log commits need no signatures.
+
+### Forge accounts stay separate and on the sidelines
+
+A forge account is its own identity and is not mapped to an email, by the forge's public email or by a file in the tree. It is used as little as possible: it owns what it opened or was requested on, and it endorses by approving. Whether a change may land is computed from the log alone and is the same on every device.
+
+### There are no aliases
+
+An identity is one email, and nothing declares that another identity counts as you. The two uses aliases had are met otherwise:
+
+- **An agent** is a separate person. It adds its human as an owner when a change is ready for them, as a direct report would, and that is what puts the change on their home. A person has no oversight of their agent that they would not have of a colleague.
+- **A forge account.** Someone who opened a pull request on the forge and wants to operate the change from Cabaret adds their email as a second owner. People are expected to work mostly on one side, so nothing more is planned for those on both.
+
+Not built: `cabaret.alias`, its commands, and the recording of the authenticated forge account as an alias during sync are still in the code, and `identity.md` still describes them.
+
+### Approvals come in from the forge and are not synced out
+
+An approval on the forge is imported as an endorsement. Nothing keeps the forge level with endorsements made in Cabaret. The one outward act: endorsing a change that has a forge change also approves it there, at that moment, when the endorser's device is authenticated to the forge. It is part of the action, tried once, and not retried or reconciled.
+
+### Roles are files in the tree
+
+A role is defined in a file under a directory such as `.cabaret/`, naming its members. Membership changes by landing a change that edits the file, so it is versioned and reviewed like everything else. A repository-level store outside the tree was the alternative.
+
+### A creator endorses explicitly, and that opens review
+
+Creating a change does not endorse it. Its owner writes it, reviews their own files, and then endorses, which says it is ready for others; endorsing is what puts the change up for review. Nobody else is asked to look before then.
+
+A draft on the forge is the same state: importing one does not endorse it, and its author's endorsement comes when it is marked ready.
+
+### Owners review before anyone obliged
+
+Review runs in two stages. First every owner reviews and endorses. Only then are those the obligations files name asked. An agent's change therefore goes: the agent reviews its own work and adds the relevant person as an owner; that person reviews; then file reviewers see it.
+
+`Reviewing` records the stage and advances on its own: to `owners` at the first endorsement, and to `all` once every owner has reviewed and endorsed. It never moves back on its own. A later commit gives owners files to review again but leaves the change with everyone, since commits, a reviewer's `TODO` among them, are part of reviewing and should not pull a change out from under those midway through it. An owner narrows it by hand when, say, a rewrite makes further file review a waste.
+
+A change is expected to have a second owner, so that someone other than its creator reviews it before the second stage. So the move to `all` happens on its own only when there are at least two owners; a lone owner who has reviewed and endorsed is told to add owners as the next step. Setting `all` by hand with one owner is a safeguard like any other, and can be allowed past, as a repository of one person will.
+
+### A forge account only endorses
+
+An identity known only as a forge account is never asked to review files. It owns what it opened or was requested on, and the change waits for its approval, which is its endorsement. So someone who has never used Cabaret needs no mapping and no obligations, and the forge's own flow is all they see.
+
+### Roles are read from the tip
+
+A change reads roles from its own tree, as it does obligations, and the same rule holds: whoever's review an edit to a role alters must review that edit.
+
+## Who Cabaret Is For
+
+### 2. Reviewers need push access
+
+Review state lives in `refs/cabaret/changes/*` on origin, and reviewer comments are commits on the change's branch. Someone who cannot push to origin can neither review nor comment, and pull requests from forks are skipped on import. This rules out the usual open-source shape, where contributors and many reviewers work from forks.
+
+- Accept it: Cabaret is for teams who share write access.
+- Give each identity its own log namespace (Radicle's per-peer refs, noted in `git-merge.md`) so a fork can carry a reviewer's log.
+
+## What Review Means
+
+### 5. Review state after a land
+
+Decided: the trunk is a parent everyone has reviewed. Left open:
+
+- `review.md`'s cases for a parent with review state of its own are not built: landing leaves marks untouched, so whoever reviewed the child sees its diff again in the parent.
+- Review left on a landed change is done on the archived change, so marks are still written to a log that has moved to the archive namespace (question 18), by people who must therefore still fetch it.
+- Which revision a landed change's remaining review is against: the tip it landed at, with the bases it then had.
+
+### 6. Obligations that a change edits
+
+Decided: obligations are read from the tip, and whoever a change alters the obligations of reviews that alteration. Left open:
+
+- Obligations inherit down the tree, so an edit to one file, or a new do-not-inherit marker, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed.
+- Whether that review is blocking for someone whose obligation was only to follow.
+- "Three days have passed" makes readiness depend on a clock. It needs a named start (review requested, last commit), and that time has to come from the log.
+
+### 7. Obligated reviewers and the forge
+
+Forge sync turns requested reviewers into owners, on the grounds that there is no separate reviewer. Obligations create exactly that: someone who must review some files, does not own the change, and need not endorse. Once they exist:
+
+- Does a requested reviewer stay an owner, or become an obligated non-owner?
+- What does a GitHub approval from a non-owner mean? `review.md` says it reads as having reviewed everything, forever.
+- Do obligations replace `CODEOWNERS`, generate it, or read it? A partly adopted team has one already, and GitHub enforces only that one.
+
+### 8. The roles file
+
+Decided: roles are files in the tree, read from the tip. Left open: the file's format and place, and whether a role can name another role. Iron's handling of obligation and role edits is the comparison to read.
+
+## Identity And Trust
 
 ### 11. The second owner
 
@@ -145,7 +250,7 @@ This means a mark naming its reviewer inside the action is acceptable, and log c
 
 ### Forge accounts stay separate and on the sidelines
 
-A forge account is its own identity and is not mapped to an email, by the forge's public email or by a file in the tree. It is used as little as possible: it owns what it opened or was requested on, and it endorses by approving. Whether a change may land is computed from the log alone and is the same on every device. Aliases are to be minimised or removed. Question 9 keeps what is left of them.
+A forge account is its own identity and is not mapped to an email, by the forge's public email or by a file in the tree. It is used as little as possible: it owns what it opened or was requested on, and it endorses by approving. Whether a change may land is computed from the log alone and is the same on every device.
 
 ### Approvals come in from the forge and are not synced out
 
@@ -167,7 +272,7 @@ Review runs in two stages. First every owner reviews and endorses. Only then are
 
 `Reviewing` records the stage and advances on its own: to `owners` at the first endorsement, and to `all` once every owner has reviewed and endorsed. It never moves back on its own. A later commit gives owners files to review again but leaves the change with everyone, since commits, a reviewer's `TODO` among them, are part of reviewing and should not pull a change out from under those midway through it. An owner narrows it by hand when, say, a rewrite makes further file review a waste.
 
-A change is expected to have a second owner, so that someone other than its creator reviews it before the second stage. A lone owner who has reviewed and endorsed is told to add owners as the next step.
+A change is expected to have a second owner, so that someone other than its creator reviews it before the second stage. So the move to `all` happens on its own only when there are at least two owners; a lone owner who has reviewed and endorsed is told to add owners as the next step. Setting `all` by hand with one owner is a safeguard like any other, and can be allowed past, as a repository of one person will.
 
 ### A forge account only endorses
 
