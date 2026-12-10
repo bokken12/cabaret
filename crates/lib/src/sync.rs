@@ -235,7 +235,6 @@ impl Cabaret {
         let Some(origin) = repo.try_find_reference(&change_id.origin_branch_ref())? else { return Ok(local) };
         let origin = RevisionId(origin.into_fully_peeled_id()?.detach());
         if !local {
-            // TODO-someday(joel): check out the files in a workspace whose unborn HEAD names this branch
             let insert = BranchOp::Insert { id: change_id, tip: origin };
             self.store.transact(&BTreeSet::new(), &[], &[insert], &[], |_txn, [], [_branch], []| Ok(()))?;
             return Ok(false);
