@@ -513,20 +513,27 @@ impl GitHub {
         Ok(listed.first().map(|pull_request| pull_request.number))
     }
 
-    /// Open a pull request to merge the branch `head` into the branch `base`.
-    pub fn open(&self, head: &str, base: &str, title: &str) -> Result<()> {
+    /// Open a pull request to merge the branch `head` into the branch `base`, its body `body`
+    /// if given.
+    pub fn open(&self, head: &str, base: &str, title: &str, body: Option<&str>) -> Result<()> {
         let url = format!("{API}/repos/{}/{}/pulls", self.owner, self.name);
-        let body = serde_json::to_vec(&json!({ "head": head, "base": base, "title": title }))?;
-        self.request::<IgnoredAny>("POST", &url, Some(&body))?;
+        let mut fields = serde_json::Map::from_iter([
+            ("head".to_owned(), json!(head)),
+            ("base".to_owned(), json!(base)),
+            ("title".to_owned(), json!(title)),
+        ]);
+        fields.extend(body.map(|body| ("body".to_owned(), json!(body))));
+        self.request::<IgnoredAny>("POST", &url, Some(&serde_json::to_vec(&fields)?))?;
         Ok(())
     }
 
-    /// Set pull request `number`'s title and base branch, whichever are given.
-    pub fn edit(&self, number: u64, title: Option<&str>, base: Option<&str>) -> Result<()> {
+    /// Set pull request `number`'s title, base branch and body, whichever are given.
+    pub fn edit(&self, number: u64, title: Option<&str>, base: Option<&str>, body: Option<&str>) -> Result<()> {
         let url = format!("{API}/repos/{}/{}/pulls/{number}", self.owner, self.name);
         let mut fields = serde_json::Map::new();
         fields.extend(title.map(|title| ("title".to_owned(), json!(title))));
         fields.extend(base.map(|base| ("base".to_owned(), json!(base))));
+        fields.extend(body.map(|body| ("body".to_owned(), json!(body))));
         self.request::<IgnoredAny>("PATCH", &url, Some(&serde_json::to_vec(&fields)?))?;
         Ok(())
     }
