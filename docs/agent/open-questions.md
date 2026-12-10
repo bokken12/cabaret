@@ -48,6 +48,30 @@ An endorsement holds however the change evolves. It vouches for the change's int
 
 Once archived, a change's log leaves `refs/cabaret/changes/` for a namespace that is not fetched by default. This frees the name for a new change and bounds the refs every device carries. It does not move while an open change still has it as a parent. Question 18 keeps how.
 
+### The trunk is a parent everyone has reviewed
+
+Landing into the trunk follows the same rules as landing into any parent, with the trunk standing as fully reviewed by everyone. Of `review.md`'s cases only the two with a reviewed parent can then arise: a reviewer who had finished the child has nothing left, and one who had not keeps that review on the child, archived, to get to afterwards. Review state is never carried into the trunk.
+
+### The forge lands when there is one
+
+Where origin is on a forge, landing asks the forge to merge, since a protected trunk refuses a local merge pushed to it. The forge is asked for a merge commit; where the repository allows only something else, that is used. With no forge, landing merges locally. A change is then archived by importing the forge's merge, so the log never says landed before origin's branch does.
+
+### Squashing is supported and discouraged
+
+A repository that only allows squashing can still land through Cabaret. It is a degraded configuration: a squash throws away the history a change shares with its children, so each must merge with the same work under another commit. Cabaret says so each time it squashes.
+
+### Sync merges an honest divergence and refuses a rewritten one
+
+When origin and the local branch have each gained commits, sync merges them, and a conflict leaves the change conflicted like any other merge. When either side's history was rewritten, the branch shows as diverged and Cabaret does nothing more: that was done with git and is fixed with git.
+
+### Obligations are read from the tip, and their edits are reviewed by those they affect
+
+A change's obligations are those in its own tree. Whoever a change alters the obligations of, by adding or removing them, must review that alteration, so nobody is taken off review without seeing it. Reading from the base as well was the alternative, and was judged less clear.
+
+### A change can be reverted by building its inverse
+
+A command takes a landed change, archived or not, and creates the change that undoes it. That change is reviewed like any other, so whoever was obliged to review the original's files is obliged again.
+
 ## Who Cabaret Is For
 
 ### 2. Reviewers need push access
@@ -61,20 +85,19 @@ Review state lives in `refs/cabaret/changes/*` on origin, and reviewer comments 
 
 ### 5. Review state after a land
 
-`review.md` gives four cases for carrying each reviewer's state across a land. The code implements none: landing merges the branch and archives the child, and marks are untouched. Whoever reviewed the child sees its diff again in the parent.
+Decided: the trunk is a parent everyone has reviewed. Left open:
 
-The cases also assume the parent has review state. A root has none, and most changes land into the trunk. So for the common land:
+- `review.md`'s cases for a parent with review state of its own are not built: landing leaves marks untouched, so whoever reviewed the child sees its diff again in the parent.
+- Review left on a landed change is done on the archived change, so marks are still written to a log that has moved to the archive namespace (question 18), by people who must therefore still fetch it.
+- Which revision a landed change's remaining review is against: the tip it landed at, with the bases it then had.
 
-- Where does follow review of a landed change live? `review.md` says it stays in the child, but the child is archived, and `branches.md` says an archived change's refs can be deleted.
-- Is follow review then a review of an archived change, pinned at the revision it landed at?
+### 6. Obligations that a change edits
 
-### 6. Obligations are evaluated against which tree
+Decided: obligations are read from the tip, and whoever a change alters the obligations of reviews that alteration. Left open:
 
-A change can edit the obligations file that governs it. Reading obligations from the change's tip lets a change remove its own reviewers; reading them from its base means a change that adds a reviewer does not yet ask them.
-
-- Lean: the base decides who must review, and the obligations file is itself a file those people review.
-
-"Three days have passed" makes readiness depend on a clock, and on whose. It needs a named start (review requested, last commit) and that time has to come from the log.
+- Obligations inherit down the tree, so an edit to one file, or a new do-not-inherit marker, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed.
+- Whether that review is blocking for someone whose obligation was only to follow.
+- "Three days have passed" makes readiness depend on a clock. It needs a named start (review requested, last commit), and that time has to come from the log.
 
 ### 7. Obligated reviewers and the forge
 
@@ -107,24 +130,25 @@ An agent has its own identity and owns what it creates, so it must endorse befor
 
 ## Landing
 
-### 13. Reverting a change
+### 13. Building a revert
 
-Not built. Reverting a merge in git records the merge as still applied, so landing the same branch again brings nothing back until the revert is itself reverted. What is `cab`'s revert: a new change whose diff is the inverse, with the original reopened how?
+Decided: a command builds the change that reverts a landed one. Left open:
 
-### 14. Who performs the land
+- Reverting a merge in git records the merge as still applied, so landing the original branch again brings nothing back until the revert is itself reverted. Bringing a reverted change back is then "revert the revert", as a third change, and the original stays archived.
+- A change that landed by squash has no merge to revert, only the squashed commit.
+- Whether the revert's owners and reviewers start as the original's.
 
-`cab change land` merges locally and the next sync pushes. With a protected trunk the push is refused, and the change is already archived in the log everyone else receives. Landing through the forge is listed as remaining work.
+### 14. Landing through the forge
 
-- Is the log's archive allowed to reach origin before the branch does? A land could be recorded as intended, and archived only once the parent on origin contains it.
-- Does a repository choose between landing locally and landing through the forge, or is the forge always used when there is one?
-- Readiness knows nothing of CI. Is that left entirely to the forge's required checks and merge queue?
+Decided: the forge performs the land when there is one. Left open:
 
-### 15. Repositories that squash
+- Whether a land into a parent that is not the trunk also goes through the forge, as a merge of one pull request into another's branch.
+- `cab change land` then asks the forge to merge and learns the result on the next import. What it reports when the forge refuses, or queues the merge.
+- Getting the title and description into the forge's merge commit, and recognising a squash (`forge-sync.md`).
 
-Many teams require squash merges or linear history. `commits.md` says to merge where possible and to accommodate collaborators who do not. A squash on the trunk orphans every reviewed revision of the change, and each child must merge with a trunk that holds the same work under a different commit. Identical edits usually merge cleanly, but any difference conflicts in every child.
+### 15. Children of a squashed change
 
-- How far does accommodation go: recognising a squash so the change archives, or also repairing its children?
-- Is a squash-only repository a supported configuration or a degraded one?
+Decided: squashing is supported and discouraged. Left open: whether Cabaret repairs the children of a squashed change, each of which must merge with a parent holding the same work under another commit, or leaves them to rebase and resolve.
 
 ### 16. Landing again
 
@@ -173,12 +197,13 @@ A description is the message of the log's commits, merged three ways, not an act
 
 `reviewing: none` already exists and is close to the lock described there. Is the missing piece only that commits to a change not under review are not shown to reviewers, rather than a new mechanism?
 
-### 23. A branch that diverged from origin
+### 23. Telling a merge from a rewrite
 
-Sync fast-forwards in either direction and otherwise reports the branch as apart. Two people committing to one change, which co-ownership and reviewer comments make routine, diverge constantly. The append-only answer is to merge, as logs do.
+Decided: sync merges a branch both sides have committed to, and leaves a rewritten one broken. Left open:
 
-- Should sync merge a diverged branch, committing conflicts as a rebase does?
-- If so, two devices that merge the same pair must write the same commit, or they diverge again.
+- The test for a rewrite. Sync already keeps origin's tip as last seen: origin's new tip not containing it means origin was rewritten. The same is needed for the local side.
+- Two devices that merge the same pair write different commits and diverge once more. This settles after one further merge, since pushes race, but a merge commit written from its two parents alone would not diverge at all.
+- The workspace's uncommitted changes when its branch is merged under it (question 24).
 
 ### 24. A workspace that moves under its user
 
