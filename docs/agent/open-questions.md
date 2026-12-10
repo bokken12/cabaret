@@ -1,6 +1,6 @@
 # Open Questions
 
-Design decisions Cabaret has not yet made, and places where its docs or code pull against each other. Each entry says what is in tension, the options seen, and a lean where there is one. When a question is settled, move it to Decided with the reasoning, and remove it from here.
+Design decisions Cabaret has made but not yet written into `docs/`, and those it has not yet made. An open entry says what is in tension, the options seen, and a lean where there is one. When a question is settled, move it to Decided with the reasoning, and remove it from the open ones. Open questions keep their numbers, so the numbers have gaps.
 
 Questions already tracked elsewhere are not repeated: forge sync's are in `forge-sync.md`, the log format's in `log-evolution.md`.
 
@@ -21,10 +21,6 @@ The exception is a forge account, which only endorses (below). `forge-sync.md` s
 A land never fast-forwards, into the trunk or into any other parent. The merge commit's message carries the change's title and description. `git log --first-parent` is then the list of changes for anyone without Cabaret, bisecting by first parent tests one change at a time, and a landed change has one hash to name and revert.
 
 The commit's message is the title, then the description, then a `Change: <id>` trailer. Nothing yet records the commit's hash in the change's log.
-
-### Comments live in the code and in the log
-
-A `TODO` in the code is for something to fix, and blocks a land. A comment in the log, anchored to a file and revision, is for discussion, and is what syncs with a forge's review comments. Question 20 keeps what this leaves open.
 
 ### Blocking obligations are advisory
 
@@ -269,7 +265,6 @@ Decided: sync merges a branch both sides have committed to, and leaves a rewritt
 
 - The test for a rewrite. Sync already keeps origin's tip as last seen: origin's new tip not containing it means origin was rewritten. The same is needed for the local side.
 - Two devices that merge the same pair write different commits and diverge once more. This settles after one further merge, since pushes race, but a merge commit written from its two parents alone would not diverge at all.
-- The workspace's uncommitted changes when its branch is merged under it (question 24).
 
 ## Cost
 
