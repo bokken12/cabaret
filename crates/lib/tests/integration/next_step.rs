@@ -52,17 +52,17 @@ fn unreviewed_change_requests_review_until_up_for_it() {
     expect!["request review"].assert_eq(&next_step(&fixture, "single"));
     fixture.request_review("single");
     expect!["[r] review by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
-    fixture.cabaret.set_reviewing(&id("single"), Reviewing::All, &BTreeSet::new()).unwrap();
+    fixture.review_by_all("single");
     expect!["[r] review by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
 }
 
 #[test]
-fn reviewed_change_lands_whether_or_not_up_for_review() {
+fn change_its_lone_owner_is_done_with_adds_owners_until_up_for_review_by_all() {
     let fixture = scene();
     fixture.mark_all("single");
     fixture.endorse("single");
-    expect!["[!l] land into main"].assert_eq(&next_step(&fixture, "single"));
-    fixture.request_review("single");
+    expect!["add owners"].assert_eq(&next_step(&fixture, "single"));
+    fixture.review_by_all("single");
     expect!["[!l] land into main"].assert_eq(&next_step(&fixture, "single"));
 }
 
@@ -72,6 +72,7 @@ fn reviewed_change_awaits_endorsement() {
     fixture.mark_all("single");
     expect!["[!e] endorsement by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
     fixture.endorse("single");
+    fixture.review_by_all("single");
     expect!["[!l] land into main"].assert_eq(&next_step(&fixture, "single"));
 }
 
@@ -83,6 +84,7 @@ fn reviewed_change_with_several_parents_waits_for_them_to_land() {
     fixture.cabaret.remove_owner(&id("fork-join"), &carol(), &allow).unwrap();
     fixture.mark_all("fork-join");
     fixture.endorse("fork-join");
+    fixture.review_by_all("fork-join");
     expect!["[^] land parents fork-left, fork-right"].assert_eq(&next_step(&fixture, "fork-join"));
 }
 

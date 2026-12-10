@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, Reviewing, safeguard::SafeguardKind};
+use cabaret_lib::{Error, Identity, Reviewing, Scope, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, id};
@@ -36,9 +36,28 @@ fn owner_sets_any_state() {
     let fixture = feature();
     let mut out = Vec::new();
     for reviewing in [Reviewing::Owners, Reviewing::All, Reviewing::None] {
-        out.push(set_reviewing(&fixture, reviewing, &BTreeSet::new()));
+        out.push(set_reviewing(&fixture, reviewing, &BTreeSet::from([SafeguardKind::FewOwners])));
     }
     expect!["reviewing: owners; reviewing: all; reviewing: none"].assert_eq(&out.join("; "));
+}
+
+#[test]
+fn review_by_all_with_few_owners_refuses_unless_allowed() {
+    let fixture = feature();
+    expect!["refused: it has fewer owners (1) than the 2 it is to have before all review it"]
+        .assert_eq(&set_reviewing(&fixture, Reviewing::All, &BTreeSet::new()));
+    expect!["reviewing: all"].assert_eq(&set_reviewing(
+        &fixture,
+        Reviewing::All,
+        &BTreeSet::from([SafeguardKind::FewOwners]),
+    ));
+}
+
+#[test]
+fn review_by_all_with_enough_owners_needs_no_allowing() {
+    let fixture = feature();
+    fixture.cabaret.add_owner(&id("feature"), &bob()).unwrap();
+    expect!["reviewing: all"].assert_eq(&set_reviewing(&fixture, Reviewing::All, &BTreeSet::new()));
 }
 
 #[test]
@@ -61,4 +80,110 @@ fn non_owner_refuses_unless_allowed() {
     ));
     let allow = BTreeSet::from([SafeguardKind::NonOwner]);
     expect!["reviewing: owners"].assert_eq(&set_reviewing(&fixture, Reviewing::Owners, &allow));
+}
+
+/// `feature` with a file for its owners to review.
+fn written() -> Fixture {
+    let fixture = feature();
+    fixture.commit("feature", &[("feature.txt", "feature\n")]);
+    fixture
+}
+
+fn act_as(fixture: &mut Fixture, identity: &Identity) { fixture.cabaret.set_config(Scope::Local, identity).unwrap(); }
+
+fn reviewing(fixture: &Fixture) -> String { fixture.snapshot("feature").reviewing.to_string() }
+
+#[test]
+fn owners_endorsement_opens_review_by_owners() {
+    let fixture = written();
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    expect!["owners"].assert_eq(&reviewing(&fixture));
+}
+
+#[test]
+fn enough_owners_done_open_review_by_all() {
+    let mut fixture = written();
+    fixture.cabaret.add_owner(&id("feature"), &bob()).unwrap();
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    expect!["owners"].assert_eq(&reviewing(&fixture));
+    act_as(&mut fixture, &bob());
+    fixture.mark_all("feature");
+    expect!["owners"].assert_eq(&reviewing(&fixture));
+    fixture.endorse("feature");
+    expect!["all"].assert_eq(&reviewing(&fixture));
+}
+
+#[test]
+fn last_owners_mark_opens_review_by_all() {
+    let mut fixture = written();
+    fixture.cabaret.add_owner(&id("feature"), &bob()).unwrap();
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    act_as(&mut fixture, &bob());
+    fixture.cabaret.endorse(&id("feature"), &BTreeSet::from([SafeguardKind::Unreviewed])).unwrap();
+    expect!["owners"].assert_eq(&reviewing(&fixture));
+    fixture.mark_all("feature");
+    expect!["all"].assert_eq(&reviewing(&fixture));
+}
+
+#[test]
+fn review_by_all_outlasts_commit_and_unendorsement() {
+    let mut fixture = written();
+    fixture.cabaret.add_owner(&id("feature"), &bob()).unwrap();
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    act_as(&mut fixture, &bob());
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    fixture.commit("feature", &[("feature.txt", "more\n")]);
+    expect!["all"].assert_eq(&reviewing(&fixture));
+    fixture.cabaret.unendorse(&id("feature")).unwrap();
+    expect!["all"].assert_eq(&reviewing(&fixture));
+}
+
+#[test]
+fn unendorsement_leaves_review_by_owners() {
+    let fixture = written();
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    fixture.cabaret.unendorse(&id("feature")).unwrap();
+    expect!["owners"].assert_eq(&reviewing(&fixture));
+}
+
+#[test]
+fn change_narrowed_to_no_one_stays_so_through_marks() {
+    let fixture = written();
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    set_reviewing(&fixture, Reviewing::None, &BTreeSet::new());
+    fixture.commit("feature", &[("feature.txt", "more\n")]);
+    fixture.mark_all("feature");
+    expect!["none"].assert_eq(&reviewing(&fixture));
+}
+
+#[test]
+fn lone_owner_opens_review_by_all_where_config_asks_one() {
+    let fixture = written();
+    fixture.commit("feature", &[(".cabaret/config.toml", "minimum-owners = 1\n")]);
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    expect!["all"].assert_eq(&reviewing(&fixture));
+}
+
+#[test]
+fn malformed_config_fails_naming_it() {
+    let fixture = written();
+    fixture.commit("feature", &[(".cabaret/config.toml", "owners = 1\n")]);
+    fixture.mark_all("feature");
+    let endorsed = fixture.cabaret.endorse(&id("feature"), &BTreeSet::new());
+    expect![[r#"
+        .cabaret/config.toml: TOML parse error at line 1, column 1
+          |
+        1 | owners = 1
+          | ^^^^^^
+        unknown field `owners`, expected `minimum-owners`
+    "#]]
+    .assert_eq(&format!("{:?}", endorsed.unwrap_err()));
 }

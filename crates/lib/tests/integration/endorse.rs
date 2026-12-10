@@ -77,6 +77,7 @@ fn log_records_endorsement() {
     .assert_eq(&fixture.message(fixture.log_head("feature")));
     expect![[r#"
         {"action":"endorse","endorser":"alice@example.com"}
+        {"action":"set-reviewing","reviewing":"owners"}
     "#]]
     .assert_eq(&fixture.message(fixture.parents(fixture.log_head("feature"))[0]));
 }
