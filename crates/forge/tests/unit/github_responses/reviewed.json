@@ -12,6 +12,14 @@
         "author": {
           "login": "alice"
         },
+        "body": "",
+        "includesCreatedEdit": false,
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": []
+        },
         "timelineItems": {
           "pageInfo": {
             "hasNextPage": false,

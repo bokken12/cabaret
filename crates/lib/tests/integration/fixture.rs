@@ -343,7 +343,15 @@ impl Fixture {
         let files = BTreeMap::from([
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
+            ("format".into(), log::LATEST.name().unwrap().into()),
         ]);
+        self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
+    }
+
+    /// A log commit storing `actions` as given and naming no format, as the first Cabarets wrote.
+    pub fn first_format_commit(&self, parents: &[RevisionId], seconds: i64, actions: &str) -> RevisionId {
+        let files =
+            BTreeMap::from([("actions.jsonl".into(), actions.into()), ("description.md".into(), String::new())]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
@@ -354,6 +362,7 @@ impl Fixture {
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
             ("forge-event".into(), event.into()),
+            ("format".into(), log::LATEST.name().unwrap().into()),
         ]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }

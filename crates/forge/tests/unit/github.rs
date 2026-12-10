@@ -34,6 +34,7 @@ fn reviewed() {
               {"action":"set-title","title":"Highlight the next action beneath the lump of metadata"}
               {"action":"add-parent","parent":"main"}
               {"action":"set-reviewing","reviewing":"owners"}
+              {"action":"set-description","description":null}
             PRR_kwDOSmvcWM8AAAABQ6TD9w at 1791296599 by github:bob
               {"action":"add-owner","owner":"github:bob"}
               {"action":"unendorse","endorser":"github:bob"}
@@ -62,6 +63,7 @@ fn renamed_and_retargeted() {
               {"action":"set-title","title":"rebase-outcome"}
               {"action":"add-parent","parent":"fix-and-commit"}
               {"action":"set-reviewing","reviewing":"owners"}
+              {"action":"set-description","description":null}
             RTE_lADOSmvcWM8AAAABJ6GDic8AAAAGnAhnkg at 1784817126 by github:carol
               {"action":"set-title","title":"Report a conflicted rebase as its outcome, not a failure"}
             BRCE_lADOSmvcWM8AAAABJ6GDic8AAAAGnAvzwQ at 1784817398 by github:bob
@@ -86,6 +88,7 @@ fn drafted_dismissed_reopened() {
               {"action":"set-title","title":"Drafted"}
               {"action":"add-parent","parent":"main"}
               {"action":"set-reviewing","reviewing":"none"}
+              {"action":"set-description","description":null}
             RFRE_1 at 1767312000 by github:alice
               {"action":"endorse","endorser":"github:ghost"}
               {"action":"set-reviewing","reviewing":"owners"}
@@ -140,4 +143,27 @@ fn refused_query_reports_githubs_errors() {
     .unwrap();
     expect!["GitHub refused the query: Could not resolve to a Repository"]
         .assert_eq(&format!("{:?}", response.pull_request().unwrap_err()));
+}
+
+#[test]
+fn described_and_edited() {
+    check(
+        include_str!("github_responses/described_and_edited.json"),
+        &expect![[r#"
+            change described
+            PR_kwDOWMSYA88AAAABV5Njqw at 1796941432 by github:alice
+              {"action":"add-owner","owner":"github:alice"}
+              {"action":"endorse","endorser":"github:alice"}
+              {"action":"set-title","title":"described"}
+              {"action":"add-parent","parent":"main"}
+              {"action":"set-reviewing","reviewing":"owners"}
+              {"action":"set-description","description":"Opened with this.\n"}
+            UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxgeA at 1796941440 by github:alice
+              {"action":"set-description","description":"Edited once.\nSecond line.\n"}
+            UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxkAw at 1796941443 by github:alice
+              {"action":"set-description","description":null}
+            UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxnlg at 1796941446 by github:alice
+              {"action":"set-description","description":"Edited last.\n"}
+        "#]],
+    );
 }

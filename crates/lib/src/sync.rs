@@ -15,9 +15,10 @@ use crate::cabaret::Cabaret;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ForgeExport {
     /// The change is up for review and has no forge change.
-    Open { change: ChangeId, title: String, parent: ChangeId },
-    /// The forge change's title or parent, whichever is given, is not the change's.
-    Edit { change: ChangeId, title: Option<String>, parent: Option<ChangeId> },
+    Open { change: ChangeId, title: String, parent: ChangeId, description: Option<String> },
+    /// The forge change's title, parent or description, whichever are given, are not the
+    /// change's. A description given as `None` is one to clear.
+    Edit { change: ChangeId, title: Option<String>, parent: Option<ChangeId>, description: Option<Option<String>> },
 }
 
 impl Cabaret {
@@ -131,16 +132,21 @@ impl Cabaret {
         for export in self.forge_exports()? {
             match export {
                 // Another device may have opened it since the last import.
-                ForgeExport::Open { change, title, parent } => {
+                ForgeExport::Open { change, title, parent, description } => {
                     if github.find(&change.to_string(), true)?.is_none() {
-                        github.open(&change.to_string(), &parent.to_string(), &title)?;
+                        github.open(&change.to_string(), &parent.to_string(), &title, description.as_deref())?;
                     }
                 }
-                ForgeExport::Edit { change, title, parent } => {
+                ForgeExport::Edit { change, title, parent, description } => {
                     let number = github
                         .find(&change.to_string(), false)?
                         .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?;
-                    github.edit(number, title.as_deref(), parent.map(|parent| parent.to_string()).as_deref())?;
+                    github.edit(
+                        number,
+                        title.as_deref(),
+                        parent.map(|parent| parent.to_string()).as_deref(),
+                        description.as_ref().map(|description| description.as_deref().unwrap_or("")),
+                    )?;
                 }
             }
         }
@@ -178,8 +184,8 @@ impl Cabaret {
     }
 
     /// What exporting would do: for each open change you own that lands into one parent, open
-    /// its forge change once it is up for review, or bring that forge change's title and parent
-    /// level with it. A forge event folds after every write that did not see it, so a change
+    /// its forge change once it is up for review, or bring that forge change's title, parent and
+    /// description level with it. A forge event folds after every write that did not see it, so a change
     /// differs from its forge change only by writes made knowing what the forge had.
     pub fn forge_exports(&self) -> Result<Vec<ForgeExport>> {
         self.store.query(|txn| {
@@ -199,14 +205,17 @@ impl Cabaret {
                     None => exports.push(ForgeExport::Open {
                         title: metadata.title.clone().unwrap_or_else(|| change.to_string()),
                         parent: parent.clone(),
+                        description: metadata.description.clone(),
                         change,
                     }),
                     Some(forge) => {
                         // A forge change cannot go untitled, so a cleared title stays here.
                         let title = metadata.title.clone().filter(|_| metadata.title != forge.title);
                         let parent = (forge.parents != metadata.parents).then(|| parent.clone());
-                        if title.is_some() || parent.is_some() {
-                            exports.push(ForgeExport::Edit { change, title, parent });
+                        let description =
+                            (forge.description != metadata.description).then(|| metadata.description.clone());
+                        if title.is_some() || parent.is_some() || description.is_some() {
+                            exports.push(ForgeExport::Edit { change, title, parent, description });
                         }
                     }
                 }

@@ -82,6 +82,25 @@ fn a_log_commit_must_take_what_it_refers_to_as_a_parent() {
 }
 
 #[test]
+fn commit_in_first_format_is_read_among_later_ones() {
+    let fixture = child();
+    let created = fixture.log_head("child");
+    let first = fixture.first_format_commit(&[created], 10, "{\"action\":\"set-title\",\"title\":\"first format\"}\n");
+    fixture.move_log("child", fixture.log_commit(&[first], 20, &[]));
+    expect![[r#"Some("first format")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").title));
+}
+
+#[test]
+fn commit_in_first_format_cannot_hold_later_action() {
+    let fixture = child();
+    let created = fixture.log_head("child");
+    let first = fixture.first_format_commit(&[created], 10, "{\"action\":\"set-description\",\"description\":null}\n");
+    fixture.move_log("child", first);
+    let error = fixture.cabaret.snapshot(&id("child")).unwrap_err();
+    expect!["unknown variant `set-description`, expected one of `add-owner`, `add-parent`, `endorse`, `forget`, `mark`, `remove-owner`, `remove-parent`, `set-archived`, `set-permanent`, `set-reviewing`, `set-title`, `unendorse` at line 1 column 27"].assert_eq(&format!("{error:?}"));
+}
+
+#[test]
 fn log_commit_in_later_format_takes_newer_cabaret_to_read() {
     let fixture = child();
     let later = fixture.formatted_commit("2", &[fixture.log_head("child")], 10);

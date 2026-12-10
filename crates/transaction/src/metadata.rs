@@ -49,6 +49,8 @@ struct LogCommit {
     /// The forge event this records. Such a commit has no parents, since nothing of the importing
     /// log goes into it: every device importing the event writes the same commit.
     forge_event: Option<ForgeEventId>,
+    /// The blob of its description file.
+    description: Option<ObjectId>,
 }
 
 impl LogCommit {
@@ -77,7 +79,8 @@ impl LogCommit {
         if forge_event.is_some() && !parents.is_empty() {
             Err(format!("log commit {id} records a forge event, so cannot have been written on other commits"))?;
         }
-        Ok(Self { time: commit.time()?.seconds, parents, actions, forge_event })
+        let description = tree.find_entry(DESCRIPTION_FILE).map(|entry| entry.object_id());
+        Ok(Self { time: commit.time()?.seconds, parents, actions, forge_event, description })
     }
 
     /// Where this folds among the commits whose parents are all folded, ties broken by `id`.
@@ -135,8 +138,8 @@ fn actions(repo: &Repository, head: ObjectId) -> Result<Vec<LogAction>> {
     Ok(actions)
 }
 
-/// A log commit's tree: `actions`, the description as it then is, and the forge event it records
-/// if any.
+/// A log commit's tree: `actions` in the latest format, the description as it then is, and the
+/// forge event it records if any.
 fn write_tree(
     repo: &Repository,
     actions: &str,
@@ -144,6 +147,7 @@ fn write_tree(
     forge_event: Option<&ForgeEventId>,
 ) -> Result<TreeId> {
     let mut files = vec![(ACTIONS_FILE, actions.to_owned()), (DESCRIPTION_FILE, description.to_owned())];
+    files.extend(log::LATEST.name().map(|format| (FORMAT_FILE, format.to_owned())));
     files.extend(forge_event.map(|event| (FORGE_EVENT_FILE, event.to_string())));
     let mut entries = Vec::new();
     for (name, text) in files {
@@ -157,8 +161,6 @@ fn write_tree(
     Ok(TreeId(repo.write_object(&gix::objs::Tree { entries })?.detach()))
 }
 
-// TODO-someday(joel): a description edited on the forge has nowhere to go: descriptions are a
-// file merged as text rather than an action, so no forge event can set one.
 /// The log commit recording `event`, written from nothing but the event so that it is the same
 /// commit on every device.
 fn forge_commit(repo: &Repository, event: &ForgeEvent) -> Result<ObjectId> {
@@ -273,7 +275,8 @@ impl<'txn> Metadata<'txn> {
         self.txn.maximal_changes(&candidates)
     }
 
-    /// Fold `id`'s log and read its description.
+    /// Fold `id`'s log and read its description, which is the head's file whatever a forge event
+    /// set it to along the way.
     pub fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
         let Some(reference) = txn.repo.try_find_reference(&id.log_ref())? else {
             return Ok(Metadata::new(txn, id.to_owned(), None));
@@ -330,6 +333,7 @@ impl<'txn> Metadata<'txn> {
                 self.parents.remove(parent);
             }
             LogAction::SetArchived { archived } => self.archived = *archived,
+            LogAction::SetDescription { description } => self.description.clone_from(description),
             LogAction::SetPermanent { permanent } => self.permanent = *permanent,
             LogAction::SetReviewing { reviewing } => self.reviewing = *reviewing,
             LogAction::SetTitle { title } => self.title.clone_from(title),
@@ -493,20 +497,41 @@ impl<'txn> Metadata<'txn> {
     /// a commit of its own (see [`forge_commit`]) under one that takes no actions; `None` when it
     /// holds them all. The edit expects the commit this was read from, so a concurrent write
     /// fails rather than being overwritten.
+    ///
+    /// The description becomes what the latest of them set it to, as no write here had seen that.
+    /// One set to a text the log has held before is left alone: that is the forge saying back
+    /// what was sent to it, which a write since must not lose to.
+    // TODO-someday(joel): every log has held an empty description, so one cleared on the forge
+    // stays as it is here; telling that from the forge saying back takes a record of what was sent.
     pub fn import(&self, events: &[ForgeEvent]) -> Result<Option<RefEdit>> {
         let repo = &self.txn.repo;
-        let held: BTreeSet<ForgeEventId> = match self.commit {
-            Some(head) => commits(repo, head)?.into_values().filter_map(|commit| commit.forge_event).collect(),
-            None => BTreeSet::new(),
+        let log = match self.commit {
+            Some(head) => commits(repo, head)?,
+            None => BTreeMap::new(),
         };
+        let held: BTreeSet<&ForgeEventId> = log.values().filter_map(|commit| commit.forge_event.as_ref()).collect();
         let mut imported = BTreeSet::new();
+        let mut set = None;
         for event in events.iter().filter(|event| !held.contains(&event.id)) {
-            imported.insert(RevisionId(forge_commit(repo, event)?));
+            let commit = forge_commit(repo, event)?;
+            imported.insert(RevisionId(commit));
+            let description = event.actions.iter().rev().find_map(|action| match action {
+                LogAction::SetDescription { description } => Some(description.as_deref().unwrap_or("")),
+                _ => None,
+            });
+            set = set.max(description.map(|description| (event.time, commit, description)));
         }
         if imported.is_empty() {
             return Ok(None);
         }
-        let tree = write_tree(repo, "", self.description.as_deref().unwrap_or(""), None)?;
+        let mut description = self.description.as_deref().unwrap_or("");
+        if let Some((_, _, set)) = set {
+            let blob = repo.write_blob(set)?.detach();
+            if log.values().all(|commit| commit.description != Some(blob)) {
+                description = set;
+            }
+        }
+        let tree = write_tree(repo, "", description, None)?;
         let parents = self.commit.map(RevisionId).into_iter().chain(imported).collect();
         Ok(Some(self.edit(self.txn.commit(tree, parents, "import\n")?.0, "cabaret: import")))
     }
