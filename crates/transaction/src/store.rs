@@ -289,6 +289,18 @@ impl Store {
                 Workspace::load(&txn, workspace.to_ref())?.check_settled()?;
             }
         }
+        // A workspace can name a branch before it exists, as a new repository's does until its
+        // first sync; the branch's files are then its to hold.
+        let mut born = Vec::new();
+        for (op, branch) in branch_ops.iter().zip(&branches) {
+            if let BranchOp::Insert { .. } = op
+                && let Some(workspace) = branch.workspace()?
+            {
+                let workspace = Workspace::load(&txn, workspace.to_ref())?;
+                workspace.check_unoccupied(branch.tip)?;
+                born.push((workspace, branch.tip));
+            }
+        }
         if !edits.is_empty() {
             txn.repo.edit_references(edits)?;
         }
@@ -305,6 +317,9 @@ impl Store {
                 }
                 WorkspaceOp::Delete { .. } => workspace.delete()?,
             }
+        }
+        for (workspace, tip) in born {
+            workspace.populate(tip)?;
         }
         for (branch, from) in moved {
             if let Some(workspace) = branch.workspace()? {

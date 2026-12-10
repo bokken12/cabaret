@@ -140,8 +140,25 @@ impl<'txn> Workspace<'txn> {
         };
         fs::write(admin.join("HEAD"), head)?;
         fs::write(self.path.join(".git"), format!("gitdir: {}\n", admin.display()))?;
+        self.populate(tip)
+    }
+
+    /// Fill the working directory, which holds no checked-out files, with `tip`'s.
+    pub fn populate(&self, tip: RevisionId) -> Result<()> {
         let repo = self.repo()?;
         self.write_files(&repo, &repo.empty_tree(), &repo.find_commit(tip)?.tree()?)
+    }
+
+    /// Fail if anything on disk sits where [`Self::populate`] would write `tip`'s files, judged
+    /// by the root of the tree alone so that a large one costs no more to check.
+    pub fn check_unoccupied(&self, tip: RevisionId) -> Result<()> {
+        for entry in self.txn.repo.find_commit(tip)?.tree()?.iter() {
+            let name = entry?.filename().to_owned();
+            if self.path.join(gix::path::from_bstr(name.as_bstr())?).symlink_metadata().is_ok() {
+                Err(format!("{name} is in the way in workspace {}", self.id))?;
+            }
+        }
+        Ok(())
     }
 
     /// Check out `to` in place of `from`, the revision the files are at, and point HEAD at the
