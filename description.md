@@ -1,0 +1,1 @@
+Imports a pull request's body as the change's description. Opening carries the body it was opened with and each edit of the body is a forge event setting the description, read from GitHub's userContentEdits. Importing puts the latest newly imported body in the description unless the log has held that text before, which is the forge saying back what was sent to it.
