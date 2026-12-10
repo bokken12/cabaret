@@ -1,0 +1,11 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/github.rs","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/timeline.graphql","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github.rs","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github_responses/described_and_edited.json","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github_responses/drafted_dismissed_reopened.json","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github_responses/renamed_and_retargeted.json","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github_responses/reviewed.json","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/import.rs","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/metadata.rs","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"b86e6b90a21dbfb557fff39e3124771a5e829629"}
