@@ -1,4 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/lib.rs","revision":"d640bac31e6af0966992298b913a2e73ec92296a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"d640bac31e6af0966992298b913a2e73ec92296a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"d640bac31e6af0966992298b913a2e73ec92296a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"d640bac31e6af0966992298b913a2e73ec92296a"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
