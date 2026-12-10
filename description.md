@@ -1,0 +1,1 @@
+Adds the second log format, which a log commit names in its format file, and its one new action: set-description, what a forge change's description was set to. Every commit is now written in it; the first format is still read. Nothing writes the action yet.
