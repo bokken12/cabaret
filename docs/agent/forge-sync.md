@@ -35,8 +35,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - Every open pull request whose head branch is on origin is imported. Pull requests from forks are skipped.
 - The change is the one named for the head branch.
 - Requested reviewers and reviewers become owners; there is no separate reviewer concept. An approval is an endorsement; "changes requested" and a dismissal remove it.
-- Opening a pull request endorses it as its author, whom GitHub does not let approve it. A log that imported the opening before this holds it without the endorsement.
-- A draft is `reviewing: none`; ready is `reviewing: owners`.
+- A draft is `reviewing: none` and not endorsed by its author; ready is `reviewing: owners` and endorsed by its author, whom GitHub does not let approve it. So opening a pull request ready, or marking a draft ready, endorses as the author, and converting to draft unendorses. A log that imported an event before it carried its endorsement holds it without.
 - The base branch is the change's parent. A change with several parents gets no pull request.
 - Merged and closed both archive.
 - A pull request is opened when review is requested, by a device of one of the change's owners, once the change adds something to its parent.

@@ -1,0 +1,283 @@
+# Open Questions
+
+Design decisions Cabaret has made but not yet written into `docs/`, and those it has not yet made. An open entry says what is in tension, the options seen, and a lean where there is one. When a question is settled, move it to Decided with the reasoning, and remove it from the open ones. Open questions keep their numbers, so the numbers have gaps.
+
+Questions already tracked elsewhere are not repeated: forge sync's are in `forge-sync.md`, the log format's in `log-evolution.md`.
+
+## Decided
+
+### The first audience is a monorepo organisation
+
+Of one person with agents, a partly adopted GitHub team, and a monorepo organisation, the last is the one Cabaret must work end to end for next. So obligations, roles, and cost at scale are the product, and questions below are weighed for that audience first. Obligations files and roles are wanted early, not after the forge work.
+
+### Every owner reviews every file
+
+Landing asks each owner to have reviewed every file at its current revision and to have endorsed, the author included. This is what the code does. Coverage by any one other reader, and endorsement alone, were both turned down.
+
+The exception is a forge account, which only endorses (below). `forge-sync.md` still lists as its intended end state that an owner must endorse but need not review each file; that holds only for forge accounts.
+
+### Landing always writes a merge commit
+
+A land never fast-forwards, into the trunk or into any other parent. The merge commit's message carries the change's title and description. `git log --first-parent` is then the list of changes for anyone without Cabaret, bisecting by first parent tests one change at a time, and a landed change has one hash to name and revert.
+
+The commit's message is the title, then the description, then a `Change: <id>` trailer. Nothing yet records the commit's hash in the change's log.
+
+### Blocking obligations are advisory
+
+Cabaret does not enforce review against someone set on evading it, for a monorepo organisation as for anyone. `assumptions.md` stands: users are not malicious, and protection belongs to another layer. A blocking obligation differs from a follow one in what landing refuses by default and what the next step asks for, and a safeguard can be allowed past. A required CI check and a landing service were turned down.
+
+This means a mark naming its reviewer inside the action is acceptable, and log commits need no signatures.
+
+### Forge accounts stay separate and on the sidelines
+
+A forge account is its own identity and is not mapped to an email, by the forge's public email or by a file in the tree. It is used as little as possible: it owns what it opened or was requested on, and it endorses by approving. Whether a change may land is computed from the log alone and is the same on every device.
+
+### There are no aliases
+
+An identity is one email, and nothing declares that another identity counts as you. The two uses aliases had are met otherwise:
+
+- **An agent** is a separate person. It adds its human as an owner when a change is ready for them, as a direct report would, and that is what puts the change on their home. A person has no oversight of their agent that they would not have of a colleague.
+- **A forge account.** Someone who opened a pull request on the forge and wants to operate the change from Cabaret adds their email as a second owner. People are expected to work mostly on one side, so nothing more is planned for those on both.
+
+Not built: `cabaret.alias`, its commands, and the recording of the authenticated forge account as an alias during sync are still in the code, and `identity.md` still describes them.
+
+### Approvals come in from the forge and are not synced out
+
+An approval on the forge is imported as an endorsement. Nothing keeps the forge level with endorsements made in Cabaret. The one outward act: endorsing a change that has a forge change also approves it there, at that moment, when the endorser's device is authenticated to the forge. It is part of the action, tried once, and not retried or reconciled.
+
+### Roles are files in the tree
+
+A role is defined in a file under a directory such as `.cabaret/`, naming its members. Membership changes by landing a change that edits the file, so it is versioned and reviewed like everything else. A repository-level store outside the tree was the alternative.
+
+### A creator endorses explicitly, and that opens review
+
+Creating a change does not endorse it. Its owner writes it, reviews their own files, and then endorses, which says it is ready for others; endorsing is what puts the change up for review. Nobody else is asked to look before then.
+
+A draft on the forge is the same state: importing one does not endorse it, and its author's endorsement comes when it is marked ready.
+
+### Owners review before anyone obliged
+
+Review runs in two stages. First every owner reviews and endorses. Only then are those the obligations files name asked. An agent's change therefore goes: the agent reviews its own work and adds the relevant person as an owner; that person reviews; then file reviewers see it.
+
+`Reviewing` records the stage and advances on its own: to `owners` at the first endorsement, and to `all` once every owner has reviewed and endorsed. It never moves back on its own. A later commit gives owners files to review again but leaves the change with everyone, since commits, a reviewer's `TODO` among them, are part of reviewing and should not pull a change out from under those midway through it. An owner narrows it by hand when, say, a rewrite makes further file review a waste.
+
+A change is expected to have a second owner, so that someone other than its creator reviews it before the second stage. So the move to `all` happens on its own only when there are at least two owners; a lone owner who has reviewed and endorsed is told to add owners as the next step. Setting `all` by hand with one owner is a safeguard like any other, and can be allowed past, as a repository of one person will.
+
+### A forge account only endorses
+
+An identity known only as a forge account is never asked to review files. It owns what it opened or was requested on, and the change waits for its approval, which is its endorsement. So someone who has never used Cabaret needs no mapping and no obligations, and the forge's own flow is all they see.
+
+### Roles are read from the tip
+
+A change reads roles from its own tree, as it does obligations, and the same rule holds: whoever's review an edit to a role alters must review that edit.
+
+### Endorsement is permanent
+
+An endorsement holds however the change evolves. It vouches for the change's intent; reviewing every file at its current revision is what catches later commits, and every owner must do that too. A forge approval, which can say nothing finer, means the same thing.
+
+### A change's name is unique, and its log stays put while it is in use
+
+A change keeps its name and its log at `refs/cabaret/changes/<name>` after it is archived, since review of a landed change is common and is written to that log like any other. Names do not collide because creation puts a prefix on them, from the creator or the date, so two changes titled "fix typo" have different ids.
+
+Refs should not accumulate for ever. A cleanup, separate from archiving, moves a log somewhere that does not cost a ref once the change is archived and nothing has been written to its log for some days or weeks. Moving the log at the moment of archiving was turned down. Question 18 keeps how.
+
+### The trunk is a parent everyone has reviewed
+
+Landing into the trunk follows the same rules as landing into any parent, with the trunk standing as fully reviewed by everyone. Of `review.md`'s cases only the two with a reviewed parent can then arise: a reviewer who had finished the child has nothing left, and one who had not keeps that review on the child, archived, to get to afterwards. Review state is never carried into the trunk.
+
+### The forge lands when there is one
+
+Where origin is on a forge, landing asks the forge to merge, since a protected trunk refuses a local merge pushed to it. The forge is asked for a merge commit; where the repository allows only something else, that is used. With no forge, landing merges locally. A change is then archived by importing the forge's merge, so the log never says landed before origin's branch does.
+
+### Squashing is supported and discouraged
+
+A repository that only allows squashing can still land through Cabaret. It is a degraded configuration: a squash throws away the history a change shares with its children, so each must merge with the same work under another commit. Cabaret says so each time it squashes.
+
+### Sync merges an honest divergence and refuses a rewritten one
+
+When origin and the local branch have each gained commits, sync merges them, and a conflict leaves the change conflicted like any other merge. When either side's history was rewritten, the branch shows as diverged and Cabaret does nothing more: that was done with git and is fixed with git.
+
+### Obligations are read from the tip, and their edits are reviewed by those they affect
+
+A change's obligations are those in its own tree. Whoever a change alters the obligations of, by adding or removing them, must review that alteration, so nobody is taken off review without seeing it. Reading from the base as well was the alternative, and was judged less clear.
+
+### A change can be reverted by building its inverse
+
+A command takes a landed change, archived or not, and creates the change that undoes it. That change is reviewed like any other, so whoever was obliged to review the original's files is obliged again.
+
+### Obligations are independent of `CODEOWNERS`
+
+Cabaret neither reads nor writes `CODEOWNERS`, which is one flat file with no roles and no hierarchy. A reviewer the forge requests, by `CODEOWNERS` or by hand, becomes an owner as a forge account, and so only endorses. Obligations name emails and roles, never forge accounts, so the two systems do not feed each other.
+
+### Committing is deliberate, and everything committed is pushed
+
+A commit is the act of saying a piece of work is whole. `publish.md`'s alternatives, automatic commits with a lock and a local shadow history, are not pursued. Sync pushes a change's commits whatever its `reviewing`, since one person works across several machines. What `reviewing: none` withholds is attention: the change is not on anyone else's home. A setting to keep unreviewed changes off origin is conceivable for someone on one machine, and is not planned.
+
+### A change with several parents has no forge change
+
+It gets a pull request once its parents have coalesced into one, and not before. A pull request into a synthetic merge of the parents is possible, and would be a great deal to keep level.
+
+### Reviewers have push access
+
+Review state and comments are written to origin, so reviewing needs push access, and pull requests from forks are not imported. Cabaret is for teams who share write access to one repository. A log namespace per identity, which a fork could carry, is not pursued.
+
+### Owners re-review after every commit, their own included
+
+A commit never counts as its author's review of it: reviewing your own work is a separate step from writing it. After any commit each owner has files to review again. An owner who is not around, such as an agent whose session ended, is handled by the safeguards that already allow landing past outstanding review, or by handing the work back: a person who edits an agent's change should have an agent review those edits, even one without the original session.
+
+### Work left on a landed change stays archived until someone unarchives it
+
+Commits can reach a change after it landed, most often from a device that had not yet heard of the land.
+
+- Committing to a change known to be archived is a safeguard. A commit made before the device learned of the archive needs none, and is kept.
+- Nothing is unarchived on its own, since a land seen late would otherwise reopen changes at random.
+- An archived change whose tip its parent does not contain shows as holding unlanded work, to its owners, with unarchiving as the next step.
+- Unarchiving makes it an ordinary open change, to be reviewed and landed again. Its earlier forge change is merged and cannot be reopened, so export opens a new one from the same branch, and the change's forge state is that of its latest forge change.
+
+### Sync moves only clean workspaces
+
+A workspace with uncommitted changes is left alone, and its branch with it, so files never change under a running agent or an open editor. The change shows as behind origin, and the merge with origin happens at the next commit or an explicit sync. Because starting work far behind origin stores up merging, being behind is nudged: syncing is offered as the next step.
+
+### Review is the conversation
+
+A reviewer comments by committing a `TODO` into the change. That commit gives every owner the file to review again, which is how the comment is seen. The author answers beneath it or acts on it and commits, which gives the reviewer review in turn. Lines that only add or remove a `TODO` are reviewed like any others. The same back and forth is expected in the description.
+
+### Forge comments are imported, as comments on the change
+
+A comment made on the forge reaches Cabaret as a comment in the log and is shown with the change, beneath its description. It is never shown inline in a diff: a comment the forge attached to a line carries a snippet of that line, or a link to it, and is otherwise a comment on the change like the rest. Nothing is sent the other way.
+
+### Converting to draft withdraws the author's endorsement
+
+A pull request converted back to draft imports as its author unendorsing and `reviewing` returning to `none`, the reverse of marking it ready.
+
+### Children of a squashed change rebase like any other
+
+No repair is attempted. Each child merges with the parent that now holds the squash, and conflicts are resolved by hand. Being made to squash may itself be a safeguard, so that it is never done without being told what it costs.
+
+### The obligations and roles files
+
+Both live in a `.cabaret/` directory, and obligations are TOML. Should that prove too hidden, a visible file beside the code is the alternative.
+
+Each role is a file of its own at the root, `.cabaret/roles/<name>`, holding one member per line, each an email or another role. A name with no `@` is a role, and a role that reaches itself is an error.
+
+```
+alice@example.com
+bob@example.com
+infra
+```
+
+One file per role, rather than one file of all roles, lets an obligations rule govern a single role's membership, keeps every member on a line of their own so that concurrent edits merge, and makes the roles a change touches the files it changed.
+
+Obligations are a file `.cabaret/obligations.toml` in any directory, governing that directory and all below it.
+
+```toml
+inherit = false
+
+[[rule]]
+files = ["**/*.sql", "schema/**"]
+block = "1 of storage | 3 of infra"
+follow = "dave@example.com"
+```
+
+- A rule applies to the files its patterns match, relative to the directory holding the file.
+- `block` must be satisfied before a land. `follow` asks for review without holding the land, and stays due after it.
+- An expression names emails and roles. `2 of storage` is two members and a bare name is one; `|` is or, `&` is and.
+- A person does their part by marking the file reviewed at its current revision, as an owner does. An owner who is a member counts.
+- A file must satisfy every rule that matches it, from its own directory's file and each one above. `inherit = false` leaves out those above.
+- While `1 of storage` is unmet the change is on every member's home, and leaves the others' once one has reviewed.
+- A rule that waits for time to pass is left out for now.
+- The minimum number of owners is set once for the repository.
+
+### Repository-wide settings live in a root config file
+
+What every device must agree on is a file in the tree at the root, such as `.cabaret/config.toml`. The minimum number of owners is one such setting. The merge driver and conflict style are another: conflicted merges are committed, so two people who meet the same conflict must write the same tree (`conflicts.md`).
+
+### A description merges among Cabaret's writers and is set whole on the forge
+
+A description is a place to converse and edit together, like the code, so two people editing at once both keep their words. A forge's pull request body is one value set whole. Where the two pull against each other, Cabaret's users are favoured.
+
+- Among Cabaret's writers a description is merged three ways, with conflicts kept as text. It is held as a file in the log commit, not as the commit's message.
+- Export sets the pull request's body to the description whenever they differ, conflict text included.
+- An edit made on the forge imports as an event that replaces the description. By the fold's rule for forge events it beats a Cabaret edit that had not seen it. That is the one case where words drop out, and they remain in the log's history.
+
+Merging a forge edit three ways, against the body last exported, would lose nothing. It needs a record of what was exported, and is left for later.
+
+### Review of an altered obligation is at the level of the obligation
+
+Someone whose obligation a change adds or removes reviews that alteration as the obligation asked: one who was to follow follows it, and the change does not wait for them; one whose review was blocking blocks it.
+
+## What Review Means
+
+### 5. Review state after a land
+
+Decided: the trunk is a parent everyone has reviewed, and `review.md`'s cases for any other parent are to be built as written. Not built: landing leaves marks untouched, so whoever reviewed the child sees its diff again in the parent. Left open: which revision a landed change's remaining review is against, presumably the tip it landed at with the bases it then had.
+
+### 6. Obligations that a change edits
+
+Decided: obligations are read from the tip, and whoever a change alters the obligations of reviews that alteration. Left open:
+
+- Obligations inherit down the tree, so an edit to one file, or a new `inherit = false`, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed. The same goes for an edit to a role.
+- The root config file's name and the names of its settings.
+
+## Landing
+
+### 13. Building a revert
+
+Decided: a command builds the change that reverts a landed one. Left open:
+
+- Reverting a merge in git records the merge as still applied, so landing the original branch again brings nothing back until the revert is itself reverted. Bringing a reverted change back is then "revert the revert", as a third change, and the original stays archived.
+- A change that landed by squash has no merge to revert, only the squashed commit.
+- Whether the revert's owners and reviewers start as the original's.
+
+### 14. Landing through the forge
+
+Decided: the forge performs the land whenever the change has a forge change, whatever its parent. Left open:
+
+- `cab change land` then asks the forge to merge and learns the result on the next import. What it reports when the forge refuses, or queues the merge.
+- Getting the title and description into the forge's merge commit, and recognising a squash (`forge-sync.md`).
+
+## Changes And Their Names
+
+### 18. Cleaning up dead logs
+
+Decided: a log stays at its name until its change is archived and long inactive, then moves somewhere that costs no ref. Left open:
+
+- Where to. Origin only serves what a ref reaches, so the candidates are one ref per period whose commit holds many logs, or one archive ref that takes each dead log's head as a parent.
+- Who runs it, and how long inactive is. Open children should also hold a log in place.
+- A device that has not synced since still holds the log under its old name, and pushes are not forced, so its next push puts the ref back on origin. The move needs to be something a stale device learns of and then does not push.
+- A write that arrives after the move, such as a late review or a revert (question 13): whether it brings the log back.
+- A prefix is applied by `cab change create`. A branch made with git or on the forge has whatever name it was given, so a name can still meet an old log. Refusing to start a change on a name that has one would close this.
+- A mark's commit takes the reviewed revision as a parent, so a log keeps every reviewed revision reachable for as long as it exists. A commit that was reviewed and then force-pushed away, say because it held a secret, survives on origin under the log.
+
+## Comments
+
+### 20. Comments in the log
+
+Decided: a `TODO` in the code is the main comment, and forge comments are imported as comments on the change. Left open:
+
+- Whether Cabaret users write log comments themselves, or say such things in the description.
+- Whose `TODO`s block a land: only those added within the change, as `cab change todo` searches?
+- Writing a `TODO` needs a workspace for a change the reviewer may only be reading.
+
+### 21. Reading a description edit from the forge
+
+Decided: how a description merges and syncs. To check when building: whether GitHub's API gives each edit of a pull request's body an id and a time, as an event needs. If it gives only the current body, an edit is seen as the body differing from what was last exported, which needs that to be recorded.
+
+## Committing And Syncing
+
+### 23. Telling a merge from a rewrite
+
+Decided: sync merges a branch both sides have committed to, and leaves a rewritten one broken. Left open:
+
+- The test for a rewrite. Sync already keeps origin's tip as last seen: origin's new tip not containing it means origin was rewritten. The same is needed for the local side.
+- Two devices that merge the same pair write different commits and diverge once more. This settles after one further merge, since pushes race, but a merge commit written from its two parents alone would not diverge at all.
+
+## Cost
+
+### 25. A workspace per change
+
+Deferred until the core is in place. Dedicated workspaces multiply checkout size, dependency installs and build caches by the number of open changes, which a large monorepo will feel. Copy-on-write clones and workspaces reused across changes are the candidates of interest; sparse checkouts are another.
+
+### 26. Review diffs need a merge
+
+A reviewer's left side is the merge of their last reviewed revision with the change's bases, per file revision marked. The home page needs to know, for every change and every reviewer, whether that diff is empty. `performance.md` says to cache by ref, but this result depends on a revision pair, and there is no measurement yet of what it costs on a large repository.

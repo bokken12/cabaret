@@ -409,7 +409,7 @@ impl Cabaret {
             }
             let parents = &child.parents;
             let before = parent.tip;
-            let merged = parent.merge(child_branch, "land")?;
+            let merged = parent.land(child_branch, land_message(change_id, child))?;
             let conflicts: BTreeSet<RepoPath> =
                 child_branch.conflicted_files(parents)?.into_iter().chain(merged.iter().flatten().cloned()).collect();
             let parent_metadata = txn.metadata(&parent_id)?;
@@ -988,6 +988,14 @@ fn landing_parent<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -
         [_, _, ..] => Err(format!("{change_id} cannot land while it has multiple parents"))?,
         [parent] => Ok((*parent).clone()),
     }
+}
+
+/// The message of the commit that lands `change_id`: its title, its description, and its id as a
+/// trailer, so that the parent's history names each change landed in it.
+fn land_message(change_id: &ChangeIdRef, metadata: &Metadata<'_>) -> String {
+    let title = metadata.title.clone().unwrap_or_else(|| change_id.to_string());
+    let description = metadata.description.iter().map(|description| format!("{}\n\n", description.trim_end()));
+    format!("{title}\n\n{}Change: {change_id}\n", description.collect::<String>())
 }
 
 /// Whether `metadata`'s parents share no ancestor, so could never coalesce into one to land into.
