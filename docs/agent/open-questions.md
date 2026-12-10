@@ -30,6 +30,24 @@ Not built: `Branch::merge` fast-forwards a branch with nothing of its own, which
 
 A `TODO` in the code is for something to fix, and blocks a land. A comment in the log, anchored to a file and revision, is for discussion, and is what syncs with a forge's review comments. Question 20 keeps what this leaves open.
 
+### Blocking obligations are advisory
+
+Cabaret does not enforce review against someone set on evading it, for a monorepo organisation as for anyone. `assumptions.md` stands: users are not malicious, and protection belongs to another layer. A blocking obligation differs from a follow one in what landing refuses by default and what the next step asks for, and a safeguard can be allowed past. A required CI check and a landing service were turned down.
+
+This means a mark naming its reviewer inside the action is acceptable, and log commits need no signatures.
+
+### Identities are never mixed
+
+A forge identity acts only through the forge, and an email identity only through Cabaret. Nothing shared maps one to the other, so whether a change may land is computed from the log alone and is the same on every device. Local aliases only affect what a person is shown as theirs. A mapping file in the tree and a claim action in a log were turned down. Question 9 keeps the consequences.
+
+### Endorsement is permanent
+
+An endorsement holds however the change evolves. It vouches for the change's intent; reviewing every file at its current revision is what catches later commits, and every owner must do that too. A forge approval, which can say nothing finer, means the same thing.
+
+### An archived log moves to an archive namespace
+
+Once archived, a change's log leaves `refs/cabaret/changes/` for a namespace that is not fetched by default. This frees the name for a new change and bounds the refs every device carries. It does not move while an open change still has it as a parent. Question 18 keeps how.
+
 ## Who Cabaret Is For
 
 ### 2. Reviewers need push access
@@ -40,14 +58,6 @@ Review state lives in `refs/cabaret/changes/*` on origin, and reviewer comments 
 - Give each identity its own log namespace (Radicle's per-peer refs, noted in `git-merge.md`) so a fork can carry a reviewer's log.
 
 ## What Review Means
-
-### 4. Endorsement never goes stale
-
-An endorsement "holds however the change evolves after". A change can be endorsed, then rewritten, then landed. That is GitHub approval without "dismiss stale approvals", which is the behaviour the comparison doc criticises. It only stays safe while file review (question 3) is still demanded of someone after each new commit.
-
-- Keep it permanent, and rely on file coverage to catch what changed.
-- Pin it to a revision, like a mark, so that it lapses when the tip moves other than by a clean rebase.
-- Permanent for forge approvals, which cannot say more, and pinned for Cabaret's own.
 
 ### 5. Review state after a land
 
@@ -80,24 +90,13 @@ Forge sync turns requested reviewers into owners, on the grounds that there is n
 
 ## Identity And Trust
 
-### 9. Readiness must be the same on every device
+### 9. A person with two identities
 
-Aliases are local config, applied when reading. Whether a change may land depends on matching owners and obligated reviewers to those who endorsed and marked. A pull request imports its reviewer as `github:alice`; Alice endorses from her editor as `alice@example.com`. Her device knows these are one person. Nobody else's does, so they see an owner who has not endorsed.
+Decided: identities are never mixed. Left open:
 
-Anything that feeds readiness has to be shared state. Options:
-
-- A mapping file in the tree, like `.mailmap`.
-- An action in some log by which an identity claims another.
-- Never mix: the forge identity must act through the forge, and the email identity through Cabaret.
-
-This may also answer the TODO in `identity.md`. With co-ownership an agent is its own owner, so aliases are no longer needed to make an agent's work yours, and what remains of them is exactly this bridging.
-
-### 10. What enforces a blocking obligation
-
-`assumptions.md` says users are not malicious and that protection belongs to another layer. A `mark` names its reviewer inside the action, so any writer can mark for anyone. That is consistent. But the only other layer on offer is the forge's branch protection, which knows nothing of obligations, and blocking review is described as something a change "cannot land" without.
-
-- Advisory only: say so, and blocking and follow review differ only in what the next step nudges.
-- A check: `cab` runs in CI as a required status, and reports whether the change may land. Then the check needs identities it can trust, which means signed log commits or a forge that vouches for who pushed.
+- Someone requested on the forge is the owner `github:alice`. If Alice uses Cabaret, her editor endorses as `alice@example.com`, who is not an owner. Either her endorsement must travel out as a forge approval and come back as `github:alice`'s (outbound approval, in `forge-sync.md`), or she must also be added as an owner under her email, and then the forge identity still waits.
+- Home shows Alice the changes of both identities through her local aliases. That is display, so it is allowed, but the next step it offers must be one the identity she acts as can take.
+- The TODO in `identity.md` about aliases and co-ownership.
 
 ### 11. Agents as owners
 
@@ -133,23 +132,15 @@ Many teams require squash merges or linear history. `commits.md` says to merge w
 
 ## Changes And Their Names
 
-### 17. A name used twice
+### 18. Moving an archived log
 
-A change is its branch name, and its log lives at a ref of that name for good. Creating `fix-typo` a year after another `fix-typo` landed would inherit the old log: archived, with old owners, marks and endorsements. The configurable prefix makes this rarer without preventing it, and collaborators who do not use Cabaret choose branch names freely.
+Decided: an archived change's log moves to an archive namespace once no open change has it as a parent. Left open:
 
-- Refuse a name that has a log.
-- Give each incarnation an id inside the log, so a new branch under an old name starts a new change.
-- Move an archived change's log to a ref keyed by something else, which also serves question 18.
-
-### 18. What archiving does
-
-Still open in `TODO.md`. The pulls:
-
-- Every device fetches every log, and ref count is a known cost at scale (`git-merge.md`).
-- Follow review (question 5), "included changes", and reverting (question 13) all need a landed change's log and revisions to stay.
-- A mark's commit takes the reviewed revision as a parent, so a log keeps every reviewed revision reachable for as long as it exists. That is the intent, but it also means a commit that was reviewed and then force-pushed away, say because it held a secret, survives on origin under the log.
-
-Options: archived logs move to a namespace that is not fetched by default; or they are folded into one ref per period; or they stay, and reftable is required at scale.
+- What the archive ref is keyed by, so that two changes of one name do not meet there: the landed hash, the log's first commit, a time.
+- Who moves it and when. Archiving a change with open children cannot, so something later must notice the last child leaving.
+- A device that has not synced since still holds the log under its old name, and pushes are not forced, so its next push puts the ref back on origin. The move needs to be something a stale device learns from the log itself, such as a final action, and then refuses to push.
+- How follow review (question 5), "included changes", and reverting (question 13) ask for an archived log they do not have.
+- A mark's commit takes the reviewed revision as a parent, so a log keeps every reviewed revision reachable for as long as it exists. A commit that was reviewed and then force-pushed away, say because it held a secret, survives on origin under the log, archived or not.
 
 ### 19. Several parents and the forge
 
