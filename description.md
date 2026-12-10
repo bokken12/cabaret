@@ -1,0 +1,1 @@
+Drops the claim in docs/agent/open-questions.md that cabaret.alias is still in the code: no alias config, command or read-side use exists in the Rust crates, node bindings or the extension.
