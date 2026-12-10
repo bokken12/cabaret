@@ -1,0 +1,1 @@
+Records in docs/agent/open-questions.md that sync assumes a divergence is honest and keeps no record to detect rewrites.
