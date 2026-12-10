@@ -20,7 +20,7 @@ The exception is a forge account, which only endorses (below). `forge-sync.md` s
 
 A land never fast-forwards, into the trunk or into any other parent. The merge commit's message carries the change's title and description. `git log --first-parent` is then the list of changes for anyone without Cabaret, bisecting by first parent tests one change at a time, and a landed change has one hash to name and revert.
 
-Not built: `Branch::merge` fast-forwards a branch with nothing of its own, which is right for a rebase and wrong for a land.
+The commit's message is the title, then the description, then a `Change: <id>` trailer. Nothing yet records the commit's hash in the change's log.
 
 ### Comments live in the code and in the log
 
