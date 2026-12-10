@@ -1,0 +1,1 @@
+AGENTS.md says docs/agent/ is for agents to write, and what lives there.
