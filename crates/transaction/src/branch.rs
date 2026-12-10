@@ -188,7 +188,22 @@ impl<'txn> Branch<'txn> {
             self.tip = other.tip;
             return Ok(Some(BTreeSet::new()));
         }
+        Ok(Some(self.merge_commit(other, format!("{operation}: merge {} into {}", other.id, self.id))?))
+    }
 
+    /// Land `other` into this branch as a commit of its own with `message`, so that this branch's
+    /// first parents list what landed in it: `None` when it already contains `other`, else the
+    /// files left conflicted.
+    pub fn land(&mut self, other: &Branch<'txn>, message: String) -> Result<Option<BTreeSet<RepoPath>>> {
+        if self.txn.is_predecessor(other.tip, self.tip)? {
+            return Ok(None);
+        }
+        Ok(Some(self.merge_commit(other, message)?))
+    }
+
+    /// Commit the merge of `other` into this branch, returning the files left conflicted.
+    fn merge_commit(&mut self, other: &Branch<'txn>, message: String) -> Result<BTreeSet<RepoPath>> {
+        let txn = self.txn;
         // Labels are forced rather than read from config so the committed conflict text is
         // identical no matter whose clone performs the merge.
         let repo = &txn.repo;
@@ -205,8 +220,7 @@ impl<'txn> Branch<'txn> {
             .map(|change| RepoPath::from_bytes(change.location()))
             .collect::<Result<_>>()?;
 
-        let message = format!("{operation}: merge {} into {}", other.id, self.id);
         self.tip = txn.commit(tree, vec![self.tip, other.tip], message)?;
-        Ok(Some(conflicts))
+        Ok(conflicts)
     }
 }
