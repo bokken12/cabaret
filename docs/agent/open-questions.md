@@ -79,9 +79,11 @@ A change reads roles from its own tree, as it does obligations, and the same rul
 
 An endorsement holds however the change evolves. It vouches for the change's intent; reviewing every file at its current revision is what catches later commits, and every owner must do that too. A forge approval, which can say nothing finer, means the same thing.
 
-### An archived log moves to an archive namespace
+### A change's name is unique, and its log stays put while it is in use
 
-Once archived, a change's log leaves `refs/cabaret/changes/` for a namespace that is not fetched by default. This frees the name for a new change and bounds the refs every device carries. It does not move while an open change still has it as a parent. Question 18 keeps how.
+A change keeps its name and its log at `refs/cabaret/changes/<name>` after it is archived, since review of a landed change is common and is written to that log like any other. Names do not collide because creation puts a prefix on them, from the creator or the date, so two changes titled "fix typo" have different ids.
+
+Refs should not accumulate for ever. A cleanup, separate from archiving, moves a log somewhere that does not cost a ref once the change is archived and nothing has been written to its log for some days or weeks. Moving the log at the moment of archiving was turned down. Question 18 keeps how.
 
 ### The trunk is a parent everyone has reviewed
 
@@ -106,6 +108,18 @@ A change's obligations are those in its own tree. Whoever a change alters the ob
 ### A change can be reverted by building its inverse
 
 A command takes a landed change, archived or not, and creates the change that undoes it. That change is reviewed like any other, so whoever was obliged to review the original's files is obliged again.
+
+### Obligations are independent of `CODEOWNERS`
+
+Cabaret neither reads nor writes `CODEOWNERS`, which is one flat file with no roles and no hierarchy. A reviewer the forge requests, by `CODEOWNERS` or by hand, becomes an owner as a forge account, and so only endorses. Obligations name emails and roles, never forge accounts, so the two systems do not feed each other.
+
+### Committing is deliberate, and everything committed is pushed
+
+A commit is the act of saying a piece of work is whole. `publish.md`'s alternatives, automatic commits with a lock and a local shadow history, are not pursued. Sync pushes a change's commits whatever its `reviewing`, since one person works across several machines. What `reviewing: none` withholds is attention: the change is not on anyone else's home. A setting to keep unreviewed changes off origin is conceivable for someone on one machine, and is not planned.
+
+### A change with several parents has no forge change
+
+It gets a pull request once its parents have coalesced into one, and not before. A pull request into a synthetic merge of the parents is possible, and would be a great deal to keep level.
 
 ## Who Cabaret Is For
 
@@ -133,14 +147,6 @@ Decided: obligations are read from the tip, and whoever a change alters the obli
 - Obligations inherit down the tree, so an edit to one file, or a new do-not-inherit marker, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed.
 - Whether that review is blocking for someone whose obligation was only to follow.
 - "Three days have passed" makes readiness depend on a clock. It needs a named start (review requested, last commit), and that time has to come from the log.
-
-### 7. Obligated reviewers and the forge
-
-Forge sync turns requested reviewers into owners, on the grounds that there is no separate reviewer. Obligations create exactly that: someone who must review some files, does not own the change, and need not endorse. Once they exist:
-
-- Does a requested reviewer stay an owner, or become an obligated non-owner?
-- What does a GitHub approval from a non-owner mean? `review.md` says it reads as having reviewed everything, forever.
-- Do obligations replace `CODEOWNERS`, generate it, or read it? A partly adopted team has one already, and GitHub enforces only that one.
 
 ### 8. The roles file
 
@@ -180,22 +186,16 @@ Decided: squashing is supported and discouraged. Left open: whether Cabaret repa
 
 ## Changes And Their Names
 
-### 18. Moving an archived log
+### 18. Cleaning up dead logs
 
-Decided: an archived change's log moves to an archive namespace once no open change has it as a parent. Left open:
+Decided: a log stays at its name until its change is archived and long inactive, then moves somewhere that costs no ref. Left open:
 
-- What the archive ref is keyed by, so that two changes of one name do not meet there: the landed hash, the log's first commit, a time.
-- Who moves it and when. Archiving a change with open children cannot, so something later must notice the last child leaving.
-- A device that has not synced since still holds the log under its old name, and pushes are not forced, so its next push puts the ref back on origin. The move needs to be something a stale device learns from the log itself, such as a final action, and then refuses to push.
-- How follow review (question 5), "included changes", and reverting (question 13) ask for an archived log they do not have.
-- A mark's commit takes the reviewed revision as a parent, so a log keeps every reviewed revision reachable for as long as it exists. A commit that was reviewed and then force-pushed away, say because it held a secret, survives on origin under the log, archived or not.
-
-### 19. Several parents and the forge
-
-A change with several parents gets no pull request, so to teammates who do not use Cabaret it does not exist until its parents have coalesced. It also cannot land until then. Several parents is a headline difference from other stacking tools.
-
-- Is the forge-side answer a pull request against one parent, with the others named in its body, or nothing?
-- How often has a second parent been used in practice, and has it earned `NoCommonAncestor`, `RedundantParent`, and parent fixing?
+- Where to. Origin only serves what a ref reaches, so the candidates are one ref per period whose commit holds many logs, or one archive ref that takes each dead log's head as a parent.
+- Who runs it, and how long inactive is. Open children should also hold a log in place.
+- A device that has not synced since still holds the log under its old name, and pushes are not forced, so its next push puts the ref back on origin. The move needs to be something a stale device learns of and then does not push.
+- A write that arrives after the move, such as a late review or a revert (question 13): whether it brings the log back.
+- A prefix is applied by `cab change create`. A branch made with git or on the forge has whatever name it was given, so a name can still meet an old log. Refusing to start a change on a name that has one would close this.
+- A mark's commit takes the reviewed revision as a parent, so a log keeps every reviewed revision reachable for as long as it exists. A commit that was reviewed and then force-pushed away, say because it held a secret, survives on origin under the log.
 
 ## Comments
 
@@ -214,12 +214,6 @@ Decided: a `TODO` in the code for things to fix, a comment in the log for discus
 A description is the message of the log's commits, merged three ways, not an action. It does not sync with the forge in either direction, so a pull request Cabaret opens has an empty body, which is the first thing a reviewer on the forge reads. Should a description become an action, or a file in the log commit, so that it folds and syncs like the title?
 
 ## Committing And Syncing
-
-### 22. Commit means publish
-
-`publish.md` leaves three options open: commit is the deliberate act of publishing; commits are automatic and a change is locked while being edited; or history is recorded locally and published separately. Background sync pushes every commit, which starts CI on each one and makes a committed secret public within seconds.
-
-`reviewing: none` already exists and is close to the lock described there. Is the missing piece only that commits to a change not under review are not shown to reviewers, rather than a new mechanism?
 
 ### 23. Telling a merge from a rewrite
 
