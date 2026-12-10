@@ -1,0 +1,1 @@
+Records four decisions on obligations in docs/agent/open-questions.md: landing weighs every obligation, who has review, who reviews an obligations file, and a broken file as a state of the change.
