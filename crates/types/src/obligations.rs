@@ -135,7 +135,7 @@ impl FromStr for Obligations {
     fn from_str(text: &str) -> Result<Self> { Ok(toml::from_str(text)?) }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "StoredRule")]
 pub struct Rule {
     /// Matched from the directory of the obligations file, `*` staying within a directory and

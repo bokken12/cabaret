@@ -64,7 +64,7 @@ impl FromStr for Role {
 }
 
 /// The people in each role, with the roles a role names followed through to their own people.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Roles(BTreeMap<RoleName, BTreeSet<Identity>>);
 
 impl Roles {
@@ -76,6 +76,17 @@ impl Roles {
 
     pub fn members(&self, role: &RoleName) -> Result<&BTreeSet<Identity>> {
         Ok(self.0.get(role).ok_or_else(|| format!("no role is named {role}"))?)
+    }
+
+    /// The roles each person is in.
+    pub fn held(&self) -> BTreeMap<&Identity, BTreeSet<&RoleName>> {
+        let mut held: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+        for (role, people) in &self.0 {
+            for person in people {
+                held.entry(person).or_default().insert(role);
+            }
+        }
+        held
     }
 }
 
