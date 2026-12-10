@@ -8,7 +8,7 @@ Questions already tracked elsewhere are not repeated: forge sync's are in `forge
 
 ### The first audience is a monorepo organisation
 
-Of one person with agents, a partly adopted GitHub team, and a monorepo organisation, the last is the one Cabaret must work end to end for next. So obligations, roles, and cost at scale are the product, and questions below are weighed for that audience first.
+Of one person with agents, a partly adopted GitHub team, and a monorepo organisation, the last is the one Cabaret must work end to end for next. So obligations, roles, and cost at scale are the product, and questions below are weighed for that audience first. Obligations files and roles are wanted early, not after the forge work.
 
 ### Every owner reviews every file
 
@@ -146,9 +146,9 @@ A workspace with uncommitted changes is left alone, and its branch with it, so f
 
 A reviewer comments by committing a `TODO` into the change. That commit gives every owner the file to review again, which is how the comment is seen. The author answers beneath it or acts on it and commits, which gives the reviewer review in turn. Lines that only add or remove a `TODO` are reviewed like any others. The same back and forth is expected in the description.
 
-### Forge comments are imported
+### Forge comments are imported, as comments on the change
 
-A comment made on the forge reaches Cabaret as a comment in the log, anchored to its file and revision, so nothing said there is lost to those in Cabaret. Nothing is sent the other way.
+A comment made on the forge reaches Cabaret as a comment in the log and is shown with the change, beneath its description. It is never shown inline in a diff: a comment the forge attached to a line carries a snippet of that line, or a link to it, and is otherwise a comment on the change like the rest. Nothing is sent the other way.
 
 ### Converting to draft withdraws the author's endorsement
 
@@ -210,10 +210,9 @@ Decided: a log stays at its name until its change is archived and long inactive,
 
 ### 20. Comments in the log
 
-Decided: a `TODO` in the code is the main comment, and forge comments are imported. Left open:
+Decided: a `TODO` in the code is the main comment, and forge comments are imported as comments on the change. Left open:
 
-- What an imported comment anchors to once its line is gone, and where it is shown: beside the diff, on the change's page, or both.
-- Whether Cabaret users can write log comments themselves, for a deleted line, a file with no comment syntax, or the change as a whole, or whether those go in the description.
+- Whether Cabaret users write log comments themselves, or say such things in the description.
 - Whose `TODO`s block a land: only those added within the change, as `cab change todo` searches?
 - Writing a `TODO` needs a workspace for a change the reviewer may only be reading.
 
