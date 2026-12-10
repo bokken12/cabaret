@@ -945,7 +945,8 @@ fn review_diffs(
         return Ok(Vec::new());
     }
     let asked = branch.asked(parents, &metadata.review)?;
-    let asked: BTreeSet<&RepoPath> = [&asked.block, &asked.follow].into_iter().flat_map(|asked| asked.get(reviewer)).flatten().collect();
+    let asked: BTreeSet<&RepoPath> =
+        [&asked.block, &asked.follow].into_iter().filter_map(|asked| asked.get(reviewer)).flatten().collect();
     diffs.retain(|diff| asked.contains(diff.file.path()));
     Ok(diffs)
 }

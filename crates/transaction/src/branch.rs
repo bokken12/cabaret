@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangedFile, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result,
-    RevisionId, Role, RoleName, Roles, TreeId,
+    ChangeId, ChangeIdRef, ChangedFile, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result, RevisionId,
+    Role, RoleName, Roles, TreeId,
 };
 use gix::{
     bstr::ByteSlice,
