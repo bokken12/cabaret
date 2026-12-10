@@ -37,7 +37,7 @@ fn reviewed_change_endorses() {
 #[test]
 fn unreviewed_refuses_unless_allowed() {
     let fixture = feature();
-    expect!["refused: not all review obligations have been fulfilled (remaining: alice@example.com)"]
+    expect!["refused: alice@example.com has files of it left to review"]
         .assert_eq(&endorse(&fixture, &BTreeSet::new()));
     let allow = BTreeSet::from([SafeguardKind::Unreviewed]);
     expect![[r#"endorsers: {Identity("alice@example.com")}"#]].assert_eq(&endorse(&fixture, &allow));

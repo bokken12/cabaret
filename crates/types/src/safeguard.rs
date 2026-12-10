@@ -117,7 +117,8 @@ impl fmt::Display for Safeguard {
                 false => write!(f, "its parents need fixing, to {}", joined(fixed)),
             },
             Self::Unreviewed { reviewers } => {
-                write!(f, "not all review obligations have been fulfilled (remaining: {})", joined(reviewers))
+                let verb = if reviewers.len().get() == 1 { "has" } else { "have" };
+                write!(f, "{} {verb} files of it left to review", joined(reviewers))
             }
         }
     }
