@@ -267,7 +267,8 @@ Decided: how a description merges and syncs. To check when building: whether Git
 
 Decided: sync assumes a divergence is honest. Left open:
 
-- Sync still recognises one rewrite, origin's tip no longer containing what was last fetched, and then follows origin when nothing local would be lost and refuses otherwise. Whether that stays, or goes for the sake of one rule.
+- Sync recognises one rewrite, origin's tip no longer containing what was last fetched. It then follows origin when nothing local would be lost, which stays: a teammate's force push is not undone by a stale local copy. When the local branch has commits origin never had it refuses; whether that should merge instead is undecided.
+- A local branch is sometimes work in hand and sometimes a copy left from earlier that its holder has forgotten, and only the first should ever send anything up. One way to tell them apart is to keep no local branch that is level with origin and held by no workspace, so that a local branch exists only where there is unpushed work or a workspace. Every reader of a change's tip would then fall back to origin's ref, which is a wide change to the transaction layer, and branches would vanish from `git branch`. Following origin when nothing local would be lost already covers the forgotten copy, except when another tool fetched the rewrite first.
 - Two devices that merge the same pair write different commits and diverge once more. This settles after one further merge, since pushes race, but a merge commit written from its two parents alone would not diverge at all.
 
 ## Cost
