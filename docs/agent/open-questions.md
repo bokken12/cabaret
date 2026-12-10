@@ -125,6 +125,23 @@ It gets a pull request once its parents have coalesced into one, and not before.
 
 Review state and comments are written to origin, so reviewing needs push access, and pull requests from forks are not imported. Cabaret is for teams who share write access to one repository. A log namespace per identity, which a fork could carry, is not pursued.
 
+### Owners re-review after every commit, their own included
+
+A commit never counts as its author's review of it: reviewing your own work is a separate step from writing it. After any commit each owner has files to review again. An owner who is not around, such as an agent whose session ended, is handled by the safeguards that already allow landing past outstanding review, or by handing the work back: a person who edits an agent's change should have an agent review those edits, even one without the original session.
+
+### Work left on a landed change stays archived until someone unarchives it
+
+Commits can reach a change after it landed, most often from a device that had not yet heard of the land.
+
+- Committing to a change known to be archived is a safeguard. A commit made before the device learned of the archive needs none, and is kept.
+- Nothing is unarchived on its own, since a land seen late would otherwise reopen changes at random.
+- An archived change whose tip its parent does not contain shows as holding unlanded work, to its owners, with unarchiving as the next step.
+- Unarchiving makes it an ordinary open change, to be reviewed and landed again. Its earlier forge change is merged and cannot be reopened, so export opens a new one from the same branch, and the change's forge state is that of its latest forge change.
+
+### Sync moves only clean workspaces
+
+A workspace with uncommitted changes is left alone, and its branch with it, so files never change under a running agent or an open editor. The change shows as behind origin, and the merge with origin happens at the next commit or an explicit sync. Because starting work far behind origin stores up merging, being behind is nudged: syncing is offered as the next step.
+
 ## What Review Means
 
 ### 5. Review state after a land
@@ -142,12 +159,6 @@ Decided: obligations are read from the tip, and whoever a change alters the obli
 ### 8. The roles file
 
 Decided: roles are files in the tree, read from the tip. Left open: the file's format and place, and whether a role can name another role. Iron's handling of obligation and role edits is the comparison to read.
-
-## Identity And Trust
-
-### 11. An absent owner
-
-An agent's session may be gone when its endorsement is wanted, and every owner must endorse before a land. Another owner can remove it, past the `RemovesOthers` safeguard. Is that enough, or does an agent that has handed a change to its human step down as owner?
 
 ## Landing
 
@@ -169,14 +180,6 @@ Decided: the forge performs the land whenever the change has a forge change, wha
 ### 15. Children of a squashed change
 
 Decided: squashing is supported and discouraged. Left open: whether Cabaret repairs the children of a squashed change, each of which must merge with a parent holding the same work under another commit, or leaves them to rebase and resolve.
-
-### 16. Work left on a landed change
-
-Commits can reach a change after it landed, most often from a device that had not yet heard of the land. The work must not be lost, and the path may be fussy. Proposed, not yet confirmed:
-
-- Committing to an archived change is allowed and leaves it archived. Nothing is unarchived on its own, since a land seen late would otherwise reopen changes at random.
-- An archived change whose tip its parent does not contain shows as holding unlanded work, to its owners, with unarchiving as the next step.
-- Unarchiving makes it an ordinary open change, to be reviewed and landed again. Its earlier forge change is merged and cannot be reopened, so export opens a new one from the same branch, and the change's forge state is that of its latest forge change.
 
 ## Changes And Their Names
 
@@ -217,15 +220,11 @@ Decided: sync merges a branch both sides have committed to, and leaves a rewritt
 - Two devices that merge the same pair write different commits and diverge once more. This settles after one further merge, since pushes race, but a merge commit written from its two parents alone would not diverge at all.
 - The workspace's uncommitted changes when its branch is merged under it (question 24).
 
-### 24. A workspace that moves under its user
-
-Sync fast-forwards a branch and its workspace's files with it. An agent or an editor may be midway through an edit there. It is refused only when local changes would conflict. Is moving files under a running agent acceptable, or should a workspace with a live session only be told that it is behind?
-
 ## Cost
 
 ### 25. A workspace per change
 
-Dedicated workspaces multiply checkout size and build caches by the number of open changes, and each workspace needs its own dependency install. In a large monorepo with many agents this is the first thing to run out. Sparse checkouts, copy-on-write clones, or a pool of reusable workspaces are the candidates; none is chosen.
+Deferred until the core is in place. Dedicated workspaces multiply checkout size, dependency installs and build caches by the number of open changes, which a large monorepo will feel. Copy-on-write clones and workspaces reused across changes are the candidates of interest; sparse checkouts are another.
 
 ### 26. Review diffs need a merge
 
