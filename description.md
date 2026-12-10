@@ -1,0 +1,1 @@
+Exports a change's description as its pull request's body: a pull request opens with it, and its body is set to it whenever the two differ. What the forge holds is read from the log's forge events, so nothing more is fetched.
