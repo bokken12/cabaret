@@ -1,0 +1,1 @@
+Sync checks out a branch it creates into a workspace whose HEAD was already naming it, as a new repository's main workspace does before its first sync. Files already there in the way leave the branch uncreated, reported with the others left apart.
