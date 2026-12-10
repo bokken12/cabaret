@@ -1,1 +1,2 @@
-{"action":"set-reviewing","reviewing":"owners"}
+{"action":"remove-parent","parent":"forge-opening-endorses"}
+{"action":"add-parent","parent":"main"}
