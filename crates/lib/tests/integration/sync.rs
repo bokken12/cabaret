@@ -16,6 +16,36 @@ fn synced() -> (Fixture, Fixture) {
 }
 
 #[test]
+fn checks_out_branch_new_workspace_was_waiting_for() {
+    let (_origin, clone) = synced();
+    expect![[r#"
+        clean
+        greeting.txt "hello\n"
+    "#]]
+    .assert_eq(&clone.worktree());
+}
+
+#[test]
+fn leaves_branch_whose_files_are_in_way_of_checkout() {
+    let origin = Fixture::bare();
+    origin.root("main", &[("greeting.txt", "hello\n")]);
+    let clone = Fixture::with_origin(&origin);
+    clone.write("greeting.txt", "mine\n");
+    expect![[r#"
+        {
+            "main": "greeting.txt is in the way in workspace main",
+        }
+    "#]]
+    .assert_debug_eq(&clone.cabaret.sync().unwrap());
+    assert!(!clone.cabaret.changes().unwrap().contains(&id("main")));
+    expect![[r#"
+        clean
+        greeting.txt "mine\n"
+    "#]]
+    .assert_eq(&clone.worktree());
+}
+
+#[test]
 fn takes_origin_logs_and_branches() {
     let (origin, clone) = synced();
     assert_eq!(clone.log_head("child"), origin.log_head("child"));
