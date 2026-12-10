@@ -39,8 +39,6 @@ An identity is one email, and nothing declares that another identity counts as y
 - **An agent** is a separate person. It adds its human as an owner when a change is ready for them, as a direct report would, and that is what puts the change on their home. A person has no oversight of their agent that they would not have of a colleague.
 - **A forge account.** Someone who opened a pull request on the forge and wants to operate the change from Cabaret adds their email as a second owner. People are expected to work mostly on one side, so nothing more is planned for those on both.
 
-Not built: `cabaret.alias`, its commands, and the recording of the authenticated forge account as an alias during sync are still in the code, and `identity.md` still describes them.
-
 ### Approvals come in from the forge and are not synced out
 
 An approval on the forge is imported as an endorsement. Nothing keeps the forge level with endorsements made in Cabaret. The one outward act: endorsing a change that has a forge change also approves it there, at that moment, when the endorser's device is authenticated to the forge. It is part of the action, tried once, and not retried or reconciled.
