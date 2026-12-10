@@ -9,6 +9,8 @@ In the Cabaret repository, please follow Cabaret conventions. Notably:
 
 `docs/` describes the main architectural decisions. It is only for humans to write to, so if you conclude a new doc is necessary, please create a change with a TODO in the description for a human to write it rather than making it yourself.
 
+The exception is `docs/agent/`, which agents write and keep up to date for each other: `open-questions.md` for design decisions settled or still open that `docs/` does not yet state, `bugs.md` for bugs noticed but not fixed, and notes on work in progress such as `forge-sync.md`. Read what is there before designing or building, and record what you decide or learn.
+
 ## Code Style
 
 - Prefer precise types (e.g. `NEBTreeSet` over `Vec` when assumed to be unique/unordered/non-empty)
