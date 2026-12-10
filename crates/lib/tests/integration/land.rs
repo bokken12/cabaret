@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    Error, Identity,
+    Error, Identity, RevisionId,
     log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
@@ -71,6 +71,53 @@ fn change_merged_into_parent_and_archived() {
     .assert_eq(&fixture.worktree());
 }
 
+/// The first parent of `change`'s tip, the others, and its message.
+fn tip_commit(fixture: &Fixture, change: &str, names: &[(&str, RevisionId)]) -> String {
+    let tip = fixture.tip(change);
+    let name =
+        |parent: &RevisionId| names.iter().find(|(_, revision)| revision == parent).map_or("?", |(name, _)| name);
+    let parents: Vec<&str> = fixture.parents(tip).iter().map(name).collect();
+    format!("parents {}\n{}", parents.join(" "), fixture.message(tip))
+}
+
+#[test]
+fn change_level_with_parent_lands_as_commit_of_its_own() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("shared.txt", "shared\n")]);
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.cabaret.set_title(&id("child"), Some("Add child file".into())).unwrap();
+    fixture.cabaret.set_description(&id("child"), Some("So that there is one.\n".into())).unwrap();
+    fixture.mark_all("child");
+    fixture.endorse("child");
+    let names = [("main", fixture.tip("main")), ("child", fixture.tip("child"))];
+    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+    expect![[r#"
+        parents main child
+        Add child file
+
+        So that there is one.
+
+        Change: child
+    "#]]
+    .assert_eq(&tip_commit(&fixture, "main", &names));
+}
+
+#[test]
+fn untitled_change_lands_under_its_id() {
+    let fixture = diverged();
+    fixture.cabaret.set_title(&id("child"), None).unwrap();
+    let names = [("main", fixture.tip("main")), ("child", fixture.tip("child"))];
+    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+    expect![[r#"
+        parents main child
+        child
+
+        Change: child
+    "#]]
+    .assert_eq(&tip_commit(&fixture, "main", &names));
+}
+
 #[test]
 fn dry_run_answers_as_landing_would_and_lands_nothing() {
     let fixture = diverged();
@@ -91,18 +138,6 @@ fn dry_run_answers_as_landing_would_and_lands_nothing() {
         .assert_eq(&dry_run(&[SafeguardKind::Unreviewed]));
     expect!["can land into main"].assert_eq(&dry_run(&[SafeguardKind::Unreviewed, SafeguardKind::Unendorsed]));
     assert_eq!(fixture.state(), unready);
-}
-
-#[test]
-fn parent_that_has_not_moved_fast_forwards() {
-    let fixture = Fixture::new();
-    fixture.root("main", &[]);
-    fixture.create("child", "main", &alice());
-    fixture.commit("child", &[("child.txt", "child\n")]);
-    fixture.mark_all("child");
-    fixture.endorse("child");
-    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
-    assert_eq!(fixture.tip("main"), fixture.tip("child"));
 }
 
 #[test]
