@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, fmt, path::Path};
 
 use cabaret_config::Hints;
 use cabaret_types::{ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Identity, LineCounts, RepoPath, RevisionId};
-use nonempty_collections::NEBTreeSet;
+use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
 use crate::{file_tree::FileTree, home::HomeSection};
 
@@ -28,6 +28,11 @@ pub enum NextStep {
     /// Parents whose tips its bases lag behind.
     Rebase {
         parents: NEBTreeSet<ChangeId>,
+    },
+    /// Obligations or role files at its tip that cannot be read, each with why; until they can,
+    /// who must review is unknown.
+    FixObligations {
+        broken: NEBTreeMap<RepoPath, String>,
     },
     /// It is up for review by no one, yet owners have files left to review.
     RequestReview,
@@ -53,6 +58,8 @@ pub enum NextStep {
 #[cfg_attr(feature = "napi", napi_derive::napi(string_enum))]
 pub enum Tag {
     Archived,
+    /// Something that keeps a change from landing until its owners fix it.
+    Blocked,
     Heading,
     ChangeId,
     Revision,
@@ -246,6 +253,13 @@ impl Page {
         lines.push(list("Workspace:", workspace.map(|path| Segment::plain(path.display().to_string())).into_iter()));
         lines.extend([Line::default(), Line::default()]);
         lines.push(self::next_step(next_step, change.owners.contains(viewer), viewer, hints));
+        if let Some(NextStep::FixObligations { broken }) = next_step {
+            for (file, why) in broken {
+                lines.push(Line::default());
+                lines.push(Line::default().push(Segment::tagged(format!("{file}:"), Tag::Blocked)));
+                lines.extend(why.lines().map(Line::plain));
+            }
+        }
         Self { lines, ..Self::default() }
     }
 
@@ -398,6 +412,9 @@ fn next_step(step: Option<&NextStep>, owner: bool, viewer: &Identity, hints: Hin
             (Some("^"), "resolve conflicts in".to_owned(), parents.clone().into())
         }
         NextStep::Rebase { parents } => (owner.then_some("!r"), "rebase onto".to_owned(), parents.clone().into()),
+        NextStep::FixObligations { broken } => {
+            (None, format!("fix obligations in {}", joined(broken.keys())), BTreeSet::new())
+        }
         NextStep::RequestReview => (None, "request review".to_owned(), BTreeSet::new()),
         NextStep::Review { reviewers } => {
             (reviewers.contains(viewer).then_some("r"), format!("review by {}", joined(reviewers)), BTreeSet::new())

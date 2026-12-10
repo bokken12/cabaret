@@ -13,6 +13,8 @@ pub struct HomeNode {
     pub title: Option<String>,
     pub selected: bool,
     pub archived: bool,
+    /// It cannot land until its owners fix it: its tip holds conflicts or broken obligations.
+    pub blocked: bool,
     /// Parents that are themselves nodes of the same graph.
     pub parents: BTreeSet<ChangeId>,
 }
@@ -148,6 +150,7 @@ impl Page {
                 }
                 let tag = match (node.archived, node.selected) {
                     (true, _) => Tag::Archived,
+                    (false, true) if node.blocked => Tag::Blocked,
                     (false, true) => Tag::ChangeId,
                     (false, false) => Tag::Muted,
                 };
