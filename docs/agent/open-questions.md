@@ -158,6 +158,37 @@ A pull request converted back to draft imports as its author unendorsing and `re
 
 No repair is attempted. Each child merges with the parent that now holds the squash, and conflicts are resolved by hand. Being made to squash may itself be a safeguard, so that it is never done without being told what it costs.
 
+### The obligations and roles files
+
+Both are TOML, in a `.cabaret/` directory. Should that prove too hidden, a visible file beside the code is the alternative.
+
+Roles are one file at the root, `.cabaret/roles.toml`. A role lists its members, each an email or another role; a name with no `@` is a role, and a role that reaches itself is an error.
+
+```toml
+storage = ["alice@example.com", "bob@example.com"]
+infra = ["carol@example.com", "storage"]
+```
+
+Obligations are a file `.cabaret/obligations.toml` in any directory, governing that directory and all below it.
+
+```toml
+inherit = false
+
+[[rule]]
+files = ["**/*.sql", "schema/**"]
+block = "1 of storage | 3 of infra"
+follow = "dave@example.com"
+```
+
+- A rule applies to the files its patterns match, relative to the directory holding the file.
+- `block` must be satisfied before a land. `follow` asks for review without holding the land, and stays due after it.
+- An expression names emails and roles. `2 of storage` is two members and a bare name is one; `|` is or, `&` is and.
+- A person does their part by marking the file reviewed at its current revision, as an owner does. An owner who is a member counts.
+- A file must satisfy every rule that matches it, from its own directory's file and each one above. `inherit = false` leaves out those above.
+- While `1 of storage` is unmet the change is on every member's home, and leaves the others' once one has reviewed.
+- A rule that waits for time to pass is left out for now.
+- The minimum number of owners is set once for the repository.
+
 ## What Review Means
 
 ### 5. Review state after a land
@@ -168,13 +199,9 @@ Decided: the trunk is a parent everyone has reviewed, and `review.md`'s cases fo
 
 Decided: obligations are read from the tip, and whoever a change alters the obligations of reviews that alteration. Left open:
 
-- Obligations inherit down the tree, so an edit to one file, or a new do-not-inherit marker, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed.
+- Obligations inherit down the tree, so an edit to one file, or a new `inherit = false`, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed. The same goes for an edit to a role.
 - Whether that review is blocking for someone whose obligation was only to follow.
-- "Three days have passed" makes readiness depend on a clock. It needs a named start (review requested, last commit), and that time has to come from the log.
-
-### 8. The roles file
-
-Decided: roles are files in the tree, read from the tip. Left open: the file's format and place, and whether a role can name another role. Iron's handling of obligation and role edits is the comparison to read.
+- Where the repository's minimum number of owners is written, and what it is called.
 
 ## Landing
 
