@@ -18,7 +18,7 @@ use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
 use nonempty_collections::NEBTreeSet;
 
-use crate::cabaret::{Cabaret, Rebase};
+use crate::cabaret::Cabaret;
 
 /// Transaction locks are tempfiles, so a host exiting mid-transaction, as an extension host does
 /// on reload, would leave them held. The cleanup is the signal-safe one, as other threads may
@@ -69,6 +69,13 @@ pub struct Safeguard {
 #[napi(object, object_from_js = false)]
 pub struct Refused {
     pub safeguards: Vec<Safeguard>,
+}
+
+/// A [`crate::cabaret::Rebase`] as a frontend presents it.
+#[napi(object, object_from_js = false)]
+pub struct Rebased {
+    pub report: String,
+    pub complete: bool,
 }
 
 /// Refusals as a value to present, other failures as the errors they are.
@@ -377,7 +384,11 @@ impl CabaretJs {
         change: ChangeId,
         onto: Option<ChangeId>,
         allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<Rebase, Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.rebase(&change, onto.as_deref(), &allow))).await
+    ) -> napi::Result<Either<Rebased, Refused>> {
+        self.blocking(move |cabaret| {
+            let rebase = cabaret.rebase(&change, onto.as_deref(), &allow);
+            attempt(rebase.map(|rebase| Rebased { report: rebase.to_string(), complete: rebase.complete() }))
+        })
+        .await
     }
 }

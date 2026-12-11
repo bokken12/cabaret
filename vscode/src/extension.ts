@@ -1336,17 +1336,7 @@ async function rebase(cabaret: Cabaret, change: ChangeId): Promise<Step> {
   if (rebased === undefined) {
     return { report: `did not rebase ${change}`, complete: false };
   }
-  const rebase = rebased.done;
-  const report = [
-    rebase.merged.size === 0 ? `${change} is already up to date` : `rebased ${change} onto ${words(rebase.merged)}`,
-  ];
-  if (rebase.conflicts.size > 0) {
-    report.push(`conflicts in ${words(rebase.conflicts)}`);
-  }
-  if (rebase.remaining.size > 0) {
-    report.push(`resolve them and rebase again to continue onto ${words(rebase.remaining)}`);
-  }
-  return { report: report.join("; "), complete: rebase.conflicts.size === 0 && rebase.remaining.size === 0 };
+  return rebased.done;
 }
 
 function askChangeName(title: string): Thenable<string | undefined> {

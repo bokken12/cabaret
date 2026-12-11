@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    fs, io,
+    fmt, fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
 };
@@ -29,14 +29,40 @@ const COUNTED_FILES: usize = 100;
 
 /// What [`Cabaret::rebase`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Rebase {
+    /// The change rebased.
+    pub change: ChangeId,
     /// The parents merged in; empty when the change already contained them all.
     pub merged: BTreeSet<ChangeId>,
     /// Files the last merge left holding conflict markers, which stopped the rebase there.
     pub conflicts: BTreeSet<RepoPath>,
     /// Parents not reached because of the conflicts; rebasing again after resolving them continues.
     pub remaining: BTreeSet<ChangeId>,
+}
+
+impl Rebase {
+    /// Whether the rebase merged every parent in without conflicts.
+    pub fn complete(&self) -> bool { self.conflicts.is_empty() }
+}
+
+impl fmt::Display for Rebase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fn joined(items: &BTreeSet<impl fmt::Display>) -> String {
+            items.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+        }
+        let change = &self.change;
+        match self.merged.is_empty() {
+            true => write!(f, "{change} is already up to date")?,
+            false => write!(f, "rebased {change} onto {}", joined(&self.merged))?,
+        }
+        if !self.conflicts.is_empty() {
+            write!(f, "; conflicts in {}", joined(&self.conflicts))?;
+        }
+        if !self.remaining.is_empty() {
+            write!(f, "; resolve them and rebase again to continue onto {}", joined(&self.remaining))?;
+        }
+        Ok(())
+    }
 }
 
 /// Cabaret provides the external-facing interface, with actions at the level a porcelain performs.
@@ -513,7 +539,12 @@ impl Cabaret {
                 }
             }
 
-            let mut rebase = Rebase { merged: BTreeSet::new(), conflicts: BTreeSet::new(), remaining: BTreeSet::new() };
+            let mut rebase = Rebase {
+                change: change_id.to_owned(),
+                merged: BTreeSet::new(),
+                conflicts: BTreeSet::new(),
+                remaining: BTreeSet::new(),
+            };
             let mut targets = targets.into_iter();
             for parent_id in targets.by_ref() {
                 if let Some(conflicts) = branch.merge(txn.branch(&parent_id)?, "rebase")? {

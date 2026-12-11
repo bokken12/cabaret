@@ -319,7 +319,8 @@ impl ChangeCommand {
                 }
             }
             ChangeCommand::Rebase { change, onto, allow } => {
-                rebase(cabaret, &or_current(change)?, onto.as_deref(), &BTreeSet::from_iter(allow))?;
+                let allow = BTreeSet::from_iter(allow);
+                println!("{}", cabaret.rebase(&or_current(change)?, onto.as_deref(), &allow)?);
             }
             ChangeCommand::Reviewing { change, reviewing, allow } => {
                 let change = or_current(change)?;
@@ -372,28 +373,6 @@ fn endorse(cabaret: &Cabaret, change: &ChangeIdRef, undo: bool, allow: &BTreeSet
             cabaret.unendorse(change)?;
             println!("withdrew endorsement of {change}");
         }
-    }
-    Ok(())
-}
-
-fn rebase(
-    cabaret: &Cabaret,
-    change: &ChangeId,
-    onto: Option<&ChangeIdRef>,
-    allow: &BTreeSet<SafeguardKind>,
-) -> Result<()> {
-    let words = |ids: Vec<String>| ids.join(", ");
-    let rebase = cabaret.rebase(change, onto, allow)?;
-    match rebase.merged.is_empty() {
-        true => println!("{change} is already up to date"),
-        false => println!("rebased {change} onto {}", words(rebase.merged.iter().map(ToString::to_string).collect())),
-    }
-    if !rebase.conflicts.is_empty() {
-        println!("conflicts in {}", words(rebase.conflicts.iter().map(ToString::to_string).collect()));
-    }
-    if !rebase.remaining.is_empty() {
-        let remaining = words(rebase.remaining.iter().map(ToString::to_string).collect());
-        println!("resolve them and rebase again to continue onto {remaining}");
     }
     Ok(())
 }
