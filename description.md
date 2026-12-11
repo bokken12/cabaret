@@ -1,0 +1,1 @@
+A change opens to review by all on its own only the first time its owners finish. Once it has been up for review by all, narrowing it holds until someone sets it wider.
