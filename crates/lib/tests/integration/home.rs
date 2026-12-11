@@ -83,7 +83,7 @@ fn landed_parent_stays_above_children_until_they_are_fixed() {
         Owned
         ◌   base (archived)
         ╰─○   right  fix parents
-        ○   left     rebase onto main
+        ○   left     add code
 
         Workspaces
         ○   main  main
