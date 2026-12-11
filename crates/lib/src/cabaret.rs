@@ -7,7 +7,9 @@ use std::{
 
 use cabaret_config::{Hints, Prefix};
 use cabaret_page::{DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Route, TabCounts};
-use cabaret_transaction::{Branch, BranchOp, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search};
+use cabaret_transaction::{
+    Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
+};
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
     RepoPath, Result, Reviewing, RevisionId, ViewDiff,
@@ -128,11 +130,11 @@ impl Cabaret {
     }
 
     pub fn base(&self, change_id: &ChangeIdRef) -> Result<RevisionId> {
-        self.store.query(|txn| txn.branch(change_id)?.base(&txn.metadata(change_id)?.parents))
+        self.store.query(|txn| txn.branch(change_id)?.base(txn.metadata(change_id)?))
     }
 
     pub fn changed_files(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        self.store.query(|txn| txn.branch(change_id)?.changed_files(&txn.metadata(change_id)?.parents, pathspecs))
+        self.store.query(|txn| txn.branch(change_id)?.changed_files(txn.metadata(change_id)?, pathspecs))
     }
 
     /// The page `route` names, as this repository's identity sees it. A change's pages carry its
@@ -225,13 +227,12 @@ impl Cabaret {
         };
         self.store.query(|txn| {
             let (metadata, branch) = (txn.metadata(change_id)?, txn.branch(change_id)?);
-            let parents = &metadata.parents;
             let tip = branch.tip;
             let files = match view {
                 DiffView::Diff => {
-                    let base = branch.base(parents)?;
+                    let base = branch.base(metadata)?;
                     branch
-                        .changed_files(parents, pathspecs)?
+                        .changed_files(metadata, pathspecs)?
                         .into_iter()
                         .map(|file| FileDiff::new(file, base, tip))
                         .collect()
@@ -421,10 +422,10 @@ impl Cabaret {
 
             txn.check_owner(change_id)?;
             txn.check_parents_fixed(change_id)?;
-            if let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(child, child_branch, parents)?) {
+            if let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(child, child_branch)?) {
                 txn.check(Safeguard::Unreviewed { reviewers });
             }
-            let broken = child_branch.asked(parents, &child.review)?.broken;
+            let broken = child_branch.asked(child)?.broken;
             if let Some(files) = NEBTreeSet::try_from_set(broken.into_keys().collect()) {
                 txn.check(Safeguard::BrokenObligations { files });
             }
@@ -433,11 +434,7 @@ impl Cabaret {
             }
             // A root has no diff of its own to review.
             if !parent_metadata.is_root()
-                && let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(
-                    parent_metadata,
-                    txn.branch(&parent_id)?,
-                    &parent_metadata.parents,
-                )?)
+                && let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(parent_metadata, txn.branch(&parent_id)?)?)
             {
                 txn.check(Safeguard::ParentUnreviewed { parent: parent_id.clone(), reviewers });
             }
@@ -460,6 +457,11 @@ impl Cabaret {
             // A root has no review to carry into.
             if !parent_metadata.is_root() {
                 carry_review(child, child_branch, parent_log, txn.branch(&parent_id)?, parent)?;
+            }
+            // A parent that already held the change took no commit to land it.
+            if merged.is_some() {
+                let bases = child_branch.bases(child)?;
+                child.landed = Some(Landed { revision: child_branch.tip, bases, commit: parent.tip });
             }
             if !child.permanent {
                 child.archived = true;
@@ -642,11 +644,11 @@ impl Cabaret {
     ) -> Result<()> {
         self.store.update_metadata(allow, change_id, |txn, metadata| {
             let branch = txn.branch(change_id)?;
-            let before = branch.base(&metadata.parents)?;
+            let before = branch.base(metadata)?;
             if !metadata.parents.remove(parent_id) {
                 return Ok(());
             }
-            if branch.base(&metadata.parents)? != before {
+            if branch.base(metadata)? != before {
                 txn.check(Safeguard::BaseMoves { removed: nebts![parent_id.to_owned()] });
             }
             if metadata.is_root() {
@@ -665,13 +667,14 @@ impl Cabaret {
     pub fn fix_parents(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
         self.store.update_metadata(allow, change_id, |txn, metadata| {
             let branch = txn.branch(change_id)?;
+            let before = branch.base(metadata)?;
             let fixed = metadata.fixed_parents()?;
-            if branch.base(&fixed)? != branch.base(&metadata.parents)? {
-                let removed = NEBTreeSet::try_from_set(&metadata.parents - &fixed)
+            let unfixed = std::mem::replace(&mut metadata.parents, fixed);
+            if branch.base(metadata)? != before {
+                let removed = NEBTreeSet::try_from_set(&unfixed - &metadata.parents)
                     .expect("fixing moves the base only by removing parents");
                 txn.check(Safeguard::BaseMoves { removed });
             }
-            metadata.parents = fixed;
             Ok(())
         })
     }
@@ -821,8 +824,8 @@ impl Cabaret {
 
 impl Cabaret {
     /// The changes `viewer` owns that are still open, since owners are to push those forward;
-    /// among them, those up for review with files `viewer` has left to review, since owners are to
-    /// review every file of their changes (see `Branch::review_files`); and every change checked
+    /// those up for review with files `viewer` has left to review (see `review_diffs`), open or
+    /// landed, since review left on a change stays due after its land; and every change checked
     /// out in this device's workspaces, archived or not, since those are still active here; each
     /// with its ancestors as context.
     pub fn home(&self, viewer: &Identity) -> Result<Home> {
@@ -846,17 +849,21 @@ impl Cabaret {
                     owned.insert(id.clone(), HomeDetail::Owned { next_step });
                 }
             }
-            // TODO-someday(joel): follow review stays due after a land, so is to keep an archived
-            // change here.
+            // TODO-someday(joel): every landed change is searched for review left on every render,
+            // which grows with the repository's history; the keeping above would bound it.
             let mut to_review = BTreeMap::new();
             for (id, metadata) in &changes {
                 let asked = match metadata.owners.contains(viewer) {
                     true => metadata.reviewing != Reviewing::None,
                     false => metadata.reviewing == Reviewing::All,
                 };
-                if asked
-                    && !metadata.archived
-                    && let Some(files) = NonZeroUsize::new(review_diffs(metadata, txn.branch(id)?, viewer, &[])?.len())
+                if !asked {
+                    continue;
+                }
+                let branch = txn.branch(id)?;
+                // Review left on a change stays due after its land, unlike on one archived unlanded.
+                if (!metadata.archived || metadata.landed_at(branch.tip).is_some())
+                    && let Some(files) = NonZeroUsize::new(review_diffs(metadata, branch, viewer, &[])?.len())
                 {
                     to_review.insert(id.clone(), HomeDetail::Review { files });
                 }
@@ -945,15 +952,15 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
     if let Some(parents) = NEBTreeSet::try_from_set(stale) {
         return Ok(Some(NextStep::Rebase { parents }));
     }
-    if let Some(broken) = NEBTreeMap::try_from_map(branch.asked(parents.as_ref(), &metadata.review)?.broken) {
+    if let Some(broken) = NEBTreeMap::try_from_map(branch.asked(metadata)?.broken) {
         return Ok(Some(NextStep::FixObligations { broken }));
     }
 
     // Work towards landing
-    if branch.changed_files(parents.as_ref(), &[])?.is_empty() {
+    if branch.changed_files(metadata, &[])?.is_empty() {
         return Ok(Some(NextStep::AddCode));
     }
-    let mut unreviewed = unreviewed(metadata, branch, parents.as_ref())?;
+    let mut unreviewed = unreviewed(metadata, branch)?;
     if metadata.reviewing == Reviewing::Owners
         && unreviewed.is_disjoint(&metadata.owners)
         && metadata.unendorsed().is_empty()
@@ -992,7 +999,7 @@ fn open_to_all(metadata: &mut Metadata<'_>, branch: &Branch<'_>) -> Result<()> {
         return Ok(());
     }
     for owner in metadata.owners.iter().filter(|owner| !owner.is_forge_account()) {
-        if !branch.review_files(&metadata.parents, metadata.reviewed(owner), &[])?.is_empty() {
+        if !branch.review_files(metadata, metadata.reviewed(owner), &[])?.is_empty() {
             return Ok(());
         }
     }
@@ -1010,15 +1017,14 @@ fn review_diffs(
     reviewer: &Identity,
     pathspecs: &[Pathspec],
 ) -> Result<Vec<FileDiff>> {
-    let parents = &metadata.parents;
-    let mut diffs = branch.review_diffs(parents, metadata.reviewed(reviewer), pathspecs)?;
+    let mut diffs = branch.review_diffs(metadata, metadata.reviewed(reviewer), pathspecs)?;
     if metadata.owners.contains(reviewer) {
         return Ok(diffs);
     }
     if metadata.reviewing != Reviewing::All {
         return Ok(Vec::new());
     }
-    let asked = branch.asked(parents, &metadata.review)?;
+    let asked = branch.asked(metadata)?;
     // A broken change is its owners' to fix before anyone else reads it.
     if !asked.broken.is_empty() {
         return Ok(Vec::new());
@@ -1033,18 +1039,14 @@ fn review_diffs(
 /// file of their changes, and whoever a blocking obligation still asks; broken obligations ask
 /// nobody, and are refused on their own. A forge account is not among them: a forge approves a
 /// change whole, which is its endorsing, and marks no files.
-fn unreviewed(
-    metadata: &Metadata<'_>,
-    branch: &Branch<'_>,
-    parents: &BTreeSet<ChangeId>,
-) -> Result<BTreeSet<Identity>> {
+fn unreviewed(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeSet<Identity>> {
     let mut reviewers = BTreeSet::new();
     for owner in metadata.owners.iter().filter(|owner| !owner.is_forge_account()) {
-        if !branch.review_files(parents, metadata.reviewed(owner), &[])?.is_empty() {
+        if !branch.review_files(metadata, metadata.reviewed(owner), &[])?.is_empty() {
             reviewers.insert(owner.clone());
         }
     }
-    reviewers.extend(branch.asked(parents, &metadata.review)?.block.into_keys());
+    reviewers.extend(branch.asked(metadata)?.block.into_keys());
     Ok(reviewers)
 }
 
@@ -1052,15 +1054,14 @@ fn unreviewed(
 /// review every file, and whoever else obligations ask or has marked files, who reviews what
 /// obligations still ask them for. A forge account marks no files, so is not among them.
 fn left_to_review(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeMap<Identity, BTreeSet<RepoPath>>> {
-    let parents = &metadata.parents;
     let mut left: BTreeMap<Identity, BTreeSet<RepoPath>> =
         metadata.review.keys().map(|reviewer| (reviewer.clone(), BTreeSet::new())).collect();
-    let asked = branch.asked(parents, &metadata.review)?;
+    let asked = branch.asked(metadata)?;
     for (reviewer, files) in asked.block.into_iter().chain(asked.follow) {
         left.entry(reviewer).or_default().extend(files);
     }
     for owner in &metadata.owners {
-        let files = branch.review_files(parents, metadata.reviewed(owner), &[])?;
+        let files = branch.review_files(metadata, metadata.reviewed(owner), &[])?;
         left.insert(owner.clone(), files.iter().map(|file| file.path().clone()).collect());
     }
     left.retain(|reviewer, _| !reviewer.is_forge_account());

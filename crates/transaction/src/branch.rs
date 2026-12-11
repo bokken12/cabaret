@@ -15,7 +15,7 @@ use gix::{
 };
 use nonempty_collections::NEBTreeSet;
 
-use crate::{transaction::Transaction, tree};
+use crate::{metadata::Metadata, transaction::Transaction, tree};
 
 /// Where the root keeps what every device is to agree on.
 const CONFIG_FILE: &str = ".cabaret/config.toml";
@@ -56,16 +56,21 @@ impl<'txn> Branch<'txn> {
 
     pub fn id(&self) -> &ChangeIdRef { &self.id }
 
-    /// The revisions this branch is measured against: the merge base with each of `parents`, the
-    /// changes it lands into (see [`Metadata::parents`](crate::metadata::Metadata::parents)),
-    /// keeping only the maximal ones. A root is its own base, so presents no diff.
-    pub fn bases(&self, parents: &BTreeSet<ChangeId>) -> Result<NEBTreeSet<RevisionId>> {
+    /// The revisions this branch is measured against, given its change's `metadata`: the merge
+    /// base with each of its parents, keeping only the maximal ones. A root is its own base, so
+    /// presents no diff. So would a landed change, its parent holding all of it, so it stays
+    /// measured against what its land recorded.
+    pub fn bases(&self, metadata: &Metadata<'_>) -> Result<NEBTreeSet<RevisionId>> {
+        assert_eq!(metadata.id(), self.id(), "a branch is measured by its own change's metadata");
+        if let Some(landed) = metadata.landed_at(self.tip) {
+            return Ok(landed.bases.clone());
+        }
         let txn = self.txn;
         let merge_base = |parent: &ChangeId| {
             txn.merge_base(self.tip, txn.branch(parent)?.tip)?
                 .ok_or_else(|| Error::from(format!("{} shares no history with {parent}", self.id)))
         };
-        let mut parents = parents.iter();
+        let mut parents = metadata.parents.iter();
         let Some(first) = parents.next() else { return Ok(NEBTreeSet::new(self.tip)) };
         let mut candidates = NEBTreeSet::new(merge_base(first)?);
         for parent in parents {
@@ -75,7 +80,7 @@ impl<'txn> Branch<'txn> {
     }
 
     /// The revision this branch's diff is computed against.
-    pub fn base(&self, parents: &BTreeSet<ChangeId>) -> Result<RevisionId> { self.merged(&self.bases(parents)?) }
+    pub fn base(&self, metadata: &Metadata<'_>) -> Result<RevisionId> { self.merged(&self.bases(metadata)?) }
 
     /// Several revisions merge into a virtual one, as git's recursive merge does; it lives only
     /// in the object database and is the same commit for the same revisions.
@@ -87,34 +92,33 @@ impl<'txn> Branch<'txn> {
         Ok(RevisionId(merged.commit_id.detach()))
     }
 
-    /// The file-level changes this branch presents against `parents`, restricted to those
+    /// The file-level changes this branch presents against its base, restricted to those
     /// matching `pathspecs` (all when empty).
-    pub fn changed_files(&self, parents: &BTreeSet<ChangeId>, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        self.changed_files_from(self.base(parents)?, pathspecs)
+    pub fn changed_files(&self, metadata: &Metadata<'_>, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
+        self.changed_files_from(self.base(metadata)?, pathspecs)
     }
 
-    /// The file-level changes a reviewer has left to read against `parents`; see
-    /// [`Self::review_diffs`].
+    /// The file-level changes a reviewer has left to read; see [`Self::review_diffs`].
     pub fn review_files(
         &self,
-        parents: &BTreeSet<ChangeId>,
+        metadata: &Metadata<'_>,
         review: &BTreeMap<RepoPath, RevisionId>,
         pathspecs: &[Pathspec],
     ) -> Result<Vec<ChangedFile>> {
-        Ok(self.review_diffs(parents, review, pathspecs)?.into_iter().map(|diff| diff.file).collect())
+        Ok(self.review_diffs(metadata, review, pathspecs)?.into_iter().map(|diff| diff.file).collect())
     }
 
-    /// The file-level changes a reviewer has left to read against `parents`, given `review`, the
+    /// The file-level changes a reviewer has left to read against the bases, given `review`, the
     /// tip they last marked each file reviewed at: each file as the tip differs from the bases
     /// merged with that tip, so only what has changed since remains to read, or from the plain
     /// base for a file never marked. Files are keyed by where they end up.
     pub fn review_diffs(
         &self,
-        parents: &BTreeSet<ChangeId>,
+        metadata: &Metadata<'_>,
         review: &BTreeMap<RepoPath, RevisionId>,
         pathspecs: &[Pathspec],
     ) -> Result<Vec<FileDiff>> {
-        let bases = self.bases(parents)?;
+        let bases = self.bases(metadata)?;
         // One diff per distinct reviewed tip, `None` covering the files never marked.
         let mut groups: BTreeSet<Option<RevisionId>> = review.values().map(|revision| Some(*revision)).collect();
         groups.insert(None);
@@ -132,23 +136,19 @@ impl<'txn> Branch<'txn> {
     }
 
     /// Whose review the obligations files at this branch's tip still ask for, of the files it
-    /// changes against `parents`. A file is governed by the obligations file of its directory and
+    /// changes against its base. A file is governed by the obligations file of its directory and
     /// of each directory above, up to one that does not inherit. Whoever the branch alters the
     /// obligations of is asked besides to review the files that do so; see [`Self::altered`].
-    /// Whoever has nothing left to read of a file, by their marks in `review`, has reviewed it.
+    /// Whoever has nothing left to read of a file, by their marks in `metadata`, has reviewed it.
     // TODO-someday(joel): cache by tip, bases and marks; home asks this of every change up for
     // review by all.
-    pub fn asked(
-        &self,
-        parents: &BTreeSet<ChangeId>,
-        review: &BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>,
-    ) -> Result<Asked> {
+    pub fn asked(&self, metadata: &Metadata<'_>) -> Result<Asked> {
         let tip = self.txn.repo.find_commit(self.tip.0)?.tree()?;
         let mut asked = Asked::default();
         let mut obligations: BTreeMap<Option<RepoPath>, Option<Obligations>> = BTreeMap::new();
         let mut governed = Vec::new();
         let mut governing = Vec::new();
-        for file in self.changed_files(parents, &[])? {
+        for file in self.changed_files(metadata, &[])? {
             if governs(file.path()) {
                 governing.push(file.path().clone());
             }
@@ -187,11 +187,11 @@ impl<'txn> Branch<'txn> {
             && let Some(roles) = roles(&tip, &mut asked.broken)?
         {
             let mut left = BTreeMap::new();
-            for (reviewer, marks) in review {
-                let files = self.review_files(parents, marks, &[])?;
+            for (reviewer, marks) in &metadata.review {
+                let files = self.review_files(metadata, marks, &[])?;
                 left.insert(reviewer, files.into_iter().map(|file| file.path().clone()).collect::<BTreeSet<_>>());
             }
-            let altered = self.altered(parents, &tip, &roles, &governing)?;
+            let altered = self.altered(metadata, &tip, &roles, &governing)?;
             for (altered, level) in [(altered.block, &mut asked.block), (altered.follow, &mut asked.follow)] {
                 for (person, mut files) in altered {
                     files.retain(|file| left.get(&person).is_none_or(|left| left.contains(file)));
@@ -247,7 +247,7 @@ impl<'txn> Branch<'txn> {
     /// A file that cannot be read, on either side, names nobody.
     fn altered(
         &self,
-        parents: &BTreeSet<ChangeId>,
+        metadata: &Metadata<'_>,
         tip: &gix::Tree<'_>,
         roles: &Roles,
         governing: &[RepoPath],
@@ -256,7 +256,7 @@ impl<'txn> Branch<'txn> {
         if governing.is_empty() {
             return Ok(altered);
         }
-        let base = self.txn.repo.find_commit(self.base(parents)?.0)?.tree()?;
+        let base = self.txn.repo.find_commit(self.base(metadata)?.0)?.tree()?;
         let base_roles = self::roles(&base, &mut BTreeMap::new())?.unwrap_or_default();
         let read = |tree: &gix::Tree<'_>, path: &RepoPath| {
             Ok::<_, Error>(text(tree, path)?.and_then(|text| text.ok()?.parse::<Obligations>().ok()))
