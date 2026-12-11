@@ -808,7 +808,7 @@ function updatePageContext(): void {
   vscode.commands.executeCommand("setContext", "cabaret.actsOnChange", actsOnChange);
 }
 
-/** The scope enclosing a page: a change's diffs sit in its show page, which sits in `home`. */
+/** The scope enclosing a page: a change's diffs sit in its show page, which sits in home. */
 function enclosing(route: Route): Route | undefined {
   switch (route.kind) {
     case "Home":
