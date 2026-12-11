@@ -427,7 +427,7 @@ impl Cabaret {
             let before = parent.tip;
             let merged = parent.land(child_branch, land_message(change_id, child))?;
             let conflicts: BTreeSet<RepoPath> =
-                child_branch.conflicted_files(parents)?.into_iter().chain(merged.iter().flatten().cloned()).collect();
+                child_branch.conflicted_files(parents)?.into_iter().chain(merged).collect();
             let parent_metadata = txn.metadata(&parent_id)?;
             if !conflicts.is_empty() && parent_metadata.is_root() {
                 Err(format!("{change_id} would land conflicts in {parent_id}, a root; rebase and resolve first"))?;
@@ -451,9 +451,6 @@ impl Cabaret {
             {
                 txn.check(Safeguard::ParentUnreviewed { parent: parent_id.clone(), reviewers });
             }
-            if merged.is_none() {
-                txn.check(Safeguard::Empty { parent: parent_id.clone() });
-            }
             if let Some(files) = NEBTreeSet::try_from_set(conflicts) {
                 txn.check(Safeguard::Conflicted { files });
             }
@@ -471,11 +468,8 @@ impl Cabaret {
             if !parent_metadata.is_root() {
                 carry_review(child, child_branch, parent_log, txn.branch(&parent_id)?, parent)?;
             }
-            // A parent that already held the change took no commit to land it.
-            if merged.is_some() {
-                let bases = child_branch.bases(child)?;
-                child.landed = Some(Landed { revision: child_branch.tip, bases, commit: parent.tip });
-            }
+            let bases = child_branch.bases(child)?;
+            child.landed = Some(Landed { revision: child_branch.tip, bases, commit: parent.tip });
             if !child.permanent {
                 child.archived = true;
             }
