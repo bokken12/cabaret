@@ -1,0 +1,6 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/log.rs","revision":"74c03b41153318da17142190429b947b666e2e30"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/log.rs","revision":"74c03b41153318da17142190429b947b666e2e30"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/log/v1.rs","revision":"74c03b41153318da17142190429b947b666e2e30"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/log/v2.rs","revision":"74c03b41153318da17142190429b947b666e2e30"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/log/v3.rs","revision":"74c03b41153318da17142190429b947b666e2e30"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/tests/unit/log.rs","revision":"74c03b41153318da17142190429b947b666e2e30"}
