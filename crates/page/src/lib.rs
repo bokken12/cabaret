@@ -3,5 +3,5 @@ mod home;
 mod page;
 
 pub use file_tree::FileTree;
-pub use home::{Home, HomeDetail, HomeGraph, HomeNode, HomeSection};
+pub use home::{Home, HomeDetail, HomeGraph, HomeNode, HomeSection, WorkspaceState};
 pub use page::{DiffView, Fold, Line, NextStep, Page, Route, Segment, TabCounts, Tag, Target, name};

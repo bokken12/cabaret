@@ -18,8 +18,16 @@ pub enum HomeDetail {
     Review { files: NonZeroUsize },
     /// What its owners are to do next; nothing for a change that never lands.
     Owned { next_step: Option<NextStep> },
-    /// Where its workspace is, and whether that holds changes not yet committed.
-    Workspace { path: PathBuf, uncommitted: bool },
+    /// Where its workspace is, and what is to be found there.
+    Workspace { path: PathBuf, state: WorkspaceState },
+}
+
+pub enum WorkspaceState {
+    Clean,
+    /// Holding changes not yet committed.
+    Uncommitted,
+    /// Its directory is gone, leaving it to be pruned.
+    Missing,
 }
 
 /// A change in a home graph: one the graph is about, or an open ancestor shown as context.
@@ -216,12 +224,14 @@ impl HomeDetail {
                 }
                 segments
             }
-            Self::Workspace { path, uncommitted } => {
+            Self::Workspace { path, state } => {
                 let mut segments = vec![Segment::tagged(path.display().to_string(), Tag::Muted)];
-                if *uncommitted {
-                    segments.push(Segment::plain(" "));
-                    segments.push(Segment::tagged("uncommitted", Tag::Modified));
-                }
+                let mark = match state {
+                    WorkspaceState::Clean => None,
+                    WorkspaceState::Uncommitted => Some(Segment::tagged("uncommitted", Tag::Modified)),
+                    WorkspaceState::Missing => Some(Segment::tagged("missing", Tag::Blocked)),
+                };
+                segments.extend(mark.into_iter().flat_map(|mark| [Segment::plain(" "), mark]));
                 segments
             }
         }
