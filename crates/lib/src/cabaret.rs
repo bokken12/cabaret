@@ -284,20 +284,7 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<ChangeId> {
-        let change_id = self.claim(name)?;
-        let (first, rest) = parent_ids.nonempty_iter().next();
-        let tip = self.store.query(|txn| Ok(txn.branch(first)?.tip))?;
-        let branches = [BranchOp::Insert { id: &change_id, tip }];
-        self.store.transact(allow, &[&change_id], &branches, &[], |txn, [metadata], [branch], []| {
-            for parent_id in rest {
-                branch.merge(txn.branch(parent_id)?, "create")?;
-            }
-            metadata.title = Some(name.to_owned());
-            metadata.parents = parent_ids.iter().cloned().collect();
-            metadata.owners = BTreeSet::from([owner.clone()]);
-            txn.check_parents_fixed(metadata)
-        })?;
-        Ok(change_id)
+        self.create_between(name, parent_ids, None, owner, allow)
     }
 
     /// Create a change named `name` between `child_id` and its parents, returning its id.
@@ -308,23 +295,39 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<ChangeId> {
+        let parents = self.store.query(|txn| Ok(txn.metadata(child_id)?.parents.clone()))?;
+        let parents = NEBTreeSet::try_from_set(parents)
+            .ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
+        self.create_between(name, &parents, Some(child_id), owner, allow)
+    }
+
+    /// Create a change named `name` on `parent_ids`, made `child_id`'s only parent if given.
+    fn create_between(
+        &self,
+        name: &str,
+        parent_ids: &NEBTreeSet<ChangeId>,
+        child_id: Option<&ChangeIdRef>,
+        owner: &Identity,
+        allow: &BTreeSet<SafeguardKind>,
+    ) -> Result<ChangeId> {
         let change_id = self.claim(name)?;
         // TODO(joel): currently non-atomic to build tip
-        let parents = self.store.query(|txn| Ok(txn.metadata(child_id)?.parents.clone()))?;
-        let mut to_merge = parents.iter();
-        let first = to_merge.next().ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
-
+        let (first, rest) = parent_ids.nonempty_iter().next();
         let tip = self.store.query(|txn| Ok(txn.branch(first)?.tip))?;
         let branches = [BranchOp::Insert { id: &change_id, tip }];
-        self.store.transact(allow, &[&change_id, child_id], &branches, &[], |txn, [change, child], [branch], []| {
-            for parent_id in to_merge {
+        let logs: Vec<&ChangeIdRef> = std::iter::once(change_id.as_ref()).chain(child_id).collect();
+        self.store.transact_(allow, &logs, &branches, &[], |txn, logs, branches, _| {
+            let ([change, child @ ..], [branch]) = (logs, branches) else { unreachable!("declared above") };
+            for parent_id in rest {
                 branch.merge(txn.branch(parent_id)?, "create")?;
             }
             change.title = Some(name.to_owned());
-            change.parents.clone_from(&parents);
+            change.parents = parent_ids.iter().cloned().collect();
             change.owners = BTreeSet::from([owner.clone()]);
-            child.parents = BTreeSet::from([change_id.clone()]);
-            Ok(())
+            for child in child {
+                child.parents = BTreeSet::from([change_id.clone()]);
+            }
+            txn.check_parents_fixed(change)
         })?;
         Ok(change_id)
     }
