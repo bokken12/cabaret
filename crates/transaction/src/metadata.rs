@@ -410,9 +410,7 @@ impl<'txn> Metadata<'txn> {
         }
         for (reviewer, files) in &before.review {
             let kept = |file: &RepoPath| self.review.get(reviewer).is_some_and(|files| files.contains_key(file));
-            for file in files.keys().filter(|file| !kept(file)) {
-                actions.push(LogAction::Forget { reviewer: reviewer.clone(), file: file.clone() });
-            }
+            assert!(files.keys().all(kept), "review is never taken back");
         }
         for (reviewer, files) in &self.review {
             let previous = |file: &RepoPath| before.review.get(reviewer).and_then(|files| files.get(file));
