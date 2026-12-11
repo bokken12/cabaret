@@ -1,5 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/obligations.rs","revision":"a56c8a5fd26e2be25e2c484fe6945c4217f6202f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/branch.rs","revision":"a56c8a5fd26e2be25e2c484fe6945c4217f6202f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/obligations.rs","revision":"a56c8a5fd26e2be25e2c484fe6945c4217f6202f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/pathspec.rs","revision":"a56c8a5fd26e2be25e2c484fe6945c4217f6202f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/roles.rs","revision":"a56c8a5fd26e2be25e2c484fe6945c4217f6202f"}
+{"action":"remove-parent","parent":"obligations-broken-state"}
+{"action":"add-parent","parent":"main"}
