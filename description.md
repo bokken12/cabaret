@@ -1,0 +1,1 @@
+Rebase knows its change and renders its own report, one line in the CLI as in the extension, and says whether it completed; the napi rebase returns that report rather than the raw sets.
