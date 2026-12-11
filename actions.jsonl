@@ -1,0 +1,7 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"2eced4410f172afd6c70d2aabfe47a6fa5fa13d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/home.rs","revision":"2eced4410f172afd6c70d2aabfe47a6fa5fa13d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/obligations.rs","revision":"2eced4410f172afd6c70d2aabfe47a6fa5fa13d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/home.rs","revision":"2eced4410f172afd6c70d2aabfe47a6fa5fa13d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/lib.rs","revision":"2eced4410f172afd6c70d2aabfe47a6fa5fa13d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/page.rs","revision":"2eced4410f172afd6c70d2aabfe47a6fa5fa13d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/tests/unit/home.rs","revision":"2eced4410f172afd6c70d2aabfe47a6fa5fa13d7"}
