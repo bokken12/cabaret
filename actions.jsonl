@@ -1,0 +1,8 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/config.rs","revision":"a97b13500e1d92da3b4a6e08d0d63bde6953e6f8"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/config/src/lib.rs","revision":"a97b13500e1d92da3b4a6e08d0d63bde6953e6f8"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/config/src/sync_interval.rs","revision":"a97b13500e1d92da3b4a6e08d0d63bde6953e6f8"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/lib.rs","revision":"a97b13500e1d92da3b4a6e08d0d63bde6953e6f8"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/node.rs","revision":"a97b13500e1d92da3b4a6e08d0d63bde6953e6f8"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/config.rs","revision":"a97b13500e1d92da3b4a6e08d0d63bde6953e6f8"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/package.json","revision":"a97b13500e1d92da3b4a6e08d0d63bde6953e6f8"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/extension.ts","revision":"a97b13500e1d92da3b4a6e08d0d63bde6953e6f8"}
