@@ -434,7 +434,7 @@ impl NextStep {
     pub fn blocked(&self) -> bool { matches!(self, Self::ResolveConflicts { .. } | Self::FixObligations { .. }) }
 
     /// What to do, each change it names leading there.
-    pub(crate) fn segments(&self) -> Vec<Segment> {
+    pub fn segments(&self) -> Vec<Segment> {
         let (text, changes) = match self {
             Self::AddCode => ("add code".to_owned(), BTreeSet::new()),
             Self::FixParents => ("fix parents".to_owned(), BTreeSet::new()),
