@@ -1,0 +1,1 @@
+The background sync interval is a VS Code setting, `cabaret.syncInterval` (seconds, 0 for never, default 60), rather than the cabaret.vscode.syncInterval git config key; a repository without origin still never syncs in the background. Deletes the SyncInterval config module, the napi `syncInterval` accessor, the `cab config sync-interval` subcommand and its parsing test.
