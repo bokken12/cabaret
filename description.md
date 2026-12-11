@@ -1,0 +1,1 @@
+Whoever an edit to a role file adds or removes reviews it as the role is asked: blocking when any obligations file of the tip or base blocks on a role they gained or lost, following when one only follows it, and not at all when nothing asks for it.
