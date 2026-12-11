@@ -1,0 +1,7 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"ae8b423b6fd75cd6b577f9d5e2f781765c542109"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/archive.rs","revision":"ae8b423b6fd75cd6b577f9d5e2f781765c542109"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/create.rs","revision":"ae8b423b6fd75cd6b577f9d5e2f781765c542109"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/export.rs","revision":"ae8b423b6fd75cd6b577f9d5e2f781765c542109"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/parents.rs","revision":"ae8b423b6fd75cd6b577f9d5e2f781765c542109"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/transaction.rs","revision":"ae8b423b6fd75cd6b577f9d5e2f781765c542109"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/safeguard.rs","revision":"ae8b423b6fd75cd6b577f9d5e2f781765c542109"}
