@@ -1,1 +1,1 @@
-The next step offers catching up with parents only once nothing else is left before landing: fixing obligations, adding code, review and endorsement all come first.
+The next step puts catching up with parents behind what the viewer has to do themselves (review, endorsement) and ahead of waiting on others to do theirs, so an owner is prompted to rebase before reviewers read a version that is about to move.
