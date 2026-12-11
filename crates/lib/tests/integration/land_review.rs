@@ -180,6 +180,27 @@ fn review_left_at_land_stays_to_read_and_mark_however_parent_moves_on() {
 }
 
 #[test]
+fn change_landed_before_opening_to_all_still_asks_its_followers() {
+    let mut fixture = Fixture::new();
+    let obligations = "[[rule]]\nfiles = [\"**\"]\nfollow = \"bob@example.com\"\n";
+    fixture.root("main", &[(".cabaret/obligations.toml", obligations)]);
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    review(&fixture, "child");
+    act_as(&mut fixture, &bob());
+    expect!["[]"].assert_eq(&left(&fixture, "child"));
+    act_as(&mut fixture, &alice());
+    expect!["landed into main"].assert_eq(&land(&fixture, "child", &[]));
+    act_as(&mut fixture, &bob());
+    expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "child"));
+    expect![[r#"
+        Review
+        ○   child  1 file
+    "#]]
+    .assert_eq(&awaiting(&fixture, &bob()));
+}
+
+#[test]
 fn follow_review_stays_due_after_land_until_done() {
     let mut fixture = Fixture::new();
     let obligations = "[[rule]]\nfiles = [\"**\"]\nfollow = \"bob@example.com\"\n";
