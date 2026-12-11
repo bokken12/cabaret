@@ -1,0 +1,1 @@
+The VS Code workflow tests expect home to show the next step beside each change, as it now does.
