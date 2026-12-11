@@ -158,3 +158,60 @@ fn description_forge_says_back_is_not_exported_again() {
     fixture.cabaret.import_forge_events(&id("child"), &[described(Some("Described here."))]).unwrap();
     check(&fixture, &expect!["[]"]);
 }
+
+/// `child` with a forge change, titled, described, and reviewed and endorsed by alice, its one
+/// owner.
+fn forge_change() -> Fixture {
+    let fixture = child();
+    fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    fixture.cabaret.set_title(&id("child"), Some("Greet briefly".into())).unwrap();
+    fixture.cabaret.set_description(&id("child"), Some("Shorter is friendlier.\n".into())).unwrap();
+    fixture.mark_all("child");
+    fixture.endorse("child");
+    let opened = ForgeEvent {
+        id: "opened".parse().unwrap(),
+        author: Identity("github:alice".into()),
+        time: 20,
+        actions: vec![LogAction::SetTitle { title: Some("Greet briefly".into()) }],
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[opened]).unwrap();
+    fixture
+}
+
+fn forge_merge(fixture: &Fixture, change: &str) -> String {
+    match fixture.cabaret.forge_merge(&id(change), &BTreeSet::new()) {
+        Ok(merge) => format!("{merge:#?}"),
+        Err(error) => format!("{error:?}"),
+    }
+}
+
+#[test]
+fn change_without_forge_change_lands_here() {
+    let fixture = child();
+    expect!["None"].assert_eq(&forge_merge(&fixture, "child"));
+}
+
+#[test]
+fn landing_asks_forge_for_merge_commit_worded_as_one_made_here() {
+    let fixture = forge_change();
+    expect![[r#"
+        Some(
+            ForgeMerge {
+                change: "child",
+                parent: "main",
+                revision: RevisionId(
+                    Sha1(<tip>),
+                ),
+                title: "Greet briefly",
+                message: "Shorter is friendlier.\n\nChange: child\n",
+            },
+        )"#]]
+    .assert_eq(&forge_merge(&fixture, "child").replace(&fixture.tip("child").to_string(), "<tip>"));
+}
+
+#[test]
+fn landing_through_forge_weighs_safeguards() {
+    let fixture = forge_change();
+    fixture.cabaret.add_owner(&id("child"), &bob()).unwrap();
+    expect!["refused: bob@example.com has files of it left to review; not all owners have endorsed (remaining: bob@example.com)"].assert_eq(&forge_merge(&fixture, "child"));
+}

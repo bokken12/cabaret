@@ -39,6 +39,8 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - The base branch is the change's parent. A change with several parents gets no pull request.
 - Merged and closed both archive. A merge also records the land, as landing here does: the head merged, the merge base of that head and what the base branch was at, and the commit the merge left. All three are the forge's, the merge base asked of it rather than computed here, so every device writes the same event.
 - A pull request is opened when review is requested, by a device of one of the change's owners, once the change adds something to its parent.
+- Landing a change that has a forge change asks GitHub to merge its pull request by a merge commit worded as a land here words one: the title over the description and the `Change:` trailer. GitHub drops the message's final newline, which is the one difference. Landing syncs first, so origin has what is being landed, names the head it expects, so a push that raced it is refused, and syncs after, which imports the merge.
+- A pull request opened by a sync is imported by that sync, so the change knows of its forge change before anything lands it.
 - Identities imported from GitHub are `github:<login>` and are never mapped to an email while importing, which would make devices write different commits.
 - The token is `GITHUB_TOKEN`, else `gh auth token`.
 - A pull request's body is the change's description. Each edit of the body is an event that sets the description; opening carries the body it was opened with. GitHub gives every edit an id, a time and the whole body it left (`userContentEdits`), and keeps the opening body as the oldest edit once there is a later one.
@@ -59,7 +61,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 ## Remaining
 
 1. **Outbound approval.** Endorsing approves, with the endorser's own token.
-2. **Landing through the forge**: asking it to merge, and recognising squash merges.
+2. **Recognising squash merges.**
 
 ## Open Questions
 
