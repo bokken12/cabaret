@@ -1,28 +1,26 @@
 //! The log each change's metadata is stored as: every write commits its own actions behind the
 //! change's ref, on the commits it saw, and reading folds them in the order that graph implies.
 
-use std::collections::BTreeSet;
+use serde::de::DeserializeOwned;
 
-use nonempty_collections::NEBTreeSet;
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
-use strum::{IntoStaticStr, VariantNames};
-
-use crate::{
-    ForgeEventId, Reviewing, RevisionId, TimestampS, change_id::ChangeId, error::Result, identity::Identity,
-    repo_path::RepoPath,
-};
+use crate::{ForgeEventId, RevisionId, TimestampS, error::Result, identity::Identity};
 
 // TODO-someday(joel): move log to its own crate?
+mod v1;
+mod v2;
+mod v3;
+
+/// An action as the latest format stores it, which is how everything but reading older formats
+/// knows it.
+pub use v3::Action as LogAction;
 
 /// How a log commit is stored. Logs last as long as their repository, so a format never changes
-/// once a Cabaret has written it: storing anything differently takes a new one. Each so far only
-/// adds actions to the one before, which earlier Cabarets refuse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// once a Cabaret has written it: storing anything differently takes a new one, read by
+/// converting from the format before, which earlier Cabarets refuse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     V1,
-    /// Adds [`LogAction::SetDescription`].
     V2,
-    /// Adds [`LogAction::Land`].
     V3,
 }
 
@@ -48,78 +46,6 @@ impl Format {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, VariantNames, IntoStaticStr)]
-#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
-#[strum(serialize_all = "kebab-case")]
-pub enum LogAction {
-    AddOwner {
-        owner: Identity,
-    },
-    AddParent {
-        parent: ChangeId,
-    },
-    Endorse {
-        endorser: Identity,
-    },
-    // TODO-someday(joel): `files: NEBTreeSet<RepoPath>`
-    Forget {
-        reviewer: Identity,
-        file: RepoPath,
-    },
-    /// That the change landed, taken by the land itself: `revision` is its tip then, `bases` what
-    /// that was measured against, and `commit` what landed it in its parent.
-    Land {
-        revision: RevisionId,
-        #[serde(serialize_with = "serialize_bases", deserialize_with = "deserialize_bases")]
-        bases: NEBTreeSet<RevisionId>,
-        commit: RevisionId,
-    },
-    Mark {
-        reviewer: Identity,
-        file: RepoPath,
-        revision: RevisionId,
-    },
-    RemoveOwner {
-        owner: Identity,
-    },
-    RemoveParent {
-        parent: ChangeId,
-    },
-    SetArchived {
-        archived: bool,
-    },
-    /// What a forge change's description was set to, taken only by a forge event. Among
-    /// Cabaret's own writers a description is a file merged as text, see `cabaret-transaction`.
-    SetDescription {
-        description: Option<String>,
-    },
-    SetPermanent {
-        permanent: bool,
-    },
-    SetReviewing {
-        reviewing: Reviewing,
-    },
-    SetTitle {
-        title: Option<String>,
-    },
-    Unendorse {
-        endorser: Identity,
-    },
-}
-
-fn serialize_bases<S: Serializer>(
-    bases: &NEBTreeSet<RevisionId>,
-    serializer: S,
-) -> std::result::Result<S::Ok, S::Error> {
-    serializer.collect_seq(bases)
-}
-
-fn deserialize_bases<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> std::result::Result<NEBTreeSet<RevisionId>, D::Error> {
-    NEBTreeSet::try_from_set(BTreeSet::deserialize(deserializer)?).ok_or_else(|| D::Error::custom("a land has bases"))
-}
-
 impl LogAction {
     /// The revision this refers to, which its commit takes as a parent so that it is fetched and
     /// kept for as long as the log is. A land's commit holds all the land refers to.
@@ -128,15 +54,6 @@ impl LogAction {
             LogAction::Land { commit, .. } => Some(*commit),
             LogAction::Mark { revision, .. } => Some(*revision),
             _ => None,
-        }
-    }
-
-    /// The first format that stores this action.
-    pub fn since(&self) -> Format {
-        match self {
-            LogAction::SetDescription { .. } => Format::V2,
-            LogAction::Land { .. } => Format::V3,
-            _ => Format::V1,
         }
     }
 }
@@ -154,18 +71,18 @@ pub struct ForgeEvent {
     pub actions: Vec<LogAction>,
 }
 
+/// One value per line of `text`, each a JSON object.
+fn lines<T: DeserializeOwned>(text: &str) -> Result<Vec<T>> {
+    text.lines().map(|line| Ok(serde_json::from_str(line)?)).collect()
+}
+
 /// The actions a log commit of `format` stores as `text`, in the order they were taken.
 pub fn parse(format: Format, text: &str) -> Result<Vec<LogAction>> {
-    text.lines()
-        .map(|line| {
-            let action: LogAction = serde_json::from_str(line)?;
-            if action.since() > format {
-                let name: &str = (&action).into();
-                return Err(format!("{format:?} log commits do not store `{name}`").into());
-            }
-            Ok(action)
-        })
-        .collect()
+    match format {
+        Format::V1 => Ok(lines::<v1::Action>(text)?.into_iter().map(v2::Action::from).map(LogAction::from).collect()),
+        Format::V2 => Ok(lines::<v2::Action>(text)?.into_iter().map(LogAction::from).collect()),
+        Format::V3 => lines(text),
+    }
 }
 
 /// The format [`render`] writes.

@@ -399,13 +399,13 @@ impl<'txn> Branch<'txn> {
     }
 
     /// Land `other` into this branch as a commit of its own with `message`, so that this branch's
-    /// first parents list what landed in it: `None` when it already contains `other`, else the
-    /// files left conflicted.
-    pub fn land(&mut self, other: &Branch<'txn>, message: String) -> Result<Option<BTreeSet<RepoPath>>> {
+    /// first parents list what landed in it, returning the files left conflicted. One it already
+    /// contains has nothing to land: retiring it is archiving's job.
+    pub fn land(&mut self, other: &Branch<'txn>, message: String) -> Result<BTreeSet<RepoPath>> {
         if self.txn.is_predecessor(other.tip, self.tip)? {
-            return Ok(None);
+            Err(format!("{} adds nothing to {}; archive it instead", other.id, self.id))?;
         }
-        Ok(Some(self.merge_commit(other, message)?))
+        self.merge_commit(other, message)
     }
 
     /// Commit the merge of `other` into this branch, returning the files left conflicted.
