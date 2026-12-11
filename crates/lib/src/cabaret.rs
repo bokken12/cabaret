@@ -13,7 +13,7 @@ use cabaret_types::{
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
-use nonempty_collections::{NEBTreeSet, NonEmptyIterator, nebts};
+use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
 /// Marks a project directory, one holding the bare repository `.bare` beside one workspace per
 /// change, as the repository's own: git commands work from it and nothing else shares it.
@@ -423,8 +423,9 @@ impl Cabaret {
             if let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(child, child_branch, parents)?) {
                 txn.check(Safeguard::Unreviewed { reviewers });
             }
-            if let Err(broken) = child_branch.asked(parents, &child.review)? {
-                txn.check(Safeguard::BrokenObligations { files: broken.keys().cloned().collect() });
+            let broken = child_branch.asked(parents, &child.review)?.broken;
+            if let Some(files) = NEBTreeSet::try_from_set(broken.into_keys().collect()) {
+                txn.check(Safeguard::BrokenObligations { files });
             }
             if let Some(owners) = NEBTreeSet::try_from_set(child.unendorsed()) {
                 txn.check(Safeguard::Unendorsed { owners });
@@ -856,7 +857,7 @@ impl Cabaret {
             for id in &owned {
                 let (metadata, branch) = (changes[id], txn.branch(id)?);
                 if !branch.conflicted_files(&metadata.parents)?.is_empty()
-                    || branch.asked(&metadata.parents, &metadata.review)?.is_err()
+                    || !branch.asked(&metadata.parents, &metadata.review)?.broken.is_empty()
                 {
                     blocked.insert(id.clone());
                 }
@@ -934,7 +935,7 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
     if let Some(parents) = NEBTreeSet::try_from_set(stale) {
         return Ok(Some(NextStep::Rebase { parents }));
     }
-    if let Err(broken) = branch.asked(parents.as_ref(), &metadata.review)? {
+    if let Some(broken) = NEBTreeMap::try_from_map(branch.asked(parents.as_ref(), &metadata.review)?.broken) {
         return Ok(Some(NextStep::FixObligations { broken }));
     }
 
@@ -1007,7 +1008,11 @@ fn review_diffs(
     if metadata.reviewing != Reviewing::All {
         return Ok(Vec::new());
     }
-    let Ok(asked) = branch.asked(parents, &metadata.review)? else { return Ok(Vec::new()) };
+    let asked = branch.asked(parents, &metadata.review)?;
+    // A broken change is its owners' to fix before anyone else reads it.
+    if !asked.broken.is_empty() {
+        return Ok(Vec::new());
+    }
     let asked: BTreeSet<&RepoPath> =
         [&asked.block, &asked.follow].into_iter().filter_map(|asked| asked.get(reviewer)).flatten().collect();
     diffs.retain(|diff| asked.contains(diff.file.path()));
@@ -1029,9 +1034,7 @@ fn unreviewed(
             reviewers.insert(owner.clone());
         }
     }
-    if let Ok(asked) = branch.asked(parents, &metadata.review)? {
-        reviewers.extend(asked.block.into_keys());
-    }
+    reviewers.extend(branch.asked(parents, &metadata.review)?.block.into_keys());
     Ok(reviewers)
 }
 
