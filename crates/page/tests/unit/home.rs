@@ -13,6 +13,7 @@ fn graph(nodes: &[(&str, bool, &str)]) -> HomeGraph {
                 title: None,
                 selected: *selected,
                 archived: false,
+                blocked: false,
                 parents: parents
                     .split_whitespace()
                     .filter(|parent| ids.contains(parent))

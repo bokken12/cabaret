@@ -21,6 +21,8 @@ pub enum Safeguard {
     ArchivedParents { parents: NEBTreeSet<ChangeId> },
     /// Removing parents moves the change's base back (their work would be included in diff)
     BaseMoves { removed: NEBTreeSet<ChangeId> },
+    /// Obligations or role files at its tip cannot be read, so who must review is unknown.
+    BrokenObligations { files: NEBTreeSet<RepoPath> },
     /// Files would be left holding conflict markers.
     Conflicted { files: NEBTreeSet<RepoPath> },
     /// The change adds nothing to its parent.
@@ -76,6 +78,7 @@ impl fmt::Display for Safeguard {
                 write!(f, "{} {verb} archived, so should not have unarchived children", joined(parents))
             }
             Self::BaseMoves { removed } => write!(f, "its diff would take in the work of {}", joined(removed)),
+            Self::BrokenObligations { files } => write!(f, "broken obligations in {}", joined(files)),
             Self::Conflicted { files } => write!(f, "conflicts in {}", joined(files)),
             Self::Empty { parent } => write!(f, "it adds nothing to {parent}"),
             Self::FewOwners { owners, minimum } => {

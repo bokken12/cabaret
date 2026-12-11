@@ -13,7 +13,7 @@ use cabaret_types::{
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
-use nonempty_collections::{NEBTreeSet, NonEmptyIterator, nebts};
+use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
 /// Marks a project directory, one holding the bare repository `.bare` beside one workspace per
 /// change, as the repository's own: git commands work from it and nothing else shares it.
@@ -422,6 +422,10 @@ impl Cabaret {
             txn.check_parents_fixed(change_id)?;
             if let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(child, child_branch, parents)?) {
                 txn.check(Safeguard::Unreviewed { reviewers });
+            }
+            let broken = child_branch.asked(parents, &child.review)?.broken;
+            if let Some(files) = NEBTreeSet::try_from_set(broken.into_keys().collect()) {
+                txn.check(Safeguard::BrokenObligations { files });
             }
             if let Some(owners) = NEBTreeSet::try_from_set(child.unendorsed()) {
                 txn.check(Safeguard::Unendorsed { owners });
@@ -849,11 +853,20 @@ impl Cabaret {
                 let change = txn.workspace(workspace.to_ref())?.change();
                 checked_out.extend(change.filter(|id| changes.contains_key(*id)).cloned());
             }
+            let mut blocked = BTreeSet::new();
+            for id in &owned {
+                let (metadata, branch) = (changes[id], txn.branch(id)?);
+                if !branch.conflicted_files(&metadata.parents)?.is_empty()
+                    || !branch.asked(&metadata.parents, &metadata.review)?.broken.is_empty()
+                {
+                    blocked.insert(id.clone());
+                }
+            }
             Ok(Home {
                 viewer: viewer.clone(),
-                review: home_graph(&changes, &to_review, &trunk),
-                owned: home_graph(&changes, &owned, &trunk),
-                workspaces: home_graph(&changes, &checked_out, &trunk),
+                review: home_graph(&changes, &to_review, &blocked, &trunk),
+                owned: home_graph(&changes, &owned, &blocked, &trunk),
+                workspaces: home_graph(&changes, &checked_out, &blocked, &trunk),
             })
         })
     }
@@ -922,6 +935,9 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
     if let Some(parents) = NEBTreeSet::try_from_set(stale) {
         return Ok(Some(NextStep::Rebase { parents }));
     }
+    if let Some(broken) = NEBTreeMap::try_from_map(branch.asked(parents.as_ref(), &metadata.review)?.broken) {
+        return Ok(Some(NextStep::FixObligations { broken }));
+    }
 
     // Work towards landing
     if branch.changed_files(parents.as_ref(), &[])?.is_empty() {
@@ -976,7 +992,8 @@ fn open_to_all(metadata: &mut Metadata<'_>, branch: &Branch<'_>) -> Result<()> {
 
 /// The files `reviewer` has left to review of a change, restricted to `pathspecs` (all when
 /// empty); see `Branch::review_diffs`. An owner reviews every file. Anyone else reviews the files
-/// that obligations ask them for, and only once the change is up for review by all.
+/// that obligations ask them for, and only once the change is up for review by all; broken
+/// obligations ask nobody, being the owners' to fix first.
 fn review_diffs(
     metadata: &Metadata<'_>,
     branch: &Branch<'_>,
@@ -992,6 +1009,10 @@ fn review_diffs(
         return Ok(Vec::new());
     }
     let asked = branch.asked(parents, &metadata.review)?;
+    // A broken change is its owners' to fix before anyone else reads it.
+    if !asked.broken.is_empty() {
+        return Ok(Vec::new());
+    }
     let asked: BTreeSet<&RepoPath> =
         [&asked.block, &asked.follow].into_iter().filter_map(|asked| asked.get(reviewer)).flatten().collect();
     diffs.retain(|diff| asked.contains(diff.file.path()));
@@ -999,8 +1020,9 @@ fn review_diffs(
 }
 
 /// Those a land waits for the review of: owners with files left, since owners are to review every
-/// file of their changes, and whoever a blocking obligation still asks. A forge account is not
-/// among them: a forge approves a change whole, which is its endorsing, and marks no files.
+/// file of their changes, and whoever a blocking obligation still asks; broken obligations ask
+/// nobody, and are refused on their own. A forge account is not among them: a forge approves a
+/// change whole, which is its endorsing, and marks no files.
 fn unreviewed(
     metadata: &Metadata<'_>,
     branch: &Branch<'_>,
@@ -1126,10 +1148,11 @@ fn rebase_targets(metadata: &Metadata<'_>, onto: Option<&ChangeIdRef>) -> Result
 
 /// `selected` and their ancestors within `changes`; an archived change hangs off what it landed
 /// into. Trunk is drawn only when selected: as mere context it would root every stack, saying
-/// nothing.
+/// nothing. Those in `blocked` are drawn as such.
 fn home_graph(
     changes: &BTreeMap<ChangeId, &Metadata<'_>>,
     selected: &BTreeSet<ChangeId>,
+    blocked: &BTreeSet<ChangeId>,
     trunk: &ChangeId,
 ) -> HomeGraph {
     let drawn = |id: &ChangeId| changes.contains_key(id) && (id != trunk || selected.contains(id));
@@ -1146,6 +1169,7 @@ fn home_graph(
             title: metadata.title.clone(),
             selected: selected.contains(&id),
             archived: metadata.archived,
+            blocked: blocked.contains(&id),
             parents,
         };
         nodes.insert(id, node);

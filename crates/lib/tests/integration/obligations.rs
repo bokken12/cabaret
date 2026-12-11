@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, Identity, Pathspec, Reviewing, Scope};
+use cabaret_lib::{Error, Identity, Pathspec, Reviewing, Scope, Tag, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, carol, id};
@@ -176,31 +176,110 @@ fn obligations_are_read_from_tip_of_change() {
     expect!["refused: bob@example.com has files of it left to review"].assert_eq(&land(&fixture));
 }
 
+/// `child`'s page from its next step down.
+fn next_step_on(fixture: &Fixture) -> String {
+    let page = fixture.cabaret.show_page(&id("child")).unwrap().to_string();
+    page[page.find("Next step: ").unwrap()..].to_owned()
+}
+
+/// How `viewer`'s home page draws `child` under each heading it appears beneath.
+fn drawn(fixture: &Fixture, viewer: &Identity) -> String {
+    let mut drawn = Vec::new();
+    let mut heading = String::new();
+    for line in fixture.cabaret.home_page(viewer).unwrap().lines {
+        for segment in &line.segments {
+            match segment.tag {
+                Some(Tag::Heading) => heading.clone_from(&segment.text),
+                Some(tag) if segment.text == "child" => drawn.push(format!("{heading}: {tag:?}\n")),
+                _ => {}
+            }
+        }
+    }
+    drawn.concat()
+}
+
+const UNKNOWN_ROLE: (&str, &str) =
+    (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"storage\"\n");
+
 #[test]
-fn malformed_obligations_file_fails_naming_it() {
+fn malformed_obligations_file_breaks_change_naming_it() {
     let fixture = governed(&[("db/.cabaret/obligations.toml", "[[rule]]\nfiles = [\"*.sql\"]\n")]);
+    expect!["refused: broken obligations in db/.cabaret/obligations.toml"].assert_eq(&land(&fixture));
     expect![[r#"
-        error: db/.cabaret/obligations.toml: TOML parse error at line 1, column 1
+        Next step: fix obligations in db/.cabaret/obligations.toml
+
+        db/.cabaret/obligations.toml:
+        TOML parse error at line 1, column 1
           |
         1 | [[rule]]
           | ^^^^^^^^
         the rule for ["*.sql"] asks for no review
     "#]]
-    .assert_eq(&land(&fixture));
+    .assert_eq(&next_step_on(&fixture));
 }
 
 #[test]
-fn rule_naming_unknown_role_fails_naming_its_file() {
-    let fixture = governed(&[(".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"storage\"\n")]);
-    expect!["error: .cabaret/obligations.toml: no role is named storage"].assert_eq(&land(&fixture));
+fn rule_naming_unknown_role_breaks_change_naming_its_file() {
+    let fixture = governed(&[UNKNOWN_ROLE]);
+    expect!["refused: broken obligations in .cabaret/obligations.toml"].assert_eq(&land(&fixture));
+    expect![[r#"
+        Next step: fix obligations in .cabaret/obligations.toml
+
+        .cabaret/obligations.toml:
+        no role is named storage
+    "#]]
+    .assert_eq(&next_step_on(&fixture));
 }
 
 #[test]
-fn malformed_role_file_fails_naming_it() {
+fn rule_asking_more_than_role_holds_breaks_change() {
     let fixture = governed(&[
-        (".cabaret/roles/storage", "not a member\n"),
-        (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"storage\"\n"),
+        STORAGE,
+        (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"3 of storage\"\n"),
     ]);
-    expect![[r#"error: .cabaret/roles/storage: "not a member" is neither an email nor a role"#]]
-        .assert_eq(&land(&fixture));
+    expect!["fix obligations in .cabaret/obligations.toml"].assert_eq(&next_step(&fixture));
+}
+
+#[test]
+fn malformed_role_file_breaks_change_naming_it() {
+    let fixture = governed(&[(".cabaret/roles/storage", "not a member\n"), UNKNOWN_ROLE]);
+    expect![[r#"
+        Next step: fix obligations in .cabaret/roles/storage
+
+        .cabaret/roles/storage:
+        "not a member" is neither an email nor a role
+    "#]]
+    .assert_eq(&next_step_on(&fixture));
+}
+
+#[test]
+fn role_including_itself_breaks_change_naming_roles_directory() {
+    let fixture = governed(&[(".cabaret/roles/storage", "storage\n"), UNKNOWN_ROLE]);
+    expect!["fix obligations in .cabaret/roles"].assert_eq(&next_step(&fixture));
+}
+
+#[test]
+fn broken_change_lands_past_safeguard_asking_nobody() {
+    let fixture = governed(&[UNKNOWN_ROLE]);
+    let allow = BTreeSet::from([SafeguardKind::BrokenObligations]);
+    expect!["main"].assert_eq(&fixture.cabaret.land(&id("child"), &allow).unwrap().to_string());
+}
+
+#[test]
+fn owner_reviews_and_endorses_broken_change() {
+    let mut fixture = governed(&[UNKNOWN_ROLE]);
+    fixture.commit("child", &[("db/schema.sql", "create\nalter\n")]);
+    expect![[r#"{"db/schema.sql"}"#]].assert_eq(&mark(&mut fixture, &alice(), "db/schema.sql"));
+    fixture.endorse("child");
+}
+
+#[test]
+fn broken_change_is_drawn_blocked_for_owner_and_kept_from_others() {
+    let mut fixture = governed(&[UNKNOWN_ROLE]);
+    expect![[r#"
+        Owned: Blocked
+    "#]]
+    .assert_eq(&drawn(&fixture, &alice()));
+    expect![""].assert_eq(&drawn(&fixture, &bob()));
+    expect!["[]"].assert_eq(&left(&mut fixture, &bob()));
 }
