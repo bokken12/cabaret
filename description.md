@@ -1,0 +1,5 @@
+A landed change is measured against the bases its land recorded rather than against its parent, which holds all of it. Whoever had review left when it landed, by following it or because it landed past a safeguard, still has exactly those files to read (`cab change diff --change <landed>`) and to mark, and home's Review section keeps the change for them until they are done.
+
+The substitution is in `Branch::bases`, which now takes the change's metadata in place of its parents, as does everything of `Branch` built on it. It holds while the change stays archived at the tip it landed at (`Metadata::landed_at`): one reopened or committed to since is measured against its parent again, and one archived without landing is as before.
+
+What `carry_review` leaves in a landed child now shows as files left, so its tests assert on those instead of on the log.
