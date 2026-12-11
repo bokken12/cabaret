@@ -114,14 +114,18 @@ fn name_that_cannot_be_id_is_refused() {
 }
 
 #[test]
-fn titles_cover_changes_with_one() {
+fn titles_cover_every_change() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("child", "main", &alice());
     fixture.branch("unlogged", "main");
     expect![[r#"
         {
-            "child": "child",
+            "child": Some(
+                "child",
+            ),
+            "main": None,
+            "unlogged": None,
         }
     "#]]
     .assert_debug_eq(&fixture.cabaret.titles().unwrap());

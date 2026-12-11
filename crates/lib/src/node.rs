@@ -2,11 +2,7 @@
 // TODO-someday(joel): move js wrapper to a separate crate?
 #![allow(clippy::needless_pass_by_value)]
 
-use std::{
-    collections::{BTreeSet, HashMap},
-    path::PathBuf,
-    sync::Arc,
-};
+use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
 
 use cabaret_config::SyncInterval;
 use cabaret_page::{DiffView, HomeSection, Page, Route};
@@ -119,14 +115,10 @@ impl CabaretJs {
     #[napi(constructor)]
     pub fn new(dir: String) -> napi::Result<Self> { Ok(Self { cabaret: Arc::new(Cabaret::open(&dir)?) }) }
 
+    /// Every change, in order, with its title if it has one.
     #[napi]
-    pub async fn changes(&self) -> napi::Result<Vec<ChangeId>> { self.blocking(Cabaret::changes).await }
-
-    /// The title of every change that has one, by change id.
-    #[napi]
-    pub async fn titles(&self) -> napi::Result<HashMap<String, String>> {
-        let titles = self.blocking(Cabaret::titles).await?;
-        Ok(titles.into_iter().map(|(change, title)| (change.to_string(), title)).collect())
+    pub async fn titles(&self) -> napi::Result<Vec<(ChangeId, Option<String>)>> {
+        Ok(self.blocking(Cabaret::titles).await?.into_iter().collect())
     }
 
     #[napi]

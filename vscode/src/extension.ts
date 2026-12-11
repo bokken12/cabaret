@@ -967,18 +967,25 @@ async function step(cabaret: Cabaret, provider: PageProvider, direction: Directi
 
 type ChangeItem = vscode.QuickPickItem & { change: ChangeId };
 
-/** Picker entries named by title, with the id dimmed beside it to tell apart changes titled alike. */
-async function changeItems(cabaret: Cabaret, changes: Iterable<ChangeId>, current?: ChangeId): Promise<ChangeItem[]> {
-  const titles = await cabaret.titles();
-  return [...changes].map((change) => {
-    const title = titles[change];
+/**
+ * Picker entries for `changes`, every one when undefined, named by title, with the id dimmed beside
+ * it to tell apart changes titled alike.
+ */
+async function changeItems(
+  cabaret: Cabaret,
+  changes: Iterable<ChangeId> | undefined,
+  current?: ChangeId,
+): Promise<ChangeItem[]> {
+  const titles = new Map(await cabaret.titles());
+  return [...(changes ?? titles.keys())].map((change) => {
+    const title = titles.get(change) ?? undefined;
     const notes = [title === undefined ? undefined : change, change === current ? "current" : undefined];
     return { label: title ?? change, description: notes.filter((note) => note !== undefined).join(" · "), change };
   });
 }
 
 async function pickChange(cabaret: Cabaret, title: string): Promise<ChangeId | undefined> {
-  const items = await changeItems(cabaret, await cabaret.changes(), await cabaret.currentChange());
+  const items = await changeItems(cabaret, undefined, await cabaret.currentChange());
   const picked = await vscode.window.showQuickPick(items, {
     title,
     placeHolder: items.length === 0 ? "no changes" : undefined,

@@ -120,14 +120,13 @@ impl Cabaret {
 
     pub fn changes(&self) -> Result<Vec<ChangeId>> { self.store.query(|txn| txn.changes()) }
 
-    /// The title of every change that has one.
-    pub fn titles(&self) -> Result<BTreeMap<ChangeId, String>> {
+    /// Every change, with its title if it has one.
+    pub fn titles(&self) -> Result<BTreeMap<ChangeId, Option<String>>> {
         self.store.query(|txn| {
             let mut titles = BTreeMap::new();
             for change in txn.changes()? {
-                if let Some(title) = &txn.metadata(&change)?.title {
-                    titles.insert(change, title.clone());
-                }
+                let title = txn.metadata(&change)?.title.clone();
+                titles.insert(change, title);
             }
             Ok(titles)
         })
