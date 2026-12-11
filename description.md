@@ -1,0 +1,1 @@
+Saving a change's metadata asserts that no reviewer's marked files shrink, and no longer writes `Forget` actions for any that did; nothing removes review, so none were written. `Forget` stays in the log format and is still applied when read.
