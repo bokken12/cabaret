@@ -221,6 +221,22 @@ Such a file is a file like any other: the obligations files above it govern it, 
 
 A change whose tip holds an obligations or role file that cannot be read, or a rule naming a role that does not exist, is broken in the way a conflicted change is. It is shown red on home, its owners' next step is to fix the file, it is not shown to those who do not own it, and landing it is refused by a safeguard. Nothing else fails on its account.
 
+### A land is recorded in the log
+
+Landing writes to the change's log the tip it landed at and the bases it then had. A landed change's diff is otherwise empty, its parent having taken everything in, so this is what lets review left on it be shown and done afterwards, follow review above all. It also gives the change's landed hash, and gives a revert something exact to undo. A land performed by the forge records the same when its merge is imported.
+
+### Review opens to all on its own once
+
+The move to `all` when the last owner finishes happens the first time only. A change an owner has since narrowed stays narrowed until someone widens it by hand, which is one command or key.
+
+### A role edit is weighed by how the role is used
+
+Whoever an edit to a role file adds or removes reviews it at the level the role is asked at, found by reading the obligations files of the tree: blocking if any rule blocks on the role, following otherwise. Role edits are rare and obligations files few, so the scan is affordable.
+
+### What was exported to the forge is recorded
+
+The description last sent to a forge change is kept in the log. An imported body is then Cabaret's own echo exactly when it equals that, so a body cleared or restored on the forge is taken as the edit it is. The same record is the base for merging a forge edit three ways with the description, in place of replacing it whole. This can wait behind the rest.
+
 ## What Review Means
 
 ### 5. Review left on a landed change
