@@ -1,0 +1,1 @@
+A target leading to a page carries that page's Route, replacing the Home and Files targets that repeated its fields.
