@@ -1,0 +1,9 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"8ab33af14f5d6cba37caa09eb64217aaad972195"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/changed_files.rs","revision":"8ab33af14f5d6cba37caa09eb64217aaad972195"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/discard.rs","revision":"8ab33af14f5d6cba37caa09eb64217aaad972195"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"8ab33af14f5d6cba37caa09eb64217aaad972195"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/import.rs","revision":"8ab33af14f5d6cba37caa09eb64217aaad972195"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_review.rs","revision":"8ab33af14f5d6cba37caa09eb64217aaad972195"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/obligations.rs","revision":"8ab33af14f5d6cba37caa09eb64217aaad972195"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/review_files.rs","revision":"8ab33af14f5d6cba37caa09eb64217aaad972195"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/workspace_files.rs","revision":"8ab33af14f5d6cba37caa09eb64217aaad972195"}
