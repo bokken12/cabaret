@@ -226,7 +226,7 @@ fn v3_actions_parse() {
 #[test]
 fn v2_action_unknown_to_its_format_does_not_parse() {
     let error = log::parse(Format::V2, V3.lines().find(|line| line.contains("land")).unwrap()).unwrap_err();
-    expect!["V2 log commits do not store `land`"].assert_eq(&format!("{error:?}"));
+    expect!["unknown variant `land`, expected one of `add-owner`, `add-parent`, `endorse`, `forget`, `mark`, `remove-owner`, `remove-parent`, `set-archived`, `set-description`, `set-permanent`, `set-reviewing`, `set-title`, `unendorse` at line 1 column 16"].assert_eq(&format!("{error:?}"));
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn land_without_bases_does_not_parse() {
 #[test]
 fn v1_action_unknown_to_its_format_does_not_parse() {
     let error = log::parse(Format::V1, r#"{"action":"set-description","description":null}"#).unwrap_err();
-    expect!["V1 log commits do not store `set-description`"].assert_eq(&format!("{error:?}"));
+    expect!["unknown variant `set-description`, expected one of `add-owner`, `add-parent`, `endorse`, `forget`, `mark`, `remove-owner`, `remove-parent`, `set-archived`, `set-permanent`, `set-reviewing`, `set-title`, `unendorse` at line 1 column 27"].assert_eq(&format!("{error:?}"));
 }
 
 #[test]

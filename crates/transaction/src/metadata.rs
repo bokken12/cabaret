@@ -266,19 +266,6 @@ impl<'txn> Metadata<'txn> {
     /// Owners who have not endorsed the change, since every owner is to approve it before it lands.
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
 
-    pub fn is_descendant(&self, ancestor: &ChangeIdRef) -> Result<bool> {
-        if ancestor == self.id.as_ref() {
-            return Ok(true);
-        }
-        self.parents
-            .iter()
-            .try_fold(false, |acc, parent| Ok(acc || self.txn.metadata(parent)?.is_descendant(ancestor)?))
-    }
-
-    pub fn is_ancestor(&self, descendant: &ChangeIdRef) -> Result<bool> {
-        self.txn.metadata(descendant)?.is_descendant(&self.id)
-    }
-
     /// What fixing the parents leaves: archived ones replaced by their own parents, and those
     /// already an ancestor of another dropped. An archived change's parents are what it landed
     /// into, so stay as they are.
@@ -582,24 +569,5 @@ impl<'txn> Metadata<'txn> {
             name: self.id().log_ref(),
             deref: false,
         }
-    }
-}
-
-impl<'txn> Transaction<'txn> {
-    /// `changes` without any that is an ancestor of another of them.
-    pub fn maximal_changes(&'txn self, changes: &BTreeSet<ChangeId>) -> Result<BTreeSet<ChangeId>> {
-        let mut candidates = changes.clone();
-
-        for candidate_id in changes {
-            let candidate = self.metadata(candidate_id)?;
-            for other in &candidates {
-                if candidate_id != other && candidate.is_ancestor(other)? {
-                    candidates.remove(candidate_id);
-                    break;
-                }
-            }
-        }
-
-        Ok(candidates)
     }
 }
