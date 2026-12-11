@@ -1,0 +1,3 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"d4114201dc3d3bf2b1014c7ab84bde5818eeb0da"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/home.rs","revision":"d4114201dc3d3bf2b1014c7ab84bde5818eeb0da"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/next_step.rs","revision":"d4114201dc3d3bf2b1014c7ab84bde5818eeb0da"}
