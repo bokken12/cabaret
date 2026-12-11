@@ -116,7 +116,7 @@ fn enough_owners_done_open_review_by_all() {
 }
 
 #[test]
-fn last_owners_mark_opens_review_by_all() {
+fn marking_alone_never_opens_review_by_all() {
     let mut fixture = written();
     fixture.cabaret.add_owner(&id("feature"), &bob()).unwrap();
     fixture.mark_all("feature");
@@ -125,7 +125,7 @@ fn last_owners_mark_opens_review_by_all() {
     fixture.cabaret.endorse(&id("feature"), &BTreeSet::from([SafeguardKind::Unreviewed])).unwrap();
     expect!["owners"].assert_eq(&reviewing(&fixture));
     fixture.mark_all("feature");
-    expect!["all"].assert_eq(&reviewing(&fixture));
+    expect!["owners"].assert_eq(&reviewing(&fixture));
 }
 
 #[test]
