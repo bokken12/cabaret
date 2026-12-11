@@ -43,14 +43,19 @@ pub fn pathspec_search<'repo>(repo: &'repo Repository, pathspecs: &[Pathspec]) -
 }
 
 /// Options for merging trees, with the conflict style forced rather than read from config so
-/// conflict text is identical no matter whose clone performs the merge. Diff3 rather than zealous
-/// diff3 keeps each side whole within the markers, so the conflict's terms can be read back from
-/// the file.
+/// conflict text is identical no matter whose clone performs the merge.
 pub fn merge_options(repo: &Repository) -> Result<gix::merge::tree::Options> {
     let mut options: gix::merge::plumbing::tree::Options = repo.tree_merge_options()?.into();
-    options.blob_merge.text.conflict = Conflict::Keep {
+    options.blob_merge.text.conflict = diff3();
+    Ok(options.into())
+}
+
+/// Conflicts kept in the file with default markers, in diff3 style to show what both sides
+/// changed from. Diff3 rather than zealous diff3 keeps each side whole within the markers, so the
+/// conflict's terms can be read back from the file.
+pub fn diff3() -> Conflict {
+    Conflict::Keep {
         style: ConflictStyle::Diff3,
         marker_size: Conflict::DEFAULT_MARKER_SIZE.try_into().expect("the default marker size is non-zero"),
-    };
-    Ok(options.into())
+    }
 }
