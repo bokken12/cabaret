@@ -973,9 +973,11 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
 
 /// Put a change up for review by all once its owners are done with it: each has reviewed every
 /// file and endorsed, and they are as many as the repository asks. Only from review by owners:
-/// a change up for review by no one waits for an owner to endorse it.
+/// a change up for review by no one waits for an owner to endorse it. Only the first time: one
+/// narrowed since is widened by whoever narrowed it.
 fn open_to_all(metadata: &mut Metadata<'_>, branch: &Branch<'_>) -> Result<()> {
     if metadata.reviewing != Reviewing::Owners
+        || metadata.opened_to_all
         || !metadata.unendorsed().is_empty()
         || metadata.owners.len() < branch.config()?.minimum_owners.get()
     {

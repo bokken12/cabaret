@@ -198,6 +198,8 @@ pub struct Metadata<'txn> {
     pub archived: bool,
     pub permanent: bool,
     pub reviewing: Reviewing,
+    /// Whether it has ever been up for review by all, after which review widens only by being set.
+    pub opened_to_all: bool,
     pub owners: BTreeSet<Identity>,
     /// Who has approved the change as a whole. Unlike review, this holds however the change evolves.
     pub endorsers: BTreeSet<Identity>,
@@ -221,6 +223,7 @@ impl<'txn> Metadata<'txn> {
             archived: false,
             permanent: false,
             reviewing: Reviewing::None,
+            opened_to_all: false,
             owners: BTreeSet::new(),
             endorsers: BTreeSet::new(),
             parents: BTreeSet::new(),
@@ -338,7 +341,10 @@ impl<'txn> Metadata<'txn> {
             LogAction::SetArchived { archived } => self.archived = *archived,
             LogAction::SetDescription { description } => self.description.clone_from(description),
             LogAction::SetPermanent { permanent } => self.permanent = *permanent,
-            LogAction::SetReviewing { reviewing } => self.reviewing = *reviewing,
+            LogAction::SetReviewing { reviewing } => {
+                self.reviewing = *reviewing;
+                self.opened_to_all |= *reviewing == Reviewing::All;
+            }
             LogAction::SetTitle { title } => self.title.clone_from(title),
             LogAction::Unendorse { endorser } => {
                 self.endorsers.remove(endorser);
