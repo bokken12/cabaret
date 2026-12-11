@@ -1,0 +1,1 @@
+Narrow `WorkspaceOp` to what callers do: an insert checks out a change by id, and a delete names a linked workspace, so removing the main workspace is refused once in `workspace_remove` and prune no longer considers it. Workspaces only write HEAD as a change, and a switch moves the files from HEAD's commit, asserting the transaction does not also move the branch it leaves.
