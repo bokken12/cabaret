@@ -252,6 +252,7 @@ impl Page {
         let revision = |revision: &RevisionId| Segment::tagged(revision.to_string(), Tag::Revision);
         lines.push(list("Tip:", std::iter::once(revision(&change.tip))));
         lines.push(list("Bases:", change.bases.iter().map(revision)));
+        lines.extend(change.landed.iter().map(|landed| list("Landed at:", std::iter::once(revision(landed)))));
         lines.push(list("Workspace:", workspace.map(|path| Segment::plain(path.display().to_string())).into_iter()));
         lines.extend([Line::default(), Line::default()]);
         lines.push(self::next_step(next_step, change.owners.contains(viewer), viewer, hints));

@@ -7,7 +7,9 @@ use std::{
 
 use cabaret_config::{Hints, Prefix};
 use cabaret_page::{DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Route, TabCounts};
-use cabaret_transaction::{Branch, BranchOp, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search};
+use cabaret_transaction::{
+    Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
+};
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
     RepoPath, Result, Reviewing, RevisionId, ViewDiff,
@@ -460,6 +462,11 @@ impl Cabaret {
             // A root has no review to carry into.
             if !parent_metadata.is_root() {
                 carry_review(child, child_branch, parent_log, txn.branch(&parent_id)?, parent)?;
+            }
+            // A parent that already held the change took no commit to land it.
+            if merged.is_some() {
+                let bases = child_branch.bases(&child.parents)?;
+                child.landed = Some(Landed { revision: child_branch.tip, bases, commit: parent.tip });
             }
             if !child.permanent {
                 child.archived = true;

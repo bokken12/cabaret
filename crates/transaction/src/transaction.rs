@@ -206,6 +206,7 @@ impl<'txn> Transaction<'txn> {
             title: metadata.title.clone(),
             description: metadata.description.clone(),
             archived: metadata.archived,
+            landed: metadata.landed.as_ref().map(|landed| landed.commit),
             permanent: metadata.permanent,
             reviewing: metadata.reviewing,
             owners: metadata.owners.clone(),

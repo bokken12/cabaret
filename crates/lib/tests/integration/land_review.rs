@@ -62,21 +62,22 @@ fn reviewed_change_is_reviewed_in_reviewed_parent() {
 fn unreviewed_change_keeps_its_review_out_of_reviewed_parent() {
     let fixture = stack();
     review(&fixture, "mid");
+    let before = [("tip", fixture.tip("child")), ("base", fixture.tip("mid"))];
     expect!["landed into mid"].assert_eq(&land(&fixture, "child", &UNREVIEWED));
     expect!["[]"].assert_eq(&left(&fixture, "mid"));
     expect![[r#"
         message "{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"file\":\"child.txt\",\"revision\":\"landed\"}\n"
         actions.jsonl "{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"file\":\"child.txt\",\"revision\":\"landed\"}\n"
         description.md ""
-        format "v2"
+        format "v3"
     "#]].assert_eq(&wrote(&fixture, "mid", &[("landed", fixture.tip("mid"))]));
     expect![[r#"
-        message "{\"action\":\"set-archived\",\"archived\":true}\n"
-        actions.jsonl "{\"action\":\"set-archived\",\"archived\":true}\n"
+        message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
         description.md ""
-        format "v2"
+        format "v3"
     "#]]
-    .assert_eq(&wrote(&fixture, "child", &[]));
+    .assert_eq(&wrote(&fixture, "child", &[before[0], before[1], ("landed", fixture.tip("mid"))]));
 }
 
 #[test]
@@ -84,15 +85,16 @@ fn unreviewed_change_is_read_as_part_of_unreviewed_parent() {
     let fixture = stack();
     let allow = [SafeguardKind::Unreviewed, SafeguardKind::Unendorsed, SafeguardKind::ParentUnreviewed];
     let log = fixture.log_head("mid");
+    let before = [("tip", fixture.tip("child")), ("base", fixture.tip("mid"))];
     expect!["landed into mid"].assert_eq(&land(&fixture, "child", &allow));
     expect![[r#"["child.txt", "mid.txt"]"#]].assert_eq(&left(&fixture, "mid"));
     assert_eq!(fixture.log_head("mid"), log);
     expect![[r#"
-        message "{\"action\":\"set-archived\",\"archived\":true}\n{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"file\":\"child.txt\",\"revision\":\"tip\"}\n"
-        actions.jsonl "{\"action\":\"set-archived\",\"archived\":true}\n{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"file\":\"child.txt\",\"revision\":\"tip\"}\n"
+        message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"file\":\"child.txt\",\"revision\":\"tip\"}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"file\":\"child.txt\",\"revision\":\"tip\"}\n"
         description.md ""
-        format "v2"
-    "#]].assert_eq(&wrote(&fixture, "child", &[("tip", fixture.tip("child"))]));
+        format "v3"
+    "#]].assert_eq(&wrote(&fixture, "child", &[before[0], before[1], ("landed", fixture.tip("mid"))]));
 }
 
 #[test]
@@ -144,15 +146,16 @@ fn review_by_obligation_is_carried() {
 #[test]
 fn nothing_is_carried_into_root() {
     let fixture = stack();
+    let before = [("tip", fixture.tip("mid")), ("base", fixture.tip("main"))];
     expect!["landed into main"].assert_eq(&land(&fixture, "mid", &UNREVIEWED));
     assert!(!fixture.has_log("main"));
     expect![[r#"
-        message "{\"action\":\"set-archived\",\"archived\":true}\n"
-        actions.jsonl "{\"action\":\"set-archived\",\"archived\":true}\n"
+        message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
         description.md ""
-        format "v2"
+        format "v3"
     "#]]
-    .assert_eq(&wrote(&fixture, "mid", &[]));
+    .assert_eq(&wrote(&fixture, "mid", &[before[0], before[1], ("landed", fixture.tip("main"))]));
 }
 
 #[test]

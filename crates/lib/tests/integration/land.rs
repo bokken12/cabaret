@@ -105,6 +105,45 @@ fn change_level_with_parent_lands_as_commit_of_its_own() {
 }
 
 #[test]
+fn land_recorded_in_log_of_landed_change() {
+    let fixture = diverged();
+    let names = [("fork", fixture.snapshot("child").bases), ("child", [fixture.tip("child")].into())];
+    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+    let landed = fixture.snapshot("child").landed;
+    assert_eq!(landed, Some(fixture.tip("main")));
+    let mut log = fixture.metadata("child").replace(&landed.unwrap().to_string(), "<landed>");
+    for (name, revisions) in names {
+        let [revision] = revisions.into_iter().collect::<Vec<_>>().try_into().unwrap();
+        log = log.replace(&revision.to_string(), &format!("<{name}>"));
+    }
+    expect![[r#"
+        message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
+        description.md ""
+        format "v3"
+    "#]].assert_eq(&log);
+}
+
+#[test]
+fn landed_commit_outlasts_unarchiving() {
+    let fixture = diverged();
+    land(&fixture, "child");
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    assert_eq!(fixture.snapshot("child").landed, Some(fixture.tip("main")));
+}
+
+#[test]
+fn change_its_parent_already_holds_lands_recording_none() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("empty", "main", &alice());
+    fixture.endorse("empty");
+    land_allowing(&fixture, "empty", &BTreeSet::from([SafeguardKind::Empty]));
+    let empty = fixture.snapshot("empty");
+    assert_eq!((empty.archived, empty.landed), (true, None));
+}
+
+#[test]
 fn untitled_change_lands_under_its_id() {
     let fixture = diverged();
     fixture.cabaret.set_title(&id("child"), None).unwrap();
