@@ -1,0 +1,1 @@
+Adds Metadata::is_root and uses it where a change's parents were tested for emptiness to ask whether it is a root.
