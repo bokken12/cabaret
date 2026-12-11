@@ -1,4 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/github.rs","revision":"1791c810aa7d60caf58bcfce390fbc15c8732164"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/timeline.graphql","revision":"1791c810aa7d60caf58bcfce390fbc15c8732164"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"1791c810aa7d60caf58bcfce390fbc15c8732164"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/import.rs","revision":"1791c810aa7d60caf58bcfce390fbc15c8732164"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
