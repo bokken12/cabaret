@@ -97,7 +97,7 @@ fn commit_in_first_format_cannot_hold_later_action() {
     let first = fixture.first_format_commit(&[created], 10, "{\"action\":\"set-description\",\"description\":null}\n");
     fixture.move_log("child", first);
     let error = fixture.cabaret.snapshot(&id("child")).unwrap_err();
-    expect!["unknown variant `set-description`, expected one of `add-owner`, `add-parent`, `endorse`, `forget`, `mark`, `remove-owner`, `remove-parent`, `set-archived`, `set-permanent`, `set-reviewing`, `set-title`, `unendorse` at line 1 column 27"].assert_eq(&format!("{error:?}"));
+    expect!["V1 log commits do not store `set-description`"].assert_eq(&format!("{error:?}"));
 }
 
 #[test]
