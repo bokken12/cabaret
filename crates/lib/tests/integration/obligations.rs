@@ -69,8 +69,7 @@ fn awaiting(fixture: &Fixture, viewer: &Identity) -> String {
 fn blocking_rule_refuses_land_until_member_marks() {
     let mut fixture =
         governed(&[STORAGE, (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"storage\"\n")]);
-    expect!["refused: bob@example.com, carol@example.com have files of it left to review"]
-        .assert_eq(&land(&fixture));
+    expect!["refused: bob@example.com, carol@example.com have files of it left to review"].assert_eq(&land(&fixture));
     expect![[r#"{"db/schema.sql"}"#]].assert_eq(&mark(&mut fixture, &bob(), "db/schema.sql"));
     expect!["landed into main"].assert_eq(&land(&fixture));
 }
@@ -103,8 +102,7 @@ fn two_of_role_keeps_asking_other_member() {
     mark(&mut fixture, &bob(), "db/schema.sql");
     expect!["[]"].assert_eq(&left(&mut fixture, &bob()));
     expect![[r#"["db/schema.sql"]"#]].assert_eq(&left(&mut fixture, &carol()));
-    expect!["refused: carol@example.com has files of it left to review"]
-        .assert_eq(&land(&fixture));
+    expect!["refused: carol@example.com has files of it left to review"].assert_eq(&land(&fixture));
 }
 
 #[test]
@@ -142,8 +140,7 @@ fn change_not_up_for_review_by_all_asks_nobody_obliged() {
     expect!["add owners"].assert_eq(&next_step(&fixture));
     fixture.review_by_all("child");
     expect!["review by bob@example.com"].assert_eq(&next_step(&fixture));
-    expect!["refused: bob@example.com has files of it left to review"]
-        .assert_eq(&land(&fixture));
+    expect!["refused: bob@example.com has files of it left to review"].assert_eq(&land(&fixture));
 }
 
 #[test]
@@ -152,8 +149,7 @@ fn directory_inherits_obligations_of_those_above() {
         (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"bob@example.com\"\n"),
         ("db/.cabaret/obligations.toml", "[[rule]]\nfiles = [\"*.sql\"]\nblock = \"carol@example.com\"\n"),
     ]);
-    expect!["refused: bob@example.com, carol@example.com have files of it left to review"]
-        .assert_eq(&land(&fixture));
+    expect!["refused: bob@example.com, carol@example.com have files of it left to review"].assert_eq(&land(&fixture));
 }
 
 #[test]
@@ -165,8 +161,7 @@ fn directory_not_inheriting_leaves_out_obligations_above() {
             "inherit = false\n\n[[rule]]\nfiles = [\"*.sql\"]\nblock = \"carol@example.com\"\n",
         ),
     ]);
-    expect!["refused: carol@example.com has files of it left to review"]
-        .assert_eq(&land(&fixture));
+    expect!["refused: carol@example.com has files of it left to review"].assert_eq(&land(&fixture));
 }
 
 #[test]
@@ -178,8 +173,7 @@ fn obligations_are_read_from_tip_of_change() {
     );
     fixture.mark_all("child");
     expect![[r#"["src/main.rs"]"#]].assert_eq(&left(&mut fixture, &bob()));
-    expect!["refused: bob@example.com has files of it left to review"]
-        .assert_eq(&land(&fixture));
+    expect!["refused: bob@example.com has files of it left to review"].assert_eq(&land(&fixture));
 }
 
 #[test]

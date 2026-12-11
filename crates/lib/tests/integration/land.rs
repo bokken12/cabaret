@@ -267,8 +267,7 @@ fn unreviewed_refuses_unless_allowed() {
     let fixture = diverged();
     fixture.commit("child", &[("more.txt", "more\n")]);
     let tip = fixture.tip("main");
-    expect!["refused: alice@example.com has files of it left to review"]
-        .assert_eq(&land(&fixture, "child"));
+    expect!["refused: alice@example.com has files of it left to review"].assert_eq(&land(&fixture, "child"));
     assert_eq!(fixture.tip("main"), tip);
     expect!["landed into main"].assert_eq(&land_allowing(
         &fixture,

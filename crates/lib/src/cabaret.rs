@@ -414,8 +414,7 @@ impl Cabaret {
             let conflicts: BTreeSet<RepoPath> =
                 child_branch.conflicted_files(parents)?.into_iter().chain(merged.iter().flatten().cloned()).collect();
             let parent_metadata = txn.metadata(&parent_id)?;
-            let grandparents = &parent_metadata.parents;
-            if !conflicts.is_empty() && grandparents.is_empty() {
+            if !conflicts.is_empty() && parent_metadata.is_root() {
                 Err(format!("{change_id} would land conflicts in {parent_id}, a root; rebase and resolve first"))?;
             }
 
@@ -428,9 +427,12 @@ impl Cabaret {
                 txn.check(Safeguard::Unendorsed { owners });
             }
             // A root has no diff of its own to review.
-            if !grandparents.is_empty()
-                && let Some(reviewers) =
-                    NEBTreeSet::try_from_set(unreviewed(parent_metadata, txn.branch(&parent_id)?, grandparents)?)
+            if !parent_metadata.is_root()
+                && let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(
+                    parent_metadata,
+                    txn.branch(&parent_id)?,
+                    &parent_metadata.parents,
+                )?)
             {
                 txn.check(Safeguard::ParentUnreviewed { parent: parent_id.clone(), reviewers });
             }
@@ -451,7 +453,7 @@ impl Cabaret {
                 return Ok(parent_id.clone());
             }
             // A root has no review to carry into.
-            if !grandparents.is_empty() {
+            if !parent_metadata.is_root() {
                 carry_review(child, child_branch, parent_log, txn.branch(&parent_id)?, parent)?;
             }
             if !child.permanent {
@@ -642,7 +644,7 @@ impl Cabaret {
             if branch.base(&metadata.parents)? != before {
                 txn.check(Safeguard::BaseMoves { removed: nebts![parent_id.to_owned()] });
             }
-            if metadata.parents.is_empty() {
+            if metadata.is_root() {
                 txn.check(Safeguard::Parentless);
             }
             if let Some(safeguard) = no_common_ancestor(metadata)? {
@@ -776,7 +778,7 @@ impl Cabaret {
                 for parent_id in &metadata.parents {
                     let parent = txn.metadata(parent_id)?;
                     // A root never lands, so is as permanent as a change gets.
-                    if !parent.permanent && !parent.parents.is_empty() {
+                    if !parent.permanent && !parent.is_root() {
                         impermanent.insert(parent_id.clone());
                     }
                 }
