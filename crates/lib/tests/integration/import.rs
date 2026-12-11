@@ -255,3 +255,31 @@ fn merge_on_forge_records_land_leaving_review_to_do() {
     expect![[r#"["child.txt"]"#]]
         .assert_eq(&format!("{:?}", left.iter().map(|file| file.path().to_string()).collect::<Vec<_>>()));
 }
+
+/// Whether importing the pull request GitHub answered `response` with, into a repository holding
+/// its head branch, says it was squashed.
+fn says_squashed(fixture: &Fixture, response: &str) -> bool {
+    let pull_request = serde_json::from_str::<Response>(response).unwrap().pull_request().unwrap();
+    let merge_base = pull_request.merge().unwrap().map(|merge| merge.onto);
+    fixture.cabaret.import_pull_request(&pull_request, merge_base, true).unwrap()
+}
+
+#[test]
+fn squash_on_forge_is_said_once() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.branch("land-squash", "main");
+    let response = include_str!("../../../forge/tests/unit/github_responses/squashed.json");
+    assert!(says_squashed(&fixture, response));
+    assert!(fixture.snapshot("land-squash").archived);
+    assert!(!says_squashed(&fixture, response));
+}
+
+#[test]
+fn merge_commit_on_forge_is_not_squash() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.branch("land-merge", "main");
+    assert!(!says_squashed(&fixture, include_str!("../../../forge/tests/unit/github_responses/merged.json")));
+    assert!(fixture.snapshot("land-merge").archived);
+}

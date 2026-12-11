@@ -13,7 +13,11 @@ fn events(response: &str) -> String {
     let response: Response = serde_json::from_str(response).unwrap();
     let pull_request = response.pull_request().unwrap();
     let mut out = format!("change {}\n", pull_request.change().unwrap());
-    let merge_base = pull_request.merge().unwrap().map(|merge| merge.onto);
+    let merge = pull_request.merge().unwrap();
+    if merge.is_some_and(|merge| merge.squashed) {
+        out.push_str("squashed\n");
+    }
+    let merge_base = merge.map(|merge| merge.onto);
     for event in pull_request.events(merge_base).unwrap() {
         writeln!(out, "{} at {} by {}", event.id, event.time, event.author).unwrap();
         for action in log::render(&event.actions).unwrap().lines() {
@@ -199,4 +203,27 @@ fn merged_pull_request_is_not_read_without_merge_base() {
     let refused = response.pull_request().unwrap().events(None).unwrap_err();
     expect!["pull request PR_kwDOWMSYA88AAAABV7Kw-Q was merged, so takes a merge base to read"]
         .assert_eq(&format!("{refused:?}"));
+}
+
+#[test]
+fn squashed() {
+    check(
+        include_str!("github_responses/squashed.json"),
+        &expect![[r#"
+    change land-squash
+    squashed
+    PR_kwDOWMSYA88AAAABV7KyZg at 1796951536 by github:alice
+      {"action":"add-owner","owner":"github:alice"}
+      {"action":"endorse","endorser":"github:alice"}
+      {"action":"set-title","title":"land-squash"}
+      {"action":"add-parent","parent":"main"}
+      {"action":"set-reviewing","reviewing":"owners"}
+      {"action":"set-description","description":"Adds land-squash.txt.\n\nSecond paragraph."}
+    ME_lADOWMSYA88AAAABnVD-j88AAAAJEnDmMQ at 1796951566 by github:alice
+      {"action":"land","revision":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2","bases":["5ae78b878b3994d76a4b723f5894aefbd9f7b833"],"commit":"8d68998d8b1a9942579f3ac3b9b14faf586494fd"}
+      {"action":"set-archived","archived":true}
+    CE_lADOWMSYA88AAAABnVD-j88AAAAJEnDm4g at 1796951566 by github:alice
+      {"action":"set-archived","archived":true}
+"#]],
+    );
 }

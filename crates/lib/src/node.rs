@@ -204,6 +204,7 @@ impl CabaretJs {
 
     // TODO-someday(joel): show the editor which branches sync kept apart from origin's
     #[napi]
+    // TODO-someday(joel): say what the sync left apart and found squashed, which the CLI prints.
     pub async fn sync(&self) -> napi::Result<()> { self.blocking(|cabaret| cabaret.sync().map(drop)).await }
 
     #[napi]

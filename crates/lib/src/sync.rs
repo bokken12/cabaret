@@ -32,6 +32,18 @@ pub struct ForgeMerge {
     pub message: String,
 }
 
+/// What a sync leaves to be said.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Synced {
+    /// The synced branches left apart from origin's, each with why.
+    pub apart: BTreeMap<ChangeId, String>,
+    /// The changes this sync learned the forge had landed by a squash or a rebase; see
+    /// [`Merge::squashed`](cabaret_forge::github::Merge::squashed).
+    // TODO-someday(joel): landing such a change from here is to be a safeguard, once landing
+    // asks a repository that allows no merge commits for a squash.
+    pub squashed: BTreeSet<ChangeId>,
+}
+
 impl Cabaret {
     /// What landing `change_id` would ask of the forge; `None` when it has no forge change, so
     /// lands here. Whatever would keep it from landing here keeps it from landing there.
@@ -63,7 +75,7 @@ impl Cabaret {
         let ForgeMerge { change, parent, revision, title, message } = merge;
         let github = github(&self.reloaded()?)?
             .ok_or_else(|| format!("{change} has a forge change, and nothing here reaches the forge to land it"))?;
-        if let Some(reason) = self.sync()?.remove(change) {
+        if let Some(reason) = self.sync()?.apart.remove(change) {
             Err(format!("{change} is apart from origin, so the forge cannot land it: {reason}"))?;
         }
         let before = self.store.query(|txn| {
@@ -107,8 +119,8 @@ impl Cabaret {
     /// forge what your changes say that it does not (see [`Self::export_forge`]).
     /// The synced branches are origin's default branch and those of unarchived changes with a
     /// log; any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
-    /// apart from origin's, each with why.
-    pub fn sync(&self) -> Result<BTreeMap<ChangeId, String>> {
+    /// apart from origin's, each with why, and the changes it found squashed.
+    pub fn sync(&self) -> Result<Synced> {
         let repo = self.store.repo.to_thread_local();
         let mut remote = repo.find_remote("origin")?;
         let logs = format!("{}*", ChangeIdRef::LOG_REF_PREFIX);
@@ -126,7 +138,7 @@ impl Cabaret {
         for change_id in changes_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
             self.store.merge_origin_log(&change_id)?;
         }
-        self.import_forge()?;
+        let mut squashed = self.import_forge()?;
 
         let mut synced = BTreeSet::new();
         for reference in &fetched.ref_map.remote_refs {
@@ -168,9 +180,9 @@ impl Cabaret {
         apart.extend(refused_branches(&pushed)?);
         // A forge change opened just now is known of at once, so that landing goes through it.
         if self.export_forge()? {
-            self.import_forge()?;
+            squashed.extend(self.import_forge()?);
         }
-        Ok(apart)
+        Ok(Synced { apart, squashed })
     }
 
     // TODO-someday(joel): a repository setting saying a dedicated bridge imports, so that other
@@ -178,10 +190,11 @@ impl Cabaret {
     /// Import the history of each of origin's pull requests that has changed since the last
     /// import, or of each open one the first time. Does nothing when origin is not on a forge
     /// Cabaret knows, or nothing here authenticates to it: whoever can reach the forge imports
-    /// for everyone, through the logs.
-    fn import_forge(&self) -> Result<()> {
+    /// for everyone, through the logs. Returns the changes it learned were squashed.
+    fn import_forge(&self) -> Result<BTreeSet<ChangeId>> {
         let repo = self.reloaded()?;
-        let Some(github) = github(&repo)? else { return Ok(()) };
+        let Some(github) = github(&repo)? else { return Ok(BTreeSet::new()) };
+        let mut squashed = BTreeSet::new();
         let cursor = cabaret_config::get::<ForgeCursor>(&repo)?;
         let updated = github.updated(cursor.map(|cursor| cursor.0))?;
         for pull_request in &updated {
@@ -197,14 +210,16 @@ impl Cabaret {
                     }
                     None => None,
                 };
-                self.import_pull_request(&pull_request, merge_base, open)?;
+                if self.import_pull_request(&pull_request, merge_base, open)? {
+                    squashed.insert(change_id);
+                }
             }
         }
         // At or after rather than after: a pull request can change again within the second.
         if let Some(latest) = updated.iter().map(|pull_request| pull_request.at).max() {
             cabaret_config::set(&repo, Scope::Local, &ForgeCursor(latest))?;
         }
-        Ok(())
+        Ok(squashed)
     }
 
     /// Tell origin's forge what your changes say that their forge changes do not; see
@@ -265,17 +280,24 @@ impl Cabaret {
 
     /// Record `pull_request`'s history in the log of the change named for its head branch, if it
     /// is imported; see [`Self::imports`]. `merge_base` is as [`PullRequest::events`] takes it.
+    /// Returns whether this is how the log learned of a merge that squashed the change.
     pub fn import_pull_request(
         &self,
         pull_request: &PullRequest,
         merge_base: Option<RevisionId>,
         open: bool,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let change_id = pull_request.change()?;
         if !self.imports(&change_id, pull_request.is_cross_repository, open)? {
-            return Ok(());
+            return Ok(false);
         }
-        self.store.import_forge_events(&change_id, &pull_request.events(merge_base)?)
+        let landed = |cabaret: &Self| {
+            cabaret.store.query(|txn| Ok(txn.metadata(&change_id)?.landed.as_ref().map(|landed| landed.commit)))
+        };
+        let before = landed(self)?;
+        self.store.import_forge_events(&change_id, &pull_request.events(merge_base)?)?;
+        let squashed = pull_request.merge()?.filter(|merge| merge.squashed).map(|merge| merge.commit);
+        Ok(squashed.is_some() && squashed == landed(self)? && squashed != before)
     }
 
     /// What exporting would do: for each open change you own that lands into one parent, open

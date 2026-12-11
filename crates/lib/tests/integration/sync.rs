@@ -12,7 +12,7 @@ fn synced() -> (Fixture, Fixture) {
     origin.root("main", &[("greeting.txt", "hello\n")]);
     origin.create("child", "main", &alice());
     let clone = Fixture::with_origin(&origin);
-    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     clone.checkout("main");
     (origin, clone)
 }
@@ -38,7 +38,7 @@ fn leaves_branch_whose_files_are_in_way_of_checkout() {
             "main": "greeting.txt is in the way in workspace main",
         }
     "#]]
-    .assert_debug_eq(&clone.cabaret.sync().unwrap());
+    .assert_debug_eq(&clone.cabaret.sync().unwrap().apart);
     assert!(!clone.cabaret.changes().unwrap().contains(&id("main")));
     expect![[r#"
         clean
@@ -142,7 +142,7 @@ fn fast_forwards_branches_behind_origin() {
     let (origin, clone) = synced();
     origin.commit("main", &[("main.txt", "main\n")]);
     origin.commit("child", &[("child.txt", "child\n")]);
-    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     assert_eq!(clone.tip("main"), origin.tip("main"));
     assert_eq!(clone.tip("child"), origin.tip("child"));
 }
@@ -153,7 +153,7 @@ fn pushes_branches_ahead_of_origin() {
     clone.commit("main", &[("main.txt", "main\n")]);
     clone.commit("child", &[("child.txt", "child\n")]);
     clone.create("local", "main", &bob());
-    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     assert_eq!(origin.tip("main"), clone.tip("main"));
     assert_eq!(origin.tip("child"), clone.tip("child"));
     assert_eq!(origin.tip("local"), clone.tip("local"));
@@ -164,7 +164,7 @@ fn merges_branches_both_committed_to() {
     let (origin, clone) = synced();
     let theirs = origin.commit("child", &[("alice.txt", "alice\n")]);
     let ours = clone.commit("child", &[("bob.txt", "bob\n")]);
-    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     let merged = clone.tip("child");
     assert_eq!(clone.parents(merged), [ours, theirs]);
     assert_eq!(origin.tip("child"), merged);
@@ -185,7 +185,7 @@ fn merges_conflicting_branches_with_markers() {
     let (origin, clone) = synced();
     origin.commit("child", &[("child.txt", "alice\n")]);
     clone.commit("child", &[("child.txt", "bob\n")]);
-    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     assert_eq!(origin.tip("child"), clone.tip("child"));
     expect![[r#"
         <<<<<<< child
@@ -204,7 +204,7 @@ fn merges_into_clean_workspace() {
     origin.commit("child", &[("alice.txt", "alice\n")]);
     clone.commit("child", &[("bob.txt", "bob\n")]);
     clone.checkout("child");
-    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     expect![[r#"
         clean
         alice.txt "alice\n"
@@ -218,7 +218,7 @@ fn merges_into_clean_workspace() {
 fn rewritten() -> (Fixture, Fixture) {
     let (origin, clone) = synced();
     origin.commit("child", &[("dropped.txt", "dropped\n")]);
-    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     origin.branch("child", "main");
     origin.commit("child", &[("child.txt", "child\n")]);
     (origin, clone)
@@ -228,7 +228,7 @@ fn rewritten() -> (Fixture, Fixture) {
 fn follows_origin_rewritten_over_pushed_branch() {
     let (origin, clone) = rewritten();
     clone.checkout("child");
-    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     assert_eq!(clone.tip("child"), origin.tip("child"));
     expect![[r#"
         clean
@@ -244,9 +244,7 @@ fn leaves_branches_origin_rewrote_under_unpushed_commits() {
     let ours = clone.commit("child", &[("local.txt", "local\n")]);
     let theirs = origin.tip("child");
     let kept = clone.cabaret.sync().unwrap();
-    expect![[
-        r#"{"child": "origin rewrote its history, and this branch has commits origin never had; fix it with git"}"#
-    ]]
+    expect![[r#"Synced { apart: {"child": "origin rewrote its history, and this branch has commits origin never had; fix it with git"}, squashed: {} }"#]]
     .assert_eq(&format!("{kept:?}"));
     assert_eq!(clone.tip("child"), ours);
     assert_eq!(origin.tip("child"), theirs);
@@ -261,7 +259,8 @@ fn reports_branches_origin_refuses_and_pushes_rest() {
     clone.commit("child", &[("child.txt", "child\n")]);
     clone.cabaret.set_title(&id("child"), Some("Retitled".into())).unwrap();
     let kept = clone.cabaret.sync().unwrap();
-    expect![[r#"{"main": "origin refused it: [remote rejected] (hook declined)"}"#]].assert_eq(&format!("{kept:?}"));
+    expect![[r#"Synced { apart: {"main": "origin refused it: [remote rejected] (hook declined)"}, squashed: {} }"#]]
+        .assert_eq(&format!("{kept:?}"));
     assert_eq!(origin.tip("main"), before);
     assert_eq!(origin.tip("child"), clone.tip("child"));
     assert_eq!(origin.log_head("child"), clone.log_head("child"));
@@ -293,7 +292,7 @@ fn fast_forwards_clean_workspace() {
     let (origin, clone) = synced();
     clone.checkout("child");
     origin.commit("child", &[("child.txt", "child\n")]);
-    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     assert_eq!(clone.tip("child"), origin.tip("child"));
     expect![[r#"
         clean
@@ -311,7 +310,8 @@ fn leaves_workspace_with_uncommitted_changes_behind_origin() {
     let before = clone.tip("child");
     origin.commit("child", &[("child.txt", "child\n")]);
     let kept = clone.cabaret.sync().unwrap();
-    expect![[r#"{"child": "behind origin: workspace main has uncommitted changes"}"#]].assert_eq(&format!("{kept:?}"));
+    expect![[r#"Synced { apart: {"child": "behind origin: workspace main has uncommitted changes"}, squashed: {} }"#]]
+        .assert_eq(&format!("{kept:?}"));
     assert_eq!(clone.tip("child"), before);
     expect![[r#"
         dirty
@@ -326,7 +326,7 @@ fn pushes_from_workspace_with_uncommitted_changes() {
     let ours = clone.commit("child", &[("child.txt", "child\n")]);
     clone.checkout("child");
     clone.write("greeting.txt", "hello, bob\n");
-    assert!(clone.cabaret.sync().unwrap().is_empty());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     assert_eq!(origin.tip("child"), ours);
 }
 
