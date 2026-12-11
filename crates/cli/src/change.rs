@@ -14,7 +14,6 @@ use crate::{
 
 #[derive(Subcommand)]
 pub enum OwnersCommand {
-    Show,
     Add {
         owner: Identity,
     },
@@ -32,11 +31,6 @@ pub enum OwnersCommand {
 
 #[derive(Subcommand)]
 pub enum ParentsCommand {
-    Show,
-    /// Insert a new change between this one and its parents
-    Create {
-        name: String,
-    },
     Add {
         #[arg(add = change_completer())]
         parent: ChangeId,
@@ -48,10 +42,6 @@ pub enum ParentsCommand {
         parent: ChangeId,
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
-    },
-    Set {
-        #[arg(required = true, add = change_completer())]
-        parents: Vec<ChangeId>,
     },
     /// Replace archived parents with their own and drop those already an ancestor of another
     Fix {
@@ -188,11 +178,6 @@ pub enum ChangeCommand {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
     },
-    /// Search a change's diff for TODOs to be resolved within it.
-    Todo {
-        #[arg(long, add = change_completer())]
-        change: Option<ChangeId>,
-    },
 }
 
 impl ChangeCommand {
@@ -288,7 +273,6 @@ impl ChangeCommand {
             ChangeCommand::Owners { change, command } => {
                 let change = &or_current(change)?;
                 match command {
-                    OwnersCommand::Show => return Err("change owners show is not implemented yet".into()),
                     OwnersCommand::Add { owner } => cabaret.add_owner(change, &owner)?,
                     OwnersCommand::Remove { owner, allow } => {
                         cabaret.remove_owner(change, &owner, &BTreeSet::from_iter(allow))?;
@@ -301,11 +285,6 @@ impl ChangeCommand {
             ChangeCommand::Parents { change, command } => {
                 let change = &or_current(change)?;
                 match command {
-                    ParentsCommand::Show => return Err("change parents show is not implemented yet".into()),
-                    ParentsCommand::Create { name } => {
-                        let id = cabaret.create_parent(&name, change, &cabaret.identity()?, &BTreeSet::new())?;
-                        println!("created {id} as parent of {change}");
-                    }
                     ParentsCommand::Add { parent, allow } => {
                         cabaret.add_parent(change, &parent, &BTreeSet::from_iter(allow))?;
                     }
@@ -313,9 +292,6 @@ impl ChangeCommand {
                         cabaret.remove_parent(change, &parent, &BTreeSet::from_iter(allow))?;
                     }
                     ParentsCommand::Fix { allow } => cabaret.fix_parents(change, &BTreeSet::from_iter(allow))?,
-                    ParentsCommand::Set { parents: _ } => {
-                        return Err("change parents set is not implemented yet".into());
-                    }
                 }
             }
             ChangeCommand::Rebase { change, onto, allow } => {
@@ -327,9 +303,6 @@ impl ChangeCommand {
                 println!("{change} reviewing: {reviewing}");
             }
             ChangeCommand::Show { change } => print!("{}", cabaret.show_page(&or_current(change)?)?),
-            ChangeCommand::Todo { change: _ } => {
-                return Err("change todo is not implemented yet".into());
-            }
         }
 
         Ok(())
