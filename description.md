@@ -1,0 +1,1 @@
+Home marks a workspace whose directory is gone as missing, where it failed to render at all.
