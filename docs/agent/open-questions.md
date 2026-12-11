@@ -274,10 +274,12 @@ Decided: a command builds the change that reverts a landed one. Left open:
 
 ### 14. Landing through the forge
 
-Decided: the forge performs the land whenever the change has a forge change, whatever its parent. Left open:
+Decided: the forge performs the land whenever the change has a forge change, whatever its parent. `Cabaret::land` asks for the merge, then syncs to import it (`land_through_forge` in `crates/lib/src/sync.rs`). Left open:
 
-- `cab change land` then asks the forge to merge and learns the result on the next import. What it reports when the forge refuses, or queues the merge.
-- Getting the title and description into the forge's merge commit, and recognising a squash (`forge-sync.md`).
+- A repository that allows no merge commits refuses the merge. It is to be asked for what it does allow, and the squash said aloud.
+- A sync that fails after the forge has merged leaves the land to the next sync, and the review that landing carries into a parent is then not carried. Nor is it for a pull request merged on the forge's own site.
+- A change whose forge change is closed or merged, then reopened here, cannot land: export has yet to open another from the same branch.
+- A merge queue, or a merge the forge holds for required checks, is answered as a refusal.
 
 ## Changes And Their Names
 

@@ -469,6 +469,11 @@ struct ListedRepository {
 }
 
 #[derive(Debug, Deserialize)]
+struct Merged {
+    sha: RevisionId,
+}
+
+#[derive(Debug, Deserialize)]
 struct Compared {
     merge_base_commit: ComparedCommit,
 }
@@ -637,6 +642,22 @@ impl GitHub {
         fields.extend(body.map(|body| ("body".to_owned(), json!(body))));
         self.request::<IgnoredAny>("PATCH", &url, Some(&serde_json::to_vec(&fields)?))?;
         Ok(())
+    }
+
+    /// Merge pull request `number` into its base branch by a merge commit with `title` over
+    /// `message`, returning that commit. GitHub refuses unless the pull request's head is `head`,
+    /// so nothing pushed since is merged unseen.
+    // TODO-someday(joel): a repository that allows no merge commits refuses; it is to be asked
+    // for a squash instead, and the caller told so.
+    pub fn merge(&self, number: u64, head: RevisionId, title: &str, message: &str) -> Result<RevisionId> {
+        let url = format!("{API}/repos/{}/{}/pulls/{number}/merge", self.owner, self.name);
+        let fields = json!({
+            "merge_method": "merge",
+            "sha": head.to_string(),
+            "commit_title": title,
+            "commit_message": message,
+        });
+        Ok(self.request::<Merged>("PUT", &url, Some(&serde_json::to_vec(&fields)?))?.sha)
     }
 
     /// What GitHub answers to `method` at `url`, sent with `body` if given.

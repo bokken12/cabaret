@@ -6,10 +6,10 @@ use std::{
 use cabaret_config::{ForgeCursor, ForgeExporting, Scope};
 use cabaret_forge::github::{GitHub, PullRequest};
 use cabaret_transaction::{Branch, BranchOp, Status};
-use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent};
+use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind};
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
 
-use crate::cabaret::Cabaret;
+use crate::cabaret::{Cabaret, carry_review, land_message};
 
 /// Something a change says that its forge change does not yet, for exporting to make so.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,7 +21,83 @@ pub enum ForgeExport {
     Edit { change: ChangeId, title: Option<String>, parent: Option<ChangeId>, description: Option<Option<String>> },
 }
 
+/// What landing a change that has a forge change asks of the forge: to merge it into `parent`
+/// while its head is still `revision`, by a merge commit with `title` over `message`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeMerge {
+    pub change: ChangeId,
+    pub parent: ChangeId,
+    pub revision: RevisionId,
+    pub title: String,
+    pub message: String,
+}
+
 impl Cabaret {
+    /// What landing `change_id` would ask of the forge; `None` when it has no forge change, so
+    /// lands here. Whatever would keep it from landing here keeps it from landing there.
+    pub fn forge_merge(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Option<ForgeMerge>> {
+        if self.store.query(|txn| Ok(txn.metadata(change_id)?.forge()?.is_none()))? {
+            return Ok(None);
+        }
+        let parent = self.land_dry_run(change_id, allow)?;
+        self.store.query(|txn| {
+            let message = land_message(change_id, txn.metadata(change_id)?);
+            let (title, message) = message.split_once("\n\n").expect("a land's message has a trailer under its title");
+            Ok(Some(ForgeMerge {
+                change: change_id.to_owned(),
+                parent,
+                revision: txn.branch(change_id)?.tip,
+                title: title.to_owned(),
+                message: message.to_owned(),
+            }))
+        })
+    }
+
+    /// Land a change by having the forge carry out `merge`. Syncing first gives origin the
+    /// change as it is here, since the forge merges what origin has; syncing after imports the
+    /// merge, which archives the change, records its land, and brings the parent's branch to it.
+    /// Review is then carried into the parent as landing here carries it.
+    // TODO-someday(joel): a change someone merges on the forge's own site carries no review into
+    // its parent, nobody having been there to say what the parent had left before.
+    pub fn land_through_forge(&self, merge: &ForgeMerge) -> Result<ChangeId> {
+        let ForgeMerge { change, parent, revision, title, message } = merge;
+        let github = github(&self.reloaded()?)?
+            .ok_or_else(|| format!("{change} has a forge change, and nothing here reaches the forge to land it"))?;
+        if let Some(reason) = self.sync()?.remove(change) {
+            Err(format!("{change} is apart from origin, so the forge cannot land it: {reason}"))?;
+        }
+        let before = self.store.query(|txn| {
+            if txn.branch(change)?.tip != *revision {
+                Err(format!("syncing brought {change} commits from origin; land it again once they are reviewed"))?;
+            }
+            Ok(txn.branch(parent)?.tip)
+        })?;
+        let number = github
+            .find(&change.to_string(), true)?
+            .ok_or_else(|| format!("{change}'s forge change is not open, so the forge cannot land it"))?;
+        let commit = github.merge(number, *revision, title, message)?;
+        self.sync()?;
+        let logs = [&**change, &**parent];
+        let branches = [BranchOp::Update(parent), BranchOp::Update(change)];
+        self.store.transact(
+            &BTreeSet::new(),
+            &logs,
+            &branches,
+            &[],
+            |txn, [child, parent_log], [_, child_branch], []| {
+                if child.landed_at(child_branch.tip).is_none_or(|landed| landed.commit != commit) {
+                    Err(format!("the forge landed {change} as {commit}, which syncing has yet to record; sync again"))?;
+                }
+                // A root has no review to carry into.
+                if !parent_log.is_root() {
+                    let before = Branch::new(txn, parent.clone(), before);
+                    carry_review(child, child_branch, parent_log, &before, &Branch::new(txn, parent.clone(), commit))?;
+                }
+                Ok(parent.clone())
+            },
+        )
+    }
+
     pub fn has_origin(&self) -> bool { self.store.repo.to_thread_local().remote_names().contains(b"origin".as_bstr()) }
 
     /// Exchange logs and branches with origin, so that both end up having seen every write either
@@ -90,7 +166,10 @@ impl Cabaret {
             .args(&refspecs)
             .output()?;
         apart.extend(refused_branches(&pushed)?);
-        self.export_forge()?;
+        // A forge change opened just now is known of at once, so that landing goes through it.
+        if self.export_forge()? {
+            self.import_forge()?;
+        }
         Ok(apart)
     }
 
@@ -131,19 +210,21 @@ impl Cabaret {
     /// Tell origin's forge what your changes say that their forge changes do not; see
     /// [`Self::forge_exports`]. Runs after pushing, since a forge change needs its branch on
     /// origin, and only where the repository has asked for it: unlike importing, it writes where
-    /// people who have never heard of Cabaret will see.
-    fn export_forge(&self) -> Result<()> {
+    /// people who have never heard of Cabaret will see. Returns whether it opened a forge change.
+    fn export_forge(&self) -> Result<bool> {
         let repo = self.reloaded()?;
         if cabaret_config::get::<ForgeExporting>(&repo)?.unwrap_or_default() == ForgeExporting::Off {
-            return Ok(());
+            return Ok(false);
         }
-        let Some(github) = github(&repo)? else { return Ok(()) };
+        let Some(github) = github(&repo)? else { return Ok(false) };
+        let mut opened = false;
         for export in self.forge_exports()? {
             match export {
                 // Another device may have opened it since the last import.
                 ForgeExport::Open { change, title, parent, description } => {
                     if github.find(&change.to_string(), true)?.is_none() {
                         github.open(&change.to_string(), &parent.to_string(), &title, description.as_deref())?;
+                        opened = true;
                     }
                 }
                 ForgeExport::Edit { change, title, parent, description } => {
@@ -159,7 +240,7 @@ impl Cabaret {
                 }
             }
         }
-        Ok(())
+        Ok(opened)
     }
 
     /// The repository as it now is on disk: config is otherwise read as of opening, and an

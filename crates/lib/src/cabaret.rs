@@ -393,11 +393,15 @@ impl Cabaret {
     /// Merge `change_id` into its one parent and archive it unless it is permanent, returning the
     /// parent. Conflicts landing in a root are errors, since a root is never searched for them:
     /// rebase and resolve them first. Safeguards not in `allow` refuse, checked last so that
-    /// allowing them cannot run into an error.
+    /// allowing them cannot run into an error. A change with a forge change is merged by the forge
+    /// instead, once the same has been weighed; see [`Self::land_through_forge`].
     // TODO-someday(joel): an option, perhaps the default, to fix the parents of the landed
     // change's children, which are otherwise each left to fix their own.
     pub fn land(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<ChangeId> {
-        self.land_recording(change_id, allow, true)
+        match self.forge_merge(change_id, allow)? {
+            Some(merge) => self.land_through_forge(&merge),
+            None => self.land_recording(change_id, allow, true),
+        }
     }
 
     /// What [`Self::land`] would return, refuse or fail with, landing nothing.
@@ -1119,7 +1123,7 @@ fn left_to_review(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeM
 ///   child did to those files.
 /// - Something left of both: what they had left of the child is marked reviewed at its tip, since they will read it as
 ///   part of the parent.
-fn carry_review<'txn>(
+pub fn carry_review<'txn>(
     child: &mut Metadata<'txn>,
     child_branch: &Branch<'txn>,
     parent: &mut Metadata<'txn>,
@@ -1167,7 +1171,7 @@ fn landing_parent<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -
 
 /// The message of the commit that lands `change_id`: its title, its description, and its id as a
 /// trailer, so that the parent's history names each change landed in it.
-fn land_message(change_id: &ChangeIdRef, metadata: &Metadata<'_>) -> String {
+pub fn land_message(change_id: &ChangeIdRef, metadata: &Metadata<'_>) -> String {
     let title = metadata.title.clone().unwrap_or_else(|| change_id.to_string());
     let description = metadata.description.iter().map(|description| format!("{}\n\n", description.trim_end()));
     format!("{title}\n\n{}Change: {change_id}\n", description.collect::<String>())

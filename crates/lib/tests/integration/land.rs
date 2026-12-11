@@ -342,10 +342,16 @@ fn forge_account_owner_need_only_endorse() {
     };
     let requested = event("requested", 20, LogAction::AddOwner { owner: carol.clone() });
     fixture.cabaret.import_forge_events(&id("child"), &[requested]).unwrap();
-    expect!["refused: not all owners have endorsed (remaining: github:carol)"].assert_eq(&land(&fixture, "child"));
+    // A change with a forge change lands through the forge, so only what landing would do is asked.
+    let would_land = || match fixture.cabaret.land_dry_run(&id("child"), &BTreeSet::new()) {
+        Ok(parent) => format!("would land into {parent}"),
+        Err(Error::Refused(refused)) => format!("refused: {}", shown(refused)),
+        Err(error) => format!("error: {error:?}"),
+    };
+    expect!["refused: not all owners have endorsed (remaining: github:carol)"].assert_eq(&would_land());
     let approved = event("approved", 30, LogAction::Endorse { endorser: carol.clone() });
     fixture.cabaret.import_forge_events(&id("child"), &[approved]).unwrap();
-    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+    expect!["would land into main"].assert_eq(&would_land());
 }
 
 #[test]
