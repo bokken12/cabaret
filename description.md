@@ -1,0 +1,1 @@
+Fold the slice-based `transact_` into `transact`, collecting the in-flight metadata, branches and workspaces straight into arrays. Post-processing reads a moved branch's committed tip from the context rather than rebuilding it, and loads each following workspace once for both its settled check and its fast-forward.
