@@ -3,16 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{
-<<<<<<< obligations-alteration-review
     ChangeId, ChangeIdRef, ChangedFile, Demand, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result,
-    RevisionId, Role, RoleName, Roles, Rule, TreeId,
-||||||| base
-    ChangeId, ChangeIdRef, ChangedFile, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result, RevisionId,
-    Role, RoleName, Roles, TreeId,
-=======
-    ChangeId, ChangeIdRef, ChangedFile, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result, RevisionId,
-    Role, RoleName, Roles, SharedConfig, TreeId,
->>>>>>> obligations-broken-state
+    RevisionId, Role, RoleName, Roles, Rule, SharedConfig, TreeId,
 };
 use gix::{
     bstr::ByteSlice,
@@ -140,26 +132,10 @@ impl<'txn> Branch<'txn> {
     }
 
     /// Whose review the obligations files at this branch's tip still ask for, of the files it
-<<<<<<< obligations-alteration-review
-    /// changes against `parents`, or the files that keep that from being known. A file is
-    /// governed by the obligations file of its directory and of each directory above, up to one
-    /// that does not inherit. Whoever the branch alters the obligations of is asked besides to
-    /// review the files that do so; see [`Self::altered`]. Whoever has nothing left to read of a
-    /// file, by their marks in `review`, has reviewed it.
-||||||| base
-    /// changes against `parents`, or the files that keep that from being known. A file is
-    /// governed by the obligations file of its directory and of each directory above, up to one
-    /// that does not inherit. Whoever has nothing left to read of a file, by their marks in
-    /// `review`, has reviewed it.
-    // TODO-someday(joel): whoever the change alters the obligations of, by editing these files or
-    // a role, is to review that alteration.
-=======
     /// changes against `parents`. A file is governed by the obligations file of its directory and
-    /// of each directory above, up to one that does not inherit. Whoever has nothing left to read
-    /// of a file, by their marks in `review`, has reviewed it.
-    // TODO-someday(joel): whoever the change alters the obligations of, by editing these files or
-    // a role, is to review that alteration.
->>>>>>> obligations-broken-state
+    /// of each directory above, up to one that does not inherit. Whoever the branch alters the
+    /// obligations of is asked besides to review the files that do so; see [`Self::altered`].
+    /// Whoever has nothing left to read of a file, by their marks in `review`, has reviewed it.
     // TODO-someday(joel): cache by tip, bases and marks; home asks this of every change up for
     // review by all.
     pub fn asked(
@@ -207,18 +183,8 @@ impl<'txn> Branch<'txn> {
             }
         }
 
-<<<<<<< obligations-alteration-review
-        let mut asked = Asked::default();
         if !(applying.is_empty() && governing.is_empty())
-            && let Some(roles) = roles(&tip, &mut broken)?
-||||||| base
-        let mut asked = Asked::default();
-        if !applying.is_empty()
-            && let Some(roles) = roles(&tip, &mut broken)?
-=======
-        if !applying.is_empty()
             && let Some(roles) = roles(&tip, &mut asked.broken)?
->>>>>>> obligations-broken-state
         {
             let mut left = BTreeMap::new();
             for (reviewer, marks) in review {
@@ -226,11 +192,11 @@ impl<'txn> Branch<'txn> {
                 left.insert(reviewer, files.into_iter().map(|file| file.path().clone()).collect::<BTreeSet<_>>());
             }
             let altered = self.altered(parents, &tip, &roles, &governing)?;
-            for (altered, asked) in [(altered.block, &mut asked.block), (altered.follow, &mut asked.follow)] {
+            for (altered, level) in [(altered.block, &mut asked.block), (altered.follow, &mut asked.follow)] {
                 for (person, mut files) in altered {
                     files.retain(|file| left.get(&person).is_none_or(|left| left.contains(file)));
                     if !files.is_empty() {
-                        asked.entry(person).or_default().extend(files);
+                        level.entry(person).or_default().extend(files);
                     }
                 }
             }

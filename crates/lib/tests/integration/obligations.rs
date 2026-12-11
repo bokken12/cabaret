@@ -172,18 +172,8 @@ fn obligations_are_read_from_tip_of_change() {
         &[(".cabaret/obligations.toml", "[[rule]]\nfiles = [\"src/**\"]\nblock = \"bob@example.com\"\n")],
     );
     fixture.mark_all("child");
-<<<<<<< obligations-alteration-review
     expect![[r#"[".cabaret/obligations.toml", "src/main.rs"]"#]].assert_eq(&left(&mut fixture, &bob()));
-    expect!["refused: not all review obligations have been fulfilled (remaining: bob@example.com)"]
-        .assert_eq(&land(&fixture));
-||||||| base
-    expect![[r#"["src/main.rs"]"#]].assert_eq(&left(&mut fixture, &bob()));
-    expect!["refused: not all review obligations have been fulfilled (remaining: bob@example.com)"]
-        .assert_eq(&land(&fixture));
-=======
-    expect![[r#"["src/main.rs"]"#]].assert_eq(&left(&mut fixture, &bob()));
     expect!["refused: bob@example.com has files of it left to review"].assert_eq(&land(&fixture));
->>>>>>> obligations-broken-state
 }
 
 /// `child`'s page from its next step down.
@@ -303,7 +293,7 @@ fn altering(governing: &[(&str, &str)], edits: &[(&str, &str)]) -> Fixture {
     fixture.commit("child", edits);
     fixture.mark_all("child");
     fixture.endorse("child");
-    fixture.cabaret.set_reviewing(&id("child"), Reviewing::All, &BTreeSet::new()).unwrap();
+    fixture.review_by_all("child");
     fixture
 }
 
@@ -315,8 +305,7 @@ fn obligations_file_governs_itself() {
     let mut fixture =
         altering(&[("db/.cabaret/obligations.toml", rule)], &[("db/.cabaret/obligations.toml", &format!("{rule}\n"))]);
     expect![[r#"["db/.cabaret/obligations.toml"]"#]].assert_eq(&left(&mut fixture, &bob()));
-    expect!["refused: not all review obligations have been fulfilled (remaining: bob@example.com)"]
-        .assert_eq(&land(&fixture));
+    expect!["refused: bob@example.com has files of it left to review"].assert_eq(&land(&fixture));
 }
 
 #[test]
@@ -325,8 +314,7 @@ fn removed_rule_asks_those_it_named_as_it_asked_them() {
         altering(&[STORAGE, (".cabaret/obligations.toml", SCHEMA_RULE)], &[(".cabaret/obligations.toml", "")]);
     expect![[r#"[".cabaret/obligations.toml"]"#]].assert_eq(&left(&mut fixture, &bob()));
     expect![[r#"[".cabaret/obligations.toml"]"#]].assert_eq(&left(&mut fixture, &carol()));
-    expect!["refused: not all review obligations have been fulfilled (remaining: bob@example.com)"]
-        .assert_eq(&land(&fixture));
+    expect!["refused: bob@example.com has files of it left to review"].assert_eq(&land(&fixture));
     expect![[r#"{".cabaret/obligations.toml"}"#]].assert_eq(&mark(&mut fixture, &bob(), ".cabaret/obligations.toml"));
     expect!["landed into main"].assert_eq(&land(&fixture));
 }
@@ -356,8 +344,7 @@ fn role_file_asks_those_whose_roles_it_changes() {
     );
     expect!["[]"].assert_eq(&left(&mut fixture, &bob()));
     expect![[r#"[".cabaret/roles/storage"]"#]].assert_eq(&left(&mut fixture, &carol()));
-    expect!["refused: not all review obligations have been fulfilled (remaining: carol@example.com)"]
-        .assert_eq(&land(&fixture));
+    expect!["refused: carol@example.com has files of it left to review"].assert_eq(&land(&fixture));
 }
 
 #[test]
