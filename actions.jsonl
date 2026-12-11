@@ -1,0 +1,4 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/workspace.rs","revision":"ff40d3a9409330fb21e2bcd70b6bcfdcfa5f08c3"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/workspace.rs","revision":"ff40d3a9409330fb21e2bcd70b6bcfdcfa5f08c3"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"ff40d3a9409330fb21e2bcd70b6bcfdcfa5f08c3"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"ff40d3a9409330fb21e2bcd70b6bcfdcfa5f08c3"}
