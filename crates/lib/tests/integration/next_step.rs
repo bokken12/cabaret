@@ -27,7 +27,7 @@ fn scene_next_steps_up_for_review() {
     expect![[r#"
         advanced-parent: [r] review by alice@example.com
         archived: (none)
-        behind-child: [!r] rebase onto advanced-parent
+        behind-child: [r] review by alice@example.com
         child-of-archived: [!pf] fix parents
         co-owned: [r] review by alice@example.com, bob@example.com
         described: [r] review by alice@example.com
@@ -107,9 +107,18 @@ fn conflict_markers_are_resolved_first() {
     expect!["resolve conflicts in greeting.txt"].assert_eq(&next_step(&fixture, "child"));
 }
 
+/// Review and endorse `change` as its lone owner, so that only catching up with its parents is
+/// left before it lands.
+fn finish(fixture: &Fixture, change: &str) {
+    fixture.mark_all(change);
+    fixture.endorse(change);
+    fixture.review_by_all(change);
+}
+
 #[test]
 fn rebase_waits_for_parent_conflicts() {
     let fixture = conflicted();
+    finish(&fixture, "grandchild");
     expect!["[^] resolve conflicts in child"].assert_eq(&next_step(&fixture, "grandchild"));
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
     expect!["[!r] rebase onto child"].assert_eq(&next_step(&fixture, "grandchild"));
@@ -133,6 +142,7 @@ fn unfixed_parents_are_fixed_first() {
     fixture.archive("child");
     expect!["[!pf] fix parents"].assert_eq(&next_step(&fixture, "grandchild"));
     fixture.cabaret.fix_parents(&id("grandchild"), &BTreeSet::from([SafeguardKind::BaseMoves])).unwrap();
+    finish(&fixture, "grandchild");
     expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture, "grandchild"));
 }
 
@@ -143,6 +153,7 @@ fn trunk_is_never_conflicted() {
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
     fixture.commit("main", &[("main.txt", "main\n")]);
+    finish(&fixture, "child");
     expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture, "child"));
 }
 
@@ -150,5 +161,5 @@ fn trunk_is_never_conflicted() {
 fn hidden_hints_leave_keys_out() {
     let mut fixture = scene();
     fixture.cabaret.set_config(Scope::Local, &Hints::Hidden).unwrap();
-    expect!["rebase onto advanced-parent"].assert_eq(&next_step(&fixture, "behind-child"));
+    expect!["fix parents"].assert_eq(&next_step(&fixture, "child-of-archived"));
 }

@@ -934,24 +934,6 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
     if let Some(files) = NEBTreeSet::try_from_set(branch.conflicted_files(parents.as_ref())?) {
         return Ok(Some(NextStep::ResolveConflicts { files }));
     }
-    let mut stale = BTreeSet::new();
-    for parent in &parents {
-        if !txn.is_predecessor(txn.branch(parent)?.tip, branch.tip)? {
-            stale.insert(parent.clone());
-        }
-    }
-    let mut conflicted = BTreeSet::new();
-    for parent in &stale {
-        if !txn.branch(parent)?.conflicted_files(&txn.metadata(parent)?.parents)?.is_empty() {
-            conflicted.insert(parent.clone());
-        }
-    }
-    if let Some(parents) = NEBTreeSet::try_from_set(conflicted) {
-        return Ok(Some(NextStep::ResolveParentConflicts { parents }));
-    }
-    if let Some(parents) = NEBTreeSet::try_from_set(stale) {
-        return Ok(Some(NextStep::Rebase { parents }));
-    }
     if let Some(broken) = NEBTreeMap::try_from_map(branch.asked(metadata)?.broken) {
         return Ok(Some(NextStep::FixObligations { broken }));
     }
@@ -981,6 +963,26 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
     }
     if let Some(owners) = NEBTreeSet::try_from_set(metadata.unendorsed()) {
         return Ok(Some(NextStep::Endorse { owners }));
+    }
+
+    // Parents keep moving, so catching up with them waits until it is all that is left.
+    let mut stale = BTreeSet::new();
+    for parent in &parents {
+        if !txn.is_predecessor(txn.branch(parent)?.tip, branch.tip)? {
+            stale.insert(parent.clone());
+        }
+    }
+    let mut conflicted = BTreeSet::new();
+    for parent in &stale {
+        if !txn.branch(parent)?.conflicted_files(&txn.metadata(parent)?.parents)?.is_empty() {
+            conflicted.insert(parent.clone());
+        }
+    }
+    if let Some(parents) = NEBTreeSet::try_from_set(conflicted) {
+        return Ok(Some(NextStep::ResolveParentConflicts { parents }));
+    }
+    if let Some(parents) = NEBTreeSet::try_from_set(stale) {
+        return Ok(Some(NextStep::Rebase { parents }));
     }
     Ok(Some(match parents.iter().collect::<Vec<_>>().as_slice() {
         [into] => NextStep::Land { into: (*into).clone() },
