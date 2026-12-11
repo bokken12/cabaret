@@ -1,1 +1,1 @@
-{"action":"remove-parent","parent":"log-readers-folded"}
+{"action":"set-title","title":"Trim unused types and re-exports"}
