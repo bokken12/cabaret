@@ -1,0 +1,1 @@
+titles covers every change, untitled ones included, in order, so the change picker needs it alone and the napi changes binding goes.
