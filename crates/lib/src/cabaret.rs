@@ -856,14 +856,15 @@ impl Cabaret {
             // which grows with the repository's history; the keeping above would bound it.
             let mut to_review = BTreeMap::new();
             for (id, metadata) in &changes {
+                let branch = txn.branch(id)?;
+                let reviewing = reviewing(metadata, branch);
                 let asked = match metadata.owners.contains(viewer) {
-                    true => metadata.reviewing != Reviewing::None,
-                    false => metadata.reviewing == Reviewing::All,
+                    true => reviewing != Reviewing::None,
+                    false => reviewing == Reviewing::All,
                 };
                 if !asked {
                     continue;
                 }
-                let branch = txn.branch(id)?;
                 // Review left on a change stays due after its land, unlike on one archived unlanded.
                 if (!metadata.archived || metadata.landed_at(branch.tip).is_some())
                     && let Some(files) = NonZeroUsize::new(review_diffs(metadata, branch, viewer, &[])?.len())
@@ -1029,6 +1030,15 @@ fn open_to_all(metadata: &mut Metadata<'_>, branch: &Branch<'_>) -> Result<()> {
     Ok(())
 }
 
+/// Who a change is up for review by. A landed one is past being held back from anyone, so
+/// whoever it asks has their review of it left, whatever stage it landed at.
+fn reviewing(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Reviewing {
+    match metadata.landed_at(branch.tip) {
+        Some(_) => Reviewing::All,
+        None => metadata.reviewing,
+    }
+}
+
 /// The files `reviewer` has left to review of a change, restricted to `pathspecs` (all when
 /// empty); see `Branch::review_diffs`. An owner reviews every file. Anyone else reviews the files
 /// that obligations ask them for, and only once the change is up for review by all; broken
@@ -1043,7 +1053,7 @@ fn review_diffs(
     if metadata.owners.contains(reviewer) {
         return Ok(diffs);
     }
-    if metadata.reviewing != Reviewing::All {
+    if reviewing(metadata, branch) != Reviewing::All {
         return Ok(Vec::new());
     }
     let asked = branch.asked(metadata)?;
