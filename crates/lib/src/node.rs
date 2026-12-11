@@ -8,7 +8,6 @@ use std::{
     sync::Arc,
 };
 
-use cabaret_config::SyncInterval;
 use cabaret_page::{DiffView, HomeSection, Page, Route};
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Pathspec, RepoPath, Result, RevisionId,
@@ -188,15 +187,6 @@ impl CabaretJs {
     ) -> napi::Result<Either<(), Refused>> {
         self.blocking(move |cabaret| attempt(cabaret.workspace_remove(cabaret.workspace_of(&change)?.to_ref(), &allow)))
             .await
-    }
-
-    /// Seconds between background syncs with origin, or `None` for never.
-    #[napi]
-    pub fn sync_interval(&self) -> napi::Result<Option<u32>> {
-        Ok(match self.cabaret.config::<SyncInterval>()?.unwrap_or_default() {
-            SyncInterval::Never => None,
-            SyncInterval::Seconds(seconds) => Some(seconds.get()),
-        })
     }
 
     #[napi]

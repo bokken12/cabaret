@@ -109,7 +109,7 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * Sync with origin every `cabaret.vscode.syncInterval` seconds, so that others' changes show up
+ * Sync with origin every `cabaret.syncInterval` seconds, so that others' changes show up
  * without anyone asking; the refs they move refresh the pages.
  */
 function syncPeriodically(): vscode.Disposable {
@@ -119,8 +119,11 @@ function syncPeriodically(): vscode.Disposable {
   let failing = false;
   const sync = async () => {
     const cabaret = openCabaret();
-    const seconds = cabaret.syncInterval();
-    if (stopped || seconds === null || !cabaret.hasOrigin()) {
+    const seconds = vscode.workspace.getConfiguration("cabaret").get("syncInterval");
+    if (typeof seconds !== "number" || seconds < 0) {
+      throw new Error(`cabaret.syncInterval is ${String(seconds)}, not a number of seconds`);
+    }
+    if (stopped || seconds === 0 || !cabaret.hasOrigin()) {
       return;
     }
     try {

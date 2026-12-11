@@ -1,4 +1,4 @@
-use cabaret_lib::{Cabaret, ForgeExporting, Identity, Prefix, Result, Scope, Setting, SyncInterval};
+use cabaret_lib::{Cabaret, ForgeExporting, Identity, Prefix, Result, Scope, Setting};
 use clap::Subcommand;
 
 #[derive(Subcommand)]
@@ -19,11 +19,6 @@ pub enum ConfigCommand {
     ForgeExport {
         #[command(subcommand)]
         command: SettingCommand<ForgeExporting>,
-    },
-    /// Seconds between editors' background syncs with origin, 0 for never; 60 unless set.
-    SyncInterval {
-        #[command(subcommand)]
-        command: SettingCommand<SyncInterval>,
     },
 }
 
@@ -61,7 +56,6 @@ impl ConfigCommand {
             ConfigCommand::Identity { command } => command.run(cabaret),
             ConfigCommand::Prefix { command } => command.run(cabaret),
             ConfigCommand::ForgeExport { command } => command.run(cabaret),
-            ConfigCommand::SyncInterval { command } => command.run(cabaret),
         }
     }
 }

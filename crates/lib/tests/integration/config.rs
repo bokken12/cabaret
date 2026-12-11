@@ -1,7 +1,7 @@
 //! Settings live in git config: writing one rewrites the scope's file, and the writer reads the
 //! new value back without reopening.
 
-use cabaret_lib::{Identity, Scope, SyncInterval};
+use cabaret_lib::{Identity, Scope};
 use expect_test::expect;
 
 use super::fixture::{Fixture, bob};
@@ -43,40 +43,4 @@ fn unsetting_absent_setting_is_refused() {
 fn malformed_identity_is_refused() {
     let error = "Bob <bob@example.com>".parse::<Identity>().unwrap_err();
     expect![[r#""Bob <bob@example.com>" cannot be a git user.email"#]].assert_eq(&format!("{error:?}"));
-}
-
-#[test]
-fn sync_interval_parses_as_seconds_with_zero_never() {
-    let parsed = ["60", "0", "-1", "1m"].map(|value| (value, value.parse::<SyncInterval>()));
-    expect![[r#"
-        [
-            (
-                "60",
-                Ok(
-                    Seconds(
-                        60,
-                    ),
-                ),
-            ),
-            (
-                "0",
-                Ok(
-                    Never,
-                ),
-            ),
-            (
-                "-1",
-                Err(
-                    "-1" is not a number of seconds,
-                ),
-            ),
-            (
-                "1m",
-                Err(
-                    "1m" is not a number of seconds,
-                ),
-            ),
-        ]
-    "#]]
-    .assert_debug_eq(&parsed);
 }

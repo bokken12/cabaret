@@ -50,6 +50,17 @@
         ]
       }
     ],
+    "configuration": {
+      "title": "Cabaret",
+      "properties": {
+        "cabaret.syncInterval": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 60,
+          "markdownDescription": "Seconds between background syncs with origin, `0` for never."
+        }
+      }
+    },
     "configurationDefaults": {
       "[cabaret]": {
         "editor.lineHeight": 1.2
