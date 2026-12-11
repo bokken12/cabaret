@@ -7,6 +7,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
       isDraft
       baseRefName
       headRefName
+      headRefOid
       isCrossRepository
       author {
         login
@@ -148,6 +149,14 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
             createdAt
             actor {
               login
+            }
+            commit {
+              oid
+              parents(first: 2) {
+                nodes {
+                  oid
+                }
+              }
             }
           }
         }

@@ -109,7 +109,16 @@ impl Cabaret {
             // Asked first of what listing says, which spares fetching a history only to skip it.
             let change_id: ChangeId = pull_request.head_ref_name.parse()?;
             if self.imports(&change_id, pull_request.is_cross_repository, pull_request.open)? {
-                self.import_pull_request(&github.pull_request(pull_request.number)?, pull_request.open)?;
+                let open = pull_request.open;
+                let pull_request = github.pull_request(pull_request.number)?;
+                let merge_base = match pull_request.merge()? {
+                    Some(merge) => {
+                        fetch_revision(&repo, merge.commit)?;
+                        Some(github.merge_base(merge.onto, merge.revision)?)
+                    }
+                    None => None,
+                };
+                self.import_pull_request(&pull_request, merge_base, open)?;
             }
         }
         // At or after rather than after: a pull request can change again within the second.
@@ -174,13 +183,18 @@ impl Cabaret {
     }
 
     /// Record `pull_request`'s history in the log of the change named for its head branch, if it
-    /// is imported; see [`Self::imports`].
-    pub fn import_pull_request(&self, pull_request: &PullRequest, open: bool) -> Result<()> {
+    /// is imported; see [`Self::imports`]. `merge_base` is as [`PullRequest::events`] takes it.
+    pub fn import_pull_request(
+        &self,
+        pull_request: &PullRequest,
+        merge_base: Option<RevisionId>,
+        open: bool,
+    ) -> Result<()> {
         let change_id = pull_request.change()?;
         if !self.imports(&change_id, pull_request.is_cross_repository, open)? {
             return Ok(());
         }
-        self.store.import_forge_events(&change_id, &pull_request.events()?)
+        self.store.import_forge_events(&change_id, &pull_request.events(merge_base)?)
     }
 
     /// What exporting would do: for each open change you own that lands into one parent, open
@@ -296,6 +310,28 @@ fn github(repo: &gix::Repository) -> Result<Option<GitHub>> {
     };
     let Some((owner, name)) = GitHub::repository(&url) else { return Ok(None) };
     GitHub::connect(owner, name)
+}
+
+/// Have `revision` here, fetching it from origin unless a branch already brought it. The log of a
+/// change it landed keeps it from then on.
+fn fetch_revision(repo: &gix::Repository, revision: RevisionId) -> Result<()> {
+    if repo.has_object(revision.0) {
+        return Ok(());
+    }
+    // A merge into a branch origin has since deleted is on none of the branches fetched.
+    let fetched = Command::new("git")
+        .arg("--git-dir")
+        .arg(repo.common_dir())
+        .args(["fetch", "--quiet", "origin"])
+        .arg(revision.to_string())
+        .output()?;
+    if !fetched.status.success() {
+        Err(format!(
+            "fetching {revision} from origin failed: {}",
+            String::from_utf8_lossy(&fetched.stderr).trim_end()
+        ))?;
+    }
+    Ok(())
 }
 
 /// Origin's branches as last fetched, by the ref each is kept at. Its `HEAD`, which only names
