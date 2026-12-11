@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangedFile, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result, RevisionId,
-    Role, RoleName, Roles, TreeId,
+    Role, RoleName, Roles, SharedConfig, TreeId,
 };
 use gix::{
     bstr::ByteSlice,
@@ -17,6 +17,8 @@ use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
 use crate::{transaction::Transaction, tree};
 
+/// Where the root keeps what every device is to agree on.
+const CONFIG_FILE: &str = ".cabaret/config.toml";
 /// Where a directory keeps the obligations on it and all below it.
 const OBLIGATIONS_FILE: &str = ".cabaret/obligations.toml";
 /// Holds a file per role, named for it, at the root alone.
@@ -213,6 +215,13 @@ impl<'txn> Branch<'txn> {
             Some(broken) => Err(broken),
             None => Ok(asked),
         })
+    }
+
+    /// The repository's config as this branch's tip has it.
+    pub fn config(&self) -> Result<SharedConfig> {
+        let tip = self.txn.repo.find_commit(self.tip.0)?.tree()?;
+        let Some(text) = text(&tip, CONFIG_FILE)? else { return Ok(SharedConfig::default()) };
+        Ok(text.parse::<SharedConfig>().map_err(|error| format!("{CONFIG_FILE}: {error:?}"))?)
     }
 
     /// The files whose tip holds conflict markers, as a conflicting [`Self::merge`] commits them
