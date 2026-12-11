@@ -137,10 +137,10 @@ impl CabaretJs {
         self.blocking(move |cabaret| cabaret.children(&change)).await
     }
 
-    /// The page `route` names, as git's user.email sees it.
+    /// The page `route` names, as git's user.email sees it, hinting the keys frontends bind.
     #[napi]
     pub async fn page(&self, route: Route) -> napi::Result<Page> {
-        self.blocking(move |cabaret| cabaret.page(&route)).await
+        self.blocking(move |cabaret| cabaret.page(&route, true)).await
     }
 
     /// The files `change`'s `view` diffs; for review, those git's user.email has left to read.

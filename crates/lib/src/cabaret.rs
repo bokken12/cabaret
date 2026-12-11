@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use cabaret_config::{Hints, Prefix};
+use cabaret_config::Prefix;
 use cabaret_page::{
     DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Route, TabCounts, WorkspaceState,
 };
@@ -139,20 +139,20 @@ impl Cabaret {
         self.store.query(|txn| txn.branch(change_id)?.changed_files(txn.metadata(change_id)?, pathspecs))
     }
 
-    /// The page `route` names, as this repository's identity sees it. A change's pages carry its
-    /// tabs under their heading, which names the change the tabs are of.
-    pub fn page(&self, route: &Route) -> Result<Page> {
+    /// The page `route` names, as this repository's identity sees it, with `hints` naming the
+    /// keys frontends bind. A change's pages carry its tabs under their heading, which names the
+    /// change the tabs are of.
+    pub fn page(&self, route: &Route, hints: bool) -> Result<Page> {
         let (change_id, view, mut page) = match route {
             Route::Home { section } => return Page::home_section(&self.home(&self.identity()?)?, *section),
-            Route::Show { change } => (change, None, self.show_page(change)?),
+            Route::Show { change } => (change, None, self.show_page(change, hints)?),
             Route::Files { view, change } => (change, Some(*view), self.files_page(change, *view, &[])?),
         };
-        page.insert(1, self.change_tabs(change_id, view)?);
+        page.insert(1, self.change_tabs(change_id, view, hints)?);
         Ok(page)
     }
 
-    pub fn show_page(&self, change_id: &ChangeIdRef) -> Result<Page> {
-        let hints = self.config::<Hints>()?.unwrap_or_default();
+    pub fn show_page(&self, change_id: &ChangeIdRef, hints: bool) -> Result<Page> {
         self.store.query(|txn| {
             let change = txn.snapshot(change_id)?;
             let workspace = match &change.workspace {
@@ -260,14 +260,14 @@ impl Cabaret {
     }
 
     /// The tabs over `change_id`'s pages, with `view`'s showing (`None` for its show page).
-    fn change_tabs(&self, change_id: &ChangeIdRef, view: Option<DiffView>) -> Result<Page> {
+    fn change_tabs(&self, change_id: &ChangeIdRef, view: Option<DiffView>, hints: bool) -> Result<Page> {
         let count = |view| -> Result<usize> { Ok(self.view_files(change_id, view, &[])?.len()) };
         let workspace = match self.workspace_holding(change_id)? {
             Some(_) => Some(count(DiffView::Workspace)?),
             None => None,
         };
         let counts = TabCounts { diff: count(DiffView::Diff)?, review: count(DiffView::Review)?, workspace };
-        Ok(Page::change_tabs(change_id, view, counts, self.config::<Hints>()?.unwrap_or_default()))
+        Ok(Page::change_tabs(change_id, view, counts, hints))
     }
 
     /// The id a change named `name` is created under: `name` behind the configured prefix.

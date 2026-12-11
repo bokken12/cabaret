@@ -4,7 +4,6 @@ use std::{
     path::Path,
 };
 
-use cabaret_config::Hints;
 use cabaret_page::{DiffView, Fold, Line, NextStep, Page, Segment, TabCounts, Tag, Target};
 use cabaret_types::{ChangeId, ChangeSnapshot, ChangedFile, Identity, LineCounts, Reviewing, RevisionId};
 use expect_test::expect;
@@ -97,7 +96,7 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
         Some(Path::new("/repo/add-parser")),
         None,
         &viewer(),
-        Hints::Shown,
+        true,
     );
     expect![[r#"
         [Heading|Add the parser] => title:add-parser
@@ -145,14 +144,8 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
 
 #[test]
 fn a_bare_show_page_marks_what_is_missing() {
-    let page = Page::show(
-        &"bare".parse::<ChangeId>().unwrap(),
-        &snapshot(None, None, &[], &[]),
-        None,
-        None,
-        &viewer(),
-        Hints::Shown,
-    );
+    let page =
+        Page::show(&"bare".parse::<ChangeId>().unwrap(), &snapshot(None, None, &[], &[]), None, None, &viewer(), true);
     expect![[r#"
         [Heading|bare] => title:bare
 
@@ -178,7 +171,7 @@ fn a_bare_show_page_marks_what_is_missing() {
 fn show_page_status_is_archived_else_permanent_else_open() {
     let status = |archived: bool, permanent: bool| {
         let change = ChangeSnapshot { archived, permanent, ..snapshot(None, None, &[], &[]) };
-        let page = Page::show(&"trunk".parse::<ChangeId>().unwrap(), &change, None, None, &viewer(), Hints::Shown);
+        let page = Page::show(&"trunk".parse::<ChangeId>().unwrap(), &change, None, None, &viewer(), true);
         page.to_string().lines().nth(5).unwrap().to_owned()
     };
     expect!["Status: open"].assert_eq(&status(false, false));
@@ -191,7 +184,7 @@ fn show_page_status_is_archived_else_permanent_else_open() {
 fn show_page_of_landed_change_shows_commit_that_landed_it() {
     let change =
         ChangeSnapshot { archived: true, landed: Some(revision('b')), ..snapshot(None, None, &[], &["trunk"]) };
-    let page = Page::show(&"feature".parse::<ChangeId>().unwrap(), &change, None, None, &viewer(), Hints::Shown);
+    let page = Page::show(&"feature".parse::<ChangeId>().unwrap(), &change, None, None, &viewer(), true);
     expect![[r#"
         [Heading|feature] => title:feature
 
@@ -396,7 +389,7 @@ fn file_tree_preserves_a_deleted_file_replaced_by_a_directory() {
 fn tabs_underline_showing_page_and_mute_empty_views() {
     let change = "change".parse::<ChangeId>().unwrap();
     let counts = TabCounts { diff: 12, review: 0, workspace: None };
-    let page = Page::change_tabs(&change, Some(DiffView::Diff), counts, Hints::Shown);
+    let page = Page::change_tabs(&change, Some(DiffView::Diff), counts, true);
     expect![[r#"
         [Muted| ╭──────────┬─────────────┬──────────────┬───────────────╮]
         [Muted| │][>change:change| overview ][Muted|│][Heading>files:diff:change| [d] diff 12 ][Muted|│][Muted>files:review:change| [r] review 0 ][Muted|│][Muted>files:workspace:change| [w] workspace ][Muted|│]
@@ -413,7 +406,7 @@ fn tabs_underline_showing_page_and_mute_empty_views() {
 #[test]
 fn show_page_tab_is_overview() {
     let change = "change".parse::<ChangeId>().unwrap();
-    let page = Page::change_tabs(&change, None, TabCounts { diff: 1, review: 1, workspace: Some(2) }, Hints::Shown);
+    let page = Page::change_tabs(&change, None, TabCounts { diff: 1, review: 1, workspace: Some(2) }, true);
     expect![[r#"
          ╭──────────┬────────────┬──────────────┬─────────────────╮
          │ overview │ [d] diff 1 │ [r] review 1 │ [w] workspace 2 │
@@ -425,7 +418,7 @@ fn show_page_tab_is_overview() {
 #[test]
 fn hidden_hints_leave_keys_off_tabs() {
     let change = "change".parse::<ChangeId>().unwrap();
-    let page = Page::change_tabs(&change, None, TabCounts { diff: 1, review: 1, workspace: None }, Hints::Hidden);
+    let page = Page::change_tabs(&change, None, TabCounts { diff: 1, review: 1, workspace: None }, false);
     expect![[r#"
          ╭──────────┬────────┬──────────┬───────────╮
          │ overview │ diff 1 │ review 1 │ workspace │
@@ -453,8 +446,7 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
         writeln!(out, "{heading}:").unwrap();
         let change = snapshot(None, None, &[owners], &[]);
         for step in &steps {
-            let page =
-                Page::show(&"parser".parse::<ChangeId>().unwrap(), &change, None, Some(step), &viewer(), Hints::Shown);
+            let page = Page::show(&"parser".parse::<ChangeId>().unwrap(), &change, None, Some(step), &viewer(), true);
             let line = page
                 .lines
                 .into_iter()
@@ -495,7 +487,7 @@ fn hidden_next_step_hint_keeps_the_action_and_parent_link() {
         Some(Path::new("/repo/parser")),
         Some(&NextStep::Rebase { parents: nebts!["main".parse().unwrap()] }),
         &viewer(),
-        Hints::Hidden,
+        false,
     );
     let line = page.lines.last().unwrap();
     assert!(line.segments.iter().all(|segment| segment.tag != Some(Tag::Shortcut)));

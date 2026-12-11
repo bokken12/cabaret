@@ -2,14 +2,14 @@
 
 use std::{collections::BTreeSet, fmt::Write as _};
 
-use cabaret_lib::{Hints, Reviewing, Scope, safeguard::SafeguardKind};
+use cabaret_lib::{Reviewing, Scope, safeguard::SafeguardKind};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
 use super::fixture::{Fixture, alice, bob, carol, id, scene};
 
 fn next_step(fixture: &Fixture, change: &str) -> String {
-    let page = fixture.cabaret.show_page(&id(change)).unwrap().to_string();
+    let page = fixture.cabaret.show_page(&id(change), true).unwrap().to_string();
     page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap().to_owned()
 }
 
@@ -173,11 +173,4 @@ fn trunk_is_never_conflicted() {
     fixture.commit("main", &[("main.txt", "main\n")]);
     finish(&fixture, "child");
     expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture, "child"));
-}
-
-#[test]
-fn hidden_hints_leave_keys_out() {
-    let mut fixture = scene();
-    fixture.cabaret.set_config(Scope::Local, &Hints::Hidden).unwrap();
-    expect!["fix parents"].assert_eq(&next_step(&fixture, "child-of-archived"));
 }

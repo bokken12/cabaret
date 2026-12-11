@@ -164,7 +164,7 @@ fn change_narrowed_to_owners_waits_to_be_widened_once_they_finish() {
     act_as(&mut fixture, &alice());
     fixture.mark_all("feature");
     expect!["owners"].assert_eq(&reviewing(&fixture));
-    let page = fixture.cabaret.show_page(&id("feature")).unwrap().to_string();
+    let page = fixture.cabaret.show_page(&id("feature"), true).unwrap().to_string();
     expect!["request review"].assert_eq(page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap());
     expect!["reviewing: all"].assert_eq(&set_reviewing(&fixture, Reviewing::All, &BTreeSet::new()));
 }

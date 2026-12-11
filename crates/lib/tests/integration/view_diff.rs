@@ -121,7 +121,7 @@ fn files_page_counts_lines_of_each_diff() {
 #[test]
 fn files_route_puts_tabs_under_heading() {
     let fixture = edited(&[("file.txt", "old\n")], &[("file.txt", "new\n")]);
-    let page = fixture.cabaret.page(&Route::Files { view: DiffView::Diff, change: id("change") }).unwrap();
+    let page = fixture.cabaret.page(&Route::Files { view: DiffView::Diff, change: id("change") }, true).unwrap();
     expect![[r#"
         change · changed files
          ╭──────────┬────────────┬──────────────┬───────────────╮

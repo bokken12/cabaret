@@ -71,7 +71,7 @@ fn landed_parent_stays_above_children_until_they_are_fixed() {
     "#]]
     .assert_eq(&home(&fixture));
     let next_step = |change: &str| {
-        let page = fixture.cabaret.show_page(&id(change)).unwrap().to_string();
+        let page = fixture.cabaret.show_page(&id(change), true).unwrap().to_string();
         page.lines().find(|line| line.starts_with("Next step: ")).unwrap().to_owned()
     };
     expect!["Next step: [!pf] fix parents"].assert_eq(&next_step("left"));

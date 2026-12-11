@@ -4,7 +4,6 @@
 
 use std::{collections::BTreeSet, fmt, path::Path};
 
-use cabaret_config::Hints;
 use cabaret_types::{ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Identity, LineCounts, RepoPath, RevisionId};
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
@@ -212,7 +211,7 @@ pub struct Tab {
 impl Page {
     /// Headed by the change's title, with its id on a line of its own. Parents are listed by id,
     /// as pointers out should be unique. `workspace` is the working directory of the workspace
-    /// holding the change, if any. When `hints` are shown, the next step names the key frontends
+    /// holding the change, if any. With `hints`, the next step names the key frontends
     /// bind to taking it, where there is one and it is `viewer`'s to take: reviewing for its
     /// reviewers, acting on the change itself for owners, and stepping up to parents for anyone.
     pub fn show(
@@ -221,7 +220,7 @@ impl Page {
         workspace: Option<&Path>,
         next_step: Option<&NextStep>,
         viewer: &Identity,
-        hints: Hints,
+        hints: bool,
     ) -> Self {
         let heading = Line::default().push(Segment::tagged(name(id, change.title.as_deref()), Tag::Heading));
         let mut lines = vec![heading.leading_to(Target::Title { change: id.to_owned() }), Line::default()];
@@ -300,14 +299,14 @@ impl Page {
     }
 
     /// A strip of tabs over a change's pages, its show page first, then one per view naming how
-    /// many files it lists and, when `hints` are shown, the key frontends bind to it. The tab of
+    /// many files it lists and, with `hints`, the key frontends bind to it. The tab of
     /// `view`, the page showing (`None` for the show page), is underlined; a view with nothing to
     /// list is muted.
-    pub fn change_tabs(change: &ChangeIdRef, view: Option<DiffView>, counts: TabCounts, hints: Hints) -> Self {
+    pub fn change_tabs(change: &ChangeIdRef, view: Option<DiffView>, counts: TabCounts, hints: bool) -> Self {
         let files = |tab: DiffView, key: char, name: &str, count: Option<usize>| {
             let hint = match hints {
-                Hints::Shown => format!("[{key}] "),
-                Hints::Hidden => String::new(),
+                true => format!("[{key}] "),
+                false => String::new(),
             };
             Tab {
                 text: match count {
@@ -401,12 +400,12 @@ impl Page {
     }
 }
 
-/// `Next step: what to do`, preceded by the key taking it when `hints` are shown and it is
+/// `Next step: what to do`, preceded by the key taking it with `hints` where it is
 /// `viewer`'s to take.
-fn next_step(step: Option<&NextStep>, owner: bool, viewer: &Identity, hints: Hints) -> Line {
+fn next_step(step: Option<&NextStep>, owner: bool, viewer: &Identity, hints: bool) -> Line {
     let Some(step) = step else { return list("Next step:", std::iter::empty()) };
     let mut line = Line::default().push(Segment::tagged("Next step:", Tag::Accent)).push(Segment::plain(" "));
-    if let (Some(key), Hints::Shown) = (step.key(owner, viewer), hints) {
+    if hints && let Some(key) = step.key(owner, viewer) {
         line = line.push(Segment::tagged(format!("[{key}]"), Tag::Shortcut)).push(Segment::plain(" "));
     }
     line.segments.extend(step.segments());

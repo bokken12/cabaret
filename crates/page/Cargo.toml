@@ -10,7 +10,6 @@ license.workspace = true
 napi = ["dep:napi", "dep:napi-derive", "cabaret-types/napi"]
 
 [dependencies]
-cabaret-config.workspace = true
 cabaret-types.workspace = true
 napi = { workspace = true, optional = true }
 napi-derive = { workspace = true, optional = true }

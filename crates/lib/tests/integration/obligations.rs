@@ -54,7 +54,7 @@ fn land(fixture: &Fixture) -> String {
 }
 
 fn next_step(fixture: &Fixture) -> String {
-    let page = fixture.cabaret.show_page(&id("child")).unwrap().to_string();
+    let page = fixture.cabaret.show_page(&id("child"), true).unwrap().to_string();
     page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap().to_owned()
 }
 
@@ -178,7 +178,7 @@ fn obligations_are_read_from_tip_of_change() {
 
 /// `child`'s page from its next step down.
 fn next_step_on(fixture: &Fixture) -> String {
-    let page = fixture.cabaret.show_page(&id("child")).unwrap().to_string();
+    let page = fixture.cabaret.show_page(&id("child"), true).unwrap().to_string();
     page[page.find("Next step: ").unwrap()..].to_owned()
 }
 

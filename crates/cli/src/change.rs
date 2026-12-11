@@ -326,7 +326,7 @@ impl ChangeCommand {
                 cabaret.set_reviewing(&change, reviewing, &BTreeSet::from_iter(allow))?;
                 println!("{change} reviewing: {reviewing}");
             }
-            ChangeCommand::Show { change } => print!("{}", cabaret.show_page(&or_current(change)?)?),
+            ChangeCommand::Show { change } => print!("{}", cabaret.show_page(&or_current(change)?, false)?),
             ChangeCommand::Todo { change: _ } => {
                 return Err("change todo is not implemented yet".into());
             }

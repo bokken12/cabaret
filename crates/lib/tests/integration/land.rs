@@ -222,7 +222,7 @@ fn conflicts_refuse_unless_allowed() {
     expect!["Next step: resolve conflicts in greeting.txt"].assert_eq(
         fixture
             .cabaret
-            .show_page(&id("mid"))
+            .show_page(&id("mid"), true)
             .unwrap()
             .to_string()
             .lines()
