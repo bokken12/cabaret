@@ -1,0 +1,1 @@
+Importing a merged pull request records the land in its merged event, as landing here records one: the head merged, the merge base GitHub gives for it and what the base branch was at, and the merge commit. Review left on a change merged on the forge can then be seen and done.
