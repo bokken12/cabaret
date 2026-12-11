@@ -40,7 +40,7 @@ pub use reviewing::Reviewing;
 pub use revision::RevisionId;
 pub use roles::{Member, Role, RoleName, Roles};
 pub use shared_config::SharedConfig;
-pub use timestamp::{TimestampMs, TimestampS};
+pub use timestamp::TimestampS;
 pub use tree_id::TreeId;
 pub use view_diff::ViewDiff;
 pub use workspace_id::{WorkspaceId, WorkspaceIdRef};
