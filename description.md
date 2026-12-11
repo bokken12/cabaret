@@ -1,1 +1,1 @@
-Importing the forge asks whether a pull request is imported once, of what listing says, so import_pull_request takes no open flag and the timeline query no longer asks for isCrossRepository. A PullRequest missing pages of events or edits, which GitHub::pull_request never returns, is now an assertion.
+Importing the forge asks whether a pull request is imported once, of what listing says, so import_pull_request takes no open flag and the timeline query does not ask for isCrossRepository. PullRequest::events asserts it was given every page, as GitHub::pull_request reads them.
