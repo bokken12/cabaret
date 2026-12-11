@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"docs/agent/open-questions.md","revision":"d23c22321eca50e4f57965d60b7bdb15ff7095ea"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
