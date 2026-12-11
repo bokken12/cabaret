@@ -1,4 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/cabaret.rs","revision":"bdb511913a27e3cea231edfd6d8c5dcb1e6fed19"}
-{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/tests/integration/land.rs","revision":"bdb511913a27e3cea231edfd6d8c5dcb1e6fed19"}
-{"action":"mark","reviewer":"me@joel.place","file":"crates/transaction/src/branch.rs","revision":"bdb511913a27e3cea231edfd6d8c5dcb1e6fed19"}
-{"action":"mark","reviewer":"me@joel.place","file":"crates/types/src/safeguard.rs","revision":"bdb511913a27e3cea231edfd6d8c5dcb1e6fed19"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
