@@ -1,0 +1,1 @@
+Hints and ForgeExporting read their git boolean through one shared parse_boolean, and display by comparing against their on state.
