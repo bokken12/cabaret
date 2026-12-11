@@ -1,0 +1,1 @@
+Collapse parallel extension paths: showInWorkspace serves both Enter on a file diff and goto workspace, onChange is an action reporting nothing, openFileDiffs opens lone files too, and selectedFiles finds and refuses empty selections for every view.
