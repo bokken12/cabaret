@@ -1,5 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/lib.rs","revision":"bf6bd05e36c55c1134815f8c22e33aa8226779bc"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/lib.rs","revision":"bf6bd05e36c55c1134815f8c22e33aa8226779bc"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/napi.rs","revision":"bf6bd05e36c55c1134815f8c22e33aa8226779bc"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/revision.rs","revision":"bf6bd05e36c55c1134815f8c22e33aa8226779bc"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/timestamp.rs","revision":"bf6bd05e36c55c1134815f8c22e33aa8226779bc"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
