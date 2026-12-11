@@ -16,7 +16,7 @@ use std::{
 };
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Identity, Pathspec, Reviewing, RevisionId, TreeId,
+    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, DiffView, Identity, Pathspec, Reviewing, RevisionId, TreeId,
     log::{self, LogAction},
     safeguard::SafeguardKind,
 };
@@ -188,7 +188,7 @@ impl Fixture {
 
     /// Mark every file the fixture's identity has left to review in `change` reviewed at its tip.
     pub fn mark_all(&self, change: &str) {
-        let files = self.cabaret.review_files(&id(change), &[]).unwrap();
+        let files = self.cabaret.view_files(&id(change), DiffView::Review, &[]).unwrap();
         let pathspecs: Vec<Pathspec> = files.iter().map(|file| Pathspec::literal(file.path())).collect();
         self.cabaret.mark(&id(change), &pathspecs, None).unwrap();
     }
@@ -496,7 +496,7 @@ impl Fixture {
             Err(error) => writeln!(out, "  base {error:?}").unwrap(),
             Ok(base) => {
                 writeln!(out, "  base {}", self.ancestor_at(change, base)).unwrap();
-                let files = self.cabaret.changed_files(&id(change), &[]).unwrap();
+                let files = self.cabaret.view_files(&id(change), DiffView::Diff, &[]).unwrap();
                 let diff = match files.is_empty() {
                     true => "(empty)".into(),
                     false => words(files.iter().map(file).collect()),

@@ -135,10 +135,6 @@ impl Cabaret {
         self.store.query(|txn| txn.branch(change_id)?.base(txn.metadata(change_id)?))
     }
 
-    pub fn changed_files(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        self.store.query(|txn| txn.branch(change_id)?.changed_files(txn.metadata(change_id)?, pathspecs))
-    }
-
     /// The page `route` names, as this repository's identity sees it. A change's pages carry its
     /// tabs under their heading, which names the change the tabs are of.
     pub fn page(&self, route: &Route) -> Result<Page> {
@@ -170,23 +166,8 @@ impl Cabaret {
         })
     }
 
-    /// The files of `change_id` this repository's identity has left to review, restricted to
-    /// `pathspecs` (all when empty); see [`review_diffs`].
-    pub fn review_files(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        self.store.query(|txn| {
-            let diffs = review_diffs(txn.metadata(change_id)?, txn.branch(change_id)?, &txn.identity()?, pathspecs)?;
-            Ok(diffs.into_iter().map(|diff| diff.file).collect())
-        })
-    }
-
-    /// The files the workspace holding `change_id` has on disk that differ from the change's tip,
-    /// restricted to `pathspecs` (all when empty): what [`Self::commit`] would record.
-    pub fn workspace_files(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        let workspace_id = self.workspace_of(change_id)?;
-        self.store.query(|txn| txn.workspace(workspace_id.to_ref())?.changed_files(pathspecs))
-    }
-
-    /// The files `change_id`'s `view` diffs, restricted to `pathspecs` (all when empty).
+    /// The files `change_id`'s `view` diffs, restricted to `pathspecs` (all when empty); see
+    /// [`Self::view_diff`].
     pub fn view_files(
         &self,
         change_id: &ChangeIdRef,
@@ -194,9 +175,14 @@ impl Cabaret {
         pathspecs: &[Pathspec],
     ) -> Result<Vec<ChangedFile>> {
         match view {
-            DiffView::Diff => self.changed_files(change_id, pathspecs),
-            DiffView::Review => self.review_files(change_id, pathspecs),
-            DiffView::Workspace => self.workspace_files(change_id, pathspecs),
+            // Listing needs no commit of what the workspace has saved, which tabs ask for on every render.
+            DiffView::Workspace => {
+                let workspace_id = self.workspace_of(change_id)?;
+                self.store.query(|txn| txn.workspace(workspace_id.to_ref())?.changed_files(pathspecs))
+            }
+            DiffView::Diff | DiffView::Review => {
+                Ok(self.view_diff(change_id, view, pathspecs)?.files.into_iter().map(|diff| diff.file).collect())
+            }
         }
     }
 

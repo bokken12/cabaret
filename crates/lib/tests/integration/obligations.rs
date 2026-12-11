@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, Identity, Pathspec, Reviewing, Scope, Tag, safeguard::SafeguardKind};
+use cabaret_lib::{DiffView, Error, Identity, Pathspec, Reviewing, Scope, Tag, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, carol, id};
@@ -28,7 +28,7 @@ fn act_as(fixture: &mut Fixture, identity: &Identity) { fixture.cabaret.set_conf
 /// The files of `child` that `reviewer` has left to review.
 fn left(fixture: &mut Fixture, reviewer: &Identity) -> String {
     act_as(fixture, reviewer);
-    let files = fixture.cabaret.review_files(&id("child"), &[]).unwrap();
+    let files = fixture.cabaret.view_files(&id("child"), DiffView::Review, &[]).unwrap();
     act_as(fixture, &alice());
     format!("{:?}", files.iter().map(|file| file.path().to_string()).collect::<Vec<_>>())
 }

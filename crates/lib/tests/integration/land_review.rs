@@ -31,7 +31,7 @@ fn act_as(fixture: &mut Fixture, identity: &Identity) { fixture.cabaret.set_conf
 
 /// The files of `change` the fixture's identity has left to review.
 fn left(fixture: &Fixture, change: &str) -> String {
-    let files = fixture.cabaret.review_files(&id(change), &[]).unwrap();
+    let files = fixture.cabaret.view_files(&id(change), DiffView::Review, &[]).unwrap();
     format!("{:?}", files.iter().map(|file| file.path().to_string()).collect::<Vec<_>>())
 }
 
