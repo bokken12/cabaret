@@ -10,7 +10,7 @@ use super::{
     workspace::two_changes,
 };
 
-fn view_diff(fixture: &Fixture, change: &str, view: DiffView, pathspecs: &[&str]) -> String {
+pub fn view_diff(fixture: &Fixture, change: &str, view: DiffView, pathspecs: &[&str]) -> String {
     let pathspecs: Vec<Pathspec> = pathspecs.iter().map(|spec| spec.parse().unwrap()).collect();
     let diff = fixture.cabaret.view_diff(&id(change), view, &pathspecs).unwrap();
     assert_eq!(diff.tip, fixture.tip(change));

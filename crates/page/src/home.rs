@@ -2,17 +2,34 @@
 //! checked out on this device, each with their ancestors, drawn as rail art with one row per
 //! change and x-position for depth in the stack.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroUsize,
+    path::PathBuf,
+};
 
 use cabaret_types::{ChangeId, Identity, Result};
 
-use crate::page::{Fold, Line, Page, Segment, Tab, Tag, Target, name};
+use crate::page::{Fold, Line, NextStep, Page, Segment, Tab, Tag, Target, name};
+
+/// What a section says of a change it is about, in the column beside its title.
+pub enum HomeDetail {
+    /// The files the viewer has left to review.
+    Review { files: NonZeroUsize },
+    /// What its owners are to do next; nothing for a change that never lands.
+    Owned { next_step: Option<NextStep> },
+    /// Where its workspace is, and whether that holds changes not yet committed.
+    Workspace { path: PathBuf, uncommitted: bool },
+}
 
 /// A change in a home graph: one the graph is about, or an open ancestor shown as context.
 pub struct HomeNode {
     pub title: Option<String>,
-    pub selected: bool,
+    /// `None` for an ancestor shown as context.
+    pub detail: Option<HomeDetail>,
     pub archived: bool,
+    /// Its next step is for its owners to fix its tip: that holds conflicts or broken obligations.
+    pub blocked: bool,
     /// Parents that are themselves nodes of the same graph.
     pub parents: BTreeSet<ChangeId>,
 }
@@ -36,6 +53,9 @@ pub struct Home {
 /// Labels sit a fixed gutter right of their node, leaving room for status glyphs and stepping
 /// with depth; rails wider than the gutter push them aside.
 const LABEL_GUTTER: usize = 4;
+
+/// Titles longer than this are cut short, so that the column beside them stays in view.
+const TITLE_WIDTH: usize = 48;
 
 /// A graph of a [`Home`], each shown in its own section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +89,7 @@ impl Home {
 
     /// How many changes a section is about, leaving out the ancestors shown as context.
     fn count(&self, section: HomeSection) -> usize {
-        self.graph(section).nodes.values().filter(|node| node.selected).count()
+        self.graph(section).nodes.values().filter(|node| node.detail.is_some()).count()
     }
 
     /// The first section with any changes in it, or review when all are empty.
@@ -125,9 +145,10 @@ impl Page {
         Ok(page)
     }
 
-    /// `○` marks the selected changes, `◌` ancestors shown as context, and `»` a label that
-    /// plumbing pushed right of its depth position. Each change is labelled by its title, or its id
-    /// when untitled, and tagged apart when archived.
+    /// `○` marks the changes the graph is about, `◌` ancestors shown as context, and `»` a label
+    /// that plumbing pushed right of its depth position. Each change is labelled by its title, or
+    /// its id when untitled, and tagged apart when archived. What the graph says of the changes
+    /// it is about stands in a column two spaces past the widest label.
     /// Connected components render one after another, each starting with a root on the left
     /// margin; every row leads to its change, and a change whose stack sits directly below it
     /// folds that stack away.
@@ -138,24 +159,72 @@ impl Page {
             rows.extend(draw(graph, &component, &depths)?);
         }
 
+        let labels: Vec<String> = rows.iter().map(|row| label(row.id, graph.nodes[row.id].title.as_deref())).collect();
+        let width = |row: &Row, label: &str| row.art.chars().count() + usize::from(row.pushed) + label.chars().count();
+        let column = rows.iter().zip(&labels).map(|(row, label)| width(row, label)).max().unwrap_or(0) + 2;
+
         let lines = rows
             .iter()
-            .map(|row| {
+            .zip(labels)
+            .map(|(row, label)| {
                 let node = &graph.nodes[row.id];
                 let mut line = Line::default().push(Segment::plain(&row.art));
                 if row.pushed {
                     line = line.push(Segment::tagged("»", Tag::Muted));
                 }
-                let tag = match (node.archived, node.selected) {
+                let tag = match (node.archived, &node.detail) {
                     (true, _) => Tag::Archived,
-                    (false, true) => Tag::ChangeId,
-                    (false, false) => Tag::Muted,
+                    (false, Some(_)) if node.blocked => Tag::Blocked,
+                    (false, Some(_)) => Tag::ChangeId,
+                    (false, None) => Tag::Muted,
                 };
-                line = line.push(Segment::tagged(name(row.id, node.title.as_deref()), tag));
-                line.leading_to(Target::Change { change: row.id.clone(), context: !node.selected })
+                let gap = column - width(row, &label);
+                line = line.push(Segment::tagged(label, tag));
+                let detail = node.detail.as_ref().map_or_else(Vec::new, HomeDetail::segments);
+                if !detail.is_empty() {
+                    line = line.push(Segment::plain(" ".repeat(gap)));
+                    line.segments.extend(detail);
+                }
+                line.leading_to(Target::Change { change: row.id.clone(), context: node.detail.is_none() })
             })
             .collect();
         Ok(Self { lines, folds: folds(graph, &rows), ..Self::default() })
+    }
+}
+
+/// A change's name, cut to [`TITLE_WIDTH`] characters.
+fn label(id: &ChangeId, title: Option<&str>) -> String {
+    let name = name(id, title);
+    match name.chars().count() > TITLE_WIDTH {
+        true => name.chars().take(TITLE_WIDTH - 1).chain(['…']).collect(),
+        false => name,
+    }
+}
+
+impl HomeDetail {
+    fn segments(&self) -> Vec<Segment> {
+        match self {
+            Self::Review { files } => {
+                let noun = if files.get() == 1 { "file" } else { "files" };
+                vec![Segment::tagged(format!("{files} {noun}"), Tag::Muted)]
+            }
+            Self::Owned { next_step: None } => Vec::new(),
+            Self::Owned { next_step: Some(step) } => {
+                let mut segments = step.segments();
+                if step.blocked() {
+                    segments[0].tag = Some(Tag::Blocked);
+                }
+                segments
+            }
+            Self::Workspace { path, uncommitted } => {
+                let mut segments = vec![Segment::tagged(path.display().to_string(), Tag::Muted)];
+                if *uncommitted {
+                    segments.push(Segment::plain(" "));
+                    segments.push(Segment::tagged("uncommitted", Tag::Modified));
+                }
+                segments
+            }
+        }
     }
 }
 
@@ -315,7 +384,7 @@ fn draw<'a>(
 
     let mut drawer = Drawer::new(rows.len());
     for (r, &id) in rows.iter().enumerate() {
-        drawer.grid.set(r, cols[r], if graph.nodes[id].selected { '○' } else { '◌' });
+        drawer.grid.set(r, cols[r], if graph.nodes[id].detail.is_some() { '○' } else { '◌' });
     }
     let mut last_child_row: BTreeMap<usize, usize> = BTreeMap::new();
     for (r, &id) in rows.iter().enumerate() {

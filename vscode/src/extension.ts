@@ -180,6 +180,7 @@ const themed = (color: string): vscode.DecorationRenderOptions => ({ color: new 
 
 const STYLES: Record<Tag, vscode.DecorationRenderOptions> = {
   Archived: themed("disabledForeground"),
+  Blocked: themed("errorForeground"),
   Heading: { fontWeight: "bold" },
   ChangeId: themed("textLink.foreground"),
   Revision: themed("textPreformat.foreground"),

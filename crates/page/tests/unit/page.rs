@@ -19,6 +19,7 @@ fn snapshot(title: Option<&str>, description: Option<&str>, owners: &[&str], par
         title: title.map(String::from),
         description: description.map(String::from),
         archived: false,
+        landed: None,
         permanent: false,
         reviewing: Reviewing::None,
         owners: owners.iter().map(|owner| Identity((*owner).into())).collect(),
@@ -184,6 +185,33 @@ fn show_page_status_is_archived_else_permanent_else_open() {
     expect!["Status: permanent"].assert_eq(&status(false, true));
     expect!["Status: archived"].assert_eq(&status(true, false));
     expect!["Status: archived"].assert_eq(&status(true, true));
+}
+
+#[test]
+fn show_page_of_landed_change_shows_commit_that_landed_it() {
+    let change =
+        ChangeSnapshot { archived: true, landed: Some(revision('b')), ..snapshot(None, None, &[], &["trunk"]) };
+    let page = Page::show(&"feature".parse::<ChangeId>().unwrap(), &change, None, None, &viewer(), Hints::Shown);
+    expect![[r#"
+        [Heading|feature] => title:feature
+
+        [Muted|(no description)] => description:feature
+
+        [Label|Id:] [ChangeId|feature]
+        [Label|Status:] archived
+        [Label|Owners:] [Muted|(none)]
+        [Label|Endorsed by:] [Muted|(none)]
+        [Label|Reviewing:] none
+        [Label|Parents:] [ChangeId>change:trunk|trunk]
+        [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
+        [Label|Bases:] [Revision|1111111111111111111111111111111111111111]
+        [Label|Landed at:] [Revision|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]
+        [Label|Workspace:] [Muted|(none)]
+
+
+        [Label|Next step:] [Muted|(none)]
+    "#]]
+    .assert_eq(&markup(&page));
 }
 
 #[test]

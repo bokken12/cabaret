@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, fmt, path::Path};
 
 use cabaret_config::Hints;
 use cabaret_types::{ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Identity, LineCounts, RepoPath, RevisionId};
-use nonempty_collections::NEBTreeSet;
+use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
 use crate::{file_tree::FileTree, home::HomeSection};
 
@@ -28,6 +28,11 @@ pub enum NextStep {
     /// Parents whose tips its bases lag behind.
     Rebase {
         parents: NEBTreeSet<ChangeId>,
+    },
+    /// Obligations or role files at its tip that cannot be read, each with why; until they can,
+    /// who must review is unknown.
+    FixObligations {
+        broken: NEBTreeMap<RepoPath, String>,
     },
     /// It is up for review by no one, yet owners have files left to review.
     RequestReview,
@@ -55,6 +60,8 @@ pub enum NextStep {
 #[cfg_attr(feature = "napi", napi_derive::napi(string_enum))]
 pub enum Tag {
     Archived,
+    /// Something that keeps a change from landing until its owners fix it.
+    Blocked,
     Heading,
     ChangeId,
     Revision,
@@ -245,9 +252,17 @@ impl Page {
         let revision = |revision: &RevisionId| Segment::tagged(revision.to_string(), Tag::Revision);
         lines.push(list("Tip:", std::iter::once(revision(&change.tip))));
         lines.push(list("Bases:", change.bases.iter().map(revision)));
+        lines.extend(change.landed.iter().map(|landed| list("Landed at:", std::iter::once(revision(landed)))));
         lines.push(list("Workspace:", workspace.map(|path| Segment::plain(path.display().to_string())).into_iter()));
         lines.extend([Line::default(), Line::default()]);
         lines.push(self::next_step(next_step, change.owners.contains(viewer), viewer, hints));
+        if let Some(NextStep::FixObligations { broken }) = next_step {
+            for (file, why) in broken {
+                lines.push(Line::default());
+                lines.push(Line::default().push(Segment::tagged(format!("{file}:"), Tag::Blocked)));
+                lines.extend(why.lines().map(Line::plain));
+            }
+        }
         Self { lines, ..Self::default() }
     }
 
@@ -390,38 +405,63 @@ impl Page {
 /// `viewer`'s to take.
 fn next_step(step: Option<&NextStep>, owner: bool, viewer: &Identity, hints: Hints) -> Line {
     let Some(step) = step else { return list("Next step:", std::iter::empty()) };
-    let (key, text, changes) = match step {
-        NextStep::AddCode => (None, "add code".to_owned(), BTreeSet::new()),
-        NextStep::FixParents => (owner.then_some("!pf"), "fix parents".to_owned(), BTreeSet::new()),
-        NextStep::ResolveConflicts { files } => {
-            (None, format!("resolve conflicts in {}", joined(files)), BTreeSet::new())
-        }
-        NextStep::ResolveParentConflicts { parents } => {
-            (Some("^"), "resolve conflicts in".to_owned(), parents.clone().into())
-        }
-        NextStep::Rebase { parents } => (owner.then_some("!r"), "rebase onto".to_owned(), parents.clone().into()),
-        NextStep::RequestReview => (None, "request review".to_owned(), BTreeSet::new()),
-        NextStep::Review { reviewers } => {
-            (reviewers.contains(viewer).then_some("r"), format!("review by {}", joined(reviewers)), BTreeSet::new())
-        }
-        NextStep::AddOwners => (None, "add owners".to_owned(), BTreeSet::new()),
-        NextStep::Endorse { owners } => {
-            (owners.contains(viewer).then_some("!e"), format!("endorsement by {}", joined(owners)), BTreeSet::new())
-        }
-        NextStep::LandParents { parents } => (Some("^"), "land parents".to_owned(), parents.clone().into()),
-        NextStep::Land { into } => (owner.then_some("!l"), "land into".to_owned(), BTreeSet::from([into.clone()])),
-    };
     let mut line = Line::default().push(Segment::tagged("Next step:", Tag::Accent)).push(Segment::plain(" "));
-    if let (Some(key), Hints::Shown) = (key, hints) {
+    if let (Some(key), Hints::Shown) = (step.key(owner, viewer), hints) {
         line = line.push(Segment::tagged(format!("[{key}]"), Tag::Shortcut)).push(Segment::plain(" "));
     }
-    line = line.push(Segment::tagged(text, Tag::Accent));
-    for (i, change) in changes.into_iter().enumerate() {
-        line = line.push(Segment::plain(if i == 0 { " " } else { ", " })).push(
-            Segment::tagged(change.to_string(), Tag::ChangeId).leading_to(Target::Change { change, context: false }),
-        );
-    }
+    line.segments.extend(step.segments());
     line
+}
+
+impl NextStep {
+    /// The key taking the step, where it is `viewer`'s to take.
+    fn key(&self, owner: bool, viewer: &Identity) -> Option<&'static str> {
+        match self {
+            Self::FixParents => owner.then_some("!pf"),
+            Self::ResolveParentConflicts { .. } | Self::LandParents { .. } => Some("^"),
+            Self::Rebase { .. } => owner.then_some("!r"),
+            Self::Review { reviewers } => reviewers.contains(viewer).then_some("r"),
+            Self::Endorse { owners } => owners.contains(viewer).then_some("!e"),
+            Self::Land { .. } => owner.then_some("!l"),
+            Self::AddCode
+            | Self::ResolveConflicts { .. }
+            | Self::FixObligations { .. }
+            | Self::RequestReview
+            | Self::AddOwners => None,
+        }
+    }
+
+    /// Whether the step is to mend what keeps the change from landing as it stands.
+    pub fn blocked(&self) -> bool { matches!(self, Self::ResolveConflicts { .. } | Self::FixObligations { .. }) }
+
+    /// What to do, each change it names leading there.
+    pub fn segments(&self) -> Vec<Segment> {
+        let (text, changes) = match self {
+            Self::AddCode => ("add code".to_owned(), BTreeSet::new()),
+            Self::FixParents => ("fix parents".to_owned(), BTreeSet::new()),
+            Self::ResolveConflicts { files } => (format!("resolve conflicts in {}", joined(files)), BTreeSet::new()),
+            Self::ResolveParentConflicts { parents } => ("resolve conflicts in".to_owned(), parents.clone().into()),
+            Self::Rebase { parents } => ("rebase onto".to_owned(), parents.clone().into()),
+            Self::FixObligations { broken } => {
+                (format!("fix obligations in {}", joined(broken.keys())), BTreeSet::new())
+            }
+            Self::RequestReview => ("request review".to_owned(), BTreeSet::new()),
+            Self::Review { reviewers } => (format!("review by {}", joined(reviewers)), BTreeSet::new()),
+            Self::AddOwners => ("add owners".to_owned(), BTreeSet::new()),
+            Self::Endorse { owners } => (format!("endorsement by {}", joined(owners)), BTreeSet::new()),
+            Self::LandParents { parents } => ("land parents".to_owned(), parents.clone().into()),
+            Self::Land { into } => ("land into".to_owned(), BTreeSet::from([into.clone()])),
+        };
+        let mut segments = vec![Segment::tagged(text, Tag::Accent)];
+        for (i, change) in changes.into_iter().enumerate() {
+            segments.push(Segment::plain(if i == 0 { " " } else { ", " }));
+            segments.push(
+                Segment::tagged(change.to_string(), Tag::ChangeId)
+                    .leading_to(Target::Change { change, context: false }),
+            );
+        }
+        segments
+    }
 }
 
 /// `Label: a, b` or `Label: (none)`.
