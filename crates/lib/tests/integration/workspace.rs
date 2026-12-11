@@ -350,7 +350,6 @@ fn prune_keeps_main_workspace() {
     let fixture = two_changes();
     fixture.archive("one");
     let prune = fixture.cabaret.workspace_prune().unwrap();
-    expect![[r#"Prune { removed: {}, kept: {"main": "the main workspace cannot be removed"} }"#]]
-        .assert_eq(&format!("{prune:?}"));
+    expect!["Prune { removed: {}, kept: {} }"].assert_eq(&format!("{prune:?}"));
     expect![[r#"{"main": Some("one")}"#]].assert_eq(&workspaces(&fixture));
 }

@@ -80,7 +80,7 @@ impl Cabaret {
             &BTreeSet::new(),
             &[],
             &[BranchOp::Update(change_id)],
-            &[WorkspaceOp::Insert { path: &path, head: Head::Change(change_id.to_owned()) }],
+            &[WorkspaceOp::Insert { path: &path, change: change_id }],
             |_txn, [], [_branch], [_workspace]| Ok(()),
         )?;
         Ok(path)
@@ -116,13 +116,8 @@ impl Cabaret {
 
     /// Remove `workspace_id`; allowing uncommitted changes deletes them with it.
     pub fn workspace_remove(&self, workspace_id: WorkspaceIdRef<'_>, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
-        let delete = [WorkspaceOp::Delete { id: workspace_id }];
-
-        self.store.transact(allow, &[], &[], &delete, |txn, [], [], [workspace]| {
-            if workspace_id == WorkspaceIdRef::Main {
-                Err("the main workspace cannot be removed")?;
-            }
-
+        let WorkspaceIdRef::Linked(name) = workspace_id else { Err("the main workspace cannot be removed")? };
+        self.store.transact(allow, &[], &[], &[WorkspaceOp::Delete { name }], |txn, [], [], [workspace]| {
             match workspace.status()? {
                 Status::Clean => (),
                 Status::Untracked | Status::Modified => {
@@ -133,25 +128,27 @@ impl Cabaret {
         })
     }
 
+    /// Remove the linked workspaces holding archived changes; the main one stays whatever it holds.
     pub fn workspace_prune(&self) -> Result<Prune> {
         let archived = self.store.query(|txn| {
             let mut archived = Vec::new();
             for workspace in txn.workspaces()? {
-                if let Some(change) = txn.workspace(workspace.to_ref())?.change()
+                if let WorkspaceId::Linked(name) = &workspace
+                    && let Some(change) = txn.workspace(workspace.to_ref())?.change()
                     && txn.metadata(change)?.archived
                 {
-                    archived.push((workspace, change.clone()));
+                    archived.push((name.clone(), change.clone()));
                 }
             }
             Ok(archived)
         })?;
         let mut prune = Prune::default();
-        for (workspace, change) in archived {
+        for (name, change) in archived {
             let removed = self.store.transact(
                 &BTreeSet::new(),
                 &[&change],
                 &[],
-                &[WorkspaceOp::Delete { id: workspace.to_ref() }],
+                &[WorkspaceOp::Delete { name: name.as_ref() }],
                 |_txn, [metadata], [], [workspace]| {
                     // The workspace was found before its lock was taken, so it may have switched since.
                     if workspace.change() != Some(&change) {
@@ -163,6 +160,7 @@ impl Cabaret {
                     Ok(())
                 },
             );
+            let workspace = WorkspaceId::Linked(name);
             match removed {
                 Ok(()) => {
                     prune.removed.insert(workspace);

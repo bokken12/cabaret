@@ -10,6 +10,7 @@ use cabaret_types::{
 };
 use gix::{
     Repository, ThreadSafeRepository,
+    bstr::BStr,
     fs::SharedPermissions,
     lock::{Marker, acquire::Fail},
     refs::{
@@ -55,27 +56,33 @@ impl<'a> BranchOp<'a> {
         })
     }
 }
+
+/// A workspace in a transaction's write set. Only a linked one can be deleted: the main one is
+/// the repository's own working directory.
 pub enum WorkspaceOp<'a> {
     Update { id: WorkspaceIdRef<'a> },
-    Insert { path: &'a Path, head: Head },
-    Delete { id: WorkspaceIdRef<'a> },
+    Insert { path: &'a Path, change: &'a ChangeIdRef },
+    Delete { name: &'a BStr },
 }
 
 impl WorkspaceOp<'_> {
     /// The change the workspace has checked out before the transaction; a new one holds none.
     fn held(&self, repo: &Repository) -> Result<Option<ChangeId>> {
-        Ok(match self {
-            WorkspaceOp::Update { id } | WorkspaceOp::Delete { id } => match Head::read(repo, *id)? {
-                Head::Change(change) => Some(change),
-                Head::Detached(_) => None,
-            },
-            WorkspaceOp::Insert { .. } => None,
+        let id = match self {
+            WorkspaceOp::Update { id } => *id,
+            WorkspaceOp::Delete { name } => WorkspaceIdRef::Linked(name),
+            WorkspaceOp::Insert { .. } => return Ok(None),
+        };
+        Ok(match Head::read(repo, id)? {
+            Head::Change(change) => Some(change),
+            Head::Detached(_) => None,
         })
     }
 
     fn id(&self) -> Result<WorkspaceId> {
         match self {
-            WorkspaceOp::Update { id } | WorkspaceOp::Delete { id } => Ok(id.into_owned()),
+            WorkspaceOp::Update { id } => Ok(id.into_owned()),
+            WorkspaceOp::Delete { name } => Ok(WorkspaceId::Linked((*name).to_owned())),
             WorkspaceOp::Insert { path, .. } => WorkspaceId::linked_at(path),
         }
     }
@@ -83,8 +90,9 @@ impl WorkspaceOp<'_> {
     /// The workspace before the transaction: as committed, or not yet made for an insert.
     fn before<'txn>(&self, txn: &'txn Transaction<'txn>) -> Result<Workspace<'txn>> {
         Ok(match self {
-            WorkspaceOp::Update { id } | WorkspaceOp::Delete { id } => txn.workspace(*id)?.clone(),
-            WorkspaceOp::Insert { path, head } => Workspace::new(txn, path, head.clone())?,
+            WorkspaceOp::Update { id } => txn.workspace(*id)?.clone(),
+            WorkspaceOp::Delete { name } => txn.workspace(WorkspaceIdRef::Linked(name))?.clone(),
+            WorkspaceOp::Insert { path, change } => Workspace::new(txn, path, (*change).to_owned())?,
         })
     }
 }
@@ -93,29 +101,17 @@ impl WorkspaceOp<'_> {
 /// declared, or it could move underneath the checkout, and must not be checked out elsewhere,
 /// which git refuses too.
 fn checkout_tip(workspace: &Workspace<'_>, branches: &[Branch<'_>]) -> Result<RevisionId> {
-    match &workspace.head {
-        Head::Detached(revision) => Ok(*revision),
-        Head::Change(id) => {
-            let branch = branches
-                .iter()
-                .find(|branch| *branch.id() == **id)
-                .ok_or_else(|| format!("{id} must be declared to be checked out"))?;
-            if let Some(holder) = branch.workspace()?
-                && holder != workspace.id()
-            {
-                Err(format!("{id} is already checked out in workspace {holder}"))?;
-            }
-            Ok(branch.tip)
-        }
+    let id = workspace.change().expect("a workspace checks out a change");
+    let branch = branches
+        .iter()
+        .find(|branch| *branch.id() == **id)
+        .ok_or_else(|| format!("{id} must be declared to be checked out"))?;
+    if let Some(holder) = branch.workspace()?
+        && holder != workspace.id()
+    {
+        Err(format!("{id} is already checked out in workspace {holder}"))?;
     }
-}
-
-/// The revision `head` was at as committed.
-fn committed_tip<'txn>(txn: &'txn Transaction<'txn>, head: &Head) -> Result<RevisionId> {
-    match head {
-        Head::Detached(revision) => Ok(*revision),
-        Head::Change(id) => Ok(txn.branch(id)?.tip),
-    }
+    Ok(branch.tip)
 }
 
 /// `items`, collected from an array of `N`, back as an array.
@@ -316,11 +312,13 @@ impl Store {
                 WorkspaceOp::Update { id } => {
                     let before = txn.workspace(*id)?;
                     if before.head != workspace.head {
-                        workspace.switch(
-                            committed_tip(&txn, &before.head)?,
-                            checkout_tip(workspace, &branches)?,
-                            drop_local_changes,
-                        )?;
+                        // The files are moved from HEAD's commit, which the branch it names must
+                        // still be at.
+                        assert!(
+                            followers.iter().all(|(follower, ..)| follower.id() != *id),
+                            "workspace {id} switches from a branch the transaction moves"
+                        );
+                        workspace.switch(checkout_tip(workspace, &branches)?, drop_local_changes)?;
                     }
                 }
                 WorkspaceOp::Delete { .. } => workspace.delete(drop_local_changes)?,

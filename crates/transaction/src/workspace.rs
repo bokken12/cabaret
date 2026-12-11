@@ -50,13 +50,6 @@ impl Head {
             None => Head::Detached(RevisionId(workspace_repo.head_id()?.detach())),
         })
     }
-
-    fn target(&self) -> Target {
-        match self {
-            Head::Change(id) => Target::Symbolic(id.branch_ref()),
-            Head::Detached(revision) => Target::Object(revision.0),
-        }
-    }
 }
 
 /// A workspace as of one instant: where it is and what it has checked out. Its files are not
@@ -85,9 +78,10 @@ pub enum Status {
 }
 
 impl<'txn> Workspace<'txn> {
-    /// A workspace that does not exist yet, to be made at `path` by [`Self::create`].
-    pub fn new(txn: &'txn Transaction<'txn>, path: &Path, head: Head) -> Result<Self> {
-        Ok(Self { txn, id: WorkspaceId::linked_at(path)?, path: path.to_owned(), head })
+    /// A workspace that does not exist yet, to be made at `path` holding `change` by
+    /// [`Self::create`].
+    pub fn new(txn: &'txn Transaction<'txn>, path: &Path, change: ChangeId) -> Result<Self> {
+        Ok(Self { txn, id: WorkspaceId::linked_at(path)?, path: path.to_owned(), head: Head::Change(change) })
     }
 
     pub fn load(txn: &'txn Transaction<'txn>, id: WorkspaceIdRef<'_>) -> Result<Self> {
@@ -116,7 +110,7 @@ impl<'txn> Workspace<'txn> {
     /// Make the working directory and git's record of it, then fill it with `tip`'s files, as
     /// `git worktree add` does.
     pub fn create(&self, tip: RevisionId) -> Result<()> {
-        let WorkspaceIdRef::Linked(id) = self.id() else { Err("the main workspace cannot be added")? };
+        let WorkspaceIdRef::Linked(id) = self.id() else { unreachable!("a new workspace is linked") };
         // Canonical, as a linked workspace reaches its common dir through `..` segments that
         // stop resolving once that workspace is removed.
         let common_dir = fs::canonicalize(self.txn.repo.common_dir())?;
@@ -131,11 +125,8 @@ impl<'txn> Workspace<'txn> {
         fs::create_dir_all(&admin)?;
         fs::write(admin.join("commondir"), "../..\n")?;
         fs::write(admin.join("gitdir"), format!("{}\n", self.path.join(".git").display()))?;
-        let head = match &self.head {
-            Head::Change(id) => format!("ref: {}\n", id.branch_ref().as_bstr()),
-            Head::Detached(revision) => format!("{revision}\n"),
-        };
-        fs::write(admin.join("HEAD"), head)?;
+        let change = self.change().expect("a new workspace holds a change");
+        fs::write(admin.join("HEAD"), format!("ref: {}\n", change.branch_ref().as_bstr()))?;
         fs::write(self.path.join(".git"), format!("gitdir: {}\n", admin.display()))?;
         self.populate(tip)
     }
@@ -158,15 +149,16 @@ impl<'txn> Workspace<'txn> {
         Ok(())
     }
 
-    /// Check out `to` in place of `from`, the revision the files are at, and point HEAD at the
-    /// head. Local changes to tracked files are refused rather than carried over, or dropped
-    /// when `drop_local_changes`.
-    pub fn switch(&mut self, from: RevisionId, to: RevisionId, drop_local_changes: bool) -> Result<()> {
+    /// Check out `to` in place of HEAD's commit, and point HEAD at the change in `head`. Local
+    /// changes to tracked files are refused rather than carried over, or dropped when
+    /// `drop_local_changes`.
+    pub fn switch(&mut self, to: RevisionId, drop_local_changes: bool) -> Result<()> {
+        let head = Target::Symbolic(self.change().expect("a workspace switches to a change").branch_ref());
         if drop_local_changes {
             self.discard_tracked()?;
         }
         let repo = self.repo()?;
-        let from = repo.find_commit(from)?.tree()?;
+        let from = repo.head_commit()?.tree()?;
         if status(&repo, &from)? == Status::Modified {
             Err(format!("workspace {} has local changes", self.id))?;
         }
@@ -179,7 +171,7 @@ impl<'txn> Workspace<'txn> {
                     message: "cabaret: switch".into(),
                 },
                 expected: PreviousValue::Any,
-                new: self.head.target(),
+                new: head,
             },
             name: "HEAD".try_into()?,
             deref: false,
@@ -199,9 +191,6 @@ impl<'txn> Workspace<'txn> {
     /// tool writing into the directory mid-removal leaves a stray directory rather than a
     /// workspace missing its files.
     pub fn delete(&self, drop_local_changes: bool) -> Result<()> {
-        if self.id == WorkspaceId::Main {
-            Err("the main workspace cannot be removed")?;
-        }
         let repo = self.repo()?;
         match status(&repo, &repo.head_commit()?.tree()?)? {
             _ if drop_local_changes => {}
