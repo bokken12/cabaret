@@ -1,0 +1,1 @@
+A landed change counts as up for review by all, so whoever its obligations ask still has their review of it left when it landed before being opened to them.
