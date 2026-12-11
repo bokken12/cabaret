@@ -15,7 +15,7 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
-use crate::{Revision, branch::Branch, metadata::Metadata, workspace::Workspace};
+use crate::{branch::Branch, metadata::Metadata, workspace::Workspace};
 
 // TODO-someday(joel): impl !Send + !Sync for TransactionContext
 // TODO-someday(joel): rename `TransactionContext` -> `Transaction`?
@@ -111,10 +111,6 @@ impl<'txn> Transaction<'txn> {
             return Ok(workspace);
         }
         Ok(self.workspaces.insert(workspace_id.into_owned(), Box::new(Workspace::load(self, workspace_id)?)))
-    }
-
-    pub fn revision(&'txn self, revision_id: RevisionId) -> Result<Revision<'txn>> {
-        Ok(Revision(self.repo.find_commit(revision_id)?))
     }
 
     /// Every local branch is a change, whether or not anything has been logged about it.

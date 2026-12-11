@@ -1,15 +1,8 @@
-use cabaret_types::{ChangedFile, Pathspec, Result, TreeId};
+use cabaret_types::{ChangedFile, Pathspec, Result};
 use gix::{
     Repository, Tree as GixTree,
     merge::blob::builtin_driver::text::{Conflict, ConflictStyle},
 };
-
-// TODO(joel): internal name?
-pub struct Tree<'txn>(GixTree<'txn>);
-
-impl Tree<'_> {
-    pub fn id(&self) -> TreeId { TreeId(self.0.id) }
-}
 
 /// The file-level changes from `from`, nothing for a root, to `to`, with renames detected and
 /// restricted to those matching `pathspecs` on either side (all when empty), in path order.
