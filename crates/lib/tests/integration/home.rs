@@ -38,10 +38,10 @@ fn owned_changes_plus_open_ancestors_as_context() {
 
         Owned
         ◌   infra
-        ╰─○   My feature
+        ╰─○   My feature  add code
 
         Workspaces
-        ○   main
+        ○   main  main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -63,11 +63,11 @@ fn landed_parent_stays_above_children_until_they_are_fixed() {
 
         Owned
         ◌   base (archived)
-        ├─○   left
-        ╰─○   right
+        ├─○   left   fix parents
+        ╰─○   right  fix parents
 
         Workspaces
-        ○   main
+        ○   main  main
     "#]]
     .assert_eq(&home(&fixture));
     let next_step = |change: &str| {
@@ -82,11 +82,11 @@ fn landed_parent_stays_above_children_until_they_are_fixed() {
 
         Owned
         ◌   base (archived)
-        ╰─○   right
-        ○   left
+        ╰─○   right  fix parents
+        ○   left     rebase onto main
 
         Workspaces
-        ○   main
+        ○   main  main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -106,12 +106,34 @@ fn workspaces_section_shows_checked_out_changes_with_context() {
 
         Owned
         ◌   infra
-        ╰─○   feature
+        ╰─○   feature  add code
 
         Workspaces
         ◌   infra
-        ╰─○   feature
-        ○   theirs
+        ╰─○   feature  main-feature
+        ○   theirs     main
+    "#]]
+    .assert_eq(&home(&fixture));
+}
+
+#[test]
+fn workspace_with_edited_file_is_marked_uncommitted() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("kept.txt", "kept\n")]);
+    fixture.create("feature", "main", &alice());
+    fixture.add_workspace("feature");
+    fixture.checkout("main");
+    fixture.write("kept.txt", "edited\n");
+    expect![[r#"
+        Review
+        nothing awaiting review by alice@example.com
+
+        Owned
+        ○   feature  add code
+
+        Workspaces
+        ○   main       main uncommitted
+        ╰─○   feature  main-feature
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -132,11 +154,11 @@ fn workspaces_section_keeps_archived_changes() {
 
         Owned
         ◌   done (archived)
-        ╰─○   after-done
+        ╰─○   after-done  fix parents
 
         Workspaces
-        ○   done (archived)
-        ╰─○   after-done
+        ○   done (archived)          main
+        ╰─○   after-done  main-after-done
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -158,9 +180,9 @@ fn checked_out_trunk_roots_its_stacks() {
         no open changes owned by alice@example.com
 
         Workspaces
-        ○   main
-        ├─○   feature
-        ╰─○   other
+        ○   main       main
+        ├─○   feature  main-feature
+        ╰─○   other    main-other
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -178,7 +200,7 @@ fn nothing_owned_says_so() {
         no open changes owned by alice@example.com
 
         Workspaces
-        ○   main
+        ○   main  main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -198,15 +220,15 @@ fn owned_changes_with_unmarked_files_await_review() {
     expect![[r#"
         Review
         ◌   infra
-        ╰─○   feature
+        ╰─○   feature  1 file
 
         Owned
-        ○   empty
+        ○   empty      add code
         ◌   infra
-        ╰─○   feature
+        ╰─○   feature  review by alice@example.com
 
         Workspaces
-        ○   main
+        ○   main  main
     "#]]
     .assert_eq(&home(&fixture));
     fixture.mark_all("feature");
@@ -215,27 +237,27 @@ fn owned_changes_with_unmarked_files_await_review() {
         nothing awaiting review by alice@example.com
 
         Owned
-        ○   empty
+        ○   empty      add code
         ◌   infra
-        ╰─○   feature
+        ╰─○   feature  endorsement by alice@example.com
 
         Workspaces
-        ○   main
+        ○   main  main
     "#]]
     .assert_eq(&home(&fixture));
     fixture.commit("feature", &[("feature.txt", "feature 2\n")]);
     expect![[r#"
         Review
         ◌   infra
-        ╰─○   feature
+        ╰─○   feature  1 file
 
         Owned
-        ○   empty
+        ○   empty      add code
         ◌   infra
-        ╰─○   feature
+        ╰─○   feature  review by alice@example.com
 
         Workspaces
-        ○   main
+        ○   main  main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -252,14 +274,14 @@ fn changes_await_review_only_once_up_for_it() {
     fixture.review_by_all("everyone");
     expect![[r#"
         Review
-        ○   everyone
+        ○   everyone  1 file
 
         Owned
-        ○   draft
-        ○   everyone
+        ○   draft     request review
+        ○   everyone  review by alice@example.com
 
         Workspaces
-        ○   main
+        ○   main  main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -281,23 +303,23 @@ fn a_rebase_awaits_review_only_when_it_conflicted() {
         nothing awaiting review by alice@example.com
 
         Owned
-        ○   feature
+        ○   feature  endorsement by alice@example.com
 
         Workspaces
-        ○   main
+        ○   main  main uncommitted
     "#]]
     .assert_eq(&home(&fixture));
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
     fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
     expect![[r#"
         Review
-        ○   feature
+        ○   feature  1 file
 
         Owned
-        ○   feature
+        ○   feature  resolve conflicts in greeting.txt
 
         Workspaces
-        ○   main
+        ○   main  main uncommitted
     "#]]
     .assert_eq(&home(&fixture));
 }
