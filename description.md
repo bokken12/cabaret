@@ -1,0 +1,1 @@
+Rebase always catches up with every parent: `cab change rebase` no longer takes a parent to rebase onto alone, and the library's `rebase` and the node binding drop their `onto` argument. Deletes `rebase_targets` and the tests of rebasing onto a single parent.
