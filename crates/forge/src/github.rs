@@ -362,6 +362,9 @@ impl TimelineItem {
             Self::ReopenedEvent { id, created_at, actor } => {
                 (id, created_at, actor, vec![LogAction::SetArchived { archived: false }])
             }
+            // TODO-someday(joel): a merge is the forge landing the change, so is to record the land
+            // as `Cabaret::land` does: a `LogAction::Land` of the tip merged, its bases and the
+            // merge commit.
             Self::ClosedEvent { id, created_at, actor } | Self::MergedEvent { id, created_at, actor } => {
                 (id, created_at, actor, vec![LogAction::SetArchived { archived: true }])
             }
