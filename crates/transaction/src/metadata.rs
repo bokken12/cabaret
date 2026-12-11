@@ -22,6 +22,7 @@ use gix::{
         transaction::{Change as RefChange, LogChange, PreviousValue, RefEdit, RefLog},
     },
 };
+use nonempty_collections::NEBTreeSet;
 
 use crate::transaction::Transaction;
 
@@ -187,6 +188,17 @@ fn description(repo: &Repository, id: ObjectId) -> Result<String> {
     Ok(file(&repo.find_commit(id)?.tree()?, DESCRIPTION_FILE)?.unwrap_or_default())
 }
 
+/// A land of a change, as the land itself recorded it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Landed {
+    /// The change's tip then.
+    pub revision: RevisionId,
+    /// What that tip was then measured against, see [`Branch::bases`](crate::branch::Branch::bases).
+    pub bases: NEBTreeSet<RevisionId>,
+    /// The commit that landed it in its parent.
+    pub commit: RevisionId,
+}
+
 /// A change's metadata as of one instant: everything about it except where its branch points.
 #[derive(Clone, Debug)]
 pub struct Metadata<'txn> {
@@ -204,6 +216,8 @@ pub struct Metadata<'txn> {
     /// What the change lands into. None makes this a root.
     pub parents: BTreeSet<ChangeId>,
     pub review: BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>,
+    /// The latest land of the change, which stays after an unarchiving.
+    pub landed: Option<Landed>,
 }
 
 impl<'txn> Metadata<'txn> {
@@ -225,6 +239,7 @@ impl<'txn> Metadata<'txn> {
             endorsers: BTreeSet::new(),
             parents: BTreeSet::new(),
             review: BTreeMap::new(),
+            landed: None,
         }
     }
 
@@ -326,6 +341,9 @@ impl<'txn> Metadata<'txn> {
             LogAction::Forget { reviewer, file } => {
                 self.review.entry(reviewer.clone()).or_default().remove(file);
             }
+            LogAction::Land { revision, bases, commit } => {
+                self.landed = Some(Landed { revision: *revision, bases: bases.clone(), commit: *commit });
+            }
             LogAction::Mark { reviewer, file, revision } => {
                 self.review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
             }
@@ -366,6 +384,10 @@ impl<'txn> Metadata<'txn> {
         }
         for parent in self.parents.difference(&before.parents) {
             actions.push(LogAction::AddParent { parent: parent.clone() });
+        }
+        if self.landed != before.landed {
+            let Landed { revision, bases, commit } = self.landed.clone().expect("a land is never taken back");
+            actions.push(LogAction::Land { revision, bases, commit });
         }
         if self.archived != before.archived {
             actions.push(LogAction::SetArchived { archived: self.archived });

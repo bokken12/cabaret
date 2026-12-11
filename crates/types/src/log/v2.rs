@@ -1,13 +1,11 @@
 //! The second format of log commit, which adds the forge's setting of a description.
 
-use serde::{Deserialize, Serialize};
-use strum::VariantNames;
+use serde::Deserialize;
 
 use crate::{Reviewing, RevisionId, change_id::ChangeId, identity::Identity, log::v1, repo_path::RepoPath};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, VariantNames)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
-#[strum(serialize_all = "kebab-case")]
 pub enum Action {
     AddOwner {
         owner: Identity,

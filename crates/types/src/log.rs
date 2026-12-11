@@ -8,10 +8,11 @@ use crate::{ForgeEventId, RevisionId, TimestampS, error::Result, identity::Ident
 // TODO-someday(joel): move log to its own crate?
 mod v1;
 mod v2;
+mod v3;
 
 /// An action as the latest format stores it, which is how everything but reading older formats
 /// knows it.
-pub use v2::Action as LogAction;
+pub use v3::Action as LogAction;
 
 /// How a log commit is stored. Logs last as long as their repository, so a format never changes
 /// once a Cabaret has written it: storing anything differently takes a new one, read by
@@ -20,6 +21,7 @@ pub use v2::Action as LogAction;
 pub enum Format {
     V1,
     V2,
+    V3,
 }
 
 impl Format {
@@ -29,6 +31,7 @@ impl Format {
         match name {
             None => Some(Self::V1),
             Some("v2") => Some(Self::V2),
+            Some("v3") => Some(Self::V3),
             Some(_) => None,
         }
     }
@@ -38,15 +41,17 @@ impl Format {
         match self {
             Self::V1 => None,
             Self::V2 => Some("v2"),
+            Self::V3 => Some("v3"),
         }
     }
 }
 
 impl LogAction {
     /// The revision this refers to, which its commit takes as a parent so that it is fetched and
-    /// kept for as long as the log is.
+    /// kept for as long as the log is. A land's commit holds all the land refers to.
     pub fn revision(&self) -> Option<RevisionId> {
         match self {
+            LogAction::Land { commit, .. } => Some(*commit),
             LogAction::Mark { revision, .. } => Some(*revision),
             _ => None,
         }
@@ -74,13 +79,14 @@ fn lines<T: DeserializeOwned>(text: &str) -> Result<Vec<T>> {
 /// The actions a log commit of `format` stores as `text`, in the order they were taken.
 pub fn parse(format: Format, text: &str) -> Result<Vec<LogAction>> {
     match format {
-        Format::V1 => Ok(lines::<v1::Action>(text)?.into_iter().map(LogAction::from).collect()),
-        Format::V2 => lines(text),
+        Format::V1 => Ok(lines::<v1::Action>(text)?.into_iter().map(v2::Action::from).map(LogAction::from).collect()),
+        Format::V2 => Ok(lines::<v2::Action>(text)?.into_iter().map(LogAction::from).collect()),
+        Format::V3 => lines(text),
     }
 }
 
 /// The format [`render`] writes.
-pub const LATEST: Format = Format::V2;
+pub const LATEST: Format = Format::V3;
 
 /// `actions` as the latest format stores them: one JSON object per line.
 pub fn render(actions: &[LogAction]) -> Result<String> {
