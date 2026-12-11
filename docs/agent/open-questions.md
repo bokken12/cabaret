@@ -225,9 +225,17 @@ A change whose tip holds an obligations or role file that cannot be read, or a r
 
 Landing writes to the change's log the tip it landed at and the bases it then had. A landed change's diff is otherwise empty, its parent having taken everything in, so this is what lets review left on it be shown and done afterwards, follow review above all. It also gives the change's landed hash, and gives a revert something exact to undo. A land performed by the forge records the same when its merge is imported.
 
-### Review opens to all on its own once
+### Review opens to all only as an endorsement is made
 
-The move to `all` when the last owner finishes happens the first time only. A change an owner has since narrowed stays narrowed until someone widens it by hand, which is one command or key.
+The move to `all` is weighed when an owner endorses, and at no other moment: a mark never widens review. Endorsement being permanent, a change an owner has narrowed stays narrowed while its owners review it again, until someone widens it by hand, which is one command or key. It opens by itself again only on a truly new endorsement, such as that of an owner added since.
+
+### A landed change is up for review by all
+
+Once landed, a change is past being held back from anyone, so whoever its obligations ask has their review of it left whatever stage it landed at. This is derived from the land, and writes nothing.
+
+### Catching up with parents comes after one's own tasks, before waiting on others
+
+The next step depends on who is looking. Review and endorsement that are the viewer's own to do come before rebasing, since parents move all the time and a clean rebase alters nothing anyone has reviewed. Review and endorsement awaited from others come after it, so that an owner rebases a stack before its reviewers read a version about to move. Broken states, obligations among them, come before all of these.
 
 ### A role edit is weighed by how the role is used
 
@@ -244,7 +252,6 @@ The description last sent to a forge change is kept in the log. An imported body
 Review is carried across a land into a parent with parents of its own (`carry_review` in `crates/lib/src/cabaret.rs`), and never into a root. Left open:
 
 - Review left on a landed change is measured against what its land recorded, so it stays to be read and marked there. A land performed by the forge records nothing yet, so a change merged there still presents no diff.
-- A change landed past its safeguards before it was up for review by all stays up for review by its owners alone, so whoever only follows it is never asked. Whether a land should put it up for review by all is undecided.
 - Home looks through every landed change for review left, a cost that grows with the repository's history.
 - Review is carried only for whoever reviews both changes. An owner of the parent alone reads the child's work in the parent, and an owner of the child alone has nothing carried.
 
