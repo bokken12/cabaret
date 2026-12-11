@@ -207,6 +207,9 @@ pub struct Metadata<'txn> {
 }
 
 impl<'txn> Metadata<'txn> {
+    /// Whether the change lands into nothing, as a trunk does.
+    pub fn is_root(&self) -> bool { self.parents.is_empty() }
+
     /// Empty metadata, as read from `commit` before anything in it is applied.
     pub fn new(txn: &'txn Transaction<'txn>, id: ChangeId, commit: Option<ObjectId>) -> Self {
         Self {
