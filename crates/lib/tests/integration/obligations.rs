@@ -336,15 +336,40 @@ fn edit_leaving_rules_as_they_were_asks_nobody() {
     expect!["landed into main"].assert_eq(&land(&fixture));
 }
 
+const LEAVING_STORAGE: (&str, &str) = (".cabaret/roles/storage", "bob@example.com\n");
+
 #[test]
-fn role_file_asks_those_whose_roles_it_changes() {
-    let mut fixture = altering(
-        &[STORAGE, (".cabaret/obligations.toml", SCHEMA_RULE)],
-        &[(".cabaret/roles/storage", "bob@example.com\n")],
-    );
+fn role_only_followed_asks_member_it_drops_to_follow() {
+    let mut fixture = altering(&[STORAGE, (".cabaret/obligations.toml", SCHEMA_RULE)], &[LEAVING_STORAGE]);
     expect!["[]"].assert_eq(&left(&mut fixture, &bob()));
     expect![[r#"[".cabaret/roles/storage"]"#]].assert_eq(&left(&mut fixture, &carol()));
+    expect!["landed into main"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn role_blocking_far_from_changed_files_holds_land_for_member_it_drops() {
+    let far = ("services/billing/.cabaret/obligations.toml", "[[rule]]\nfiles = [\"**\"]\nblock = \"storage\"\n");
+    let mut fixture = altering(&[STORAGE, (".cabaret/obligations.toml", SCHEMA_RULE), far], &[LEAVING_STORAGE]);
+    expect![[r#"[".cabaret/roles/storage"]"#]].assert_eq(&left(&mut fixture, &carol()));
     expect!["refused: carol@example.com has files of it left to review"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn role_blocking_only_at_base_holds_land_for_member_it_drops() {
+    let rule = "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"storage\"\n";
+    let mut fixture = altering(
+        &[STORAGE, (".cabaret/obligations.toml", rule)],
+        &[LEAVING_STORAGE, (".cabaret/obligations.toml", "")],
+    );
+    expect!["refused: bob@example.com, carol@example.com have files of it left to review"].assert_eq(&land(&fixture));
+    expect![[r#"[".cabaret/obligations.toml", ".cabaret/roles/storage"]"#]].assert_eq(&left(&mut fixture, &carol()));
+}
+
+#[test]
+fn role_no_rule_asks_for_asks_nobody() {
+    let mut fixture = altering(&[STORAGE], &[LEAVING_STORAGE]);
+    expect!["[]"].assert_eq(&left(&mut fixture, &carol()));
+    expect!["landed into main"].assert_eq(&land(&fixture));
 }
 
 #[test]

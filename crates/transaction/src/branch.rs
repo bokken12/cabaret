@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangedFile, Demand, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result,
-    RevisionId, Role, RoleName, Roles, Rule, SharedConfig, TreeId,
+    ChangeId, ChangeIdRef, ChangedFile, Demand, Error, FileDiff, Identity, Obligations, Part, Pathspec, RepoPath,
+    Result, RevisionId, Role, RoleName, Roles, Rule, SharedConfig, TreeId,
 };
 use gix::{
     bstr::ByteSlice,
@@ -235,8 +235,9 @@ impl<'txn> Branch<'txn> {
     /// Whom the branch alters the obligations of, each with the files among `governing`, the
     /// obligations and role files it changes, that do so; all of them, reviewed or not.
     ///
-    /// - A role file alters whoever is in different roles at the tip, as `roles` has them, than at the base, and a land
-    ///   waits for them: a role says nothing of how its people are asked.
+    /// - A role file alters whoever is in different roles at the tip, as `roles` has them, than at the base. A land
+    ///   waits for them when any obligations file of the tip or the base asks a role they gained or lost to block; they
+    ///   follow when one only asks it to follow; and a role nothing asks for alters nobody.
     /// - An obligations file alters whoever its rules name differently at the tip than at the base, a rule naming those
     ///   its demands could ask under the roles of that side. A land waits for them when a rule that differs asks them
     ///   to block, and they follow otherwise.
@@ -265,8 +266,23 @@ impl<'txn> Branch<'txn> {
             governing.iter().partition(|file| file.as_ref().starts_with(ROLES_DIRECTORY));
 
         let (before, after) = (base_roles.held(), roles.held());
-        for person in before.keys().chain(after.keys()).filter(|person| before.get(*person) != after.get(*person)) {
-            altered.block.entry((*person).clone()).or_default().extend(role_files.iter().copied().cloned());
+        let mut used = RolesUsed::default();
+        if !role_files.is_empty() {
+            used.read(&base)?;
+            used.read(tip)?;
+        }
+        let none = BTreeSet::new();
+        for person in before.keys().chain(after.keys()) {
+            let (before, after) = (before.get(person).unwrap_or(&none), after.get(person).unwrap_or(&none));
+            let mut moved = before.symmetric_difference(after);
+            let asked = if moved.clone().any(|role| used.block.contains(*role)) {
+                &mut altered.block
+            } else if moved.any(|role| used.follow.contains(*role)) {
+                &mut altered.follow
+            } else {
+                continue;
+            };
+            asked.entry((*person).clone()).or_default().extend(role_files.iter().copied().cloned());
         }
         for file in obligations_files {
             let (before, after) = (read(&base, file)?, read(tip, file)?);
@@ -422,6 +438,43 @@ fn governs(path: &RepoPath) -> bool {
     path == OBLIGATIONS_FILE
         || path.ends_with(&format!("/{OBLIGATIONS_FILE}"))
         || path.starts_with(&format!("{ROLES_DIRECTORY}/"))
+}
+
+/// The roles that obligations files ask for, apart by whether a land waits for them.
+#[derive(Default)]
+struct RolesUsed {
+    block: BTreeSet<RoleName>,
+    follow: BTreeSet<RoleName>,
+}
+
+impl RolesUsed {
+    // TODO-someday(joel): this reads every directory of the tree; keep the answer per tree.
+    /// Add the roles asked for by the obligations file of `tree` and of every directory below
+    /// it. A file that cannot be read asks for none.
+    fn read(&mut self, tree: &gix::Tree<'_>) -> Result<()> {
+        let file: RepoPath = OBLIGATIONS_FILE.parse().expect("the obligations file is a path");
+        let obligations = text(tree, &file)?.and_then(|text| text.ok()?.parse::<Obligations>().ok());
+        for rule in obligations.iter().flat_map(|obligations| &obligations.rules) {
+            self.block.extend(rule.block.iter().flat_map(roles_of));
+            self.follow.extend(rule.follow.iter().flat_map(roles_of));
+        }
+        for entry in tree.iter() {
+            let entry = entry?;
+            if entry.mode().is_tree() {
+                self.read(&entry.object()?.into_tree())?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The roles `demand` names.
+fn roles_of(demand: &Demand) -> impl Iterator<Item = RoleName> {
+    let parts = demand.0.iter().flat_map(|alternative| alternative.0.iter());
+    parts.filter_map(|part| match part {
+        Part::Role { role, .. } => Some(role.clone()),
+        Part::Person(_) => None,
+    })
 }
 
 /// Whom each rule of `obligations` names under `roles`, and whether it asks them to block: those
