@@ -483,39 +483,37 @@ impl Cabaret {
         })
     }
 
-    /// Bring `change_id` up to date with `onto`, or with every parent when `onto` is `None`.
+    /// Bring `change_id` up to date with every parent.
     /// Cabaret never rewrites history, so each parent's tip is merged in; a conflicting merge is
     /// committed with markers and stops the rebase there, so those are resolved before the next.
     /// Safeguards not in `allow` refuse, before anything is merged.
-    pub fn rebase(
-        &self,
-        change_id: &ChangeIdRef,
-        onto: Option<&ChangeIdRef>,
-        allow: &BTreeSet<SafeguardKind>,
-    ) -> Result<Rebase> {
+    pub fn rebase(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Rebase> {
         self.store.transact(allow, &[], &[BranchOp::Update(change_id)], &[], |txn, [], [branch], []| {
             let metadata = txn.metadata(change_id)?;
-            let targets = rebase_targets(metadata, onto)?;
+            if metadata.parents.is_empty() {
+                Err(format!("{change_id} has no parents to rebase onto"))?;
+            }
             txn.check_owner(change_id)?;
             txn.check_parents_fixed(change_id)?;
             if let Some(files) = NEBTreeSet::try_from_set(branch.conflicted_files(&metadata.parents)?) {
                 txn.check(Safeguard::Conflicted { files });
             }
-            for target in &targets {
-                let parent = txn.branch(target)?;
+            for parent_id in &metadata.parents {
+                let parent = txn.branch(parent_id)?;
                 // A parent already merged in brings nothing, conflicts included.
                 if txn.is_predecessor(parent.tip, branch.tip)? {
                     continue;
                 }
-                if let Some(files) = NEBTreeSet::try_from_set(parent.conflicted_files(&txn.metadata(target)?.parents)?)
+                if let Some(files) =
+                    NEBTreeSet::try_from_set(parent.conflicted_files(&txn.metadata(parent_id)?.parents)?)
                 {
-                    txn.check(Safeguard::ParentConflicted { parent: target.clone(), files });
+                    txn.check(Safeguard::ParentConflicted { parent: parent_id.clone(), files });
                 }
             }
 
             let mut rebase = Rebase { merged: BTreeSet::new(), conflicts: BTreeSet::new(), remaining: BTreeSet::new() };
-            let mut targets = targets.into_iter();
-            for parent_id in targets.by_ref() {
+            let mut parents = metadata.parents.iter().cloned();
+            for parent_id in parents.by_ref() {
                 if let Some(conflicts) = branch.merge(txn.branch(&parent_id)?, "rebase")? {
                     rebase.merged.insert(parent_id);
                     rebase.conflicts = conflicts;
@@ -524,7 +522,7 @@ impl Cabaret {
                     }
                 }
             }
-            rebase.remaining = targets.collect();
+            rebase.remaining = parents.collect();
             Ok(rebase)
         })
     }
@@ -1189,18 +1187,6 @@ fn no_common_ancestor(metadata: &Metadata<'_>) -> Result<Option<Safeguard>> {
         });
     }
     Ok(common.is_some_and(|common| common.is_empty()).then_some(Safeguard::NoCommonAncestor { parents }))
-}
-
-/// The parents rebasing onto `onto`, or onto every parent when `None`, merges in.
-fn rebase_targets(metadata: &Metadata<'_>, onto: Option<&ChangeIdRef>) -> Result<BTreeSet<ChangeId>> {
-    let change_id = metadata.id();
-    let parents = &metadata.parents;
-    Ok(match onto {
-        None if parents.is_empty() => Err(format!("{change_id} has no parents to rebase onto"))?,
-        None => parents.clone(),
-        Some(onto) if parents.contains(onto) => BTreeSet::from([onto.to_owned()]),
-        Some(onto) => Err(format!("{onto} is not a parent of {change_id}"))?,
-    })
 }
 
 /// The directory the repository's workspaces are laid out in: the one holding the main workspace,

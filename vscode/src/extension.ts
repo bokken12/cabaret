@@ -1369,7 +1369,7 @@ async function despite<Done>(
 }
 
 async function rebase(cabaret: Cabaret, change: ChangeId): Promise<Step> {
-  const rebasing = (allow: Set<SafeguardKind>) => cabaret.rebase(change, undefined, allow);
+  const rebasing = (allow: Set<SafeguardKind>) => cabaret.rebase(change, allow);
   const rebased = await despite(`Rebase ${change}`, "Rebase Anyway", rebasing);
   if (rebased === undefined) {
     return { report: `did not rebase ${change}`, complete: false };

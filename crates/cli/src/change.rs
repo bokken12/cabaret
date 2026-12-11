@@ -170,8 +170,6 @@ pub enum ChangeCommand {
     Rebase {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
-        #[arg(add = change_completer())]
-        onto: Option<ChangeId>,
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
@@ -318,8 +316,8 @@ impl ChangeCommand {
                     }
                 }
             }
-            ChangeCommand::Rebase { change, onto, allow } => {
-                rebase(cabaret, &or_current(change)?, onto.as_deref(), &BTreeSet::from_iter(allow))?;
+            ChangeCommand::Rebase { change, allow } => {
+                rebase(cabaret, &or_current(change)?, &BTreeSet::from_iter(allow))?;
             }
             ChangeCommand::Reviewing { change, reviewing, allow } => {
                 let change = or_current(change)?;
@@ -376,14 +374,9 @@ fn endorse(cabaret: &Cabaret, change: &ChangeIdRef, undo: bool, allow: &BTreeSet
     Ok(())
 }
 
-fn rebase(
-    cabaret: &Cabaret,
-    change: &ChangeId,
-    onto: Option<&ChangeIdRef>,
-    allow: &BTreeSet<SafeguardKind>,
-) -> Result<()> {
+fn rebase(cabaret: &Cabaret, change: &ChangeId, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
     let words = |ids: Vec<String>| ids.join(", ");
-    let rebase = cabaret.rebase(change, onto, allow)?;
+    let rebase = cabaret.rebase(change, allow)?;
     match rebase.merged.is_empty() {
         true => println!("{change} is already up to date"),
         false => println!("rebased {change} onto {}", words(rebase.merged.iter().map(ToString::to_string).collect())),

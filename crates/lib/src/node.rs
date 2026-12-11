@@ -382,9 +382,8 @@ impl CabaretJs {
     pub async fn rebase(
         &self,
         change: ChangeId,
-        onto: Option<ChangeId>,
         allow: BTreeSet<SafeguardKind>,
     ) -> napi::Result<Either<Rebase, Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.rebase(&change, onto.as_deref(), &allow))).await
+        self.blocking(move |cabaret| attempt(cabaret.rebase(&change, &allow))).await
     }
 }

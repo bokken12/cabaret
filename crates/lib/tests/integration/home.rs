@@ -319,7 +319,7 @@ fn a_rebase_awaits_review_only_when_it_conflicted() {
     fixture.request_review("feature");
     fixture.mark_all("feature");
     fixture.commit("main", &[("main.txt", "main\n")]);
-    fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
+    fixture.cabaret.rebase(&id("feature"), &BTreeSet::new()).unwrap();
     expect![[r#"
         Review
         nothing awaiting review by alice@example.com
@@ -332,7 +332,7 @@ fn a_rebase_awaits_review_only_when_it_conflicted() {
     "#]]
     .assert_eq(&home(&fixture));
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
-    fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
+    fixture.cabaret.rebase(&id("feature"), &BTreeSet::new()).unwrap();
     expect![[r#"
         Review
         ○   feature  1 file

@@ -234,7 +234,7 @@ fn conflicts_refuse_unless_allowed() {
 #[test]
 fn conflicts_committed_by_rebase_refuse_fast_forward() {
     let fixture = conflicting();
-    fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    fixture.cabaret.rebase(&id("child"), &BTreeSet::new()).unwrap();
     fixture.mark_all("child");
     let tip = fixture.tip("mid");
     expect!["refused: conflicts in greeting.txt"].assert_eq(&land(&fixture, "child"));
@@ -248,7 +248,7 @@ fn conflicts_committed_by_rebase_into_root_refuse() {
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
-    fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    fixture.cabaret.rebase(&id("child"), &BTreeSet::new()).unwrap();
     let tip = fixture.tip("main");
     let allow = BTreeSet::from([SafeguardKind::Conflicted, SafeguardKind::Unreviewed, SafeguardKind::Unendorsed]);
     expect!["error: child would land conflicts in main, a root; rebase and resolve first"]
@@ -271,7 +271,7 @@ fn empty_refuses_unless_allowed() {
 fn unreviewed_parent_refuses_unless_allowed() {
     let fixture = conflicting();
     fixture.commit("mid", &[("greeting.txt", "hi\n")]);
-    fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    fixture.cabaret.rebase(&id("child"), &BTreeSet::new()).unwrap();
     expect!["refused: alice@example.com has files of mid left to review"].assert_eq(&land(&fixture, "child"));
     expect!["landed into mid"].assert_eq(&land_allowing(
         &fixture,

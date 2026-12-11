@@ -18,13 +18,10 @@ fn diverged() -> Fixture {
     fixture
 }
 
-fn rebase(fixture: &Fixture, change: &str, onto: Option<&str>) -> String {
-    rebase_allowing(fixture, change, onto, &BTreeSet::new())
-}
+fn rebase(fixture: &Fixture, change: &str) -> String { rebase_allowing(fixture, change, &BTreeSet::new()) }
 
-fn rebase_allowing(fixture: &Fixture, change: &str, onto: Option<&str>, allow: &BTreeSet<SafeguardKind>) -> String {
-    let onto = onto.map(id);
-    match fixture.cabaret.rebase(&id(change), onto.as_deref(), allow) {
+fn rebase_allowing(fixture: &Fixture, change: &str, allow: &BTreeSet<SafeguardKind>) -> String {
+    match fixture.cabaret.rebase(&id(change), allow) {
         Ok(rebase) => format!("{rebase:?}"),
         Err(Error::Refused(refused)) => {
             let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
@@ -38,8 +35,7 @@ fn rebase_allowing(fixture: &Fixture, change: &str, onto: Option<&str>, allow: &
 fn parent_merged_into_change() {
     let fixture = diverged();
     fixture.checkout("child");
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase(&fixture, "child"));
     expect![[r#"
         child
           workspace main
@@ -58,7 +54,7 @@ fn parent_merged_into_change() {
     "#]]
     .assert_eq(&fixture.worktree());
     let tip = fixture.tip("child");
-    expect!["Rebase { merged: {}, conflicts: {}, remaining: {} }"].assert_eq(&rebase(&fixture, "child", None));
+    expect!["Rebase { merged: {}, conflicts: {}, remaining: {} }"].assert_eq(&rebase(&fixture, "child"));
     assert_eq!(fixture.tip("child"), tip);
 }
 
@@ -71,7 +67,7 @@ fn conflicts_committed_with_markers() {
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
     fixture.checkout("child");
     expect![[r#"Rebase { merged: {"main"}, conflicts: {"greeting.txt"}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
+        .assert_eq(&rebase(&fixture, "child"));
     expect![[r#"
         clean
         greeting.txt "<<<<<<< child\nhi\n||||||| base\nhello\n=======\nhey\n>>>>>>> main\n"
@@ -86,7 +82,7 @@ fn conflict_keeps_lines_common_to_both_sides_within_markers() {
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("file.txt", "one\nsame\nchild\nthree\n")]);
     fixture.commit("main", &[("file.txt", "one\nsame\nmain\nthree\n")]);
-    rebase(&fixture, "child", None);
+    rebase(&fixture, "child");
     expect![[r#"
         one
         <<<<<<< child
@@ -109,28 +105,8 @@ fn change_without_commits_fast_forwards() {
     fixture.root("main", &[]);
     fixture.create("empty", "main", &alice());
     fixture.commit("main", &[("main.txt", "main\n")]);
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "empty", None));
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase(&fixture, "empty"));
     assert_eq!(fixture.tip("empty"), fixture.tip("main"));
-}
-
-#[test]
-fn onto_merges_only_that_parent() {
-    let fixture = Fixture::new();
-    fixture.root("main", &[]);
-    fixture.create("left", "main", &alice());
-    fixture.create("right", "main", &alice());
-    fixture.commit("right", &[("right.txt", "right\n")]);
-    fixture.create("join", "left", &alice());
-    fixture.cabaret.add_parent(&id("join"), &id("right"), &BTreeSet::new()).unwrap();
-    fixture.commit("left", &[("left.txt", "left\n")]);
-    expect![[r#"Rebase { merged: {"right"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase(
-        &fixture,
-        "join",
-        Some("right"),
-    ));
-    expect![[r#"Rebase { merged: {"left"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "join", None));
 }
 
 #[test]
@@ -145,17 +121,9 @@ fn conflict_stops_before_next_parent() {
     fixture.commit("left", &[("file.txt", "left\n")]);
     fixture.commit("right", &[("right.txt", "right\n")]);
     expect![[r#"Rebase { merged: {"left"}, conflicts: {"file.txt"}, remaining: {"right"} }"#]]
-        .assert_eq(&rebase(&fixture, "join", None));
+        .assert_eq(&rebase(&fixture, "join"));
     fixture.commit("join", &[("file.txt", "resolved\n")]);
-    expect![[r#"Rebase { merged: {"right"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "join", None));
-}
-
-#[test]
-fn onto_must_be_a_parent() {
-    let fixture = diverged();
-    fixture.create("other", "main", &alice());
-    expect!["error: other is not a parent of child"].assert_eq(&rebase(&fixture, "child", Some("other")));
+    expect![[r#"Rebase { merged: {"right"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase(&fixture, "join"));
 }
 
 #[test]
@@ -163,8 +131,7 @@ fn workspace_keeps_local_changes() {
     let fixture = diverged();
     fixture.checkout("child");
     fixture.write("child.txt", "uncommitted\n");
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase(&fixture, "child"));
     expect![[r#"
         dirty
         child.txt "uncommitted\n"
@@ -180,8 +147,7 @@ fn local_changes_conflicting_with_parent_get_markers() {
     fixture.checkout("child");
     fixture.commit("main", &[("shared.txt", "from main\n")]);
     fixture.write("shared.txt", "from child\n");
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase(&fixture, "child"));
     expect![[r#"
         dirty
         child.txt "child\n"
@@ -196,8 +162,7 @@ fn staged_changes_stay_on_disk() {
     let fixture = diverged();
     fixture.checkout("child");
     fixture.stage("child.txt", "staged\n");
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase(&fixture, "child"));
     expect![[r#"
         dirty
         child.txt "staged\n"
@@ -212,8 +177,7 @@ fn untracked_file_parent_adds_gets_markers() {
     let fixture = diverged();
     fixture.checkout("child");
     fixture.write("main.txt", "untracked\n");
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase(&fixture, "child"));
     expect![[r#"
         dirty
         child.txt "child\n"
@@ -229,7 +193,7 @@ fn workspace_partway_through_git_merge_refuses() {
     fixture.checkout("child");
     fixture.start_git_merge("main");
     let tip = fixture.tip("child");
-    expect!["error: workspace main has a git operation in progress: Merge"].assert_eq(&rebase(&fixture, "child", None));
+    expect!["error: workspace main has a git operation in progress: Merge"].assert_eq(&rebase(&fixture, "child"));
     assert_eq!(fixture.tip("child"), tip);
 }
 
@@ -239,7 +203,7 @@ fn workspace_with_conflicts_in_index_refuses() {
     fixture.checkout("child");
     fixture.stage_conflict("shared.txt", "ours\n");
     let tip = fixture.tip("child");
-    expect!["error: workspace main has conflicts in its index"].assert_eq(&rebase(&fixture, "child", None));
+    expect!["error: workspace main has conflicts in its index"].assert_eq(&rebase(&fixture, "child"));
     assert_eq!(fixture.tip("child"), tip);
 }
 
@@ -248,8 +212,7 @@ fn linked_workspace_follows_change() {
     let fixture = diverged();
     fixture.checkout("main");
     let linked = fixture.add_workspace("child");
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase(&fixture, "child"));
     expect![[r#"
         clean
         child.txt "child\n"
@@ -265,12 +228,11 @@ fn non_owner_refuses_unless_allowed() {
     fixture.cabaret.set_owners(&id("child"), &[bob()].into(), &BTreeSet::new()).unwrap();
     let tip = fixture.tip("child");
     expect!["refused: you (alice@example.com) are not an owner (owners: bob@example.com)"]
-        .assert_eq(&rebase(&fixture, "child", None));
+        .assert_eq(&rebase(&fixture, "child"));
     assert_eq!(fixture.tip("child"), tip);
     expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase_allowing(
         &fixture,
         "child",
-        None,
         &BTreeSet::from([SafeguardKind::NonOwner]),
     ));
 }
@@ -281,11 +243,10 @@ fn unfixed_parents_refuse_unless_allowed() {
     fixture.create("grandchild", "child", &alice());
     fixture.commit("child", &[("child.txt", "more\n")]);
     fixture.archive("child");
-    expect!["refused: its parents need fixing, to main"].assert_eq(&rebase(&fixture, "grandchild", None));
+    expect!["refused: its parents need fixing, to main"].assert_eq(&rebase(&fixture, "grandchild"));
     expect![[r#"Rebase { merged: {"child"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase_allowing(
         &fixture,
         "grandchild",
-        None,
         &BTreeSet::from([SafeguardKind::UnfixedParents]),
     ));
 }
@@ -293,8 +254,8 @@ fn unfixed_parents_refuse_unless_allowed() {
 #[test]
 fn errors_come_before_safeguards() {
     let fixture = diverged();
-    fixture.cabaret.set_owners(&id("child"), &[bob()].into(), &BTreeSet::new()).unwrap();
-    expect!["error: child is not a parent of child"].assert_eq(&rebase(&fixture, "child", Some("child")));
+    fixture.cabaret.set_owners(&id("main"), &[bob()].into(), &BTreeSet::new()).unwrap();
+    expect!["error: main has no parents to rebase onto"].assert_eq(&rebase(&fixture, "main"));
 }
 
 /// `child` has rebased onto `main` into a conflict, and `main` has moved on since.
@@ -304,7 +265,7 @@ fn conflicted() -> Fixture {
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
-    rebase(&fixture, "child", None);
+    rebase(&fixture, "child");
     fixture.commit("main", &[("main.txt", "main\n")]);
     fixture
 }
@@ -312,10 +273,10 @@ fn conflicted() -> Fixture {
 #[test]
 fn conflicted_refuses_unless_allowed() {
     let fixture = conflicted();
-    expect!["refused: conflicts in greeting.txt"].assert_eq(&rebase(&fixture, "child", None));
+    expect!["refused: conflicts in greeting.txt"].assert_eq(&rebase(&fixture, "child"));
     let allow = BTreeSet::from([SafeguardKind::Conflicted]);
     expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase_allowing(&fixture, "child", None, &allow));
+        .assert_eq(&rebase_allowing(&fixture, "child", &allow));
 }
 
 #[test]
@@ -324,12 +285,11 @@ fn conflicted_parent_refuses_unless_allowed() {
     fixture.create("grandchild", "child", &alice());
     fixture.commit("grandchild", &[("grandchild.txt", "grandchild\n")]);
     fixture.commit("child", &[("child.txt", "child\n")]);
-    expect!["refused: child has conflicts in greeting.txt"].assert_eq(&rebase(&fixture, "grandchild", None));
+    expect!["refused: child has conflicts in greeting.txt"].assert_eq(&rebase(&fixture, "grandchild"));
     let allow = BTreeSet::from([SafeguardKind::ParentConflicted]);
     expect![[r#"Rebase { merged: {"child"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase_allowing(
         &fixture,
         "grandchild",
-        None,
         &allow,
     ));
 }

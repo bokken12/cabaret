@@ -97,7 +97,7 @@ fn conflicted() -> Fixture {
     fixture.create("grandchild", "child", &alice());
     fixture.commit("grandchild", &[("grandchild.txt", "grandchild\n")]);
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
-    fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    fixture.cabaret.rebase(&id("child"), &BTreeSet::new()).unwrap();
     fixture
 }
 
