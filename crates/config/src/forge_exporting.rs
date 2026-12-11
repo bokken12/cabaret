@@ -2,7 +2,7 @@ use std::{fmt, str::FromStr};
 
 use cabaret_types::{Error, Result};
 
-use crate::Setting;
+use crate::setting::{Setting, parse_boolean};
 
 /// Whether syncing writes to the forge what changes say that their forge changes do not, stored
 /// as a git boolean. Importing from the forge needs no such leave: it only reads.
@@ -17,8 +17,7 @@ impl FromStr for ForgeExporting {
     type Err = Error;
 
     fn from_str(value: &str) -> Result<Self> {
-        let on: bool = gix::config::Boolean::try_from(value).map_err(|_| format!("{value:?} is not a boolean"))?.into();
-        Ok(match on {
+        Ok(match parse_boolean(value)? {
             true => Self::On,
             false => Self::Off,
         })
@@ -26,12 +25,7 @@ impl FromStr for ForgeExporting {
 }
 
 impl fmt::Display for ForgeExporting {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::On => "true",
-            Self::Off => "false",
-        })
-    }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", *self == Self::On) }
 }
 
 impl Setting for ForgeExporting {

@@ -9,6 +9,11 @@ pub trait Setting: FromStr<Err = Error> + Display {
     const KEY: &'static str;
 }
 
+/// `value` as a git boolean, which a setting with two states is stored as.
+pub fn parse_boolean(value: &str) -> Result<bool> {
+    Ok(gix::config::Boolean::try_from(value).map_err(|_| format!("{value:?} is not a boolean"))?.into())
+}
+
 /// Which git config file a setting is written to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
