@@ -1,6 +1,6 @@
 use std::num::NonZeroUsize;
 
-use cabaret_page::{Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Target};
+use cabaret_page::{Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Target, WorkspaceState};
 use cabaret_types::{ChangeId, Identity};
 use expect_test::{Expect, expect};
 
@@ -620,8 +620,12 @@ fn changes_to_review_show_files_left() {
 #[test]
 fn workspaces_show_where_they_are_and_whether_uncommitted() {
     let mut graph = graph(&[("clean", true, ""), ("dirty", true, "")]);
-    detailed(&mut graph, "clean", HomeDetail::Workspace { path: "repo-clean".into(), uncommitted: false });
-    detailed(&mut graph, "dirty", HomeDetail::Workspace { path: "/elsewhere/dirty".into(), uncommitted: true });
+    detailed(&mut graph, "clean", HomeDetail::Workspace { path: "repo-clean".into(), state: WorkspaceState::Clean });
+    detailed(
+        &mut graph,
+        "dirty",
+        HomeDetail::Workspace { path: "/elsewhere/dirty".into(), state: WorkspaceState::Uncommitted },
+    );
     expect![[r#"
         ○   [ChangeId|clean]  [Muted|repo-clean] => change:clean
         ○   [ChangeId|dirty]  [Muted|/elsewhere/dirty] [Modified|uncommitted] => change:dirty

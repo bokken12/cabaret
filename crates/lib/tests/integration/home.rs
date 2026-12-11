@@ -1,6 +1,6 @@
 //! The home page: what each section includes for a viewer and how the page draws it.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fs};
 
 use cabaret_lib::Tag;
 use expect_test::expect;
@@ -112,6 +112,28 @@ fn workspaces_section_shows_checked_out_changes_with_context() {
         ◌   infra
         ╰─○   feature  main-feature
         ○   theirs     main
+    "#]]
+    .assert_eq(&home(&fixture));
+}
+
+#[test]
+fn workspace_with_deleted_directory_is_marked_missing() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("kept.txt", "kept\n")]);
+    fixture.create("feature", "main", &alice());
+    let workspace = fixture.add_workspace("feature");
+    fixture.checkout("main");
+    fs::remove_dir_all(workspace.workdir().unwrap()).unwrap();
+    expect![[r#"
+        Review
+        nothing awaiting review by alice@example.com
+
+        Owned
+        ○   feature  add code
+
+        Workspaces
+        ○   main       main
+        ╰─○   feature  main-feature missing
     "#]]
     .assert_eq(&home(&fixture));
 }

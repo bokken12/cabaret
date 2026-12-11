@@ -1,12 +1,14 @@
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    fs,
+    fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
 };
 
 use cabaret_config::{Hints, Prefix};
-use cabaret_page::{DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Route, TabCounts};
+use cabaret_page::{
+    DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Route, TabCounts, WorkspaceState,
+};
 use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
@@ -879,10 +881,16 @@ impl Cabaret {
             for workspace in txn.workspaces()? {
                 let workspace = txn.workspace(workspace.to_ref())?;
                 if let Some(id) = workspace.change().filter(|id| changes.contains_key(*id)) {
-                    let path = fs::canonicalize(workspace.path())?;
+                    let (path, state) = match fs::canonicalize(workspace.path()) {
+                        Ok(path) if workspace.status()? == Status::Clean => (path, WorkspaceState::Clean),
+                        Ok(path) => (path, WorkspaceState::Uncommitted),
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                            (workspace.path().to_owned(), WorkspaceState::Missing)
+                        }
+                        Err(error) => return Err(error.into()),
+                    };
                     let path = path.strip_prefix(&project).map(Path::to_owned).unwrap_or(path);
-                    let uncommitted = workspace.status()? != Status::Clean;
-                    checked_out.insert(id.clone(), HomeDetail::Workspace { path, uncommitted });
+                    checked_out.insert(id.clone(), HomeDetail::Workspace { path, state });
                 }
             }
             Ok(Home {
