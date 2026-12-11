@@ -126,10 +126,8 @@ pub enum Target {
         /// out when a selection spans it.
         context: bool,
     },
-    /// One section of the home page.
-    Home { section: HomeSection },
-    /// The page listing the files `change`'s `view` diffs.
-    Files { view: DiffView, change: ChangeId },
+    /// The page `route` names.
+    Page { route: Route },
     /// Files of `change`, as its `view` diffs them.
     Diff { view: DiffView, change: ChangeId, files: Vec<ChangedFile> },
     /// The title of `change`, for editing.
@@ -316,7 +314,7 @@ impl Page {
                 },
                 showing: view == Some(tab),
                 muted: count.is_none_or(|count| count == 0),
-                target: Target::Files { view: tab, change: change.to_owned() },
+                target: Target::Page { route: Route::Files { view: tab, change: change.to_owned() } },
             }
         };
         Self::strip([

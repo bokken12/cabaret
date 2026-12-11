@@ -5,7 +5,7 @@ use std::{
 };
 
 use cabaret_config::Hints;
-use cabaret_page::{DiffView, Fold, Line, NextStep, Page, Segment, TabCounts, Tag, Target};
+use cabaret_page::{DiffView, Fold, Line, NextStep, Page, Route, Segment, TabCounts, Tag, Target};
 use cabaret_types::{ChangeId, ChangeSnapshot, ChangedFile, Identity, LineCounts, Reviewing, RevisionId};
 use expect_test::expect;
 use nonempty_collections::nebts;
@@ -42,8 +42,11 @@ fn describe(target: &Target) -> String {
     };
     match target {
         Target::Change { change, context } => format!("{}:{change}", if *context { "context" } else { "change" }),
-        Target::Home { section } => format!("home:{section:?}"),
-        Target::Files { view, change } => format!("files:{}:{change}", format!("{view:?}").to_lowercase()),
+        Target::Page { route: Route::Home { section } } => format!("home:{section:?}"),
+        Target::Page { route: Route::Show { change } } => format!("show:{change}"),
+        Target::Page { route: Route::Files { view, change } } => {
+            format!("files:{}:{change}", format!("{view:?}").to_lowercase())
+        }
         Target::Diff { view, change, files } => {
             format!("{}:{change}:{}", format!("{view:?}").to_lowercase(), paths(files))
         }

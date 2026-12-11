@@ -695,23 +695,20 @@ function targetRoute(target: Target | undefined): Route | undefined {
   switch (target?.kind) {
     case "Change":
       return { kind: "Show", change: target.change };
-    case "Files":
-    case "Home":
-      return target;
+    case "Page":
+      return target.route;
     default:
       return undefined;
   }
 }
 
 async function follow(cabaret: Cabaret, provider: PageProvider, target: Target): Promise<void> {
+  const route = targetRoute(target);
+  if (route !== undefined) {
+    await provider.open(route);
+    return;
+  }
   switch (target.kind) {
-    case "Change":
-      await provider.open({ kind: "Show", change: target.change });
-      break;
-    case "Files":
-    case "Home":
-      await provider.open(target);
-      break;
     case "Diff":
       await openFileDiffs(cabaret, target.view, target.change, target.files);
       break;

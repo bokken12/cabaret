@@ -10,7 +10,7 @@ use std::{
 
 use cabaret_types::{ChangeId, Identity, Result};
 
-use crate::page::{Fold, Line, NextStep, Page, Segment, Tab, Tag, Target, name};
+use crate::page::{Fold, Line, NextStep, Page, Route, Segment, Tab, Tag, Target, name};
 
 /// What a section says of a change it is about, in the column beside its title.
 pub enum HomeDetail {
@@ -145,7 +145,7 @@ impl Page {
                 text: format!("{} {count}", tab.heading().to_lowercase()),
                 showing: tab == section,
                 muted: count == 0,
-                target: Target::Home { section: tab },
+                target: Target::Page { route: Route::Home { section: tab } },
             }
         }));
         page.lines.push(Line::default());
