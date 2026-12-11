@@ -7,7 +7,7 @@ use cabaret_lib::{DiffView, Error, Identity, RevisionId, Scope, safeguard::Safeg
 use expect_test::expect;
 
 use super::{
-    fixture::{Fixture, alice, bob, id},
+    fixture::{Fixture, alice, bob, id, short},
     view_diff::view_diff,
 };
 
@@ -236,6 +236,7 @@ fn change_archived_without_landing_awaits_no_review() {
 fn landed_change_reopened_is_measured_against_its_parent_again() {
     let fixture = stack();
     review(&fixture, "mid");
+    let base = short(fixture.tip("mid"));
     expect!["landed into mid"].assert_eq(&land(&fixture, "child", &UNREVIEWED));
     expect![[r#"
         child
@@ -243,10 +244,10 @@ fn landed_change_reopened_is_measured_against_its_parent_again() {
           owners alice@example.com
           archived
           title child
-          base 4135760a
+          base <mid then>
           diff +child.txt
     "#]]
-    .assert_eq(&fixture.describe("child"));
+    .assert_eq(&fixture.describe("child").replace(&base, "<mid then>"));
     fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
     expect![[r#"
         child
