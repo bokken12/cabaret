@@ -1,0 +1,3 @@
+Derive view_files from view_diff
+
+view_files lists the diff and review views' files from view_diff, and changed_files, review_files and workspace_files are gone, with tests going through view_files instead. The workspace view still lists straight from the workspace rather than through view_diff, since view_diff commits what the workspace has saved and change tabs count workspace files on every render. base stays, as tests read it where no diff would show it.
