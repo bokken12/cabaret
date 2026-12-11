@@ -1,0 +1,1 @@
+A pull request merged on the forge by a squash or a rebase is recognised by its merge commit not taking the head as a parent. It is archived and its land recorded like any other, and the sync that first learns of it says so; sync now returns that beside the branches left apart.
