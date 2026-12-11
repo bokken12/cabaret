@@ -132,10 +132,9 @@ impl<'txn> Branch<'txn> {
     }
 
     /// Whose review the obligations files at this branch's tip still ask for, of the files it
-    /// changes against `parents`. A file is
-    /// governed by the obligations file of its directory and of each directory above, up to one
-    /// that does not inherit. Whoever has nothing left to read of a file, by their marks in
-    /// `review`, has reviewed it.
+    /// changes against `parents`. A file is governed by the obligations file of its directory and
+    /// of each directory above, up to one that does not inherit. Whoever has nothing left to read
+    /// of a file, by their marks in `review`, has reviewed it.
     // TODO-someday(joel): whoever the change alters the obligations of, by editing these files or
     // a role, is to review that alteration.
     // TODO-someday(joel): cache by tip, bases and marks; home asks this of every change up for
