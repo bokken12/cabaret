@@ -1,0 +1,1 @@
+Share one tree::diff3 conflict style between tree merges and description merges.
