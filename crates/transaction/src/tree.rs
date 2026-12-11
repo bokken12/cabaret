@@ -1,6 +1,6 @@
 use cabaret_types::{ChangedFile, Pathspec, Result};
 use gix::{
-    Repository, Tree as GixTree,
+    Repository, Tree,
     merge::blob::builtin_driver::text::{Conflict, ConflictStyle},
 };
 
@@ -8,8 +8,8 @@ use gix::{
 /// restricted to those matching `pathspecs` on either side (all when empty), in path order.
 pub(crate) fn changed_files(
     repo: &Repository,
-    from: Option<&GixTree<'_>>,
-    to: &GixTree<'_>,
+    from: Option<&Tree<'_>>,
+    to: &Tree<'_>,
     pathspecs: &[Pathspec],
 ) -> Result<Vec<ChangedFile>> {
     let mut search = pathspec_search(repo, pathspecs)?;
