@@ -1,0 +1,1 @@
+The napi Placement carries the holding workspace's id, path and whether it is dedicated, replacing the separate workspace_path and workspace_is_dedicated bindings, so the extension asks once per change.
