@@ -1,0 +1,1 @@
+Add `cab change title [TITLE] [--change <id>]`, setting the change's title through the lib's set_title; a blank or omitted title clears it.
