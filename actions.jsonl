@@ -1,10 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/lib.rs","revision":"1c3de6db2f4f55a42cd4daea397ba2a1bcaa9ea0"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/github.rs","revision":"1c3de6db2f4f55a42cd4daea397ba2a1bcaa9ea0"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github.rs","revision":"1c3de6db2f4f55a42cd4daea397ba2a1bcaa9ea0"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github_responses/squashed.json","revision":"1c3de6db2f4f55a42cd4daea397ba2a1bcaa9ea0"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/lib.rs","revision":"1c3de6db2f4f55a42cd4daea397ba2a1bcaa9ea0"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/node.rs","revision":"1c3de6db2f4f55a42cd4daea397ba2a1bcaa9ea0"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"1c3de6db2f4f55a42cd4daea397ba2a1bcaa9ea0"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/import.rs","revision":"1c3de6db2f4f55a42cd4daea397ba2a1bcaa9ea0"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"1c3de6db2f4f55a42cd4daea397ba2a1bcaa9ea0"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"1c3de6db2f4f55a42cd4daea397ba2a1bcaa9ea0"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
