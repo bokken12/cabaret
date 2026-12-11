@@ -118,6 +118,11 @@ fn committed_tip<'txn>(txn: &'txn Transaction<'txn>, head: &Head) -> Result<Revi
     }
 }
 
+/// `items`, collected from an array of `N`, back as an array.
+fn sized<T, const N: usize>(items: Vec<T>) -> [T; N] {
+    items.try_into().unwrap_or_else(|_| unreachable!("one item per array element"))
+}
+
 /// How long a transaction waits for another's locks before giving up; a lock older than this
 /// was most likely left behind by a killed process.
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -194,20 +199,20 @@ impl Store {
     /// `T` cannot name `'txn`. Inside, `txn.metadata` and `txn.branch` are committed state and
     /// the arrays are in-flight state; an in-flight object's own methods see its fields and reach
     /// other changes through the context.
-    pub fn transact_<T, F>(
+    pub fn transact<const L: usize, const M: usize, const N: usize, T, F>(
         &self,
         allow: &BTreeSet<SafeguardKind>,
-        metadata_ids: &[&ChangeIdRef],
-        branch_ops: &[BranchOp<'_>],
-        workspace_ops: &[WorkspaceOp<'_>],
+        metadata_ids: &[&ChangeIdRef; L],
+        branch_ops: &[BranchOp<'_>; M],
+        workspace_ops: &[WorkspaceOp<'_>; N],
         f: F,
     ) -> Result<T>
     where
         F: for<'txn> FnOnce(
             &'txn Transaction<'txn>,
-            &mut [Metadata<'txn>],
-            &mut [Branch<'txn>],
-            &mut [Workspace<'txn>],
+            &mut [Metadata<'txn>; L],
+            &mut [Branch<'txn>; M],
+            &mut [Workspace<'txn>; N],
         ) -> Result<T>,
     {
         // metadata, then workspaces, then branches, always, so two transactions cannot wait on
@@ -235,18 +240,9 @@ impl Store {
         // TODO(joel): reconsider this?
         // Metadata needs no insert: a change without a log has empty metadata, and its first
         // append creates the log.
-        let mut metadata = Vec::new();
-        for id in metadata_ids {
-            metadata.push(txn.metadata(id)?.clone());
-        }
-        let mut branches = Vec::new();
-        for op in branch_ops {
-            branches.push(op.before(&txn)?);
-        }
-        let mut workspaces = Vec::new();
-        for op in workspace_ops {
-            workspaces.push(op.before(&txn)?);
-        }
+        let mut metadata = sized(metadata_ids.iter().map(|id| txn.metadata(id).cloned()).collect::<Result<_>>()?);
+        let mut branches = sized(branch_ops.iter().map(|op| op.before(&txn)).collect::<Result<_>>()?);
+        let mut workspaces = sized(workspace_ops.iter().map(|op| op.before(&txn)).collect::<Result<_>>()?);
 
         let out = f(&txn, &mut metadata, &mut branches, &mut workspaces)?;
 
@@ -265,14 +261,16 @@ impl Store {
         }
         let mut moved = Vec::new();
         for (op, branch) in branch_ops.iter().zip(&branches) {
-            let before = op.before(&txn)?;
             let (expected, message) = match op {
                 BranchOp::Insert { .. } => (PreviousValue::MustNotExist, "cabaret: create"),
-                BranchOp::Update(_) if branch.tip != before.tip => {
-                    moved.push((branch, before.tip));
-                    (PreviousValue::MustExistAndMatch(Target::Object(before.tip.0)), "cabaret: update")
+                BranchOp::Update(id) => {
+                    let before = txn.branch(id)?.tip;
+                    if branch.tip == before {
+                        continue;
+                    }
+                    moved.push((branch, before));
+                    (PreviousValue::MustExistAndMatch(Target::Object(before.0)), "cabaret: update")
                 }
-                BranchOp::Update(_) => continue,
             };
             edits.push(RefEdit {
                 change: RefChange::Update {
@@ -284,9 +282,12 @@ impl Store {
                 deref: false,
             });
         }
-        for (branch, _) in &moved {
+        let mut followers = Vec::new();
+        for (branch, from) in moved {
             if let Some(workspace) = branch.workspace()? {
-                Workspace::load(&txn, workspace.to_ref())?.check_settled()?;
+                let workspace = Workspace::load(&txn, workspace.to_ref())?;
+                workspace.check_settled()?;
+                followers.push((workspace, from, branch));
             }
         }
         // A workspace can name a branch before it exists, as a new repository's does until its
@@ -321,45 +322,10 @@ impl Store {
         for (workspace, tip) in born {
             workspace.populate(tip)?;
         }
-        for (branch, from) in moved {
-            if let Some(workspace) = branch.workspace()? {
-                Workspace::load(&txn, workspace.to_ref())?.fast_forward(from, branch)?;
-            }
+        for (mut workspace, from, branch) in followers {
+            workspace.fast_forward(from, branch)?;
         }
         Ok(out)
-    }
-
-    /// Equivalent to `transact_` but with const sizes
-    pub fn transact<const L: usize, const M: usize, const N: usize, T, F>(
-        &self,
-        allow: &BTreeSet<SafeguardKind>,
-        metadata_ids: &[&ChangeIdRef; L],
-        branch_ops: &[BranchOp<'_>; M],
-        workspace_ops: &[WorkspaceOp<'_>; N],
-        f: F,
-    ) -> Result<T>
-    where
-        F: for<'txn> FnOnce(
-            &'txn Transaction<'txn>,
-            &mut [Metadata<'txn>; L],
-            &mut [Branch<'txn>; M],
-            &mut [Workspace<'txn>; N],
-        ) -> Result<T>,
-    {
-        self.transact_(
-            allow,
-            metadata_ids.as_slice(),
-            branch_ops.as_slice(),
-            workspace_ops.as_slice(),
-            |txn, metadata, branches, workspaces| {
-                f(
-                    txn,
-                    metadata.try_into().expect("one metadata per id"),
-                    branches.try_into().expect("one branch per id"),
-                    workspaces.try_into().expect("one workspace per id"),
-                )
-            },
-        )
     }
 
     pub fn query<T, F>(&self, f: F) -> Result<T>
