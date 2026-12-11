@@ -3,10 +3,11 @@
 use std::process::Command;
 
 use cabaret_types::{
-    ChangeId, Identity, Result, Reviewing, TimestampS,
+    ChangeId, Identity, Result, Reviewing, RevisionId, TimestampS,
     log::{ForgeEvent, LogAction},
 };
 use curl::easy::{Easy, List};
+use nonempty_collections::NEBTreeSet;
 use serde::{
     Deserialize,
     de::{DeserializeOwned, IgnoredAny},
@@ -63,6 +64,8 @@ pub struct PullRequest {
     pub is_draft: bool,
     pub base_ref_name: String,
     pub head_ref_name: String,
+    /// The head branch's tip, which stays as it was merged once merged.
+    pub head_ref_oid: RevisionId,
     /// Whether the head branch lives in a fork rather than beside the base.
     pub is_cross_repository: bool,
     pub author: Option<Actor>,
@@ -184,9 +187,39 @@ pub enum TimelineItem {
         id: String,
         created_at: String,
         actor: Option<Actor>,
+        /// What the merge left in the base branch; `None` once GitHub no longer has it.
+        commit: Option<MergeCommit>,
     },
     #[serde(other)]
     Other,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MergeCommit {
+    pub oid: RevisionId,
+    pub parents: Parents,
+}
+
+/// A commit's parents, in its own order.
+#[derive(Debug, Deserialize)]
+pub struct Parents {
+    pub nodes: Vec<Parent>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Parent {
+    pub oid: RevisionId,
+}
+
+/// A pull request's merge, as recording the land it made needs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Merge {
+    /// The head that was merged.
+    pub revision: RevisionId,
+    /// What the base branch was at when it took the merge.
+    pub onto: RevisionId,
+    /// What the merge left in the base branch.
+    pub commit: RevisionId,
 }
 
 #[derive(Debug, Deserialize)]
@@ -230,15 +263,29 @@ impl PullRequest {
     /// The change this is the forge change of: the one named for its head branch.
     pub fn change(&self) -> Result<ChangeId> { Ok(self.head_ref_name.parse()?) }
 
+    /// How this was merged; `None` when it has not been, or GitHub no longer has the commit.
+    // TODO-someday(joel): a rebase merge that had nothing to rewrite leaves the head itself in the
+    // base branch, and is then measured from the head's parent rather than where it began.
+    pub fn merge(&self) -> Result<Option<Merge>> {
+        let commit = self.timeline_items.nodes.iter().find_map(|item| match item {
+            TimelineItem::MergedEvent { commit, .. } => commit.as_ref(),
+            _ => None,
+        });
+        let Some(commit) = commit else { return Ok(None) };
+        let onto = commit.parents.nodes.first().ok_or_else(|| format!("merge commit {} has no parents", commit.oid))?;
+        Ok(Some(Merge { revision: self.head_ref_oid, onto: onto.oid, commit: commit.oid }))
+    }
+
     /// This pull request's history as the events importing records, oldest first. Opening it is
     /// the first, under the pull request's own id, and sets what later events then change: GitHub
     /// keeps no event for it, so how it began is read back from the first event to change each.
     /// GitHub does not let an author approve their own, so the author endorses by having it ready
     /// for review: on opening it so, and on each later marking of it as ready. Each edit of the
-    /// body is an event too, setting the description to the body it left.
+    /// body is an event too, setting the description to the body it left. A merge is the forge
+    /// landing the change, measured from `merge_base`, that of the revisions [`Self::merge`] names.
     // TODO-someday(joel): what a review asks of its author's files is not recorded: owners are to
     // endorse, and may come to review only what they choose to.
-    pub fn events(&self) -> Result<Vec<ForgeEvent>> {
+    pub fn events(&self, merge_base: Option<RevisionId>) -> Result<Vec<ForgeEvent>> {
         if self.timeline_items.page_info.has_next_page {
             Err(format!("pull request {} is missing the later pages of its events", self.id))?;
         }
@@ -282,8 +329,15 @@ impl PullRequest {
         ]);
         actions.extend(opened_with.map(|description| LogAction::SetDescription { description }));
         let mut events = vec![event(&self.id, &self.created_at, self.author.as_ref(), actions)?];
+        let land = match (self.merge()?, merge_base) {
+            (Some(merge), Some(base)) => {
+                Some(LogAction::Land { revision: merge.revision, bases: NEBTreeSet::new(base), commit: merge.commit })
+            }
+            (Some(_), None) => Err(format!("pull request {} was merged, so takes a merge base to read", self.id))?,
+            (None, _) => None,
+        };
         for item in items {
-            events.extend(item.event(&author)?);
+            events.extend(item.event(&author, land.as_ref())?);
         }
         for edit in edits.iter().rev().filter(|edit| edit.deleted_at.is_none()) {
             let actions = vec![LogAction::SetDescription { description: description(edit.diff.as_deref()) }];
@@ -302,8 +356,9 @@ fn reviewing(draft: bool) -> Reviewing {
 }
 
 impl TimelineItem {
-    /// `None` for an event that changes nothing a change records. `author` is the pull request's.
-    fn event(&self, author: &Identity) -> Result<Option<ForgeEvent>> {
+    /// `None` for an event that changes nothing a change records. `author` is the pull request's,
+    /// and `land` what its merge records.
+    fn event(&self, author: &Identity, land: Option<&LogAction>) -> Result<Option<ForgeEvent>> {
         let (id, at, actor, actions) = match self {
             Self::RenamedTitleEvent { id, created_at, actor, current_title, .. } => {
                 (id, created_at, actor, vec![LogAction::SetTitle { title: Some(current_title.clone()) }])
@@ -362,10 +417,11 @@ impl TimelineItem {
             Self::ReopenedEvent { id, created_at, actor } => {
                 (id, created_at, actor, vec![LogAction::SetArchived { archived: false }])
             }
-            // TODO-someday(joel): a merge is the forge landing the change, so is to record the land
-            // as `Cabaret::land` does: a `LogAction::Land` of the tip merged, its bases and the
-            // merge commit.
-            Self::ClosedEvent { id, created_at, actor } | Self::MergedEvent { id, created_at, actor } => {
+            Self::MergedEvent { id, created_at, actor, .. } => {
+                let archive = LogAction::SetArchived { archived: true };
+                (id, created_at, actor, land.cloned().into_iter().chain([archive]).collect())
+            }
+            Self::ClosedEvent { id, created_at, actor } => {
                 (id, created_at, actor, vec![LogAction::SetArchived { archived: true }])
             }
             Self::ReviewRequestedEvent { .. }
@@ -410,6 +466,16 @@ struct ListedBranch {
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct ListedRepository {
     id: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct Compared {
+    merge_base_commit: ComparedCommit,
+}
+
+#[derive(Debug, Deserialize)]
+struct ComparedCommit {
+    sha: RevisionId,
 }
 
 const API: &str = "https://api.github.com";
@@ -524,6 +590,12 @@ impl GitHub {
                 return Ok(pull_request);
             }
         }
+    }
+
+    /// The merge base of `onto` and `head`, as a merged pull request's land is measured from.
+    pub fn merge_base(&self, onto: RevisionId, head: RevisionId) -> Result<RevisionId> {
+        let url = format!("{API}/repos/{}/{}/compare/{onto}...{head}?per_page=1", self.owner, self.name);
+        Ok(self.request::<Compared>("GET", &url, None)?.merge_base_commit.sha)
     }
 
     /// The number of the pull request whose head is the branch `head` of this repository: the

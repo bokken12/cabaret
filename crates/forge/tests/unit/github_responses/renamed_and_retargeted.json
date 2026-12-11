@@ -8,6 +8,7 @@
         "isDraft": false,
         "baseRefName": "main",
         "headRefName": "rebase-outcome",
+        "headRefOid": "6dc8ebf9b0aff9b95b048d45174ee7407c22c8e8",
         "isCrossRepository": false,
         "author": {
           "login": "carol"

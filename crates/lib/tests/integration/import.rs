@@ -6,6 +6,7 @@ use cabaret_lib::{
     log::{ForgeEvent, LogAction},
 };
 use expect_test::expect;
+use nonempty_collections::NEBTreeSet;
 
 use super::fixture::{Fixture, alice, id};
 
@@ -128,7 +129,7 @@ fn branches() -> Fixture {
 #[test]
 fn pull_request_history_becomes_change_of_its_head_branch() {
     let fixture = branches();
-    fixture.cabaret.import_pull_request(&retargeted(), true).unwrap();
+    fixture.cabaret.import_pull_request(&retargeted(), None, true).unwrap();
     expect![[r#"
         rebase-outcome
           parents main
@@ -146,10 +147,10 @@ fn pull_request_history_becomes_change_of_its_head_branch() {
 #[test]
 fn closed_pull_request_is_imported_only_into_log_already_there() {
     let fixture = branches();
-    fixture.cabaret.import_pull_request(&retargeted(), false).unwrap();
+    fixture.cabaret.import_pull_request(&retargeted(), None, false).unwrap();
     assert!(!fixture.has_log("rebase-outcome"));
     fixture.cabaret.set_title(&id("rebase-outcome"), Some("Titled here".into())).unwrap();
-    fixture.cabaret.import_pull_request(&retargeted(), false).unwrap();
+    fixture.cabaret.import_pull_request(&retargeted(), None, false).unwrap();
     expect![[r#"Some("Report a conflicted rebase as its outcome, not a failure")"#]]
         .assert_eq(&format!("{:?}", fixture.snapshot("rebase-outcome").title));
 }
@@ -160,7 +161,7 @@ fn pull_request_from_fork_is_skipped() {
     fixture.branch("highlight-next-step", "main");
     let response = include_str!("../../../forge/tests/unit/github_responses/reviewed.json");
     let forked = serde_json::from_str::<Response>(response).unwrap().pull_request().unwrap();
-    fixture.cabaret.import_pull_request(&forked, true).unwrap();
+    fixture.cabaret.import_pull_request(&forked, None, true).unwrap();
     assert!(!fixture.has_log("highlight-next-step"));
 }
 
@@ -229,4 +230,28 @@ fn description_cleared_on_forge_stays_here() {
     let fixture = child();
     fixture.cabaret.import_forge_events(&id("child"), &[described("edited-1", 20, None)]).unwrap();
     expect![[r#"Some("Described.")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").description));
+}
+
+#[test]
+fn merge_on_forge_records_land_leaving_review_to_do() {
+    let fixture = child();
+    let base = fixture.tip("main");
+    let revision = fixture.commit("child", &[("child.txt", "child\n")]);
+    let commit = fixture.commit("main", &[("child.txt", "child\n")]);
+    let merged = ForgeEvent {
+        id: "merged-1".parse().unwrap(),
+        author: Identity("github:carol".into()),
+        time: 20,
+        actions: vec![
+            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit },
+            LogAction::SetArchived { archived: true },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[merged]).unwrap();
+    let snapshot = fixture.snapshot("child");
+    assert!(snapshot.archived);
+    assert_eq!(snapshot.landed, Some(commit));
+    let left = fixture.cabaret.review_files(&id("child"), &[]).unwrap();
+    expect![[r#"["child.txt"]"#]]
+        .assert_eq(&format!("{:?}", left.iter().map(|file| file.path().to_string()).collect::<Vec<_>>()));
 }

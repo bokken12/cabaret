@@ -6,12 +6,15 @@ use cabaret_forge::github::{GitHub, Response};
 use cabaret_types::log;
 use expect_test::{Expect, expect};
 
-/// The events of the pull request in `response`, each as its id, time, and author over its actions.
+/// The events of the pull request in `response`, each as its id, time, and author over its
+/// actions. One that was merged is measured from what it was merged onto, standing in for the
+/// merge base GitHub is asked for.
 fn events(response: &str) -> String {
     let response: Response = serde_json::from_str(response).unwrap();
     let pull_request = response.pull_request().unwrap();
     let mut out = format!("change {}\n", pull_request.change().unwrap());
-    for event in pull_request.events().unwrap() {
+    let merge_base = pull_request.merge().unwrap().map(|merge| merge.onto);
+    for event in pull_request.events(merge_base).unwrap() {
         writeln!(out, "{} at {} by {}", event.id, event.time, event.author).unwrap();
         for action in log::render(&event.actions).unwrap().lines() {
             writeln!(out, "  {action}").unwrap();
@@ -166,4 +169,34 @@ fn described_and_edited() {
               {"action":"set-description","description":"Edited last.\n"}
         "#]],
     );
+}
+
+#[test]
+fn merged() {
+    check(
+        include_str!("github_responses/merged.json"),
+        &expect![[r#"
+    change land-merge
+    PR_kwDOWMSYA88AAAABV7Kw-Q at 1796951534 by github:alice
+      {"action":"add-owner","owner":"github:alice"}
+      {"action":"endorse","endorser":"github:alice"}
+      {"action":"set-title","title":"land-merge"}
+      {"action":"add-parent","parent":"main"}
+      {"action":"set-reviewing","reviewing":"owners"}
+      {"action":"set-description","description":"Adds land-merge.txt.\n\nSecond paragraph."}
+    ME_lADOWMSYA88AAAABnVD8188AAAAJEnCIdA at 1796951547 by github:alice
+      {"action":"land","revision":"578710b716c3a9700a1c9e7f5c185699015ea811","bases":["ecff322c3282dac2510273c494688eb1aceda18a"],"commit":"5ae78b878b3994d76a4b723f5894aefbd9f7b833"}
+      {"action":"set-archived","archived":true}
+    CE_lADOWMSYA88AAAABnVD8188AAAAJEnCJGQ at 1796951547 by github:alice
+      {"action":"set-archived","archived":true}
+"#]],
+    );
+}
+
+#[test]
+fn merged_pull_request_is_not_read_without_merge_base() {
+    let response: Response = serde_json::from_str(include_str!("github_responses/merged.json")).unwrap();
+    let refused = response.pull_request().unwrap().events(None).unwrap_err();
+    expect!["pull request PR_kwDOWMSYA88AAAABV7Kw-Q was merged, so takes a merge base to read"]
+        .assert_eq(&format!("{refused:?}"));
 }

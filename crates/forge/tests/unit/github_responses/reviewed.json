@@ -8,6 +8,7 @@
         "isDraft": false,
         "baseRefName": "main",
         "headRefName": "highlight-next-step",
+        "headRefOid": "dfb588a94ecd39c50302aa2635f544d5151abb75",
         "isCrossRepository": true,
         "author": {
           "login": "alice"
