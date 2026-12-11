@@ -43,9 +43,19 @@ fn opens_forge_change_once_up_for_review_with_something_to_review() {
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
     check(&fixture, &expect!["[]"]);
     fixture.request_review("child");
-    check(&fixture, &expect![[r#"[Open { change: "child", title: "child", parent: "main", description: None }]"#]]);
+    check(
+        &fixture,
+        &expect![[
+            r#"[ForgeExport { change: "child", exists: false, title: "child", parent: "main", description: None }]"#
+        ]],
+    );
     fixture.request_review("other");
-    check(&fixture, &expect![[r#"[Open { change: "child", title: "child", parent: "main", description: None }]"#]]);
+    check(
+        &fixture,
+        &expect![[
+            r#"[ForgeExport { change: "child", exists: false, title: "child", parent: "main", description: None }]"#
+        ]],
+    );
 }
 
 #[test]
@@ -63,7 +73,9 @@ fn edits_made_knowing_forge_change_are_exported() {
     fixture.cabaret.set_title(&id("child"), Some("Retitled here".into())).unwrap();
     check(
         &fixture,
-        &expect![[r#"[Edit { change: "child", title: Some("Retitled here"), parent: None, description: None }]"#]],
+        &expect![[
+            r#"[ForgeExport { change: "child", exists: true, title: "Retitled here", parent: "main", description: None }]"#
+        ]],
     );
     let allow = BTreeSet::from(["redundant-parent".parse().unwrap(), "base-moves".parse().unwrap()]);
     fixture.cabaret.add_parent(&id("child"), &id("other"), &allow).unwrap();
@@ -72,7 +84,20 @@ fn edits_made_knowing_forge_change_are_exported() {
     check(
         &fixture,
         &expect![[
-            r#"[Edit { change: "child", title: Some("Retitled here"), parent: Some("other"), description: None }]"#
+            r#"[ForgeExport { change: "child", exists: true, title: "Retitled here", parent: "other", description: None }]"#
+        ]],
+    );
+}
+
+#[test]
+fn title_cleared_here_is_exported_as_change_id() {
+    let fixture = child();
+    fixture.cabaret.import_forge_events(&id("child"), &[opened("Opened on forge")]).unwrap();
+    fixture.cabaret.set_title(&id("child"), None).unwrap();
+    check(
+        &fixture,
+        &expect![[
+            r#"[ForgeExport { change: "child", exists: true, title: "child", parent: "main", description: None }]"#
         ]],
     );
 }
@@ -117,7 +142,7 @@ fn forge_change_opens_with_description() {
     check(
         &fixture,
         &expect![[
-            r#"[Open { change: "child", title: "child", parent: "main", description: Some("Greets less formally.") }]"#
+            r#"[ForgeExport { change: "child", exists: false, title: "child", parent: "main", description: Some("Greets less formally.") }]"#
         ]],
     );
 }
@@ -143,11 +168,16 @@ fn description_edited_or_cleared_here_is_exported() {
     check(
         &fixture,
         &expect![[
-            r#"[Edit { change: "child", title: None, parent: None, description: Some(Some("Described here.")) }]"#
+            r#"[ForgeExport { change: "child", exists: true, title: "child", parent: "main", description: Some("Described here.") }]"#
         ]],
     );
     fixture.cabaret.set_description(&id("child"), None).unwrap();
-    check(&fixture, &expect![[r#"[Edit { change: "child", title: None, parent: None, description: Some(None) }]"#]]);
+    check(
+        &fixture,
+        &expect![[
+            r#"[ForgeExport { change: "child", exists: true, title: "child", parent: "main", description: None }]"#
+        ]],
+    );
 }
 
 #[test]

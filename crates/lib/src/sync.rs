@@ -11,14 +11,16 @@ use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Dir
 
 use crate::cabaret::{Cabaret, carry_review, land_message};
 
-/// Something a change says that its forge change does not yet, for exporting to make so.
+/// A forge change as its change says it should be, where it is not yet so: edited to match where
+/// it `exists`, else opened. An untitled change titles it by its id, as forge changes cannot go
+/// untitled.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ForgeExport {
-    /// The change is up for review and has no forge change.
-    Open { change: ChangeId, title: String, parent: ChangeId, description: Option<String> },
-    /// The forge change's title, parent or description, whichever are given, are not the
-    /// change's. A description given as `None` is one to clear.
-    Edit { change: ChangeId, title: Option<String>, parent: Option<ChangeId>, description: Option<Option<String>> },
+pub struct ForgeExport {
+    pub change: ChangeId,
+    pub exists: bool,
+    pub title: String,
+    pub parent: ChangeId,
+    pub description: Option<String>,
 }
 
 /// What landing a change that has a forge change asks of the forge: to merge it into `parent`
@@ -233,25 +235,21 @@ impl Cabaret {
         }
         let Some(github) = github(&repo)? else { return Ok(false) };
         let mut opened = false;
-        for export in self.forge_exports()? {
-            match export {
+        for ForgeExport { change, exists, title, parent, description } in self.forge_exports()? {
+            let (head, base) = (change.to_string(), parent.to_string());
+            match exists {
                 // Another device may have opened it since the last import.
-                ForgeExport::Open { change, title, parent, description } => {
-                    if github.find(&change.to_string(), true)?.is_none() {
-                        github.open(&change.to_string(), &parent.to_string(), &title, description.as_deref())?;
+                false => {
+                    if github.find(&head, true)?.is_none() {
+                        github.open(&head, &base, &title, description.as_deref())?;
                         opened = true;
                     }
                 }
-                ForgeExport::Edit { change, title, parent, description } => {
+                true => {
                     let number = github
-                        .find(&change.to_string(), false)?
+                        .find(&head, false)?
                         .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?;
-                    github.edit(
-                        number,
-                        title.as_deref(),
-                        parent.map(|parent| parent.to_string()).as_deref(),
-                        description.as_ref().map(|description| description.as_deref().unwrap_or("")),
-                    )?;
+                    github.edit(number, &title, &base, description.as_deref().unwrap_or(""))?;
                 }
             }
         }
@@ -315,26 +313,27 @@ impl Cabaret {
                 if metadata.archived || !metadata.owners.contains(&you) {
                     continue;
                 }
-                match metadata.forge()? {
-                    None if metadata.reviewing == Reviewing::None => {}
-                    // A forge change must add something to its parent.
-                    None if txn.is_predecessor(txn.branch(&change)?.tip, txn.branch(parent)?.tip)? => {}
-                    None => exports.push(ForgeExport::Open {
+                let forge = metadata.forge()?;
+                let behind = match &forge {
+                    None => {
+                        metadata.reviewing != Reviewing::None
+                            // A forge change must add something to its parent.
+                            && !txn.is_predecessor(txn.branch(&change)?.tip, txn.branch(parent)?.tip)?
+                    }
+                    Some(forge) => {
+                        forge.title != metadata.title
+                            || forge.parents != metadata.parents
+                            || forge.description != metadata.description
+                    }
+                };
+                if behind {
+                    exports.push(ForgeExport {
+                        exists: forge.is_some(),
                         title: metadata.title.clone().unwrap_or_else(|| change.to_string()),
                         parent: parent.clone(),
                         description: metadata.description.clone(),
                         change,
-                    }),
-                    Some(forge) => {
-                        // A forge change cannot go untitled, so a cleared title stays here.
-                        let title = metadata.title.clone().filter(|_| metadata.title != forge.title);
-                        let parent = (forge.parents != metadata.parents).then(|| parent.clone());
-                        let description =
-                            (forge.description != metadata.description).then(|| metadata.description.clone());
-                        if title.is_some() || parent.is_some() || description.is_some() {
-                            exports.push(ForgeExport::Edit { change, title, parent, description });
-                        }
-                    }
+                    });
                 }
             }
             Ok(exports)

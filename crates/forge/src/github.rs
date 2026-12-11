@@ -637,13 +637,10 @@ impl GitHub {
         Ok(())
     }
 
-    /// Set pull request `number`'s title, base branch and body, whichever are given.
-    pub fn edit(&self, number: u64, title: Option<&str>, base: Option<&str>, body: Option<&str>) -> Result<()> {
+    /// Set pull request `number`'s title, base branch and body.
+    pub fn edit(&self, number: u64, title: &str, base: &str, body: &str) -> Result<()> {
         let url = format!("{API}/repos/{}/{}/pulls/{number}", self.owner, self.name);
-        let mut fields = serde_json::Map::new();
-        fields.extend(title.map(|title| ("title".to_owned(), json!(title))));
-        fields.extend(base.map(|base| ("base".to_owned(), json!(base))));
-        fields.extend(body.map(|body| ("body".to_owned(), json!(body))));
+        let fields = json!({ "title": title, "base": base, "body": body });
         self.request::<IgnoredAny>("PATCH", &url, Some(&serde_json::to_vec(&fields)?))?;
         Ok(())
     }
