@@ -6,9 +6,7 @@ use std::{
 };
 
 use cabaret_config::{Hints, Prefix};
-use cabaret_page::{
-    DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Route, TabCounts, WorkspaceState,
-};
+use cabaret_page::{DiffView, Home, HomeDetail, HomeGraph, HomeNode, NextStep, Page, Route, TabCounts, WorkspaceState};
 use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
@@ -907,10 +905,6 @@ impl Cabaret {
     }
 
     pub fn home_page(&self, viewer: &Identity) -> Result<Page> { Page::home(&self.home(viewer)?) }
-
-    pub fn first_home_section(&self, viewer: &Identity) -> Result<HomeSection> {
-        Ok(self.home(viewer)?.first_section())
-    }
 }
 
 /// Record origin's default branch as `origin/HEAD` and check it out as a local branch, as a

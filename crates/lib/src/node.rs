@@ -9,7 +9,7 @@ use std::{
 };
 
 use cabaret_config::SyncInterval;
-use cabaret_page::{DiffView, HomeSection, Page, Route};
+use cabaret_page::{DiffView, Page, Route};
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Pathspec, RepoPath, Result, RevisionId,
     ViewDiff, WorkspaceId, safeguard::SafeguardKind,
@@ -147,12 +147,6 @@ impl CabaretJs {
     #[napi]
     pub async fn view_files(&self, change: ChangeId, view: DiffView) -> napi::Result<Vec<ChangedFile>> {
         self.blocking(move |cabaret| cabaret.view_files(&change, view, &[])).await
-    }
-
-    /// The first section of git's user.email's home page with changes in it.
-    #[napi]
-    pub async fn first_home_section(&self) -> napi::Result<HomeSection> {
-        self.blocking(|cabaret| cabaret.first_home_section(&cabaret.identity()?)).await
     }
 
     /// The text of `path` at `revision_id`, or `None` when no file is there.
