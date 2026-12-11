@@ -1,0 +1,1 @@
+Workspace switches and removals drop local changes when the transaction allows the Uncommitted safeguard, decided once in the store and passed to `Workspace::switch` and `Workspace::delete`. This replaces the `drop_local_changes` field callers set on a workspace and `Transaction::allows`.
