@@ -9,7 +9,7 @@ use cabaret_lib::{
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, alice, bob, id, short};
 
 fn shown(safeguards: impl IntoIterator<Item = Safeguard>) -> String {
     let shown: Vec<String> = safeguards.into_iter().map(|safeguard| safeguard.to_string()).collect();
@@ -43,6 +43,7 @@ fn land_allowing(fixture: &Fixture, change: &str, allow: &BTreeSet<SafeguardKind
 fn change_merged_into_parent_and_archived() {
     let fixture = diverged();
     fixture.checkout("main");
+    let fork = short(fixture.cabaret.base(&id("child")).unwrap());
     expect!["landed into main"].assert_eq(&land(&fixture, "child"));
     expect![[r#"
         main
@@ -59,10 +60,10 @@ fn change_merged_into_parent_and_archived() {
           archived
           reviewing owners
           title child
-          base child
-          diff (empty)
+          base <fork>
+          diff +child.txt
     "#]]
-    .assert_eq(&fixture.describe("child"));
+    .assert_eq(&fixture.describe("child").replace(&fork, "<fork>"));
     expect![[r#"
         clean
         child.txt "child\n"

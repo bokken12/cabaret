@@ -1,12 +1,15 @@
 //! Review across a land: what a reviewer read in the change is not theirs to read again in the
-//! parent it landed into.
+//! parent it landed into, and what they had left of the change stays theirs to read in it.
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, Identity, RevisionId, Scope, safeguard::SafeguardKind};
+use cabaret_lib::{DiffView, Error, Identity, RevisionId, Scope, safeguard::SafeguardKind};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::{
+    fixture::{Fixture, alice, bob, id, short},
+    view_diff::view_diff,
+};
 
 /// `mid` lands into the root `main` and `child` into `mid`. Alice owns both, and each adds a file.
 fn stack() -> Fixture {
@@ -47,6 +50,12 @@ fn wrote(fixture: &Fixture, change: &str, names: &[(&str, RevisionId)]) -> Strin
     names.iter().fold(fixture.metadata(change), |text, (name, revision)| text.replace(&revision.0.to_string(), name))
 }
 
+/// The Review section of `viewer`'s home page.
+fn awaiting(fixture: &Fixture, viewer: &Identity) -> String {
+    let page = fixture.cabaret.home_page(viewer).unwrap().to_string();
+    format!("{}\n", page.split_once("\n\nOwned").unwrap().0)
+}
+
 const UNREVIEWED: [SafeguardKind; 2] = [SafeguardKind::Unreviewed, SafeguardKind::Unendorsed];
 
 #[test]
@@ -62,22 +71,9 @@ fn reviewed_change_is_reviewed_in_reviewed_parent() {
 fn unreviewed_change_keeps_its_review_out_of_reviewed_parent() {
     let fixture = stack();
     review(&fixture, "mid");
-    let before = [("tip", fixture.tip("child")), ("base", fixture.tip("mid"))];
     expect!["landed into mid"].assert_eq(&land(&fixture, "child", &UNREVIEWED));
     expect!["[]"].assert_eq(&left(&fixture, "mid"));
-    expect![[r#"
-        message "{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"file\":\"child.txt\",\"revision\":\"landed\"}\n"
-        actions.jsonl "{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"file\":\"child.txt\",\"revision\":\"landed\"}\n"
-        description.md ""
-        format "v3"
-    "#]].assert_eq(&wrote(&fixture, "mid", &[("landed", fixture.tip("mid"))]));
-    expect![[r#"
-        message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
-        actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
-        description.md ""
-        format "v3"
-    "#]]
-    .assert_eq(&wrote(&fixture, "child", &[before[0], before[1], ("landed", fixture.tip("mid"))]));
+    expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "child"));
 }
 
 #[test]
@@ -85,16 +81,10 @@ fn unreviewed_change_is_read_as_part_of_unreviewed_parent() {
     let fixture = stack();
     let allow = [SafeguardKind::Unreviewed, SafeguardKind::Unendorsed, SafeguardKind::ParentUnreviewed];
     let log = fixture.log_head("mid");
-    let before = [("tip", fixture.tip("child")), ("base", fixture.tip("mid"))];
     expect!["landed into mid"].assert_eq(&land(&fixture, "child", &allow));
     expect![[r#"["child.txt", "mid.txt"]"#]].assert_eq(&left(&fixture, "mid"));
     assert_eq!(fixture.log_head("mid"), log);
-    expect![[r#"
-        message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"file\":\"child.txt\",\"revision\":\"tip\"}\n"
-        actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n{\"action\":\"mark\",\"reviewer\":\"alice@example.com\",\"file\":\"child.txt\",\"revision\":\"tip\"}\n"
-        description.md ""
-        format "v3"
-    "#]].assert_eq(&wrote(&fixture, "child", &[before[0], before[1], ("landed", fixture.tip("mid"))]));
+    expect!["[]"].assert_eq(&left(&fixture, "child"));
 }
 
 #[test]
@@ -166,4 +156,106 @@ fn dry_run_carries_nothing() {
     let before = fixture.state();
     fixture.cabaret.land_dry_run(&id("child"), &BTreeSet::new()).unwrap();
     assert_eq!(fixture.state(), before);
+}
+
+#[test]
+fn review_left_at_land_stays_to_read_and_mark_however_parent_moves_on() {
+    let fixture = stack();
+    review(&fixture, "mid");
+    fixture.commit("child", &[("mid.txt", "mid, amended\n")]);
+    expect!["landed into mid"].assert_eq(&land(&fixture, "child", &UNREVIEWED));
+    fixture.commit("mid", &[("child.txt", "child, amended\n"), ("later.txt", "later\n")]);
+    expect![[r#"
+        Added { path: "child.txt" }: absent -> "child\n"
+        Modified { path: "mid.txt" }: "mid\n" -> "mid, amended\n"
+    "#]]
+    .assert_eq(&view_diff(&fixture, "child", DiffView::Review, &[]));
+    fixture.cabaret.mark(&id("child"), &["child.txt".parse().unwrap()], None).unwrap();
+    expect![[r#"
+        Modified { path: "mid.txt" }: "mid\n" -> "mid, amended\n"
+    "#]]
+    .assert_eq(&view_diff(&fixture, "child", DiffView::Review, &[]));
+    fixture.mark_all("child");
+    expect!["[]"].assert_eq(&left(&fixture, "child"));
+}
+
+#[test]
+fn follow_review_stays_due_after_land_until_done() {
+    let mut fixture = Fixture::new();
+    let obligations = "[[rule]]\nfiles = [\"**\"]\nfollow = \"bob@example.com\"\n";
+    fixture.root("main", &[(".cabaret/obligations.toml", obligations)]);
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    review(&fixture, "child");
+    fixture.review_by_all("child");
+    expect!["landed into main"].assert_eq(&land(&fixture, "child", &[]));
+    fixture.commit("main", &[("later.txt", "later\n")]);
+    act_as(&mut fixture, &bob());
+    expect![[r#"
+        Review
+        ○   child  1 file
+    "#]]
+    .assert_eq(&awaiting(&fixture, &bob()));
+    expect![[r#"
+        Added { path: "child.txt" }: absent -> "child\n"
+    "#]]
+    .assert_eq(&view_diff(&fixture, "child", DiffView::Review, &[]));
+    fixture.mark_all("child");
+    expect![[r#"
+        Review
+        nothing awaiting review by bob@example.com
+    "#]]
+    .assert_eq(&awaiting(&fixture, &bob()));
+    expect![[r#"
+        Review
+        nothing awaiting review by alice@example.com
+    "#]]
+    .assert_eq(&awaiting(&fixture, &alice()));
+}
+
+#[test]
+fn change_archived_without_landing_awaits_no_review() {
+    let fixture = stack();
+    fixture.request_review("child");
+    expect![[r#"
+        Review
+        ◌   mid
+        ╰─○   child  1 file
+    "#]]
+    .assert_eq(&awaiting(&fixture, &alice()));
+    fixture.archive("child");
+    expect![[r#"
+        Review
+        nothing awaiting review by alice@example.com
+    "#]]
+    .assert_eq(&awaiting(&fixture, &alice()));
+    expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "child"));
+}
+
+#[test]
+fn landed_change_reopened_is_measured_against_its_parent_again() {
+    let fixture = stack();
+    review(&fixture, "mid");
+    let base = short(fixture.tip("mid"));
+    expect!["landed into mid"].assert_eq(&land(&fixture, "child", &UNREVIEWED));
+    expect![[r#"
+        child
+          parents mid
+          owners alice@example.com
+          archived
+          title child
+          base <mid then>
+          diff +child.txt
+    "#]]
+    .assert_eq(&fixture.describe("child").replace(&base, "<mid then>"));
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    expect![[r#"
+        child
+          parents mid
+          owners alice@example.com
+          title child
+          base child
+          diff (empty)
+    "#]]
+    .assert_eq(&fixture.describe("child"));
 }
