@@ -4,7 +4,7 @@ use std::{
 };
 
 use cabaret_config::{ForgeCursor, ForgeExporting, Scope};
-use cabaret_forge::github::{GitHub, PullRequest};
+use cabaret_forge::github::{GitHub, PullRequest, Updated};
 use cabaret_transaction::{Branch, BranchOp, Status};
 use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind};
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
@@ -198,21 +198,20 @@ impl Cabaret {
         let cursor = cabaret_config::get::<ForgeCursor>(&repo)?;
         let updated = github.updated(cursor.map(|cursor| cursor.0))?;
         for pull_request in &updated {
-            // Asked first of what listing says, which spares fetching a history only to skip it.
-            let change_id: ChangeId = pull_request.head_ref_name.parse()?;
-            if self.imports(&change_id, pull_request.is_cross_repository, pull_request.open)? {
-                let open = pull_request.open;
-                let pull_request = github.pull_request(pull_request.number)?;
-                let merge_base = match pull_request.merge()? {
-                    Some(merge) => {
-                        fetch_revision(&repo, merge.commit)?;
-                        Some(github.merge_base(merge.onto, merge.revision)?)
-                    }
-                    None => None,
-                };
-                if self.import_pull_request(&pull_request, merge_base, open)? {
-                    squashed.insert(change_id);
+            // Asked of what listing says, which spares fetching a history only to skip it.
+            if !self.imports(pull_request)? {
+                continue;
+            }
+            let pull_request = github.pull_request(pull_request.number)?;
+            let merge_base = match pull_request.merge()? {
+                Some(merge) => {
+                    fetch_revision(&repo, merge.commit)?;
+                    Some(github.merge_base(merge.onto, merge.revision)?)
                 }
+                None => None,
+            };
+            if self.import_pull_request(&pull_request, merge_base)? {
+                squashed.insert(pull_request.change()?);
             }
         }
         // At or after rather than after: a pull request can change again within the second.
@@ -266,31 +265,24 @@ impl Cabaret {
         Ok(repo)
     }
 
-    /// Whether a pull request with head branch `change_id` is imported. One from a fork is not,
-    /// and nor is one no longer `open` unless its change already has a log: a pull request closed
-    /// before anything here knew of it is not worth a change of its own.
-    fn imports(&self, change_id: &ChangeIdRef, is_cross_repository: bool, open: bool) -> Result<bool> {
+    /// Whether `pull_request` is imported, into the change named for its head branch. One from a
+    /// fork is not, and nor is one no longer open unless its change already has a log: a pull
+    /// request closed before anything here knew of it is not worth a change of its own.
+    pub fn imports(&self, pull_request: &Updated) -> Result<bool> {
         // TODO-someday(joel): a fork's head branch is not on origin, so has no change to be the log of.
-        if is_cross_repository {
+        if pull_request.is_cross_repository {
             return Ok(false);
         }
+        let change_id: ChangeId = pull_request.head_ref_name.parse()?;
         let known = self.store.repo.to_thread_local().try_find_reference(&change_id.log_ref())?.is_some();
-        Ok(open || known)
+        Ok(pull_request.open || known)
     }
 
-    /// Record `pull_request`'s history in the log of the change named for its head branch, if it
-    /// is imported; see [`Self::imports`]. `merge_base` is as [`PullRequest::events`] takes it.
-    /// Returns whether this is how the log learned of a merge that squashed the change.
-    pub fn import_pull_request(
-        &self,
-        pull_request: &PullRequest,
-        merge_base: Option<RevisionId>,
-        open: bool,
-    ) -> Result<bool> {
+    /// Record `pull_request`'s history in the log of the change named for its head branch.
+    /// `merge_base` is as [`PullRequest::events`] takes it. Returns whether this is how the log
+    /// learned of a merge that squashed the change.
+    pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
         let change_id = pull_request.change()?;
-        if !self.imports(&change_id, pull_request.is_cross_repository, open)? {
-            return Ok(false);
-        }
         let landed = |cabaret: &Self| {
             cabaret.store.query(|txn| Ok(txn.metadata(&change_id)?.landed.as_ref().map(|landed| landed.commit)))
         };

@@ -8,7 +8,6 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
       baseRefName
       headRefName
       headRefOid
-      isCrossRepository
       author {
         login
       }
