@@ -1,0 +1,3 @@
+{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"add-parent","parent":"transact-inline"}
+{"action":"set-title","title":"workspace-uncommitted-in-store"}
