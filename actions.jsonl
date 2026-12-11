@@ -1,7 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/archive.rs","revision":"fb93b1f689ee71380dd932aaa7b134528ef25b30"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/endorse.rs","revision":"fb93b1f689ee71380dd932aaa7b134528ef25b30"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/export.rs","revision":"fb93b1f689ee71380dd932aaa7b134528ef25b30"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land.rs","revision":"fb93b1f689ee71380dd932aaa7b134528ef25b30"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/obligations.rs","revision":"fb93b1f689ee71380dd932aaa7b134528ef25b30"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/permanence.rs","revision":"fb93b1f689ee71380dd932aaa7b134528ef25b30"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/safeguard.rs","revision":"fb93b1f689ee71380dd932aaa7b134528ef25b30"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
