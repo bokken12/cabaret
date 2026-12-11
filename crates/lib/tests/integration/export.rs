@@ -213,5 +213,6 @@ fn landing_asks_forge_for_merge_commit_worded_as_one_made_here() {
 fn landing_through_forge_weighs_safeguards() {
     let fixture = forge_change();
     fixture.cabaret.add_owner(&id("child"), &bob()).unwrap();
-    expect!["refused: bob@example.com has files of it left to review; not all owners have endorsed (remaining: bob@example.com)"].assert_eq(&forge_merge(&fixture, "child"));
+    expect!["refused: files left to review by: bob@example.com; owners not yet endorsed: bob@example.com"]
+        .assert_eq(&forge_merge(&fixture, "child"));
 }
