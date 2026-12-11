@@ -1,0 +1,1 @@
+Records four decisions in docs/agent/open-questions.md: a land is recorded in the log, review opens to all on its own once, a role edit is weighed by how the role is used, and what was exported to the forge is recorded.
