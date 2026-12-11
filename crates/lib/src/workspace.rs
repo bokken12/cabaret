@@ -129,7 +129,6 @@ impl Cabaret {
                     txn.check(Safeguard::Uncommitted { workspace: workspace.id().into_owned() });
                 }
             }
-            workspace.drop_local_changes = txn.allows(&SafeguardKind::Uncommitted);
             Ok(())
         })
     }
@@ -190,7 +189,6 @@ impl Cabaret {
             if workspace.status()? == Status::Modified {
                 txn.check(Safeguard::Uncommitted { workspace: workspace_id.into_owned() });
             }
-            workspace.drop_local_changes = txn.allows(&SafeguardKind::Uncommitted);
             workspace.head = Head::Change(change_id.to_owned());
             Ok(())
         })

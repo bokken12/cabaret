@@ -86,9 +86,6 @@ impl<'txn> Transaction<'txn> {
         Ok(())
     }
 
-    // TODO(joel): this shouldn't be necessary
-    pub fn allows(&self, safeguard: &SafeguardKind) -> bool { self.allowed_safeguards.contains(safeguard) }
-
     /// `change_id`'s metadata as committed when first asked for.
     pub fn metadata(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Metadata<'txn>> {
         if let Some(metadata) = self.metadata.get(change_id) {

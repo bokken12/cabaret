@@ -305,6 +305,9 @@ impl Store {
         if !edits.is_empty() {
             txn.repo.edit_references(edits)?;
         }
+        // Allowing the Uncommitted safeguard is consent to lose local changes; `f` checks it for
+        // any a switch or removal would.
+        let drop_local_changes = allow.contains(&SafeguardKind::Uncommitted);
         // Workspaces are written once the branches have moved: a failed transaction leaves them
         // behind rather than ahead of it.
         for (op, workspace) in workspace_ops.iter().zip(&mut workspaces) {
@@ -313,10 +316,14 @@ impl Store {
                 WorkspaceOp::Update { id } => {
                     let before = txn.workspace(*id)?;
                     if before.head != workspace.head {
-                        workspace.switch(committed_tip(&txn, &before.head)?, checkout_tip(workspace, &branches)?)?;
+                        workspace.switch(
+                            committed_tip(&txn, &before.head)?,
+                            checkout_tip(workspace, &branches)?,
+                            drop_local_changes,
+                        )?;
                     }
                 }
-                WorkspaceOp::Delete { .. } => workspace.delete()?,
+                WorkspaceOp::Delete { .. } => workspace.delete(drop_local_changes)?,
             }
         }
         for (workspace, tip) in born {

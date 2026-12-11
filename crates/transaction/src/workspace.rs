@@ -67,9 +67,6 @@ pub struct Workspace<'txn> {
     id: WorkspaceId,
     path: PathBuf,
     pub head: Head,
-    /// Whether switching or deleting may lose local changes: a switch drops those to tracked
-    /// files first, and a deletion takes everything.
-    pub drop_local_changes: bool,
 }
 
 impl fmt::Debug for Workspace<'_> {
@@ -90,14 +87,14 @@ pub enum Status {
 impl<'txn> Workspace<'txn> {
     /// A workspace that does not exist yet, to be made at `path` by [`Self::create`].
     pub fn new(txn: &'txn Transaction<'txn>, path: &Path, head: Head) -> Result<Self> {
-        Ok(Self { txn, id: WorkspaceId::linked_at(path)?, path: path.to_owned(), head, drop_local_changes: false })
+        Ok(Self { txn, id: WorkspaceId::linked_at(path)?, path: path.to_owned(), head })
     }
 
     pub fn load(txn: &'txn Transaction<'txn>, id: WorkspaceIdRef<'_>) -> Result<Self> {
         let repo = open(&txn.repo, id)?;
         let head = Head::checked_out(&repo)?;
         let path = repo.workdir().ok_or_else(|| format!("workspace {id} has no working directory"))?.to_owned();
-        Ok(Self { txn, id: id.into_owned(), path, head, drop_local_changes: false })
+        Ok(Self { txn, id: id.into_owned(), path, head })
     }
 
     pub fn id(&self) -> WorkspaceIdRef<'_> { self.id.to_ref() }
@@ -162,10 +159,10 @@ impl<'txn> Workspace<'txn> {
     }
 
     /// Check out `to` in place of `from`, the revision the files are at, and point HEAD at the
-    /// head. Local changes are refused rather than carried over, or dropped when
-    /// [`Self::drop_local_changes`] says so.
-    pub fn switch(&mut self, from: RevisionId, to: RevisionId) -> Result<()> {
-        if self.drop_local_changes {
+    /// head. Local changes to tracked files are refused rather than carried over, or dropped
+    /// when `drop_local_changes`.
+    pub fn switch(&mut self, from: RevisionId, to: RevisionId, drop_local_changes: bool) -> Result<()> {
+        if drop_local_changes {
             self.discard_tracked()?;
         }
         let repo = self.repo()?;
@@ -197,16 +194,17 @@ impl<'txn> Workspace<'txn> {
     }
 
     /// Delete git's record of the working directory and then the directory, as `git worktree
-    /// remove` does. Only a workspace holding nothing of its own goes: local changes and untracked
-    /// files alike would be lost. The record goes first, so a tool writing into the directory
-    /// mid-removal leaves a stray directory rather than a workspace missing its files.
-    pub fn delete(&self) -> Result<()> {
+    /// remove` does. Unless `drop_local_changes`, only a workspace holding nothing of its own
+    /// goes: local changes and untracked files alike would be lost. The record goes first, so a
+    /// tool writing into the directory mid-removal leaves a stray directory rather than a
+    /// workspace missing its files.
+    pub fn delete(&self, drop_local_changes: bool) -> Result<()> {
         if self.id == WorkspaceId::Main {
             Err("the main workspace cannot be removed")?;
         }
         let repo = self.repo()?;
         match status(&repo, &repo.head_commit()?.tree()?)? {
-            _ if self.drop_local_changes => {}
+            _ if drop_local_changes => {}
             Status::Modified => Err(format!("workspace {} has local changes", self.id))?,
             Status::Untracked => Err(format!("workspace {} has untracked files", self.id))?,
             Status::Clean => {}
