@@ -27,6 +27,13 @@ fn description_is_a_file_beside_the_log() {
 }
 
 #[test]
+fn windows_line_endings_are_stored_as_newlines() {
+    let fixture = child();
+    fixture.cabaret.set_description(&id("child"), Some("What it does.\r\n\r\nAnd why.\r\n".into())).unwrap();
+    assert_eq!(fixture.snapshot("child").description.as_deref(), Some("What it does.\n\nAnd why.\n"));
+}
+
+#[test]
 fn clearing_leaves_the_file_empty() {
     let fixture = child();
     fixture.cabaret.set_description(&id("child"), Some("Described.".into())).unwrap();
