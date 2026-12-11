@@ -1,0 +1,1 @@
+Landing a change its parent already holds is now an error, naming archive as the way to retire it, rather than the `empty` safeguard, which allowed it to archive without recording a land. Every land now records one. Deletes `Safeguard::Empty` and the `Option` that `Branch::land` returned for it.
