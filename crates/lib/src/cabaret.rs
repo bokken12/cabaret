@@ -1,11 +1,12 @@
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fs,
-    path::Path,
+    num::NonZeroUsize,
+    path::{Path, PathBuf},
 };
 
 use cabaret_config::{Hints, Prefix};
-use cabaret_page::{DiffView, Home, HomeGraph, HomeNode, HomeSection, NextStep, Page, Route, TabCounts};
+use cabaret_page::{DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Route, TabCounts};
 use cabaret_transaction::{Branch, BranchOp, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search};
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
@@ -831,42 +832,51 @@ impl Cabaret {
             for id in txn.changes()? {
                 changes.insert(id.clone(), txn.metadata(&id)?);
             }
-            let owned: BTreeSet<ChangeId> = changes
-                .iter()
-                .filter(|(_, metadata)| !metadata.archived && metadata.owners.contains(viewer))
-                .map(|(id, _)| id.clone())
-                .collect();
+            // TODO-someday(joel): a next step, the files left to review and a workspace's status are
+            // each worked out afresh for every change on every render; keep them by the refs they
+            // were read from.
+            let mut owned = BTreeMap::new();
+            let mut blocked = BTreeSet::new();
+            for (id, metadata) in &changes {
+                if !metadata.archived && metadata.owners.contains(viewer) {
+                    let next_step = next_step(txn, id)?;
+                    if next_step.as_ref().is_some_and(NextStep::blocked) {
+                        blocked.insert(id.clone());
+                    }
+                    owned.insert(id.clone(), HomeDetail::Owned { next_step });
+                }
+            }
             // TODO-someday(joel): follow review stays due after a land, so is to keep an archived
             // change here.
-            let mut to_review = BTreeSet::new();
+            let mut to_review = BTreeMap::new();
             for (id, metadata) in &changes {
                 let asked = match metadata.owners.contains(viewer) {
                     true => metadata.reviewing != Reviewing::None,
                     false => metadata.reviewing == Reviewing::All,
                 };
-                if asked && !metadata.archived && !review_diffs(metadata, txn.branch(id)?, viewer, &[])?.is_empty() {
-                    to_review.insert(id.clone());
+                if asked
+                    && !metadata.archived
+                    && let Some(files) = NonZeroUsize::new(review_diffs(metadata, txn.branch(id)?, viewer, &[])?.len())
+                {
+                    to_review.insert(id.clone(), HomeDetail::Review { files });
                 }
             }
-            let mut checked_out = BTreeSet::new();
+            let project = project_directory(&txn.repo)?;
+            let mut checked_out = BTreeMap::new();
             for workspace in txn.workspaces()? {
-                let change = txn.workspace(workspace.to_ref())?.change();
-                checked_out.extend(change.filter(|id| changes.contains_key(*id)).cloned());
-            }
-            let mut blocked = BTreeSet::new();
-            for id in &owned {
-                let (metadata, branch) = (changes[id], txn.branch(id)?);
-                if !branch.conflicted_files(&metadata.parents)?.is_empty()
-                    || !branch.asked(&metadata.parents, &metadata.review)?.broken.is_empty()
-                {
-                    blocked.insert(id.clone());
+                let workspace = txn.workspace(workspace.to_ref())?;
+                if let Some(id) = workspace.change().filter(|id| changes.contains_key(*id)) {
+                    let path = fs::canonicalize(workspace.path())?;
+                    let path = path.strip_prefix(&project).map(Path::to_owned).unwrap_or(path);
+                    let uncommitted = workspace.status()? != Status::Clean;
+                    checked_out.insert(id.clone(), HomeDetail::Workspace { path, uncommitted });
                 }
             }
             Ok(Home {
                 viewer: viewer.clone(),
-                review: home_graph(&changes, &to_review, &blocked, &trunk),
-                owned: home_graph(&changes, &owned, &blocked, &trunk),
-                workspaces: home_graph(&changes, &checked_out, &blocked, &trunk),
+                review: home_graph(&changes, to_review, &blocked, &trunk),
+                owned: home_graph(&changes, owned, &blocked, &trunk),
+                workspaces: home_graph(&changes, checked_out, &blocked, &trunk),
             })
         })
     }
@@ -1148,18 +1158,27 @@ fn rebase_targets(metadata: &Metadata<'_>, onto: Option<&ChangeIdRef>) -> Result
     })
 }
 
-/// `selected` and their ancestors within `changes`; an archived change hangs off what it landed
-/// into. Trunk is drawn only when selected: as mere context it would root every stack, saying
-/// nothing. Those in `blocked` are drawn as such.
+/// The directory the repository's workspaces are laid out in: the one holding the main workspace,
+/// or a bare repository's own.
+fn project_directory(repo: &gix::Repository) -> Result<PathBuf> {
+    let main = repo.main_repo()?;
+    let inside = fs::canonicalize(main.workdir().unwrap_or(main.git_dir()))?;
+    Ok(inside.parent().ok_or("the repository has no parent directory")?.to_owned())
+}
+
+/// `selected`, each with what its section says of it, and their ancestors within `changes`; an
+/// archived change hangs off what it landed into. Trunk is drawn only when selected: as mere
+/// context it would root every stack, saying nothing. Those in `blocked` are drawn as such.
 fn home_graph(
     changes: &BTreeMap<ChangeId, &Metadata<'_>>,
-    selected: &BTreeSet<ChangeId>,
+    mut selected: BTreeMap<ChangeId, HomeDetail>,
     blocked: &BTreeSet<ChangeId>,
     trunk: &ChangeId,
 ) -> HomeGraph {
-    let drawn = |id: &ChangeId| changes.contains_key(id) && (id != trunk || selected.contains(id));
+    let trunk_drawn = selected.contains_key(trunk);
+    let drawn = |id: &ChangeId| changes.contains_key(id) && (id != trunk || trunk_drawn);
     let mut nodes = BTreeMap::new();
-    let mut frontier: VecDeque<ChangeId> = selected.iter().cloned().collect();
+    let mut frontier: VecDeque<ChangeId> = selected.keys().cloned().collect();
     while let Some(id) = frontier.pop_front() {
         if nodes.contains_key(&id) {
             continue;
@@ -1169,7 +1188,7 @@ fn home_graph(
         frontier.extend(parents.iter().cloned());
         let node = HomeNode {
             title: metadata.title.clone(),
-            selected: selected.contains(&id),
+            detail: selected.remove(&id),
             archived: metadata.archived,
             blocked: blocked.contains(&id),
             parents,

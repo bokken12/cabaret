@@ -1,4 +1,6 @@
-use cabaret_page::{Home, HomeGraph, HomeNode, HomeSection, Page, Target};
+use std::num::NonZeroUsize;
+
+use cabaret_page::{Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Target};
 use cabaret_types::{ChangeId, Identity};
 use expect_test::{Expect, expect};
 
@@ -11,7 +13,7 @@ fn graph(nodes: &[(&str, bool, &str)]) -> HomeGraph {
         .map(|(id, selected, parents)| {
             let node = HomeNode {
                 title: None,
-                selected: *selected,
+                detail: selected.then_some(HomeDetail::Owned { next_step: None }),
                 archived: false,
                 blocked: false,
                 parents: parents
@@ -26,6 +28,10 @@ fn graph(nodes: &[(&str, bool, &str)]) -> HomeGraph {
     HomeGraph { nodes }
 }
 
+fn detailed(graph: &mut HomeGraph, id: &str, detail: HomeDetail) {
+    graph.nodes.get_mut(&id.parse::<ChangeId>().unwrap()).unwrap().detail = Some(detail);
+}
+
 fn titled(graph: &mut HomeGraph, id: &str, title: &str) {
     graph.nodes.get_mut(&id.parse::<ChangeId>().unwrap()).unwrap().title = Some(title.into());
 }
@@ -38,7 +44,7 @@ fn check(nodes: &[(&str, bool, &str)], expect: &Expect) {
     expect.assert_eq(&page.to_string());
     for line in &page.lines {
         let Some(Target::Change { change, context }) = &line.target else { panic!("a home row leads to its change") };
-        assert_eq!(*context, !graph.nodes[change].selected, "{change} is context exactly when unselected");
+        assert_eq!(*context, graph.nodes[change].detail.is_none(), "{change} is context exactly when unselected");
         let text: String = line.segments.iter().map(|segment| segment.text.as_str()).collect();
         assert!(text.contains(&change.to_string()), "{text:?} does not label {change}");
     }
@@ -561,4 +567,77 @@ fn the_first_section_with_selected_changes_leads_home() {
     expect!["Owned"].assert_eq(&format!("{:?}", first(context(), selected(), selected())));
     expect!["Workspaces"].assert_eq(&format!("{:?}", first(graph(&[]), context(), selected())));
     expect!["Review"].assert_eq(&format!("{:?}", first(graph(&[]), context(), graph(&[]))));
+}
+
+#[test]
+fn owned_changes_show_next_step_in_column_past_widest_label() {
+    let mut graph = graph(&[("base", false, ""), ("top", true, "base"), ("side", true, ""), ("root", true, "")]);
+    let land = NextStep::Land { into: "main".parse().unwrap() };
+    detailed(&mut graph, "top", HomeDetail::Owned { next_step: Some(land) });
+    detailed(&mut graph, "side", HomeDetail::Owned { next_step: Some(NextStep::AddOwners) });
+    titled(&mut graph, "side", "A longer title");
+    let page = Page::graph(&graph).unwrap();
+    expect![[r#"
+        ◌   base
+        ╰─○   top           land into main
+        ○   root
+        ○   A longer title  add owners
+    "#]]
+    .assert_eq(&page.to_string());
+    expect![[r#"
+        ◌   [Muted|base] => context:base
+        ╰─○   [ChangeId|top]           [Accent|land into] [ChangeId>change:main|main] => change:top
+        ○   [ChangeId|root] => change:root
+        ○   [ChangeId|A longer title]  [Accent|add owners] => change:side
+    "#]]
+    .assert_eq(&super::page::markup(&page));
+}
+
+#[test]
+fn blocked_change_keeps_its_tag_on_next_step() {
+    let mut graph = graph(&[("stuck", true, "")]);
+    let files = nonempty_collections::NEBTreeSet::new("a.txt".parse().unwrap());
+    detailed(&mut graph, "stuck", HomeDetail::Owned { next_step: Some(NextStep::ResolveConflicts { files }) });
+    graph.nodes.get_mut(&"stuck".parse::<ChangeId>().unwrap()).unwrap().blocked = true;
+    expect![[r#"
+        ○   [Blocked|stuck]  [Blocked|resolve conflicts in a.txt] => change:stuck
+    "#]]
+    .assert_eq(&super::page::markup(&Page::graph(&graph).unwrap()));
+}
+
+#[test]
+fn changes_to_review_show_files_left() {
+    let mut graph = graph(&[("one", true, ""), ("several", true, "one")]);
+    detailed(&mut graph, "one", HomeDetail::Review { files: NonZeroUsize::new(1).unwrap() });
+    detailed(&mut graph, "several", HomeDetail::Review { files: NonZeroUsize::new(12).unwrap() });
+    expect![[r#"
+        ○   [ChangeId|one]        [Muted|1 file] => change:one
+        ╰─○   [ChangeId|several]  [Muted|12 files] => change:several
+    "#]]
+    .assert_eq(&super::page::markup(&Page::graph(&graph).unwrap()));
+}
+
+#[test]
+fn workspaces_show_where_they_are_and_whether_uncommitted() {
+    let mut graph = graph(&[("clean", true, ""), ("dirty", true, "")]);
+    detailed(&mut graph, "clean", HomeDetail::Workspace { path: "repo-clean".into(), uncommitted: false });
+    detailed(&mut graph, "dirty", HomeDetail::Workspace { path: "/elsewhere/dirty".into(), uncommitted: true });
+    expect![[r#"
+        ○   [ChangeId|clean]  [Muted|repo-clean] => change:clean
+        ○   [ChangeId|dirty]  [Muted|/elsewhere/dirty] [Modified|uncommitted] => change:dirty
+    "#]]
+    .assert_eq(&super::page::markup(&Page::graph(&graph).unwrap()));
+}
+
+#[test]
+fn long_title_is_cut_short_by_characters() {
+    let mut graph = graph(&[("long", true, ""), ("short", true, "")]);
+    titled(&mut graph, "long", &"é".repeat(60));
+    detailed(&mut graph, "long", HomeDetail::Owned { next_step: Some(NextStep::AddCode) });
+    detailed(&mut graph, "short", HomeDetail::Owned { next_step: Some(NextStep::AddCode) });
+    expect![[r#"
+        ○   ééééééééééééééééééééééééééééééééééééééééééééééé…  add code
+        ○   short                                             add code
+    "#]]
+    .assert_eq(&Page::graph(&graph).unwrap().to_string());
 }
