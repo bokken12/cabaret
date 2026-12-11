@@ -58,10 +58,16 @@ fn archived_parents_refuse_unarchiving_unless_allowed() {
     let fixture = stacked();
     fixture.archive("child");
     fixture.archive("parent");
-    expect!["refused: parent is archived, so should not have unarchived children"].assert_eq(&unarchive(
-        &fixture,
-        "child",
-        &BTreeSet::new(),
-    ));
-    expect!["done"].assert_eq(&unarchive(&fixture, "child", &BTreeSet::from([SafeguardKind::ArchivedParents])));
+    expect!["refused: its parents need fixing, to main"].assert_eq(&unarchive(&fixture, "child", &BTreeSet::new()));
+    expect!["done"].assert_eq(&unarchive(&fixture, "child", &BTreeSet::from([SafeguardKind::UnfixedParents])));
+}
+
+#[test]
+fn redundant_parent_refuses_unarchiving_unless_allowed() {
+    let fixture = stacked();
+    let allow = BTreeSet::from([SafeguardKind::UnfixedParents]);
+    fixture.cabaret.add_parent(&id("child"), &id("main"), &allow).unwrap();
+    fixture.archive("child");
+    expect!["refused: its parents need fixing, to parent"].assert_eq(&unarchive(&fixture, "child", &BTreeSet::new()));
+    expect!["done"].assert_eq(&unarchive(&fixture, "child", &allow));
 }

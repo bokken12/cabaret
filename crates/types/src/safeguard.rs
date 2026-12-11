@@ -17,8 +17,6 @@ use crate::{change_id::ChangeId, identity::Identity, repo_path::RepoPath, worksp
     cfg_attr(feature = "napi", napi_derive::napi(string_enum = "kebab-case"))
 )]
 pub enum Safeguard {
-    /// Archived parent of a non-archived change (parent would be included in diff)
-    ArchivedParents { parents: NEBTreeSet<ChangeId> },
     /// Removing parents moves the change's base back (their work would be included in diff)
     BaseMoves { removed: NEBTreeSet<ChangeId> },
     /// Obligations or role files at its tip cannot be read, so who must review is unknown.
@@ -48,9 +46,6 @@ pub enum Safeguard {
     ParentUnreviewed { parent: ChangeId, reviewers: NEBTreeSet<Identity> },
     /// The change was marked permanent, meant never to be archived.
     Permanent,
-    // TODO(joel for claude): make this the dominating and dominated `NEBTreeSet`s?
-    /// Adding a parent that is already an ancestor of another
-    RedundantParent { parent: ChangeId, descendant: ChangeId },
     /// Owners other than you would be removed, and may lose track of the change.
     RemovesOthers { owners: NEBTreeSet<Identity> },
     /// A workspace has changes not yet committed, which deleting it would forget.
@@ -73,10 +68,6 @@ impl fmt::Display for Safeguard {
     // "owners not yet endorsed: {owners}" regardless of plurality
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::ArchivedParents { parents } => {
-                let verb = if parents.len().get() == 1 { "is" } else { "are" };
-                write!(f, "{} {verb} archived, so should not have unarchived children", joined(parents))
-            }
             Self::BaseMoves { removed } => write!(f, "its diff would take in the work of {}", joined(removed)),
             Self::BrokenObligations { files } => write!(f, "broken obligations in {}", joined(files)),
             Self::Conflicted { files } => write!(f, "conflicts in {}", joined(files)),
@@ -107,9 +98,6 @@ impl fmt::Display for Safeguard {
                 write!(f, "{} {verb} files of {parent} left to review", joined(reviewers))
             }
             Self::Permanent => f.write_str("it is permanent"),
-            Self::RedundantParent { parent, descendant } => {
-                write!(f, "{parent} is already an ancestor of {descendant}")
-            }
             Self::RemovesOthers { owners } => write!(f, "{} would no longer own it", joined(owners)),
             Self::Uncommitted { workspace } => write!(f, "workspace {workspace} has uncommitted changes"),
             Self::Unendorsed { owners } => {

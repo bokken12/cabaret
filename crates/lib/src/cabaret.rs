@@ -289,18 +289,13 @@ impl Cabaret {
         let tip = self.store.query(|txn| Ok(txn.branch(first)?.tip))?;
         let branches = [BranchOp::Insert { id: &change_id, tip }];
         self.store.transact(allow, &[&change_id], &branches, &[], |txn, [metadata], [branch], []| {
-            for parent_id in parent_ids {
-                if txn.metadata(parent_id)?.archived {
-                    txn.check(Safeguard::ArchivedParents { parents: nebts![parent_id.clone()] });
-                }
-            }
             for parent_id in rest {
                 branch.merge(txn.branch(parent_id)?, "create")?;
             }
             metadata.title = Some(name.to_owned());
             metadata.parents = parent_ids.iter().cloned().collect();
             metadata.owners = BTreeSet::from([owner.clone()]);
-            Ok(())
+            txn.check_parents_fixed(metadata)
         })?;
         Ok(change_id)
     }
@@ -434,7 +429,7 @@ impl Cabaret {
             }
 
             txn.check_owner(change_id)?;
-            txn.check_parents_fixed(change_id)?;
+            txn.check_parents_fixed(child)?;
             if let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(child, child_branch)?) {
                 txn.check(Safeguard::Unreviewed { reviewers });
             }
@@ -497,7 +492,7 @@ impl Cabaret {
             let metadata = txn.metadata(change_id)?;
             let targets = rebase_targets(metadata, onto)?;
             txn.check_owner(change_id)?;
-            txn.check_parents_fixed(change_id)?;
+            txn.check_parents_fixed(metadata)?;
             if let Some(files) = NEBTreeSet::try_from_set(branch.conflicted_files(&metadata.parents)?) {
                 txn.check(Safeguard::Conflicted { files });
             }
@@ -550,17 +545,8 @@ impl Cabaret {
             if !metadata.archived {
                 return Ok(());
             }
-            let mut archived = BTreeSet::new();
-            for parent in &metadata.parents {
-                if txn.metadata(parent)?.archived {
-                    archived.insert(parent.clone());
-                }
-            }
-            if let Some(parents) = NEBTreeSet::try_from_set(archived) {
-                txn.check(Safeguard::ArchivedParents { parents });
-            }
             metadata.archived = false;
-            Ok(())
+            txn.check_parents_fixed(metadata)
         })
     }
 
@@ -633,17 +619,15 @@ impl Cabaret {
             if parent.is_descendant(change_id)? {
                 Err(format!("{parent_id} descends from {change_id}, so it cannot be its parent"))?;
             }
-            if parent.archived && !metadata.archived {
-                txn.check(Safeguard::ArchivedParents { parents: nebts![parent_id.to_owned()] });
+            txn.check_parents_fixed(metadata)?;
+            let parents = NEBTreeSet::try_from_set(metadata.parents.clone()).expect("a parent was just added");
+            let (first, rest) = parents.nonempty_iter().next();
+            let mut common = txn.ancestors(first)?;
+            for parent in rest {
+                common = &common & &txn.ancestors(parent)?;
             }
-            for other in metadata.parents.iter().filter(|other| other.as_ref() != parent_id) {
-                if txn.metadata(other)?.is_descendant(parent_id)? {
-                    txn.check(Safeguard::RedundantParent { parent: parent_id.to_owned(), descendant: other.clone() });
-                    break;
-                }
-            }
-            if let Some(safeguard) = no_common_ancestor(metadata)? {
-                txn.check(safeguard);
+            if common.is_empty() {
+                txn.check(Safeguard::NoCommonAncestor { parents });
             }
             Ok(())
         })
@@ -666,9 +650,6 @@ impl Cabaret {
             }
             if metadata.is_root() {
                 txn.check(Safeguard::Parentless);
-            }
-            if let Some(safeguard) = no_common_ancestor(metadata)? {
-                txn.check(safeguard);
             }
             Ok(())
         })
@@ -1175,20 +1156,6 @@ pub fn land_message(change_id: &ChangeIdRef, metadata: &Metadata<'_>) -> String 
     let title = metadata.title.clone().unwrap_or_else(|| change_id.to_string());
     let description = metadata.description.iter().map(|description| format!("{}\n\n", description.trim_end()));
     format!("{title}\n\n{}Change: {change_id}\n", description.collect::<String>())
-}
-
-/// Whether `metadata`'s parents share no ancestor, so could never coalesce into one to land into.
-fn no_common_ancestor(metadata: &Metadata<'_>) -> Result<Option<Safeguard>> {
-    let Some(parents) = NEBTreeSet::try_from_set(metadata.parents.clone()) else { return Ok(None) };
-    let mut common: Option<BTreeSet<ChangeId>> = None;
-    for parent in &parents {
-        let ancestors = metadata.txn().ancestors(parent)?;
-        common = Some(match common {
-            None => ancestors,
-            Some(common) => &common & &ancestors,
-        });
-    }
-    Ok(common.is_some_and(|common| common.is_empty()).then_some(Safeguard::NoCommonAncestor { parents }))
 }
 
 /// The parents rebasing onto `onto`, or onto every parent when `None`, merges in.

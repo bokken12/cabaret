@@ -48,9 +48,9 @@ fn creating_child_of_archived_change_refuses_unless_allowed() {
     fixture.create("done", "main", &alice());
     fixture.archive("done");
     let error = fixture.cabaret.create("child", &nebts![id("done")], &alice(), &BTreeSet::new()).unwrap_err();
-    expect!["refused: done is archived, so should not have unarchived children"].assert_eq(&format!("{error:?}"));
+    expect!["refused: its parents need fixing, to main"].assert_eq(&format!("{error:?}"));
     expect![[r#"["done", "main"]"#]].assert_eq(&format!("{:?}", fixture.cabaret.changes().unwrap()));
-    let allow = BTreeSet::from([SafeguardKind::ArchivedParents]);
+    let allow = BTreeSet::from([SafeguardKind::UnfixedParents]);
     fixture.cabaret.create("child", &nebts![id("done")], &alice(), &allow).unwrap();
     expect![[r#"{"done"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").parents));
 }
