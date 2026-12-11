@@ -64,8 +64,14 @@ pub fn run() -> Result<()> {
         Command::Config { command } => command.run(cabaret()?)?,
         Command::Sync => {
             let cabaret = cabaret()?;
-            for (change, reason) in ignoring_sigpipe(|| cabaret.sync())? {
+            let synced = ignoring_sigpipe(|| cabaret.sync())?;
+            for (change, reason) in synced.apart {
                 println!("kept {change}: {reason}");
+            }
+            for change in synced.squashed {
+                println!(
+                    "squashed {change}: the forge landed it without its history, so whatever was built on it meets its work again when rebasing"
+                );
             }
         }
         Command::Home { viewer } => {

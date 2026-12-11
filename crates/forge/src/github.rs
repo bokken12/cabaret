@@ -220,6 +220,9 @@ pub struct Merge {
     pub onto: RevisionId,
     /// What the merge left in the base branch.
     pub commit: RevisionId,
+    /// Whether that leaves the head out of the base branch's history, as a squash or a rebase
+    /// does, so that whatever was built on the head meets its work again under other commits.
+    pub squashed: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -273,7 +276,8 @@ impl PullRequest {
         });
         let Some(commit) = commit else { return Ok(None) };
         let onto = commit.parents.nodes.first().ok_or_else(|| format!("merge commit {} has no parents", commit.oid))?;
-        Ok(Some(Merge { revision: self.head_ref_oid, onto: onto.oid, commit: commit.oid }))
+        let squashed = commit.parents.nodes.get(1).is_none_or(|merged| merged.oid != self.head_ref_oid);
+        Ok(Some(Merge { revision: self.head_ref_oid, onto: onto.oid, commit: commit.oid, squashed }))
     }
 
     /// This pull request's history as the events importing records, oldest first. Opening it is
