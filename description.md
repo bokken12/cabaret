@@ -1,1 +1,1 @@
-A change opens to review by all on its own only the first time its owners finish. Once it has been up for review by all, narrowing it holds until someone sets it wider.
+Review widens to all only as an endorsement is made, never on a mark, so a change narrowed by hand stays narrowed while its owners finish reviewing.
