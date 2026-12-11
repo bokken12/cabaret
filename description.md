@@ -1,0 +1,1 @@
+Answer ancestry questions with Transaction::ancestors: drop Metadata::is_descendant and is_ancestor, and compute maximal_changes by removing each change's proper ancestors, beside ancestors in transaction.rs.
