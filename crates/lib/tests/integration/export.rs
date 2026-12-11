@@ -103,6 +103,14 @@ fn title_cleared_here_is_exported_as_change_id() {
 }
 
 #[test]
+fn cleared_title_forge_change_already_has_is_not_exported() {
+    let fixture = child();
+    fixture.cabaret.import_forge_events(&id("child"), &[opened("child")]).unwrap();
+    fixture.cabaret.set_title(&id("child"), None).unwrap();
+    check(&fixture, &expect!["[]"]);
+}
+
+#[test]
 fn edit_made_before_seeing_forge_change_loses_to_it() {
     let fixture = child();
     fixture.cabaret.set_title(&id("child"), Some("Titled before importing".into())).unwrap();

@@ -313,6 +313,7 @@ impl Cabaret {
                 if metadata.archived || !metadata.owners.contains(&you) {
                     continue;
                 }
+                let title = metadata.title.clone().unwrap_or_else(|| change.to_string());
                 let forge = metadata.forge()?;
                 let behind = match &forge {
                     None => {
@@ -321,7 +322,7 @@ impl Cabaret {
                             && !txn.is_predecessor(txn.branch(&change)?.tip, txn.branch(parent)?.tip)?
                     }
                     Some(forge) => {
-                        forge.title != metadata.title
+                        forge.title.as_ref() != Some(&title)
                             || forge.parents != metadata.parents
                             || forge.description != metadata.description
                     }
@@ -329,7 +330,7 @@ impl Cabaret {
                 if behind {
                     exports.push(ForgeExport {
                         exists: forge.is_some(),
-                        title: metadata.title.clone().unwrap_or_else(|| change.to_string()),
+                        title,
                         parent: parent.clone(),
                         description: metadata.description.clone(),
                         change,
