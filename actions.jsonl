@@ -1,2 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/node.rs","revision":"daf85b2f0fb3b39efe415315900deecd6bcac9ef"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/extension.ts","revision":"daf85b2f0fb3b39efe415315900deecd6bcac9ef"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
