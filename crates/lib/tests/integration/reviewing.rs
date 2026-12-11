@@ -116,7 +116,7 @@ fn enough_owners_done_open_review_by_all() {
 }
 
 #[test]
-fn last_owners_mark_opens_review_by_all() {
+fn marking_alone_never_opens_review_by_all() {
     let mut fixture = written();
     fixture.cabaret.add_owner(&id("feature"), &bob()).unwrap();
     fixture.mark_all("feature");
@@ -125,7 +125,7 @@ fn last_owners_mark_opens_review_by_all() {
     fixture.cabaret.endorse(&id("feature"), &BTreeSet::from([SafeguardKind::Unreviewed])).unwrap();
     expect!["owners"].assert_eq(&reviewing(&fixture));
     fixture.mark_all("feature");
-    expect!["all"].assert_eq(&reviewing(&fixture));
+    expect!["owners"].assert_eq(&reviewing(&fixture));
 }
 
 #[test]
@@ -141,6 +141,32 @@ fn review_by_all_outlasts_commit_and_unendorsement() {
     expect!["all"].assert_eq(&reviewing(&fixture));
     fixture.cabaret.unendorse(&id("feature")).unwrap();
     expect!["all"].assert_eq(&reviewing(&fixture));
+}
+
+#[test]
+fn change_narrowed_to_owners_waits_to_be_widened_once_they_finish() {
+    let mut fixture = written();
+    fixture.commit(
+        "feature",
+        &[(".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**\"]\nblock = \"carol@example.com\"\n")],
+    );
+    fixture.cabaret.add_owner(&id("feature"), &bob()).unwrap();
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    act_as(&mut fixture, &bob());
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    expect!["all"].assert_eq(&reviewing(&fixture));
+
+    set_reviewing(&fixture, Reviewing::Owners, &BTreeSet::new());
+    fixture.commit("feature", &[("feature.txt", "rewritten\n")]);
+    fixture.mark_all("feature");
+    act_as(&mut fixture, &alice());
+    fixture.mark_all("feature");
+    expect!["owners"].assert_eq(&reviewing(&fixture));
+    let page = fixture.cabaret.show_page(&id("feature")).unwrap().to_string();
+    expect!["request review"].assert_eq(page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap());
+    expect!["reviewing: all"].assert_eq(&set_reviewing(&fixture, Reviewing::All, &BTreeSet::new()));
 }
 
 #[test]
