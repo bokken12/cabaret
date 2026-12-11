@@ -1,0 +1,1 @@
+Deletes the unused TimestampMs and lib's re-export of ForgeEventId, gives RevisionId a FromStr its Deserialize uses, and implements the napi string conversions by macro.
