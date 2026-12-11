@@ -216,13 +216,20 @@ pub struct Metadata<'txn> {
     /// What the change lands into. None makes this a root.
     pub parents: BTreeSet<ChangeId>,
     pub review: BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>,
-    /// The latest land of the change, which stays after an unarchiving.
+    /// The latest land of the change, which stays after an unarchiving; see [`Self::landed_at`].
     pub landed: Option<Landed>,
 }
 
 impl<'txn> Metadata<'txn> {
     /// Whether the change lands into nothing, as a trunk does.
     pub fn is_root(&self) -> bool { self.parents.is_empty() }
+
+    /// The land the change is archived by, given the `tip` of its branch: its latest, while it
+    /// stays archived where that landed it. One reopened or committed to since is a change like
+    /// any other again.
+    pub fn landed_at(&self, tip: RevisionId) -> Option<&Landed> {
+        self.landed.as_ref().filter(|landed| self.archived && landed.revision == tip)
+    }
 
     /// Empty metadata, as read from `commit` before anything in it is applied.
     pub fn new(txn: &'txn Transaction<'txn>, id: ChangeId, commit: Option<ObjectId>) -> Self {

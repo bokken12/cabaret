@@ -202,7 +202,7 @@ impl<'txn> Transaction<'txn> {
         let (metadata, branch) = (self.metadata(change_id)?, self.branch(change_id)?);
         Ok(ChangeSnapshot {
             tip: branch.tip,
-            bases: branch.bases(&metadata.parents)?.into(),
+            bases: branch.bases(metadata)?.into(),
             title: metadata.title.clone(),
             description: metadata.description.clone(),
             archived: metadata.archived,

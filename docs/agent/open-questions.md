@@ -243,7 +243,9 @@ The description last sent to a forge change is kept in the log. An imported body
 
 Review is carried across a land into a parent with parents of its own (`carry_review` in `crates/lib/src/cabaret.rs`), and never into a root. Left open:
 
-- A landed change presents no diff, its parent having taken everything in, so whoever had review left on it is shown nothing to review. Review that is to stay on the landed change, as it does for a land into the trunk, needs to be measured against the tip it landed at with the bases it then had, which nothing records.
+- Review left on a landed change is measured against what its land recorded, so it stays to be read and marked there. A land performed by the forge records nothing yet, so a change merged there still presents no diff.
+- A change landed past its safeguards before it was up for review by all stays up for review by its owners alone, so whoever only follows it is never asked. Whether a land should put it up for review by all is undecided.
+- Home looks through every landed change for review left, a cost that grows with the repository's history.
 - Review is carried only for whoever reviews both changes. An owner of the parent alone reads the child's work in the parent, and an owner of the child alone has nothing carried.
 
 ### 6. Obligations that a change edits

@@ -59,8 +59,8 @@ fn change_merged_into_parent_and_archived() {
           archived
           reviewing owners
           title child
-          base child
-          diff (empty)
+          base 0d3b3690
+          diff +child.txt
     "#]]
     .assert_eq(&fixture.describe("child"));
     expect![[r#"
