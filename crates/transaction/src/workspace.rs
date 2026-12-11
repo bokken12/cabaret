@@ -21,7 +21,6 @@ use gix::{
     bstr::{BString, ByteSlice},
     fs::SharedPermissions,
     index::entry::{Flags, Stage, Stat},
-    merge::blob::builtin_driver::text::Labels,
     objs::tree::EntryKind,
     refs::{
         Target,
@@ -230,15 +229,11 @@ impl<'txn> Workspace<'txn> {
         Ok(())
     }
 
-    /// Move the files from `from` to `branch`'s tip, merging in local changes and leaving
-    /// conflict markers where they collide. The index goes to the tip, so staged changes stay
-    /// only on disk. Takes `&mut self` to keep it to reserved workspaces; only the files change.
-    pub fn fast_forward(&mut self, from: RevisionId, branch: &Branch<'_>) -> Result<()> {
+    /// Move the files from `from`, the revision they are at, to `to`. Takes `&mut self` to keep
+    /// it to reserved workspaces; only the files change.
+    pub fn fast_forward(&mut self, from: RevisionId, to: RevisionId) -> Result<()> {
         let repo = self.repo()?;
-        let (disk, mut merge) = merge_local_changes(&repo, from, branch)?;
-        let merged = repo.find_tree(merge.tree.write()?.detach())?;
-        let (written, _) = self.write_paths(&repo, &disk, &merged)?;
-        write_index(&repo, &repo.find_commit(branch.tip)?.tree()?, &written)
+        self.write_files(&repo, &repo.find_commit(from)?.tree()?, &repo.find_commit(to)?.tree()?)
     }
 
     /// The files that differ between HEAD's tree and what is on disk at the paths `pathspecs`
@@ -308,7 +303,7 @@ impl<'txn> Workspace<'txn> {
     }
 
     /// Put every tracked file back as HEAD has it, leaving untracked files be.
-    fn discard_tracked(&mut self) -> Result<()> {
+    pub fn discard_tracked(&mut self) -> Result<()> {
         let repo = self.repo()?;
         let index = repo.index_or_empty()?;
         let mut tracked = Vec::new();
@@ -422,21 +417,6 @@ fn write_index(repo: &Repository, tree: &Tree<'_>, written: &gix::index::State) 
     }
     index.write(gix::index::write::Options::default(), SharedPermissions::Umask)?;
     Ok(())
-}
-
-/// What is on disk, and that merged with `branch`'s tip from `from`, the revision the files are at.
-fn merge_local_changes<'repo>(
-    repo: &'repo Repository,
-    from: RevisionId,
-    branch: &Branch<'_>,
-) -> Result<(Tree<'repo>, gix::merge::tree::Outcome<'repo>)> {
-    let from = repo.find_commit(from)?.tree_id()?;
-    let to = repo.find_commit(branch.tip)?.tree_id()?;
-    let disk = repo.find_tree(disk_tree(repo, &[])?.0.0)?;
-    let labels =
-        Labels { ancestor: Some("base".into()), current: Some("local".into()), other: Some(branch.id().as_bstr()) };
-    let merge = repo.merge_trees(from, disk.id, to, labels, tree::merge_options(repo)?)?;
-    Ok((disk, merge))
 }
 
 /// The repository as seen from `workspace`: its HEAD, index, and working directory. Only a

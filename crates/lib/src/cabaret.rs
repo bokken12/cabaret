@@ -457,11 +457,8 @@ impl Cabaret {
             if let Some(files) = NEBTreeSet::try_from_set(conflicts) {
                 txn.check(Safeguard::Conflicted { files });
             }
-            if let Some(workspace) = child_branch.workspace()?
-                && txn.workspace(workspace.to_ref())?.status()? != Status::Clean
-            {
-                txn.check(Safeguard::Uncommitted { workspace });
-            }
+            check_committed(txn, child_branch)?;
+            check_committed(txn, parent)?;
             if !record {
                 // Back where it was, so the transaction has nothing to write.
                 parent.tip = before;
@@ -486,7 +483,7 @@ impl Cabaret {
     /// Bring `change_id` up to date with `onto`, or with every parent when `onto` is `None`.
     /// Cabaret never rewrites history, so each parent's tip is merged in; a conflicting merge is
     /// committed with markers and stops the rebase there, so those are resolved before the next.
-    /// Safeguards not in `allow` refuse, before anything is merged.
+    /// Safeguards not in `allow` refuse, leaving the change as it was.
     pub fn rebase(
         &self,
         change_id: &ChangeIdRef,
@@ -525,6 +522,9 @@ impl Cabaret {
                 }
             }
             rebase.remaining = targets.collect();
+            if !rebase.merged.is_empty() {
+                check_committed(txn, branch)?;
+            }
             Ok(rebase)
         })
     }
@@ -1189,6 +1189,17 @@ fn no_common_ancestor(metadata: &Metadata<'_>) -> Result<Option<Safeguard>> {
         });
     }
     Ok(common.is_some_and(|common| common.is_empty()).then_some(Safeguard::NoCommonAncestor { parents }))
+}
+
+/// Refuse to act on `branch` while its workspace has uncommitted changes, which moving the branch
+/// would drop and archiving its change would leave behind.
+fn check_committed<'txn>(txn: &'txn Transaction<'txn>, branch: &Branch<'txn>) -> Result<()> {
+    if let Some(workspace) = branch.workspace()?
+        && txn.workspace(workspace.to_ref())?.status()? != Status::Clean
+    {
+        txn.check(Safeguard::Uncommitted { workspace });
+    }
+    Ok(())
 }
 
 /// The parents rebasing onto `onto`, or onto every parent when `None`, merges in.

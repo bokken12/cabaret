@@ -22,7 +22,7 @@ use crate::{
     branch::Branch,
     metadata::Metadata,
     transaction::Transaction,
-    workspace::{Head, Workspace},
+    workspace::{Head, Status, Workspace},
 };
 
 /// A branch in a transaction's write set. A branch that is only read still goes here: there is
@@ -284,9 +284,23 @@ impl Store {
                 deref: false,
             });
         }
-        for (branch, _) in &moved {
-            if let Some(workspace) = branch.workspace()? {
-                Workspace::load(&txn, workspace.to_ref())?.check_settled()?;
+        // A workspace whose branch moves follows it, so must hold nothing of its own: what a caller
+        // allowed past is dropped. A declared workspace is the transaction's own to write, as a
+        // commit's already holds its branch's new tip.
+        let mut following = Vec::new();
+        for (branch, from) in &moved {
+            if let Some(id) = branch.workspace()?
+                && !workspace_ids.contains(&id)
+            {
+                let mut workspace = Workspace::load(&txn, id.to_ref())?;
+                workspace.check_settled()?;
+                if txn.allows(&SafeguardKind::Uncommitted) {
+                    workspace.discard_tracked()?;
+                }
+                if workspace.status()? == Status::Modified {
+                    Err(format!("workspace {id} has local changes"))?;
+                }
+                following.push((workspace, *from, branch.tip));
             }
         }
         // A workspace can name a branch before it exists, as a new repository's does until its
@@ -321,10 +335,8 @@ impl Store {
         for (workspace, tip) in born {
             workspace.populate(tip)?;
         }
-        for (branch, from) in moved {
-            if let Some(workspace) = branch.workspace()? {
-                Workspace::load(&txn, workspace.to_ref())?.fast_forward(from, branch)?;
-            }
+        for (mut workspace, from, to) in following {
+            workspace.fast_forward(from, to)?;
         }
         Ok(out)
     }

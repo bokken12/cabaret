@@ -53,7 +53,7 @@ pub enum Safeguard {
     RedundantParent { parent: ChangeId, descendant: ChangeId },
     /// Owners other than you would be removed, and may lose track of the change.
     RemovesOthers { owners: NEBTreeSet<Identity> },
-    /// A workspace has changes not yet committed, which deleting it would forget.
+    /// A workspace has changes not yet committed, which the action would drop or leave behind.
     Uncommitted { workspace: WorkspaceId },
     /// Owners have not endorsed the change, so it is not ready to land.
     Unendorsed { owners: NEBTreeSet<Identity> },

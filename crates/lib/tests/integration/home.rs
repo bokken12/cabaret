@@ -28,6 +28,7 @@ fn home(fixture: &Fixture) -> String {
 fn owned_changes_plus_open_ancestors_as_context() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
+    fixture.checkout("main");
     fixture.create("infra", "main", &bob());
     fixture.create("feature", "infra", &alice());
     fixture.create("unrelated", "main", &bob());
@@ -50,6 +51,7 @@ fn owned_changes_plus_open_ancestors_as_context() {
 fn landed_parent_stays_above_children_until_they_are_fixed() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
+    fixture.checkout("main");
     fixture.create("base", "main", &alice());
     fixture.commit("base", &[("base.txt", "base\n")]);
     fixture.create("left", "base", &alice());
@@ -190,6 +192,7 @@ fn workspaces_section_keeps_archived_changes() {
 fn checked_out_trunk_roots_its_stacks() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
+    fixture.checkout("main");
     fixture.create("feature", "main", &bob());
     fixture.create("other", "main", &bob());
     fixture.add_workspace("feature");
@@ -213,6 +216,7 @@ fn checked_out_trunk_roots_its_stacks() {
 fn nothing_owned_says_so() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
+    fixture.checkout("main");
     fixture.create("theirs", "main", &bob());
     expect![[r#"
         Review
@@ -233,6 +237,7 @@ fn nothing_owned_says_so() {
 fn owned_changes_with_unmarked_files_await_review() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
+    fixture.checkout("main");
     fixture.create("infra", "main", &bob());
     fixture.commit("infra", &[("infra.txt", "infra\n")]);
     fixture.create("feature", "infra", &alice());
@@ -289,6 +294,7 @@ fn owned_changes_with_unmarked_files_await_review() {
 fn changes_await_review_only_once_up_for_it() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
+    fixture.checkout("main");
     fixture.create("draft", "main", &alice());
     fixture.commit("draft", &[("draft.txt", "draft\n")]);
     fixture.create("everyone", "main", &alice());
@@ -314,6 +320,7 @@ fn changes_await_review_only_once_up_for_it() {
 fn a_rebase_awaits_review_only_when_it_conflicted() {
     let fixture = Fixture::new();
     fixture.root("main", &[("greeting.txt", "hello\n")]);
+    fixture.checkout("main");
     fixture.create("feature", "main", &alice());
     fixture.commit("feature", &[("greeting.txt", "hi\n")]);
     fixture.request_review("feature");

@@ -1,5 +1,5 @@
 //! Rebasing: each parent's tip is merged into the change, and the workspace holding the change
-//! follows its branch, keeping its local changes.
+//! follows its branch, so must have nothing uncommitted.
 
 use std::collections::BTreeSet;
 
@@ -159,65 +159,44 @@ fn onto_must_be_a_parent() {
 }
 
 #[test]
-fn workspace_keeps_local_changes() {
+fn uncommitted_refuses_unless_allowed_then_dropped() {
     let fixture = diverged();
     fixture.checkout("child");
     fixture.write("child.txt", "uncommitted\n");
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
+    fixture.stage("shared.txt", "staged\n");
+    expect!["refused: workspace main has uncommitted changes"].assert_eq(&rebase(&fixture, "child", None));
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase_allowing(
+        &fixture,
+        "child",
+        None,
+        &BTreeSet::from([SafeguardKind::Uncommitted]),
+    ));
     expect![[r#"
-        dirty
-        child.txt "uncommitted\n"
-        main.txt "main\n"
-        shared.txt "shared\n"
-    "#]]
-    .assert_eq(&fixture.worktree());
-}
-
-#[test]
-fn local_changes_conflicting_with_parent_get_markers() {
-    let fixture = diverged();
-    fixture.checkout("child");
-    fixture.commit("main", &[("shared.txt", "from main\n")]);
-    fixture.write("shared.txt", "from child\n");
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
-    expect![[r#"
-        dirty
+        clean
         child.txt "child\n"
         main.txt "main\n"
-        shared.txt "<<<<<<< local\nfrom child\n||||||| base\nshared\n=======\nfrom main\n>>>>>>> child\n"
-    "#]]
-    .assert_eq(&fixture.worktree());
-}
-
-#[test]
-fn staged_changes_stay_on_disk() {
-    let fixture = diverged();
-    fixture.checkout("child");
-    fixture.stage("child.txt", "staged\n");
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
-    expect![[r#"
-        dirty
-        child.txt "staged\n"
-        main.txt "main\n"
         shared.txt "shared\n"
     "#]]
     .assert_eq(&fixture.worktree());
 }
 
+// TODO(joel): witnesses `write_paths` overwriting untracked files
 #[test]
-fn untracked_file_parent_adds_gets_markers() {
+fn untracked_file_parent_adds_refuses_unless_allowed_then_overwritten() {
     let fixture = diverged();
     fixture.checkout("child");
     fixture.write("main.txt", "untracked\n");
-    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]]
-        .assert_eq(&rebase(&fixture, "child", None));
+    expect!["refused: workspace main has uncommitted changes"].assert_eq(&rebase(&fixture, "child", None));
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase_allowing(
+        &fixture,
+        "child",
+        None,
+        &BTreeSet::from([SafeguardKind::Uncommitted]),
+    ));
     expect![[r#"
-        dirty
+        clean
         child.txt "child\n"
-        main.txt "<<<<<<< local\nuntracked\n||||||| base\n=======\nmain\n>>>>>>> child\n"
+        main.txt "main\n"
         shared.txt "shared\n"
     "#]]
     .assert_eq(&fixture.worktree());
@@ -239,7 +218,9 @@ fn workspace_with_conflicts_in_index_refuses() {
     fixture.checkout("child");
     fixture.stage_conflict("shared.txt", "ours\n");
     let tip = fixture.tip("child");
-    expect!["error: workspace main has conflicts in its index"].assert_eq(&rebase(&fixture, "child", None));
+    let allow = BTreeSet::from([SafeguardKind::Uncommitted]);
+    expect!["error: workspace main has conflicts in its index"]
+        .assert_eq(&rebase_allowing(&fixture, "child", None, &allow));
     assert_eq!(fixture.tip("child"), tip);
 }
 

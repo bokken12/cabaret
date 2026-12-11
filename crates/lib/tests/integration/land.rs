@@ -294,6 +294,26 @@ fn uncommitted_refuses_unless_allowed() {
 }
 
 #[test]
+fn uncommitted_in_parent_workspace_refuses_unless_allowed_then_dropped() {
+    let fixture = diverged();
+    fixture.checkout("main");
+    fixture.write("shared.txt", "draft\n");
+    expect!["refused: workspace main has uncommitted changes"].assert_eq(&land(&fixture, "child"));
+    expect!["landed into main"].assert_eq(&land_allowing(
+        &fixture,
+        "child",
+        &BTreeSet::from([SafeguardKind::Uncommitted]),
+    ));
+    expect![[r#"
+        clean
+        child.txt "child\n"
+        main.txt "main\n"
+        shared.txt "shared\n"
+    "#]]
+    .assert_eq(&fixture.worktree());
+}
+
+#[test]
 fn permanent_change_stays_open() {
     let fixture = diverged();
     fixture.checkout("main");

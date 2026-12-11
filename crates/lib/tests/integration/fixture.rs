@@ -87,7 +87,11 @@ impl Fixture {
     pub fn new() -> Self {
         let (dir, root) = tempdir();
         let main = root.join("main");
-        configure(&init(&main, Kind::WithWorktree), "Alice Test", &alice().0, "");
+        let repo = init(&main, Kind::WithWorktree);
+        configure(&repo, "Alice Test", &alice().0, "");
+        // No change is checked out until a test asks, so branches moved by hand leave no workspace
+        // behind them.
+        fs::write(repo.git_dir().join("HEAD"), "ref: refs/heads/unborn\n").unwrap();
         Self::open(dir, root, &main)
     }
 
