@@ -88,7 +88,7 @@ cabaret.stepOut
   cabaret:/show/feature:0: feature
 cabaret.stepOut
   > owned
-  cabaret:/home/owned:4: ○   feature
+  cabaret:/home/owned:4: ○   feature  request review
 `,
     );
   });
@@ -106,7 +106,7 @@ cabaret.stepOut
       actual,
       `cabaret.home
   > owned
-  cabaret:/home/owned:4: ○   feature
+  cabaret:/home/owned:4: ○   feature  request review
 cabaret.stepIn at "feature"
   > feature
   cabaret:/show/feature:0: feature
@@ -143,7 +143,7 @@ cabaret.mark
         actual,
         `cabaret.home
   > owned
-  cabaret:/home/owned:4: ○   feature
+  cabaret:/home/owned:4: ○   feature  endorsement by test@example.com
 cabaret.stepIn at "workspaces"
   > workspaces
   cabaret:/home/workspaces:0:  ╭──────────┬─────────┬──────────────╮
