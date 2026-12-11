@@ -1,6 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"0a97e60b4de5ea65517733f866c2d38a65d4a831"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/node.rs","revision":"0a97e60b4de5ea65517733f866c2d38a65d4a831"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/home.rs","revision":"0a97e60b4de5ea65517733f866c2d38a65d4a831"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/tests/unit/home.rs","revision":"0a97e60b4de5ea65517733f866c2d38a65d4a831"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/extension.ts","revision":"0a97e60b4de5ea65517733f866c2d38a65d4a831"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/test/workflows.test.ts","revision":"0a97e60b4de5ea65517733f866c2d38a65d4a831"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
