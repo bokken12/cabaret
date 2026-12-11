@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"docs/agent/forge-sync.md","revision":"6ccab75108cdf2e1293077d613cd1448af03658b"}
+{"action":"land","revision":"6ccab75108cdf2e1293077d613cd1448af03658b","bases":["d23ffb1485a568cd5cd46eaab226b6d03fff2e4b"],"commit":"1a95fbf406505f2e0b8aeb9e6df0053ab2f82241"}
+{"action":"set-archived","archived":true}
