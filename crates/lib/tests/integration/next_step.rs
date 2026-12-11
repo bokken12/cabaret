@@ -6,7 +6,7 @@ use cabaret_lib::{Hints, Reviewing, Scope, safeguard::SafeguardKind};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, alice, carol, id, scene};
+use super::fixture::{Fixture, alice, bob, carol, id, scene};
 
 fn next_step(fixture: &Fixture, change: &str) -> String {
     let page = fixture.cabaret.show_page(&id(change)).unwrap().to_string();
@@ -144,6 +144,24 @@ fn unfixed_parents_are_fixed_first() {
     fixture.cabaret.fix_parents(&id("grandchild"), &BTreeSet::from([SafeguardKind::BaseMoves])).unwrap();
     finish(&fixture, "grandchild");
     expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture, "grandchild"));
+}
+
+#[test]
+fn rebase_comes_after_own_tasks_and_before_waiting_on_others() {
+    let mut fixture = Fixture::new();
+    fixture.root("main", &[("main.txt", "main\n")]);
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.cabaret.add_owner(&id("child"), &bob()).unwrap();
+    fixture.commit("main", &[("main.txt", "moved\n")]);
+
+    expect!["request review"].assert_eq(&next_step(&fixture, "child"));
+    fixture.mark_all("child");
+    fixture.endorse("child");
+    expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture, "child"));
+
+    fixture.cabaret.set_config(Scope::Local, &bob()).unwrap();
+    expect!["[r] review by bob@example.com"].assert_eq(&next_step(&fixture, "child"));
 }
 
 #[test]

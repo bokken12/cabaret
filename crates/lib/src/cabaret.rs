@@ -157,7 +157,14 @@ impl Cabaret {
                 Some(workspace) => Some(txn.workspace(workspace.to_ref())?.path()),
                 None => None,
             };
-            Ok(Page::show(change_id, &change, workspace, next_step(txn, change_id)?.as_ref(), &txn.identity()?, hints))
+            Ok(Page::show(
+                change_id,
+                &change,
+                workspace,
+                next_step(txn, change_id, &txn.identity()?)?.as_ref(),
+                &txn.identity()?,
+                hints,
+            ))
         })
     }
 
@@ -842,7 +849,7 @@ impl Cabaret {
             let mut blocked = BTreeSet::new();
             for (id, metadata) in &changes {
                 if !metadata.archived && metadata.owners.contains(viewer) {
-                    let next_step = next_step(txn, id)?;
+                    let next_step = next_step(txn, id, viewer)?;
                     if next_step.as_ref().is_some_and(NextStep::blocked) {
                         blocked.insert(id.clone());
                     }
@@ -919,7 +926,11 @@ fn track_origin_head(repo: &gix::Repository) -> Result<()> {
 }
 
 /// `None` for a change that cannot land: an archived one, or a root.
-fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result<Option<NextStep>> {
+fn next_step<'txn>(
+    txn: &'txn Transaction<'txn>,
+    change_id: &ChangeIdRef,
+    viewer: &Identity,
+) -> Result<Option<NextStep>> {
     let metadata = txn.metadata(change_id)?;
     if metadata.archived {
         return Ok(None);
@@ -956,18 +967,37 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
         Reviewing::Owners => unreviewed.retain(|reviewer| metadata.owners.contains(reviewer)),
         Reviewing::All => {}
     }
+    // Parents keep moving, so catching up with them waits behind what `viewer` has to do
+    // themselves, but goes ahead of waiting on others, who are then spared reviewing twice.
+    let catch_up = || catching_up(txn, &parents, branch);
     match NEBTreeSet::try_from_set(unreviewed) {
-        Some(reviewers) => return Ok(Some(NextStep::Review { reviewers })),
+        Some(reviewers) if reviewers.contains(viewer) => return Ok(Some(NextStep::Review { reviewers })),
+        Some(reviewers) => return Ok(Some(catch_up()?.unwrap_or(NextStep::Review { reviewers }))),
         None if awaited => return Ok(Some(NextStep::RequestReview)),
         None => {}
     }
-    if let Some(owners) = NEBTreeSet::try_from_set(metadata.unendorsed()) {
-        return Ok(Some(NextStep::Endorse { owners }));
+    match NEBTreeSet::try_from_set(metadata.unendorsed()) {
+        Some(owners) if owners.contains(viewer) => return Ok(Some(NextStep::Endorse { owners })),
+        Some(owners) => return Ok(Some(catch_up()?.unwrap_or(NextStep::Endorse { owners }))),
+        None => {}
     }
+    if let Some(step) = catch_up()? {
+        return Ok(Some(step));
+    }
+    Ok(Some(match parents.iter().collect::<Vec<_>>().as_slice() {
+        [into] => NextStep::Land { into: (*into).clone() },
+        _ => NextStep::LandParents { parents },
+    }))
+}
 
-    // Parents keep moving, so catching up with them waits until it is all that is left.
+/// The step that brings a change up to date with `parents` that have moved on, if any have.
+fn catching_up<'txn>(
+    txn: &'txn Transaction<'txn>,
+    parents: &NEBTreeSet<ChangeId>,
+    branch: &Branch<'txn>,
+) -> Result<Option<NextStep>> {
     let mut stale = BTreeSet::new();
-    for parent in &parents {
+    for parent in parents {
         if !txn.is_predecessor(txn.branch(parent)?.tip, branch.tip)? {
             stale.insert(parent.clone());
         }
@@ -978,16 +1008,9 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
             conflicted.insert(parent.clone());
         }
     }
-    if let Some(parents) = NEBTreeSet::try_from_set(conflicted) {
-        return Ok(Some(NextStep::ResolveParentConflicts { parents }));
-    }
-    if let Some(parents) = NEBTreeSet::try_from_set(stale) {
-        return Ok(Some(NextStep::Rebase { parents }));
-    }
-    Ok(Some(match parents.iter().collect::<Vec<_>>().as_slice() {
-        [into] => NextStep::Land { into: (*into).clone() },
-        _ => NextStep::LandParents { parents },
-    }))
+    Ok(NEBTreeSet::try_from_set(conflicted)
+        .map(|parents| NextStep::ResolveParentConflicts { parents })
+        .or_else(|| NEBTreeSet::try_from_set(stale).map(|parents| NextStep::Rebase { parents })))
 }
 
 /// Put a change up for review by all once its owners are done with it: each has reviewed every
