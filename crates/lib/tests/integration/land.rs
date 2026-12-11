@@ -57,6 +57,7 @@ fn change_merged_into_parent_and_archived() {
           owners alice@example.com
           endorsers alice@example.com
           archived
+          reviewing owners
           title child
           base child
           diff (empty)
@@ -132,7 +133,7 @@ fn dry_run_answers_as_landing_would_and_lands_nothing() {
     fixture.commit("child", &[("later.txt", "later\n")]);
     fixture.cabaret.set_owners(&id("child"), &[alice(), bob()].into(), &BTreeSet::new()).unwrap();
     let unready = fixture.state();
-    expect!["refused: not all review obligations have been fulfilled (remaining: alice@example.com, bob@example.com); not all owners have endorsed (remaining: bob@example.com)"]
+    expect!["refused: alice@example.com, bob@example.com have files of it left to review; not all owners have endorsed (remaining: bob@example.com)"]
         .assert_eq(&dry_run(&[]));
     expect!["refused: not all owners have endorsed (remaining: bob@example.com)"]
         .assert_eq(&dry_run(&[SafeguardKind::Unreviewed]));
@@ -266,8 +267,7 @@ fn unreviewed_refuses_unless_allowed() {
     let fixture = diverged();
     fixture.commit("child", &[("more.txt", "more\n")]);
     let tip = fixture.tip("main");
-    expect!["refused: not all review obligations have been fulfilled (remaining: alice@example.com)"]
-        .assert_eq(&land(&fixture, "child"));
+    expect!["refused: alice@example.com has files of it left to review"].assert_eq(&land(&fixture, "child"));
     assert_eq!(fixture.tip("main"), tip);
     expect!["landed into main"].assert_eq(&land_allowing(
         &fixture,
@@ -320,7 +320,7 @@ fn endorsement_outlasts_later_commits() {
 fn each_safeguard_needs_allowing() {
     let fixture = diverged();
     fixture.cabaret.set_owners(&id("child"), &[bob()].into(), &BTreeSet::new()).unwrap();
-    expect!["refused: you (alice@example.com) are not an owner (owners: bob@example.com); not all review obligations have been fulfilled (remaining: bob@example.com); not all owners have endorsed (remaining: bob@example.com)"].assert_eq(&land(&fixture, "child"));
+    expect!["refused: you (alice@example.com) are not an owner (owners: bob@example.com); bob@example.com has files of it left to review; not all owners have endorsed (remaining: bob@example.com)"].assert_eq(&land(&fixture, "child"));
     expect!["refused: you (alice@example.com) are not an owner (owners: bob@example.com); not all owners have endorsed (remaining: bob@example.com)"].assert_eq(&land_allowing(
         &fixture,
         "child",

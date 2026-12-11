@@ -13,7 +13,7 @@ use cabaret_types::{
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
-use nonempty_collections::{NEBTreeSet, NonEmptyIterator, nebts};
+use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
 /// Marks a project directory, one holding the bare repository `.bare` beside one workspace per
 /// change, as the repository's own: git commands work from it and nothing else shares it.
@@ -403,7 +403,8 @@ impl Cabaret {
         let parent_id = self.store.query(|txn| landing_parent(txn, change_id))?;
         // The child's branch is declared so it cannot move between the merge and the archive.
         let branches = [BranchOp::Update(&parent_id), BranchOp::Update(change_id)];
-        self.store.transact(allow, &[change_id], &branches, &[], |txn, [child], [parent, child_branch], []| {
+        let logs = [change_id, &parent_id];
+        self.store.transact(allow, &logs, &branches, &[], |txn, [child, parent_log], [parent, child_branch], []| {
             if child.archived {
                 Err(format!("{change_id} is archived"))?;
             }
@@ -413,8 +414,7 @@ impl Cabaret {
             let conflicts: BTreeSet<RepoPath> =
                 child_branch.conflicted_files(parents)?.into_iter().chain(merged.iter().flatten().cloned()).collect();
             let parent_metadata = txn.metadata(&parent_id)?;
-            let grandparents = &parent_metadata.parents;
-            if !conflicts.is_empty() && grandparents.is_empty() {
+            if !conflicts.is_empty() && parent_metadata.is_root() {
                 Err(format!("{change_id} would land conflicts in {parent_id}, a root; rebase and resolve first"))?;
             }
 
@@ -423,16 +423,20 @@ impl Cabaret {
             if let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(child, child_branch, parents)?) {
                 txn.check(Safeguard::Unreviewed { reviewers });
             }
-            if let Err(broken) = child_branch.asked(parents, &child.review)? {
-                txn.check(Safeguard::BrokenObligations { files: broken.keys().cloned().collect() });
+            let broken = child_branch.asked(parents, &child.review)?.broken;
+            if let Some(files) = NEBTreeSet::try_from_set(broken.into_keys().collect()) {
+                txn.check(Safeguard::BrokenObligations { files });
             }
             if let Some(owners) = NEBTreeSet::try_from_set(child.unendorsed()) {
                 txn.check(Safeguard::Unendorsed { owners });
             }
             // A root has no diff of its own to review.
-            if !grandparents.is_empty()
-                && let Some(reviewers) =
-                    NEBTreeSet::try_from_set(unreviewed(parent_metadata, txn.branch(&parent_id)?, grandparents)?)
+            if !parent_metadata.is_root()
+                && let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(
+                    parent_metadata,
+                    txn.branch(&parent_id)?,
+                    &parent_metadata.parents,
+                )?)
             {
                 txn.check(Safeguard::ParentUnreviewed { parent: parent_id.clone(), reviewers });
             }
@@ -450,7 +454,13 @@ impl Cabaret {
             if !record {
                 // Back where it was, so the transaction has nothing to write.
                 parent.tip = before;
-            } else if !child.permanent {
+                return Ok(parent_id.clone());
+            }
+            // A root has no review to carry into.
+            if !parent_metadata.is_root() {
+                carry_review(child, child_branch, parent_log, txn.branch(&parent_id)?, parent)?;
+            }
+            if !child.permanent {
                 child.archived = true;
             }
             Ok(parent_id.clone())
@@ -638,7 +648,7 @@ impl Cabaret {
             if branch.base(&metadata.parents)? != before {
                 txn.check(Safeguard::BaseMoves { removed: nebts![parent_id.to_owned()] });
             }
-            if metadata.parents.is_empty() {
+            if metadata.is_root() {
                 txn.check(Safeguard::Parentless);
             }
             if let Some(safeguard) = no_common_ancestor(metadata)? {
@@ -702,22 +712,30 @@ impl Cabaret {
                     unmatched.join(", ")
                 ))?;
             }
+            let marked = files.iter().any(|file| review.get(file) != Some(&revision));
             review.extend(files.iter().map(|file| (file.clone(), revision)));
+            if marked {
+                open_to_all(metadata, branch)?;
+            }
             Ok(files)
         })
     }
 
     /// Record that this repository's identity approves `change_id` as a whole, which holds however
     /// the change evolves after, unlike review. Endorsing with files left to review is refused.
+    /// An owner's endorsement puts a change up for review by its owners, if by no one before.
     pub fn endorse(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
         self.store.update_metadata(allow, change_id, |txn, metadata| {
             let you = txn.identity()?;
             if !review_diffs(metadata, txn.branch(change_id)?, &you, &[])?.is_empty() {
                 txn.check(Safeguard::Unreviewed { reviewers: NEBTreeSet::new(you.clone()) });
             }
-            // TODO-someday(joel): the first endorsement is to put the change up for review by its
-            // owners, and the last of two or more owners' by all.
-            metadata.endorsers.insert(you);
+            if metadata.endorsers.insert(you.clone()) {
+                if metadata.reviewing == Reviewing::None && metadata.owners.contains(&you) {
+                    metadata.reviewing = Reviewing::Owners;
+                }
+                open_to_all(metadata, txn.branch(change_id)?)?;
+            }
             Ok(())
         })
     }
@@ -764,7 +782,7 @@ impl Cabaret {
                 for parent_id in &metadata.parents {
                     let parent = txn.metadata(parent_id)?;
                     // A root never lands, so is as permanent as a change gets.
-                    if !parent.permanent && !parent.parents.is_empty() {
+                    if !parent.permanent && !parent.is_root() {
                         impermanent.insert(parent_id.clone());
                     }
                 }
@@ -788,6 +806,12 @@ impl Cabaret {
                 return Ok(());
             }
             txn.check_owner(change_id)?;
+            if reviewing == Reviewing::All {
+                let minimum = txn.branch(change_id)?.config()?.minimum_owners.get();
+                if metadata.owners.len() < minimum {
+                    txn.check(Safeguard::FewOwners { owners: metadata.owners.len(), minimum });
+                }
+            }
             metadata.reviewing = reviewing;
             Ok(())
         })
@@ -833,7 +857,7 @@ impl Cabaret {
             for id in &owned {
                 let (metadata, branch) = (changes[id], txn.branch(id)?);
                 if !branch.conflicted_files(&metadata.parents)?.is_empty()
-                    || branch.asked(&metadata.parents, &metadata.review)?.is_err()
+                    || !branch.asked(&metadata.parents, &metadata.review)?.broken.is_empty()
                 {
                     blocked.insert(id.clone());
                 }
@@ -911,7 +935,7 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
     if let Some(parents) = NEBTreeSet::try_from_set(stale) {
         return Ok(Some(NextStep::Rebase { parents }));
     }
-    if let Err(broken) = branch.asked(parents.as_ref(), &metadata.review)? {
+    if let Some(broken) = NEBTreeMap::try_from_map(branch.asked(parents.as_ref(), &metadata.review)?.broken) {
         return Ok(Some(NextStep::FixObligations { broken }));
     }
 
@@ -920,6 +944,13 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
         return Ok(Some(NextStep::AddCode));
     }
     let mut unreviewed = unreviewed(metadata, branch, parents.as_ref())?;
+    if metadata.reviewing == Reviewing::Owners
+        && unreviewed.is_disjoint(&metadata.owners)
+        && metadata.unendorsed().is_empty()
+        && metadata.owners.len() < branch.config()?.minimum_owners.get()
+    {
+        return Ok(Some(NextStep::AddOwners));
+    }
     let awaited = !unreviewed.is_empty();
     match metadata.reviewing {
         Reviewing::None => unreviewed.clear(),
@@ -931,8 +962,6 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
         None if awaited => return Ok(Some(NextStep::RequestReview)),
         None => {}
     }
-    // TODO-someday(joel): a change is expected to have the repository's minimum number of owners
-    // before it goes on to all; adding owners is the step for one with fewer.
     if let Some(owners) = NEBTreeSet::try_from_set(metadata.unendorsed()) {
         return Ok(Some(NextStep::Endorse { owners }));
     }
@@ -940,6 +969,25 @@ fn next_step<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Res
         [into] => NextStep::Land { into: (*into).clone() },
         _ => NextStep::LandParents { parents },
     }))
+}
+
+/// Put a change up for review by all once its owners are done with it: each has reviewed every
+/// file and endorsed, and they are as many as the repository asks. Only from review by owners:
+/// a change up for review by no one waits for an owner to endorse it.
+fn open_to_all(metadata: &mut Metadata<'_>, branch: &Branch<'_>) -> Result<()> {
+    if metadata.reviewing != Reviewing::Owners
+        || !metadata.unendorsed().is_empty()
+        || metadata.owners.len() < branch.config()?.minimum_owners.get()
+    {
+        return Ok(());
+    }
+    for owner in metadata.owners.iter().filter(|owner| !owner.is_forge_account()) {
+        if !branch.review_files(&metadata.parents, metadata.reviewed(owner), &[])?.is_empty() {
+            return Ok(());
+        }
+    }
+    metadata.reviewing = Reviewing::All;
+    Ok(())
 }
 
 /// The files `reviewer` has left to review of a change, restricted to `pathspecs` (all when
@@ -960,7 +1008,11 @@ fn review_diffs(
     if metadata.reviewing != Reviewing::All {
         return Ok(Vec::new());
     }
-    let Ok(asked) = branch.asked(parents, &metadata.review)? else { return Ok(Vec::new()) };
+    let asked = branch.asked(parents, &metadata.review)?;
+    // A broken change is its owners' to fix before anyone else reads it.
+    if !asked.broken.is_empty() {
+        return Ok(Vec::new());
+    }
     let asked: BTreeSet<&RepoPath> =
         [&asked.block, &asked.follow].into_iter().filter_map(|asked| asked.get(reviewer)).flatten().collect();
     diffs.retain(|diff| asked.contains(diff.file.path()));
@@ -982,10 +1034,61 @@ fn unreviewed(
             reviewers.insert(owner.clone());
         }
     }
-    if let Ok(asked) = branch.asked(parents, &metadata.review)? {
-        reviewers.extend(asked.block.into_keys());
-    }
+    reviewers.extend(branch.asked(parents, &metadata.review)?.block.into_keys());
     Ok(reviewers)
+}
+
+/// The files each reviewer of a change has left to review. Its reviewers are its owners, who
+/// review every file, and whoever else obligations ask or has marked files, who reviews what
+/// obligations still ask them for. A forge account marks no files, so is not among them.
+fn left_to_review(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeMap<Identity, BTreeSet<RepoPath>>> {
+    let parents = &metadata.parents;
+    let mut left: BTreeMap<Identity, BTreeSet<RepoPath>> =
+        metadata.review.keys().map(|reviewer| (reviewer.clone(), BTreeSet::new())).collect();
+    let asked = branch.asked(parents, &metadata.review)?;
+    for (reviewer, files) in asked.block.into_iter().chain(asked.follow) {
+        left.entry(reviewer).or_default().extend(files);
+    }
+    for owner in &metadata.owners {
+        let files = branch.review_files(parents, metadata.reviewed(owner), &[])?;
+        left.insert(owner.clone(), files.iter().map(|file| file.path().clone()).collect());
+    }
+    left.retain(|reviewer, _| !reviewer.is_forge_account());
+    Ok(left)
+}
+
+/// Carry review across the land of `child` into `parent`, whose branch the land moved from
+/// `before` to `landed`, so that nobody reads the child's work twice. It is carried for whoever
+/// reviews both changes, by what they had left of each before the land:
+///
+/// - Nothing left of the child, or nothing left of the parent: what the land brought them to review in the parent is
+///   marked reviewed at the landed tip. Files they already had left of the parent stay left, and with them what the
+///   child did to those files.
+/// - Something left of both: what they had left of the child is marked reviewed at its tip, since they will read it as
+///   part of the parent.
+fn carry_review<'txn>(
+    child: &mut Metadata<'txn>,
+    child_branch: &Branch<'txn>,
+    parent: &mut Metadata<'txn>,
+    before: &Branch<'txn>,
+    landed: &Branch<'txn>,
+) -> Result<()> {
+    let left_before = left_to_review(parent, before)?;
+    let mut left_landed = left_to_review(parent, landed)?;
+    for (reviewer, left_of_child) in left_to_review(child, child_branch)? {
+        let Some(left_before) = left_before.get(&reviewer) else { continue };
+        let (metadata, files, revision) = match left_of_child.is_empty() || left_before.is_empty() {
+            true => {
+                let brought = left_landed.remove(&reviewer).unwrap_or_default();
+                (&mut *parent, &brought - left_before, landed.tip)
+            }
+            false => (&mut *child, left_of_child, child_branch.tip),
+        };
+        if !files.is_empty() {
+            metadata.review.entry(reviewer).or_default().extend(files.into_iter().map(|file| (file, revision)));
+        }
+    }
+    Ok(())
 }
 
 /// The open changes landing into `change_id`.

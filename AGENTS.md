@@ -7,7 +7,7 @@ In the Cabaret repository, please follow Cabaret conventions. Notably:
 - If you notice something that could be improved about Cabaret, consider adding it as a separate change for review.
 - Slice diffs thinly. If you're working on a bigger project consider whether you can split it into a stack of smaller pieces.
 
-`docs/` describes the main architectural decisions. Within it, agents are restricted to the `agents` subfolder so that the top level is preserved for more concise human writing.
+`docs/` describes the main architectural decisions. Within it, agents are restricted to the `agent` subfolder so that the top level is preserved for more concise human writing.
 
 ## Code Style
 

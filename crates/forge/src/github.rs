@@ -66,7 +66,37 @@ pub struct PullRequest {
     /// Whether the head branch lives in a fork rather than beside the base.
     pub is_cross_repository: bool,
     pub author: Option<Actor>,
+    pub body: String,
+    /// Whether the oldest of the edits is the body as the pull request was opened with, which
+    /// GitHub keeps only once the body has been edited.
+    pub includes_created_edit: bool,
+    pub user_content_edits: BodyEdits,
     pub timeline_items: TimelineItems,
+}
+
+/// The texts a pull request's body has held, latest first.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BodyEdits {
+    pub page_info: PageInfo,
+    pub nodes: Vec<BodyEdit>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BodyEdit {
+    pub id: String,
+    pub edited_at: String,
+    pub editor: Option<Actor>,
+    /// The whole body as the edit left it; `None` for an empty one, and for one whose text was
+    /// since deleted from the history.
+    pub diff: Option<String>,
+    pub deleted_at: Option<String>,
+}
+
+/// A pull request's body as a description: line endings as git keeps them, and none when empty.
+fn description(body: Option<&str>) -> Option<String> {
+    body.map(|body| body.replace("\r\n", "\n")).filter(|body| !body.is_empty())
 }
 
 /// `None` wherever GitHub gives one stands for an account since deleted.
@@ -204,13 +234,27 @@ impl PullRequest {
     /// the first, under the pull request's own id, and sets what later events then change: GitHub
     /// keeps no event for it, so how it began is read back from the first event to change each.
     /// GitHub does not let an author approve their own, so the author endorses by having it ready
-    /// for review: on opening it so, and on each later marking of it as ready.
+    /// for review: on opening it so, and on each later marking of it as ready. Each edit of the
+    /// body is an event too, setting the description to the body it left.
     // TODO-someday(joel): what a review asks of its author's files is not recorded: owners are to
     // endorse, and may come to review only what they choose to.
     pub fn events(&self) -> Result<Vec<ForgeEvent>> {
         if self.timeline_items.page_info.has_next_page {
             Err(format!("pull request {} is missing the later pages of its events", self.id))?;
         }
+        if self.user_content_edits.page_info.has_next_page {
+            Err(format!("pull request {} is missing the earlier pages of its body's edits", self.id))?;
+        }
+        let (opened, edits) = match self.user_content_edits.nodes.split_last() {
+            Some((opened, edits)) if self.includes_created_edit => (Some(opened), edits),
+            _ => (None, &self.user_content_edits.nodes[..]),
+        };
+        let opened_with = match opened {
+            Some(BodyEdit { deleted_at: Some(_), .. }) => None,
+            Some(opened) => Some(description(opened.diff.as_deref())),
+            None if edits.is_empty() => Some(description(Some(&self.body))),
+            None => None,
+        };
         let items = &self.timeline_items.nodes;
         let title = items.iter().find_map(|item| match item {
             TimelineItem::RenamedTitleEvent { previous_title, .. } => Some(previous_title),
@@ -236,9 +280,14 @@ impl PullRequest {
             LogAction::AddParent { parent: base.unwrap_or(&self.base_ref_name).parse()? },
             LogAction::SetReviewing { reviewing: reviewing(draft) },
         ]);
+        actions.extend(opened_with.map(|description| LogAction::SetDescription { description }));
         let mut events = vec![event(&self.id, &self.created_at, self.author.as_ref(), actions)?];
         for item in items {
             events.extend(item.event(&author)?);
+        }
+        for edit in edits.iter().rev().filter(|edit| edit.deleted_at.is_none()) {
+            let actions = vec![LogAction::SetDescription { description: description(edit.diff.as_deref()) }];
+            events.push(event(&edit.id, &edit.edited_at, edit.editor.as_ref(), actions)?);
         }
         Ok(events)
     }
@@ -361,6 +410,31 @@ struct ListedRepository {
 }
 
 const API: &str = "https://api.github.com";
+/// What has been read of a connection that GitHub serves a page at a time.
+struct Page<Node> {
+    nodes: Vec<Node>,
+    /// Where the next page starts. Asking again from the end of the last page gives an empty one.
+    after: Option<String>,
+}
+
+impl<Node> Default for Page<Node> {
+    fn default() -> Self { Self { nodes: Vec::new(), after: None } }
+}
+
+impl<Node> Page<Node> {
+    /// Take in a page, returning whether another follows it.
+    fn take(&mut self, nodes: &mut Vec<Node>, info: &PageInfo) -> Result<bool> {
+        self.nodes.append(nodes);
+        if info.has_next_page && info.end_cursor.is_none() {
+            Err("GitHub promised a next page without saying where it starts")?;
+        }
+        if let Some(cursor) = &info.end_cursor {
+            self.after = Some(cursor.clone());
+        }
+        Ok(info.has_next_page)
+    }
+}
+
 /// How many pull requests one page of a listing holds, the most GitHub allows.
 const PER_PAGE: usize = 100;
 
@@ -422,22 +496,30 @@ impl GitHub {
         Ok(updated)
     }
 
-    /// Pull request `number` with every page of its events.
+    /// Pull request `number` with every page of its events and of its body's edits.
     pub fn pull_request(&self, number: u64) -> Result<PullRequest> {
-        let mut after: Option<String> = None;
-        let mut earlier = Vec::new();
+        let mut events = Page::default();
+        let mut edits = Page::default();
         loop {
-            let variables = json!({ "owner": self.owner, "name": self.name, "number": number, "after": after });
+            let variables = json!({
+                "owner": self.owner,
+                "name": self.name,
+                "number": number,
+                "after": events.after,
+                "editsAfter": edits.after,
+            });
             let query = serde_json::to_vec(&json!({ "query": TIMELINE_QUERY, "variables": variables }))?;
             let response: Response = self.request("POST", &format!("{API}/graphql"), Some(&query))?;
             let mut pull_request = response.pull_request()?;
-            earlier.append(&mut pull_request.timeline_items.nodes);
-            if !pull_request.timeline_items.page_info.has_next_page {
-                pull_request.timeline_items.nodes = earlier;
+            let more_events =
+                events.take(&mut pull_request.timeline_items.nodes, &pull_request.timeline_items.page_info)?;
+            let more_edits =
+                edits.take(&mut pull_request.user_content_edits.nodes, &pull_request.user_content_edits.page_info)?;
+            if !more_events && !more_edits {
+                pull_request.timeline_items.nodes = events.nodes;
+                pull_request.user_content_edits.nodes = edits.nodes;
                 return Ok(pull_request);
             }
-            let cursor = pull_request.timeline_items.page_info.end_cursor;
-            after = Some(cursor.ok_or("GitHub promised a next page of events without saying where it starts")?);
         }
     }
 
@@ -457,20 +539,27 @@ impl GitHub {
         Ok(listed.first().map(|pull_request| pull_request.number))
     }
 
-    /// Open a pull request to merge the branch `head` into the branch `base`.
-    pub fn open(&self, head: &str, base: &str, title: &str) -> Result<()> {
+    /// Open a pull request to merge the branch `head` into the branch `base`, its body `body`
+    /// if given.
+    pub fn open(&self, head: &str, base: &str, title: &str, body: Option<&str>) -> Result<()> {
         let url = format!("{API}/repos/{}/{}/pulls", self.owner, self.name);
-        let body = serde_json::to_vec(&json!({ "head": head, "base": base, "title": title }))?;
-        self.request::<IgnoredAny>("POST", &url, Some(&body))?;
+        let mut fields = serde_json::Map::from_iter([
+            ("head".to_owned(), json!(head)),
+            ("base".to_owned(), json!(base)),
+            ("title".to_owned(), json!(title)),
+        ]);
+        fields.extend(body.map(|body| ("body".to_owned(), json!(body))));
+        self.request::<IgnoredAny>("POST", &url, Some(&serde_json::to_vec(&fields)?))?;
         Ok(())
     }
 
-    /// Set pull request `number`'s title and base branch, whichever are given.
-    pub fn edit(&self, number: u64, title: Option<&str>, base: Option<&str>) -> Result<()> {
+    /// Set pull request `number`'s title, base branch and body, whichever are given.
+    pub fn edit(&self, number: u64, title: Option<&str>, base: Option<&str>, body: Option<&str>) -> Result<()> {
         let url = format!("{API}/repos/{}/{}/pulls/{number}", self.owner, self.name);
         let mut fields = serde_json::Map::new();
         fields.extend(title.map(|title| ("title".to_owned(), json!(title))));
         fields.extend(base.map(|base| ("base".to_owned(), json!(base))));
+        fields.extend(body.map(|body| ("body".to_owned(), json!(body))));
         self.request::<IgnoredAny>("PATCH", &url, Some(&serde_json::to_vec(&fields)?))?;
         Ok(())
     }

@@ -1,0 +1,70 @@
+{
+    "data": {
+        "repository": {
+            "pullRequest": {
+                "id": "PR_kwDOWMSYA88AAAABV5Njqw",
+                "createdAt": "2026-12-10T22:23:52Z",
+                "title": "described",
+                "isDraft": false,
+                "baseRefName": "main",
+                "headRefName": "described",
+                "isCrossRepository": false,
+                "author": {
+                    "login": "alice"
+                },
+                "body": "Edited last.\n",
+                "includesCreatedEdit": true,
+                "userContentEdits": {
+                    "pageInfo": {
+                        "hasNextPage": false
+                    },
+                    "nodes": [
+                        {
+                            "id": "UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxnlg",
+                            "editedAt": "2026-12-10T22:24:06Z",
+                            "editor": {
+                                "login": "alice"
+                            },
+                            "diff": "Edited last.\n",
+                            "deletedAt": null
+                        },
+                        {
+                            "id": "UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxkAw",
+                            "editedAt": "2026-12-10T22:24:03Z",
+                            "editor": {
+                                "login": "alice"
+                            },
+                            "diff": null,
+                            "deletedAt": null
+                        },
+                        {
+                            "id": "UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxgeA",
+                            "editedAt": "2026-12-10T22:24:00Z",
+                            "editor": {
+                                "login": "alice"
+                            },
+                            "diff": "Edited once.\r\nSecond line.\r\n",
+                            "deletedAt": null
+                        },
+                        {
+                            "id": "UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxgdQ",
+                            "editedAt": "2026-12-10T22:23:52Z",
+                            "editor": {
+                                "login": "alice"
+                            },
+                            "diff": "Opened with this.\n",
+                            "deletedAt": null
+                        }
+                    ]
+                },
+                "timelineItems": {
+                    "pageInfo": {
+                        "hasNextPage": false,
+                        "endCursor": null
+                    },
+                    "nodes": []
+                }
+            }
+        }
+    }
+}

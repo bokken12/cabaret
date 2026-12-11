@@ -3,8 +3,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{
+<<<<<<< obligations-alteration-review
     ChangeId, ChangeIdRef, ChangedFile, Demand, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result,
     RevisionId, Role, RoleName, Roles, Rule, TreeId,
+||||||| base
+    ChangeId, ChangeIdRef, ChangedFile, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result, RevisionId,
+    Role, RoleName, Roles, TreeId,
+=======
+    ChangeId, ChangeIdRef, ChangedFile, Error, FileDiff, Identity, Obligations, Pathspec, RepoPath, Result, RevisionId,
+    Role, RoleName, Roles, SharedConfig, TreeId,
+>>>>>>> obligations-broken-state
 };
 use gix::{
     bstr::ByteSlice,
@@ -13,10 +21,12 @@ use gix::{
         tree::TreatAsUnresolved,
     },
 };
-use nonempty_collections::{NEBTreeMap, NEBTreeSet};
+use nonempty_collections::NEBTreeSet;
 
 use crate::{transaction::Transaction, tree};
 
+/// Where the root keeps what every device is to agree on.
+const CONFIG_FILE: &str = ".cabaret/config.toml";
 /// Where a directory keeps the obligations on it and all below it.
 const OBLIGATIONS_FILE: &str = ".cabaret/obligations.toml";
 /// Holds a file per role, named for it, at the root alone.
@@ -28,11 +38,11 @@ const ROLES_DIRECTORY: &str = ".cabaret/roles";
 pub struct Asked {
     pub block: BTreeMap<Identity, BTreeSet<RepoPath>>,
     pub follow: BTreeMap<Identity, BTreeSet<RepoPath>>,
+    /// The obligations and role files that cannot be read, or ask what the roles cannot give,
+    /// each with why; their rules ask nobody. A role that names another wrongly is laid to the
+    /// roles directory.
+    pub broken: BTreeMap<RepoPath, String>,
 }
-
-/// The obligations and role files that cannot be read, or ask what the roles cannot give, each
-/// with why. A role that names another wrongly is laid to the roles directory.
-pub type Broken = NEBTreeMap<RepoPath, String>;
 
 #[derive(Clone, Debug)]
 pub struct Branch<'txn> {
@@ -130,20 +140,35 @@ impl<'txn> Branch<'txn> {
     }
 
     /// Whose review the obligations files at this branch's tip still ask for, of the files it
+<<<<<<< obligations-alteration-review
     /// changes against `parents`, or the files that keep that from being known. A file is
     /// governed by the obligations file of its directory and of each directory above, up to one
     /// that does not inherit. Whoever the branch alters the obligations of is asked besides to
     /// review the files that do so; see [`Self::altered`]. Whoever has nothing left to read of a
     /// file, by their marks in `review`, has reviewed it.
+||||||| base
+    /// changes against `parents`, or the files that keep that from being known. A file is
+    /// governed by the obligations file of its directory and of each directory above, up to one
+    /// that does not inherit. Whoever has nothing left to read of a file, by their marks in
+    /// `review`, has reviewed it.
+    // TODO-someday(joel): whoever the change alters the obligations of, by editing these files or
+    // a role, is to review that alteration.
+=======
+    /// changes against `parents`. A file is governed by the obligations file of its directory and
+    /// of each directory above, up to one that does not inherit. Whoever has nothing left to read
+    /// of a file, by their marks in `review`, has reviewed it.
+    // TODO-someday(joel): whoever the change alters the obligations of, by editing these files or
+    // a role, is to review that alteration.
+>>>>>>> obligations-broken-state
     // TODO-someday(joel): cache by tip, bases and marks; home asks this of every change up for
     // review by all.
     pub fn asked(
         &self,
         parents: &BTreeSet<ChangeId>,
         review: &BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>,
-    ) -> Result<std::result::Result<Asked, Broken>> {
+    ) -> Result<Asked> {
         let tip = self.txn.repo.find_commit(self.tip.0)?.tree()?;
-        let mut broken = BTreeMap::new();
+        let mut asked = Asked::default();
         let mut obligations: BTreeMap<Option<RepoPath>, Option<Obligations>> = BTreeMap::new();
         let mut governed = Vec::new();
         let mut governing = Vec::new();
@@ -157,7 +182,7 @@ impl<'txn> Branch<'txn> {
                     let path = obligations_file(directory.as_ref());
                     let read = match text(&tip, &path)?.map(|text| text?.parse::<Obligations>()) {
                         Some(Err(error)) => {
-                            broken.insert(path, format!("{error:?}"));
+                            asked.broken.insert(path, format!("{error:?}"));
                             None
                         }
                         Some(Ok(read)) => Some(read),
@@ -182,9 +207,18 @@ impl<'txn> Branch<'txn> {
             }
         }
 
+<<<<<<< obligations-alteration-review
         let mut asked = Asked::default();
         if !(applying.is_empty() && governing.is_empty())
             && let Some(roles) = roles(&tip, &mut broken)?
+||||||| base
+        let mut asked = Asked::default();
+        if !applying.is_empty()
+            && let Some(roles) = roles(&tip, &mut broken)?
+=======
+        if !applying.is_empty()
+            && let Some(roles) = roles(&tip, &mut asked.broken)?
+>>>>>>> obligations-broken-state
         {
             let mut left = BTreeMap::new();
             for (reviewer, marks) in review {
@@ -206,25 +240,30 @@ impl<'txn> Branch<'txn> {
                     .filter(|(_, left)| !left.contains(path))
                     .map(|(reviewer, _)| (*reviewer).clone())
                     .collect();
-                for (demand, asked) in [(&rule.block, &mut asked.block), (&rule.follow, &mut asked.follow)] {
+                for (demand, level) in [(&rule.block, &mut asked.block), (&rule.follow, &mut asked.follow)] {
                     let Some(demand) = demand else { continue };
                     match demand.asked(&roles, &reviewed) {
                         Ok(people) => {
                             for person in people.into_iter().flatten() {
-                                asked.entry(person).or_default().insert(path.clone());
+                                level.entry(person).or_default().insert(path.clone());
                             }
                         }
                         Err(error) => {
-                            broken.insert(obligations_file(directory.as_ref()), format!("{error:?}"));
+                            asked.broken.insert(obligations_file(directory.as_ref()), format!("{error:?}"));
                         }
                     }
                 }
             }
         }
-        Ok(match NEBTreeMap::try_from_map(broken) {
-            Some(broken) => Err(broken),
-            None => Ok(asked),
-        })
+        Ok(asked)
+    }
+
+    /// The repository's config as this branch's tip has it.
+    pub fn config(&self) -> Result<SharedConfig> {
+        let tip = self.txn.repo.find_commit(self.tip.0)?.tree()?;
+        let path: RepoPath = CONFIG_FILE.parse().expect("the config file is a path");
+        let Some(text) = text(&tip, &path)? else { return Ok(SharedConfig::default()) };
+        Ok(text?.parse::<SharedConfig>().map_err(|error| format!("{CONFIG_FILE}: {error:?}"))?)
     }
 
     /// Whom the branch alters the obligations of, each with the files among `governing`, the
