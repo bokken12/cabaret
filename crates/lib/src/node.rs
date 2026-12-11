@@ -31,25 +31,30 @@ fn remove_locks_on_exit() {
     assert_eq!(registered, 0, "atexit registration failed");
 }
 
-/// How the workspace a [`Cabaret`] was opened in reaches a change's files.
+/// How the workspace a [`Cabaret`] was opened in reaches a change's files. Each `dedicated` says
+/// whether the workspace named, or this one when the change is checked out nowhere, is its
+/// change's own rather than one to switch between changes; see [`Cabaret::workspace_is_dedicated`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[napi(discriminant = "kind", object_from_js = false)]
 pub enum Placement {
     /// The change is checked out here.
-    Here,
+    Here { workspace: WorkspaceId, dedicated: bool },
     /// The change is checked out in another workspace.
-    Elsewhere { workspace: WorkspaceId },
-    /// The change is checked out nowhere. This workspace could switch to it, unless it is
-    /// dedicated to the change it holds; see [`Cabaret::workspace_is_dedicated`].
+    Elsewhere { workspace: WorkspaceId, path: String, dedicated: bool },
+    /// The change is checked out nowhere. This workspace could switch to it, unless dedicated.
     Nowhere { dedicated: bool },
 }
 
 fn placement(cabaret: &Cabaret, change: &ChangeIdRef) -> Result<Placement> {
     let current = cabaret.workspace_current()?;
-    Ok(match cabaret.workspace_holding(change)? {
-        Some(workspace) if workspace == current => Placement::Here,
-        Some(workspace) => Placement::Elsewhere { workspace },
-        None => Placement::Nowhere { dedicated: cabaret.workspace_is_dedicated(current.to_ref())? },
+    let Some(workspace) = cabaret.workspace_holding(change)? else {
+        return Ok(Placement::Nowhere { dedicated: cabaret.workspace_is_dedicated(current.to_ref())? });
+    };
+    let dedicated = cabaret.workspace_is_dedicated(workspace.to_ref())?;
+    Ok(if workspace == current {
+        Placement::Here { workspace, dedicated }
+    } else {
+        Placement::Elsewhere { path: path_string(cabaret.workspace_path(workspace.to_ref())?)?, workspace, dedicated }
     })
 }
 
@@ -209,18 +214,6 @@ impl CabaretJs {
 
     #[napi]
     pub fn common_dir(&self) -> napi::Result<String> { Ok(path_string(self.cabaret.common_dir())?) }
-
-    #[napi]
-    pub async fn workspace_path(&self, change: ChangeId) -> napi::Result<String> {
-        self.blocking(move |cabaret| path_string(cabaret.workspace_path(cabaret.workspace_of(&change)?.to_ref())?))
-            .await
-    }
-
-    /// Whether the workspace holding `change` is that change's own rather than one to switch between changes.
-    #[napi]
-    pub async fn workspace_is_dedicated(&self, change: ChangeId) -> napi::Result<bool> {
-        self.blocking(move |cabaret| cabaret.workspace_is_dedicated(cabaret.workspace_of(&change)?.to_ref())).await
-    }
 
     #[napi]
     pub async fn placement(&self, change: ChangeId) -> napi::Result<Placement> {

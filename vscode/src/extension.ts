@@ -1100,9 +1100,8 @@ async function workspaceFor(
   const placement = await cabaret.placement(change);
   switch (placement.kind) {
     case "Here":
-      return { kind: "Here" };
     case "Elsewhere":
-      return { kind: "Elsewhere", path: await cabaret.workspacePath(change) };
+      return placement;
     case "Nowhere": {
       const offer = placement.dedicated ? "Create Workspace" : "Check Out Here";
       const detail = placement.dedicated
@@ -1534,9 +1533,9 @@ async function deleteWorkspace(cabaret: Cabaret, change: ChangeId): Promise<bool
 async function planLand(cabaret: Cabaret, changes: ChangeId[]): Promise<Plan | undefined> {
   const doomed = new Map<ChangeId, WorkspaceId>();
   for (const change of changes) {
-    const { permanent, workspace } = await cabaret.change(change);
-    if (!permanent && workspace !== undefined && (await cabaret.workspaceIsDedicated(change))) {
-      doomed.set(change, workspace);
+    const [{ permanent }, placement] = await Promise.all([cabaret.change(change), cabaret.placement(change)]);
+    if (!permanent && placement.kind !== "Nowhere" && placement.dedicated) {
+      doomed.set(change, placement.workspace);
     }
   }
   const noun = doomed.size === 1 ? "Workspace" : "Workspaces";
@@ -1635,10 +1634,10 @@ async function planToggleArchived(cabaret: Cabaret, changes: ChangeId[]): Promis
   const archiving: ChangeId[] = [];
   const doomed = new Map<ChangeId, WorkspaceId>();
   for (const change of changes) {
-    const { archived, workspace } = await cabaret.change(change);
+    const [{ archived }, placement] = await Promise.all([cabaret.change(change), cabaret.placement(change)]);
     (archived ? unarchiving : archiving).push(change);
-    if (!archived && workspace !== undefined && (await cabaret.workspaceIsDedicated(change))) {
-      doomed.set(change, workspace);
+    if (!archived && placement.kind !== "Nowhere" && placement.dedicated) {
+      doomed.set(change, placement.workspace);
     }
   }
   let deleting = false;
