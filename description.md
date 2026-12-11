@@ -1,1 +1,1 @@
-Every log format is read as the one action type, refusing an action newer than its commit's format by LogAction::since, so the per-format action enums and the conversions between them are gone. Stored bytes and format names are unchanged.
+Reads every log format as the one LogAction, refusing an action newer than its commit's format by LogAction::since. Stored bytes and format names stay as they are.
