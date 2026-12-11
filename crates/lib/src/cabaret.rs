@@ -425,9 +425,9 @@ impl Cabaret {
             }
             let parents = &child.parents;
             let before = parent.tip;
-            let merged = parent.land(child_branch, land_message(change_id, child))?;
+            let landed = parent.land(child_branch, land_message(change_id, child))?;
             let conflicts: BTreeSet<RepoPath> =
-                child_branch.conflicted_files(parents)?.into_iter().chain(merged).collect();
+                child_branch.conflicted_files(parents)?.into_iter().chain(landed).collect();
             let parent_metadata = txn.metadata(&parent_id)?;
             if !conflicts.is_empty() && parent_metadata.is_root() {
                 Err(format!("{change_id} would land conflicts in {parent_id}, a root; rebase and resolve first"))?;
