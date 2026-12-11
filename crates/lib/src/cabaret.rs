@@ -403,7 +403,8 @@ impl Cabaret {
         let parent_id = self.store.query(|txn| landing_parent(txn, change_id))?;
         // The child's branch is declared so it cannot move between the merge and the archive.
         let branches = [BranchOp::Update(&parent_id), BranchOp::Update(change_id)];
-        self.store.transact(allow, &[change_id], &branches, &[], |txn, [child], [parent, child_branch], []| {
+        let logs = [change_id, &parent_id];
+        self.store.transact(allow, &logs, &branches, &[], |txn, [child, parent_log], [parent, child_branch], []| {
             if child.archived {
                 Err(format!("{change_id} is archived"))?;
             }
@@ -447,7 +448,13 @@ impl Cabaret {
             if !record {
                 // Back where it was, so the transaction has nothing to write.
                 parent.tip = before;
-            } else if !child.permanent {
+                return Ok(parent_id.clone());
+            }
+            // A root has no review to carry into.
+            if !grandparents.is_empty() {
+                carry_review(child, child_branch, parent_log, txn.branch(&parent_id)?, parent)?;
+            }
+            if !child.permanent {
                 child.archived = true;
             }
             Ok(parent_id.clone())
@@ -1005,6 +1012,59 @@ fn unreviewed(
     }
     reviewers.extend(branch.asked(parents, &metadata.review)?.block.into_keys());
     Ok(reviewers)
+}
+
+/// The files each reviewer of a change has left to review. Its reviewers are its owners, who
+/// review every file, and whoever else obligations ask or has marked files, who reviews what
+/// obligations still ask them for. A forge account marks no files, so is not among them.
+fn left_to_review(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeMap<Identity, BTreeSet<RepoPath>>> {
+    let parents = &metadata.parents;
+    let mut left: BTreeMap<Identity, BTreeSet<RepoPath>> =
+        metadata.review.keys().map(|reviewer| (reviewer.clone(), BTreeSet::new())).collect();
+    let asked = branch.asked(parents, &metadata.review)?;
+    for (reviewer, files) in asked.block.into_iter().chain(asked.follow) {
+        left.entry(reviewer).or_default().extend(files);
+    }
+    for owner in &metadata.owners {
+        let files = branch.review_files(parents, metadata.reviewed(owner), &[])?;
+        left.insert(owner.clone(), files.iter().map(|file| file.path().clone()).collect());
+    }
+    left.retain(|reviewer, _| !reviewer.is_forge_account());
+    Ok(left)
+}
+
+/// Carry review across the land of `child` into `parent`, whose branch the land moved from
+/// `before` to `landed`, so that nobody reads the child's work twice. It is carried for whoever
+/// reviews both changes, by what they had left of each before the land:
+///
+/// - Nothing left of the child, or nothing left of the parent: what the land brought them to review in the parent is
+///   marked reviewed at the landed tip. Files they already had left of the parent stay left, and with them what the
+///   child did to those files.
+/// - Something left of both: what they had left of the child is marked reviewed at its tip, since they will read it as
+///   part of the parent.
+fn carry_review<'txn>(
+    child: &mut Metadata<'txn>,
+    child_branch: &Branch<'txn>,
+    parent: &mut Metadata<'txn>,
+    before: &Branch<'txn>,
+    landed: &Branch<'txn>,
+) -> Result<()> {
+    let left_before = left_to_review(parent, before)?;
+    let mut left_landed = left_to_review(parent, landed)?;
+    for (reviewer, left_of_child) in left_to_review(child, child_branch)? {
+        let Some(left_before) = left_before.get(&reviewer) else { continue };
+        let (metadata, files, revision) = match left_of_child.is_empty() || left_before.is_empty() {
+            true => {
+                let brought = left_landed.remove(&reviewer).unwrap_or_default();
+                (&mut *parent, &brought - left_before, landed.tip)
+            }
+            false => (&mut *child, left_of_child, child_branch.tip),
+        };
+        if !files.is_empty() {
+            metadata.review.entry(reviewer).or_default().extend(files.into_iter().map(|file| (file, revision)));
+        }
+    }
+    Ok(())
 }
 
 /// The open changes landing into `change_id`.
