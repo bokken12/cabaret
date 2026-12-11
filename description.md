@@ -1,0 +1,1 @@
+Landing and archiving share confirmDeleting, the modal offering to delete the dedicated workspaces they leave idle, and deletingAfter, which deletes each after its step and this window's last.
