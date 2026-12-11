@@ -1,10 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/change.rs","revision":"1262d69990b52febd7e48d69b27315e6ae4979ec"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"1262d69990b52febd7e48d69b27315e6ae4979ec"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/node.rs","revision":"1262d69990b52febd7e48d69b27315e6ae4979ec"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/home.rs","revision":"1262d69990b52febd7e48d69b27315e6ae4979ec"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land.rs","revision":"1262d69990b52febd7e48d69b27315e6ae4979ec"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/locking.rs","revision":"1262d69990b52febd7e48d69b27315e6ae4979ec"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/next_step.rs","revision":"1262d69990b52febd7e48d69b27315e6ae4979ec"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/rebase.rs","revision":"1262d69990b52febd7e48d69b27315e6ae4979ec"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/review_files.rs","revision":"1262d69990b52febd7e48d69b27315e6ae4979ec"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/extension.ts","revision":"1262d69990b52febd7e48d69b27315e6ae4979ec"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
