@@ -134,17 +134,6 @@ fn landed_commit_outlasts_unarchiving() {
 }
 
 #[test]
-fn change_its_parent_already_holds_lands_recording_none() {
-    let fixture = Fixture::new();
-    fixture.root("main", &[]);
-    fixture.create("empty", "main", &alice());
-    fixture.endorse("empty");
-    land_allowing(&fixture, "empty", &BTreeSet::from([SafeguardKind::Empty]));
-    let empty = fixture.snapshot("empty");
-    assert_eq!((empty.archived, empty.landed), (true, None));
-}
-
-#[test]
 fn untitled_change_lands_under_its_id() {
     let fixture = diverged();
     fixture.cabaret.set_title(&id("child"), None).unwrap();
@@ -257,14 +246,13 @@ fn conflicts_committed_by_rebase_into_root_refuse() {
 }
 
 #[test]
-fn empty_refuses_unless_allowed() {
+fn change_adding_nothing_is_error() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("empty", "main", &alice());
     fixture.endorse("empty");
-    expect!["refused: it adds nothing to main"].assert_eq(&land(&fixture, "empty"));
-    expect!["landed into main"].assert_eq(&land_allowing(&fixture, "empty", &BTreeSet::from([SafeguardKind::Empty])));
-    assert!(fixture.snapshot("empty").archived);
+    expect!["error: empty adds nothing to main; archive it instead"].assert_eq(&land(&fixture, "empty"));
+    assert!(!fixture.snapshot("empty").archived);
 }
 
 #[test]
