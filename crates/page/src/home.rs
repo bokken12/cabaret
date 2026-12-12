@@ -100,11 +100,6 @@ impl Home {
         self.graph(section).nodes.values().filter(|node| node.detail.is_some()).count()
     }
 
-    /// The first section with any changes in it, or review when all are empty.
-    pub fn first_section(&self) -> HomeSection {
-        HomeSection::ALL.into_iter().find(|&section| self.count(section) > 0).unwrap_or(HomeSection::Review)
-    }
-
     /// A section's graph, or a muted line where it is empty.
     fn body(&self, section: HomeSection) -> Result<Page> {
         let graph = self.graph(section);
