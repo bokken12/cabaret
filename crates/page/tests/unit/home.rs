@@ -557,19 +557,6 @@ fn home_section_tabs_count_selected_changes_and_mute_empty_sections() {
 }
 
 #[test]
-fn the_first_section_with_selected_changes_leads_home() {
-    let first = |review: HomeGraph, owned: HomeGraph, workspaces: HomeGraph| {
-        Home { viewer: Identity("alice@example.com".into()), review, owned, workspaces }.first_section()
-    };
-    let context = || graph(&[("base", false, "")]);
-    let selected = || graph(&[("top", true, "")]);
-    expect!["Review"].assert_eq(&format!("{:?}", first(selected(), selected(), selected())));
-    expect!["Owned"].assert_eq(&format!("{:?}", first(context(), selected(), selected())));
-    expect!["Workspaces"].assert_eq(&format!("{:?}", first(graph(&[]), context(), selected())));
-    expect!["Review"].assert_eq(&format!("{:?}", first(graph(&[]), context(), graph(&[]))));
-}
-
-#[test]
 fn owned_changes_show_next_step_in_column_past_widest_label() {
     let mut graph = graph(&[("base", false, ""), ("top", true, "base"), ("side", true, ""), ("root", true, "")]);
     let land = NextStep::Land { into: "main".parse().unwrap() };

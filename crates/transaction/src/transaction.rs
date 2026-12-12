@@ -134,6 +134,17 @@ impl<'txn> Transaction<'txn> {
         Ok(ancestors)
     }
 
+    /// `changes` without any that is an ancestor of another of them.
+    pub fn maximal_changes(&'txn self, changes: &BTreeSet<ChangeId>) -> Result<BTreeSet<ChangeId>> {
+        let mut maximal = changes.clone();
+        for change in changes {
+            let mut ancestors = self.ancestors(change)?;
+            ancestors.remove(change);
+            maximal.retain(|kept| !ancestors.contains(kept));
+        }
+        Ok(maximal)
+    }
+
     /// The branch changes target unless told otherwise: origin's HEAD, or without one whichever of
     /// `main` and `master` exists.
     pub fn default_branch(&self) -> Result<ChangeId> {

@@ -6,9 +6,7 @@ use std::{
 };
 
 use cabaret_config::{Hints, Prefix};
-use cabaret_page::{
-    DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Route, TabCounts, WorkspaceState,
-};
+use cabaret_page::{DiffView, Home, HomeDetail, HomeGraph, HomeNode, NextStep, Page, Route, TabCounts, WorkspaceState};
 use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
@@ -623,15 +621,14 @@ impl Cabaret {
             if parent_id == change_id {
                 Err(format!("{change_id} cannot be its own parent"))?;
             }
-            let parent = txn.metadata(parent_id)?;
-            if parent.is_descendant(change_id)? {
+            if txn.ancestors(parent_id)?.contains(change_id) {
                 Err(format!("{parent_id} descends from {change_id}, so it cannot be its parent"))?;
             }
-            if parent.archived && !metadata.archived {
+            if txn.metadata(parent_id)?.archived && !metadata.archived {
                 txn.check(Safeguard::ArchivedParents { parents: nebts![parent_id.to_owned()] });
             }
             for other in metadata.parents.iter().filter(|other| other.as_ref() != parent_id) {
-                if txn.metadata(other)?.is_descendant(parent_id)? {
+                if txn.ancestors(other)?.contains(parent_id) {
                     txn.check(Safeguard::RedundantParent { parent: parent_id.to_owned(), descendant: other.clone() });
                     break;
                 }
@@ -901,10 +898,6 @@ impl Cabaret {
     }
 
     pub fn home_page(&self, viewer: &Identity) -> Result<Page> { Page::home(&self.home(viewer)?) }
-
-    pub fn first_home_section(&self, viewer: &Identity) -> Result<HomeSection> {
-        Ok(self.home(viewer)?.first_section())
-    }
 }
 
 /// Record origin's default branch as `origin/HEAD` and check it out as a local branch, as a
