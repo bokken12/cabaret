@@ -61,6 +61,8 @@ function isHomeSection(text: string | undefined): text is HomeSection {
   return HOME_SECTIONS.some((section) => section === text);
 }
 
+const HOME: Route = { kind: "Home", section: "review" };
+
 /** What kind of page `route` opens, as its URI and the `cabaret.page` context name it. */
 function pageKind(route: Route): "home" | "show" | DiffView {
   switch (route.kind) {
@@ -289,8 +291,6 @@ class PageProvider
    * page never visited starts at its own cursor.
    */
   private readonly selections = new Map<string, vscode.Selection>();
-  /** The home section last shown, for the way back home to return to. */
-  private homeSection: HomeSection | undefined;
   private readonly changed = new vscode.EventEmitter<vscode.Uri>();
   private readonly decorations = Object.fromEntries(
     TAGS.map((tag) => [tag, vscode.window.createTextEditorDecorationType(STYLES[tag])]),
@@ -306,11 +306,6 @@ class PageProvider
     this.served.clear();
     this.pending.clear();
     this.selections.clear();
-  }
-
-  /** Home at the section last shown, or before any was, the first with changes in it. */
-  async home(cabaret: Cabaret): Promise<Route> {
-    return { kind: "Home", section: this.homeSection ?? (await cabaret.firstHomeSection()) };
   }
 
   async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
@@ -329,9 +324,6 @@ class PageProvider
   /** The page `uri` now shows in the repository. */
   private async render(uri: vscode.Uri): Promise<Page> {
     const route = parseRoute(uri);
-    if (route.kind === "Home") {
-      this.homeSection = route.section;
-    }
     this.watcher ??= vscode.Disposable.from(this.watchRepository(), syncPeriodically());
     return openCabaret().page(route);
   }
@@ -816,13 +808,13 @@ function updatePageContext(): void {
   vscode.commands.executeCommand("setContext", "cabaret.actsOnChange", actsOnChange);
 }
 
-/** The scope enclosing a page: a change's diffs sit in its show page, which sits in `home`. */
-async function enclosing(route: Route, home: () => Promise<Route>): Promise<Route | undefined> {
+/** The scope enclosing a page: a change's diffs sit in its show page, which sits in home. */
+function enclosing(route: Route): Route | undefined {
   switch (route.kind) {
     case "Home":
       return undefined;
     case "Show":
-      return home();
+      return HOME;
     case "Files":
       return { kind: "Show", change: route.change };
   }
@@ -1801,9 +1793,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("cabaret.openPage", (uri: string) =>
       reporting(() => provider.open(parseRoute(vscode.Uri.parse(uri)))),
     ),
-    command("cabaret.home", async (cabaret) => {
-      await provider.open(await provider.home(cabaret));
-    }),
+    command("cabaret.home", () => provider.open(HOME)),
     onChange("cabaret.showChange", provider, (_, change) => provider.open({ kind: "Show", change })),
     command("cabaret.diff", (cabaret) => switchView(cabaret, provider, "diff")),
     command("cabaret.review", (cabaret) => switchView(cabaret, provider, "review")),
@@ -1831,17 +1821,14 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
     // Escape: out one scope, a file diff into the view it came from.
-    command("cabaret.stepOut", async (cabaret) => {
+    command("cabaret.stepOut", async () => {
       const filesDiff = activeFilesDiff();
       if (filesDiff !== undefined) {
         await provider.open({ kind: "Files", view: filesDiff.view, change: filesDiff.change });
         return;
       }
       const editor = activePage();
-      const out =
-        editor === undefined
-          ? undefined
-          : await enclosing(parseRoute(editor.document.uri), () => provider.home(cabaret));
+      const out = editor === undefined ? undefined : enclosing(parseRoute(editor.document.uri));
       if (out !== undefined) {
         await provider.open(out);
       }
