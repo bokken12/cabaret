@@ -15,7 +15,7 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
-use crate::{Revision, branch::Branch, metadata::Metadata, workspace::Workspace};
+use crate::{branch::Branch, metadata::Metadata, workspace::Workspace};
 
 // TODO-someday(joel): impl !Send + !Sync for TransactionContext
 // TODO-someday(joel): rename `TransactionContext` -> `Transaction`?
@@ -112,10 +112,6 @@ impl<'txn> Transaction<'txn> {
         Ok(self.workspaces.insert(workspace_id.into_owned(), Box::new(Workspace::load(self, workspace_id)?)))
     }
 
-    pub fn revision(&'txn self, revision_id: RevisionId) -> Result<Revision<'txn>> {
-        Ok(Revision(self.repo.find_commit(revision_id)?))
-    }
-
     /// Every local branch is a change, whether or not anything has been logged about it.
     pub fn changes(&self) -> Result<Vec<ChangeId>> {
         let mut changes = Vec::new();
@@ -135,6 +131,17 @@ impl<'txn> Transaction<'txn> {
             }
         }
         Ok(ancestors)
+    }
+
+    /// `changes` without any that is an ancestor of another of them.
+    pub fn maximal_changes(&'txn self, changes: &BTreeSet<ChangeId>) -> Result<BTreeSet<ChangeId>> {
+        let mut maximal = changes.clone();
+        for change in changes {
+            let mut ancestors = self.ancestors(change)?;
+            ancestors.remove(change);
+            maximal.retain(|kept| !ancestors.contains(kept));
+        }
+        Ok(maximal)
     }
 
     /// The branch changes target unless told otherwise: origin's HEAD, or without one whichever of

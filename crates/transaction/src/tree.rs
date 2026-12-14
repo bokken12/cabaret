@@ -1,22 +1,15 @@
-use cabaret_types::{ChangedFile, Pathspec, Result, TreeId};
+use cabaret_types::{ChangedFile, Pathspec, Result};
 use gix::{
-    Repository, Tree as GixTree,
+    Repository, Tree,
     merge::blob::builtin_driver::text::{Conflict, ConflictStyle},
 };
-
-// TODO(joel): internal name?
-pub struct Tree<'txn>(GixTree<'txn>);
-
-impl Tree<'_> {
-    pub fn id(&self) -> TreeId { TreeId(self.0.id) }
-}
 
 /// The file-level changes from `from`, nothing for a root, to `to`, with renames detected and
 /// restricted to those matching `pathspecs` on either side (all when empty), in path order.
 pub(crate) fn changed_files(
     repo: &Repository,
-    from: Option<&GixTree<'_>>,
-    to: &GixTree<'_>,
+    from: Option<&Tree<'_>>,
+    to: &Tree<'_>,
     pathspecs: &[Pathspec],
 ) -> Result<Vec<ChangedFile>> {
     let mut search = pathspec_search(repo, pathspecs)?;
@@ -50,14 +43,19 @@ pub fn pathspec_search<'repo>(repo: &'repo Repository, pathspecs: &[Pathspec]) -
 }
 
 /// Options for merging trees, with the conflict style forced rather than read from config so
-/// conflict text is identical no matter whose clone performs the merge. Diff3 rather than zealous
-/// diff3 keeps each side whole within the markers, so the conflict's terms can be read back from
-/// the file.
+/// conflict text is identical no matter whose clone performs the merge.
 pub fn merge_options(repo: &Repository) -> Result<gix::merge::tree::Options> {
     let mut options: gix::merge::plumbing::tree::Options = repo.tree_merge_options()?.into();
-    options.blob_merge.text.conflict = Conflict::Keep {
+    options.blob_merge.text.conflict = diff3();
+    Ok(options.into())
+}
+
+/// Conflicts kept in the file with default markers, in diff3 style to show what both sides
+/// changed from. Diff3 rather than zealous diff3 keeps each side whole within the markers, so the
+/// conflict's terms can be read back from the file.
+pub fn diff3() -> Conflict {
+    Conflict::Keep {
         style: ConflictStyle::Diff3,
         marker_size: Conflict::DEFAULT_MARKER_SIZE.try_into().expect("the default marker size is non-zero"),
-    };
-    Ok(options.into())
+    }
 }

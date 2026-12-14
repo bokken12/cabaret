@@ -14,7 +14,7 @@ use gix::{
     diff::blob::InternedInput,
     merge::blob::builtin_driver::{
         self,
-        text::{Conflict, ConflictStyle, Labels, Options},
+        text::{Labels, Options},
     },
     objs::tree::{Entry, EntryKind},
     refs::{
@@ -24,7 +24,7 @@ use gix::{
 };
 use nonempty_collections::NEBTreeSet;
 
-use crate::transaction::Transaction;
+use crate::{transaction::Transaction, tree::diff3};
 
 const ACTIONS_FILE: &str = "actions.jsonl";
 /// Always present, empty for no description, so clearing it on one device while editing it on
@@ -266,19 +266,6 @@ impl<'txn> Metadata<'txn> {
     /// Owners who have not endorsed the change, since every owner is to approve it before it lands.
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
 
-    pub fn is_descendant(&self, ancestor: &ChangeIdRef) -> Result<bool> {
-        if ancestor == self.id.as_ref() {
-            return Ok(true);
-        }
-        self.parents
-            .iter()
-            .try_fold(false, |acc, parent| Ok(acc || self.txn.metadata(parent)?.is_descendant(ancestor)?))
-    }
-
-    pub fn is_ancestor(&self, descendant: &ChangeIdRef) -> Result<bool> {
-        self.txn.metadata(descendant)?.is_descendant(&self.id)
-    }
-
     /// What fixing the parents leaves: archived ones replaced by their own parents, and those
     /// already an ancestor of another dropped. An archived change's parents are what it landed
     /// into, so stay as they are.
@@ -503,12 +490,7 @@ impl<'txn> Metadata<'txn> {
             Some(base) => description(repo, base)?,
             None => String::new(),
         };
-        // Diff3 shows what both sides changed from, which a reader resolving it needs.
-        let conflict = Conflict::Keep {
-            style: ConflictStyle::Diff3,
-            marker_size: Conflict::DEFAULT_MARKER_SIZE.try_into().expect("the default marker size is non-zero"),
-        };
-        let options = Options { conflict, ..Default::default() };
+        let options = Options { conflict: diff3(), ..Default::default() };
         let mut merged = Vec::new();
         let mut input = InternedInput::new(&[][..], &[][..]);
         builtin_driver::text(
@@ -582,24 +564,5 @@ impl<'txn> Metadata<'txn> {
             name: self.id().log_ref(),
             deref: false,
         }
-    }
-}
-
-impl<'txn> Transaction<'txn> {
-    /// `changes` without any that is an ancestor of another of them.
-    pub fn maximal_changes(&'txn self, changes: &BTreeSet<ChangeId>) -> Result<BTreeSet<ChangeId>> {
-        let mut candidates = changes.clone();
-
-        for candidate_id in changes {
-            let candidate = self.metadata(candidate_id)?;
-            for other in &candidates {
-                if candidate_id != other && candidate.is_ancestor(other)? {
-                    candidates.remove(candidate_id);
-                    break;
-                }
-            }
-        }
-
-        Ok(candidates)
     }
 }
