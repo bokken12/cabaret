@@ -107,19 +107,6 @@ fn on_conflicting_parents() -> Fixture {
         fixture.commit(side, &[("file.txt", &format!("{side}\n"))]);
     }
     fixture.cabaret.create("both", &nebts![id("left"), id("right")], &alice(), &BTreeSet::new()).unwrap();
-<<<<<<< conflict-text-matched
-    expect![""].assert_eq(&view_diff(&fixture, "both", DiffView::Diff, &["*"]));
-    expect![""].assert_eq(&view_diff(&fixture, "both", DiffView::Review, &["*"]));
-||||||| base
-    // TODO(joel): the base holds the parents' conflict as a virtual merge base writes it and the
-    // tip as creation writes it, so the same conflict reads as a rewrite; both should be empty.
-    expect![[r#"
-        Modified { path: "file.txt" }: "<<<<<<<<< Temporary merge branch 1\nleft\n=========\nright\n>>>>>>>>> Temporary merge branch 2\n" -> "<<<<<<< both\nleft\n||||||| base\nmain\n=======\nright\n>>>>>>> right\n"
-    "#]].assert_eq(&view_diff(&fixture, "both", DiffView::Diff, &["*"]));
-    expect![[r#"
-        Modified { path: "file.txt" }: "<<<<<<<<< Temporary merge branch 1\nleft\n=========\nright\n>>>>>>>>> Temporary merge branch 2\n" -> "<<<<<<< both\nleft\n||||||| base\nmain\n=======\nright\n>>>>>>> right\n"
-    "#]].assert_eq(&view_diff(&fixture, "both", DiffView::Review, &["*"]));
-=======
     fixture
 }
 
@@ -136,95 +123,43 @@ fn rebased_into_conflict() -> Fixture {
 #[test]
 fn change_on_conflicting_parents_starts_with_nothing_to_diff() {
     let fixture = on_conflicting_parents();
-    // TODO(joel): the base holds the parents' conflict as a virtual merge base writes it and the
-    // tip as creation writes it, so the same conflict reads as a rewrite; both should be empty.
-    expect![[r#"
-        Modified { path: "file.txt" }
-          before:
-            <<<<<<<<< Temporary merge branch 1
-            left
-            =========
-            right
-            >>>>>>>>> Temporary merge branch 2
-          after:
-            <<<<<<< both
-            left
-            ||||||| base
-            main
-            =======
-            right
-            >>>>>>> right
-    "#]].assert_eq(&sides(&fixture, "both", DiffView::Diff));
-    expect![[r#"
-        Modified { path: "file.txt" }
-          before:
-            <<<<<<<<< Temporary merge branch 1
-            left
-            =========
-            right
-            >>>>>>>>> Temporary merge branch 2
-          after:
-            <<<<<<< both
-            left
-            ||||||| base
-            main
-            =======
-            right
-            >>>>>>> right
-    "#]].assert_eq(&sides(&fixture, "both", DiffView::Review));
+    expect![""].assert_eq(&sides(&fixture, "both", DiffView::Diff));
+    expect![""].assert_eq(&sides(&fixture, "both", DiffView::Review));
 }
 
 #[test]
 fn change_on_conflicting_parents_diffs_resolution_against_conflict() {
     let fixture = on_conflicting_parents();
     fixture.commit("both", &[("file.txt", "left and right\n")]);
-    // TODO(joel): the base holds the parents' conflict as a virtual merge base writes it, not as
-    // creation committed it, which is what the resolution replaced.
     expect![[r#"
         Modified { path: "file.txt" }
           before:
-            <<<<<<<<< Temporary merge branch 1
+            <<<<<<< both
             left
-            =========
+            ||||||| base
+            main
+            =======
             right
-            >>>>>>>>> Temporary merge branch 2
+            >>>>>>> right
           after:
             left and right
-    "#]].assert_eq(&sides(&fixture, "both", DiffView::Diff));
->>>>>>> conflict-text-witness
+    "#]]
+    .assert_eq(&sides(&fixture, "both", DiffView::Diff));
 }
 
 #[test]
 fn rebase_into_conflict_after_mark_leaves_nothing_to_review() {
-<<<<<<< conflict-text-matched
-    let fixture = edited(&[("file.txt", "main\n")], &[("file.txt", "change\n")]);
-    fixture.cabaret.mark(&id("change"), &["file.txt".parse().unwrap()], None).unwrap();
-    fixture.commit("main", &[("file.txt", "main2\n")]);
-    fixture.cabaret.rebase(&id("change"), None, &BTreeSet::new()).unwrap();
-    expect![""].assert_eq(&view_diff(&fixture, "change", DiffView::Review, &["*"]));
-||||||| base
-    let fixture = edited(&[("file.txt", "main\n")], &[("file.txt", "change\n")]);
-    fixture.cabaret.mark(&id("change"), &["file.txt".parse().unwrap()], None).unwrap();
-    fixture.commit("main", &[("file.txt", "main2\n")]);
-    fixture.cabaret.rebase(&id("change"), None, &BTreeSet::new()).unwrap();
-    // TODO(joel): the reviewed side holds the conflict as a virtual merge base writes it and the
-    // tip as the rebase writes it, so the same conflict reads as a rewrite; this should be empty.
-    expect![[r#"
-        Modified { path: "file.txt" }: "<<<<<<<<< Temporary merge branch 1\nchange\n=========\nmain2\n>>>>>>>>> Temporary merge branch 2\n" -> "<<<<<<< change\nchange\n||||||| base\nmain\n=======\nmain2\n>>>>>>> main\n"
-    "#]].assert_eq(&view_diff(&fixture, "change", DiffView::Review, &["*"]));
-=======
     let fixture = rebased_into_conflict();
-    // TODO(joel): the reviewed side holds the conflict as a virtual merge base writes it and the
-    // tip as the rebase writes it, so the same conflict reads as a rewrite; this should be empty.
+    expect![""].assert_eq(&sides(&fixture, "change", DiffView::Review));
+}
+
+#[test]
+fn resolution_after_rebase_into_conflict_is_reviewed_against_conflict() {
+    let fixture = rebased_into_conflict();
+    fixture.commit("change", &[("file.txt", "change and main2\n")]);
     expect![[r#"
         Modified { path: "file.txt" }
           before:
-            <<<<<<<<< Temporary merge branch 1
-            change
-            =========
-            main2
-            >>>>>>>>> Temporary merge branch 2
-          after:
             <<<<<<< change
             change
             ||||||| base
@@ -232,27 +167,10 @@ fn rebase_into_conflict_after_mark_leaves_nothing_to_review() {
             =======
             main2
             >>>>>>> main
-    "#]].assert_eq(&sides(&fixture, "change", DiffView::Review));
-}
-
-#[test]
-fn resolution_after_rebase_into_conflict_is_reviewed_against_conflict() {
-    let fixture = rebased_into_conflict();
-    fixture.commit("change", &[("file.txt", "change and main2\n")]);
-    // TODO(joel): the reviewed side holds the conflict as a virtual merge base writes it, not as
-    // the rebase committed it, which is what the resolution replaced.
-    expect![[r#"
-        Modified { path: "file.txt" }
-          before:
-            <<<<<<<<< Temporary merge branch 1
-            change
-            =========
-            main2
-            >>>>>>>>> Temporary merge branch 2
           after:
             change and main2
-    "#]].assert_eq(&sides(&fixture, "change", DiffView::Review));
->>>>>>> conflict-text-witness
+    "#]]
+    .assert_eq(&sides(&fixture, "change", DiffView::Review));
 }
 
 #[test]
