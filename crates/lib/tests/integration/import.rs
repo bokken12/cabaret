@@ -1,6 +1,6 @@
 //! Importing a forge change's events into a change's log, and a pull request's history as them.
 
-use cabaret_forge::github::{PullRequest, Response};
+use cabaret_forge::github::{PullRequest, Response, Updated};
 use cabaret_lib::{
     Identity,
     log::{ForgeEvent, LogAction},
@@ -129,7 +129,7 @@ fn branches() -> Fixture {
 #[test]
 fn pull_request_history_becomes_change_of_its_head_branch() {
     let fixture = branches();
-    fixture.cabaret.import_pull_request(&retargeted(), None, true).unwrap();
+    fixture.cabaret.import_pull_request(&retargeted(), None).unwrap();
     expect![[r#"
         rebase-outcome
           parents main
@@ -144,13 +144,19 @@ fn pull_request_history_becomes_change_of_its_head_branch() {
     .assert_eq(&fixture.describe("rebase-outcome"));
 }
 
+/// A pull request with head branch `head`, as listing finds it.
+fn listed(head: &str, open: bool, is_cross_repository: bool) -> Updated {
+    Updated { number: 1, open, head_ref_name: head.into(), is_cross_repository, at: 0 }
+}
+
 #[test]
 fn closed_pull_request_is_imported_only_into_log_already_there() {
     let fixture = branches();
-    fixture.cabaret.import_pull_request(&retargeted(), None, false).unwrap();
-    assert!(!fixture.has_log("rebase-outcome"));
+    let closed = listed("rebase-outcome", false, false);
+    assert!(!fixture.cabaret.imports(&closed).unwrap());
     fixture.cabaret.set_title(&id("rebase-outcome"), Some("Titled here".into())).unwrap();
-    fixture.cabaret.import_pull_request(&retargeted(), None, false).unwrap();
+    assert!(fixture.cabaret.imports(&closed).unwrap());
+    fixture.cabaret.import_pull_request(&retargeted(), None).unwrap();
     expect![[r#"Some("Report a conflicted rebase as its outcome, not a failure")"#]]
         .assert_eq(&format!("{:?}", fixture.snapshot("rebase-outcome").title));
 }
@@ -158,11 +164,7 @@ fn closed_pull_request_is_imported_only_into_log_already_there() {
 #[test]
 fn pull_request_from_fork_is_skipped() {
     let fixture = branches();
-    fixture.branch("highlight-next-step", "main");
-    let response = include_str!("../../../forge/tests/unit/github_responses/reviewed.json");
-    let forked = serde_json::from_str::<Response>(response).unwrap().pull_request().unwrap();
-    fixture.cabaret.import_pull_request(&forked, None, true).unwrap();
-    assert!(!fixture.has_log("highlight-next-step"));
+    assert!(!fixture.cabaret.imports(&listed("rebase-outcome", true, true)).unwrap());
 }
 
 #[test]
@@ -261,7 +263,7 @@ fn merge_on_forge_records_land_leaving_review_to_do() {
 fn says_squashed(fixture: &Fixture, response: &str) -> bool {
     let pull_request = serde_json::from_str::<Response>(response).unwrap().pull_request().unwrap();
     let merge_base = pull_request.merge().unwrap().map(|merge| merge.onto);
-    fixture.cabaret.import_pull_request(&pull_request, merge_base, true).unwrap()
+    fixture.cabaret.import_pull_request(&pull_request, merge_base).unwrap()
 }
 
 #[test]
