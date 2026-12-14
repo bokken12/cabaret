@@ -65,7 +65,7 @@ fn edits_made_knowing_forge_change_are_exported() {
         &fixture,
         &expect![[r#"[Edit { change: "child", title: Some("Retitled here"), parent: None, description: None }]"#]],
     );
-    let allow = BTreeSet::from(["redundant-parent".parse().unwrap(), "base-moves".parse().unwrap()]);
+    let allow = BTreeSet::from(["unfixed-parents".parse().unwrap(), "base-moves".parse().unwrap()]);
     fixture.cabaret.add_parent(&id("child"), &id("other"), &allow).unwrap();
     check(&fixture, &expect!["[]"]);
     fixture.cabaret.remove_parent(&id("child"), &id("main"), &allow).unwrap();

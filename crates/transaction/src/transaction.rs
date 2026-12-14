@@ -69,8 +69,7 @@ impl<'txn> Transaction<'txn> {
     }
 
     /// Parents in need of fixing make for a base and a landing target the change does not mean.
-    pub fn check_parents_fixed(&'txn self, change_id: &ChangeIdRef) -> Result<()> {
-        let metadata = self.metadata(change_id)?;
+    pub fn check_parents_fixed(&self, metadata: &Metadata<'txn>) -> Result<()> {
         let fixed = metadata.fixed_parents()?;
         if fixed != metadata.parents {
             self.check(Safeguard::UnfixedParents { fixed });
