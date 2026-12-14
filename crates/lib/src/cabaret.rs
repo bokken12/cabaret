@@ -612,43 +612,15 @@ impl Cabaret {
             if txn.ancestors(parent_id)?.contains(change_id) {
                 Err(format!("{parent_id} descends from {change_id}, so it cannot be its parent"))?;
             }
-<<<<<<< parents-safeguard-unified
             txn.check_parents_fixed(metadata)?;
             let parents = NEBTreeSet::try_from_set(metadata.parents.clone()).expect("a parent was just added");
             let (first, rest) = parents.nonempty_iter().next();
             let mut common = txn.ancestors(first)?;
             for parent in rest {
                 common = &common & &txn.ancestors(parent)?;
-||||||| base
-            if parent.archived && !metadata.archived {
-                txn.check(Safeguard::ArchivedParents { parents: nebts![parent_id.to_owned()] });
-=======
-            if txn.metadata(parent_id)?.archived && !metadata.archived {
-                txn.check(Safeguard::ArchivedParents { parents: nebts![parent_id.to_owned()] });
->>>>>>> main
             }
-<<<<<<< parents-safeguard-unified
             if common.is_empty() {
                 txn.check(Safeguard::NoCommonAncestor { parents });
-||||||| base
-            for other in metadata.parents.iter().filter(|other| other.as_ref() != parent_id) {
-                if txn.metadata(other)?.is_descendant(parent_id)? {
-                    txn.check(Safeguard::RedundantParent { parent: parent_id.to_owned(), descendant: other.clone() });
-                    break;
-                }
-            }
-            if let Some(safeguard) = no_common_ancestor(metadata)? {
-                txn.check(safeguard);
-=======
-            for other in metadata.parents.iter().filter(|other| other.as_ref() != parent_id) {
-                if txn.ancestors(other)?.contains(parent_id) {
-                    txn.check(Safeguard::RedundantParent { parent: parent_id.to_owned(), descendant: other.clone() });
-                    break;
-                }
-            }
-            if let Some(safeguard) = no_common_ancestor(metadata)? {
-                txn.check(safeguard);
->>>>>>> main
             }
             Ok(())
         })
