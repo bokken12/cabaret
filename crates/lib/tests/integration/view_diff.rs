@@ -1,9 +1,10 @@
 //! Both sides of each file a change's view diffs, as of the tip they were read at.
 
-use std::fmt::Write;
+use std::{collections::BTreeSet, fmt::Write};
 
 use cabaret_lib::{DiffView, FileDiff, Pathspec, RepoPath, RevisionId, Route};
 use expect_test::expect;
+use nonempty_collections::nebts;
 
 use super::{
     fixture::{Fixture, alice, id},
@@ -77,6 +78,99 @@ fn review_reads_each_file_from_where_it_was_marked() {
         Modified { path: "b.txt" }: "b\n" -> "b3\n"
     "#]]
     .assert_eq(&view_diff(&fixture, "change", DiffView::Review, &["*"]));
+}
+
+/// Each file `change`'s `view` diffs with both sides written out a line apiece, for diffs whose
+/// sides span lines.
+fn sides(fixture: &Fixture, change: &str, view: DiffView) -> String {
+    let diff = fixture.cabaret.view_diff(&id(change), view, &[]).unwrap();
+    let mut out = String::new();
+    for FileDiff { file, before, after } in &diff.files {
+        writeln!(out, "{file:?}").unwrap();
+        for (side, revision, path) in [("before", before, file.source()), ("after", after, file.path())] {
+            writeln!(out, "  {side}:").unwrap();
+            for line in revision.and_then(|revision| fixture.text(revision, path.as_ref())).unwrap_or_default().lines()
+            {
+                writeln!(out, "    {line}").unwrap();
+            }
+        }
+    }
+    out
+}
+
+/// `both` is created on `left` and `right`, which change `file.txt` apart from `main`.
+fn on_conflicting_parents() -> Fixture {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("file.txt", "main\n")]);
+    for side in ["left", "right"] {
+        fixture.create(side, "main", &alice());
+        fixture.commit(side, &[("file.txt", &format!("{side}\n"))]);
+    }
+    fixture.cabaret.create("both", &nebts![id("left"), id("right")], &alice(), &BTreeSet::new()).unwrap();
+    fixture
+}
+
+/// `change` edits `file.txt`, which is marked reviewed and then rebased onto a `main` that
+/// edits it apart.
+fn rebased_into_conflict() -> Fixture {
+    let fixture = edited(&[("file.txt", "main\n")], &[("file.txt", "change\n")]);
+    fixture.cabaret.mark(&id("change"), &["file.txt".parse().unwrap()], None).unwrap();
+    fixture.commit("main", &[("file.txt", "main2\n")]);
+    fixture.cabaret.rebase(&id("change"), None, &BTreeSet::new()).unwrap();
+    fixture
+}
+
+#[test]
+fn change_on_conflicting_parents_starts_with_nothing_to_diff() {
+    let fixture = on_conflicting_parents();
+    expect![""].assert_eq(&sides(&fixture, "both", DiffView::Diff));
+    expect![""].assert_eq(&sides(&fixture, "both", DiffView::Review));
+}
+
+#[test]
+fn change_on_conflicting_parents_diffs_resolution_against_conflict() {
+    let fixture = on_conflicting_parents();
+    fixture.commit("both", &[("file.txt", "left and right\n")]);
+    expect![[r#"
+        Modified { path: "file.txt" }
+          before:
+            <<<<<<< both
+            left
+            ||||||| base
+            main
+            =======
+            right
+            >>>>>>> right
+          after:
+            left and right
+    "#]]
+    .assert_eq(&sides(&fixture, "both", DiffView::Diff));
+}
+
+#[test]
+fn rebase_into_conflict_after_mark_leaves_nothing_to_review() {
+    let fixture = rebased_into_conflict();
+    expect![""].assert_eq(&sides(&fixture, "change", DiffView::Review));
+}
+
+#[test]
+fn resolution_after_rebase_into_conflict_is_reviewed_against_conflict() {
+    let fixture = rebased_into_conflict();
+    fixture.commit("change", &[("file.txt", "change and main2\n")]);
+    expect![[r#"
+        Modified { path: "file.txt" }
+          before:
+            <<<<<<< change
+            change
+            ||||||| base
+            main
+            =======
+            main2
+            >>>>>>> main
+          after:
+            change and main2
+    "#]]
+    .assert_eq(&sides(&fixture, "change", DiffView::Review));
 }
 
 #[test]

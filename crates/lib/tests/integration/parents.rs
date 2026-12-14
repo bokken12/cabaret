@@ -213,7 +213,7 @@ fn created_on_several_parents_starts_at_their_merge() {
           parents left right
           owners alice@example.com
           title join
-          base 536765ef
+          base 6b563476
           diff (empty)
     "#]]
     .assert_eq(&fixture.describe("join"));
@@ -233,8 +233,8 @@ fn created_on_conflicting_parents_carries_the_conflict() {
           parents left right
           owners alice@example.com
           title join
-          base ac7b6c93
-          diff ~file.txt
+          base f5ab28a2
+          diff (empty)
     "#]]
     .assert_eq(&fixture.describe("join"));
     let tip = fixture.tip("join");
