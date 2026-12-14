@@ -721,7 +721,7 @@ fn scene_state() {
           parents fork-left fork-right
           owners carol@example.com
           title fork-join
-          base 5e1786ac
+          base 2ac4921b
           diff +fork-join.txt
         fork-left 3454c042
           parents fork-base

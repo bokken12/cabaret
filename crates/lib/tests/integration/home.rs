@@ -308,10 +308,10 @@ fn changes_await_review_only_once_up_for_it() {
     .assert_eq(&home(&fixture));
 }
 
-/// A clean rebase moves the tip to what the reviewed tip merged with the new base already is,
-/// so nothing new awaits review; a conflicting one commits resolution to read.
+/// A rebase moves the tip to what the reviewed tip merged with the new base already is, conflict
+/// included, so nothing new awaits review until that conflict is resolved.
 #[test]
-fn a_rebase_awaits_review_only_when_it_conflicted() {
+fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     let fixture = Fixture::new();
     fixture.root("main", &[("greeting.txt", "hello\n")]);
     fixture.create("feature", "main", &alice());
@@ -335,10 +335,22 @@ fn a_rebase_awaits_review_only_when_it_conflicted() {
     fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
     expect![[r#"
         Review
-        ○   feature  1 file
+        nothing awaiting review by alice@example.com
 
         Owned
         ○   feature  resolve conflicts in greeting.txt
+
+        Workspaces
+        ○   main  main uncommitted
+    "#]]
+    .assert_eq(&home(&fixture));
+    fixture.commit("feature", &[("greeting.txt", "hey there\n")]);
+    expect![[r#"
+        Review
+        ○   feature  1 file
+
+        Owned
+        ○   feature  review by alice@example.com
 
         Workspaces
         ○   main  main uncommitted
