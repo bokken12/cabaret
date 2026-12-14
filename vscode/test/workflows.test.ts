@@ -114,7 +114,7 @@ cabaret.stepOut
   cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
 cabaret.stepIn at "owned"
   > owned
-  cabaret:/home/owned:4: ○   feature
+  cabaret:/home/owned:4: ○   feature  request review
 cabaret.stepIn at "feature"
   > feature
   cabaret:/show/feature:0: feature
