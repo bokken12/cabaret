@@ -13,7 +13,7 @@ use gix::{
         tree::TreatAsUnresolved,
     },
 };
-use nonempty_collections::NEBTreeSet;
+use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 
 use crate::{metadata::Metadata, transaction::Transaction, tree};
 
@@ -61,35 +61,47 @@ impl<'txn> Branch<'txn> {
     /// presents no diff. So would a landed change, its parent holding all of it, so it stays
     /// measured against what its land recorded.
     pub fn bases(&self, metadata: &Metadata<'_>) -> Result<NEBTreeSet<RevisionId>> {
+        self.txn.maximal_revisions(&self.parent_bases(metadata)?.nonempty_iter().map(|base| base.tip).collect())
+    }
+
+    /// The bases each as a branch of the parent it was taken from, in the order merges take
+    /// parents, so merging one in labels its side as merging that parent does. A landed change
+    /// names its own for itself, as it holds no conflict whose text its base must match.
+    fn parent_bases(&self, metadata: &Metadata<'_>) -> Result<NEVec<Branch<'txn>>> {
         assert_eq!(metadata.id(), self.id(), "a branch is measured by its own change's metadata");
-        if let Some(landed) = metadata.landed_at(self.tip) {
-            return Ok(landed.bases.clone());
-        }
         let txn = self.txn;
-        let merge_base = |parent: &ChangeId| {
-            txn.merge_base(self.tip, txn.branch(parent)?.tip)?
-                .ok_or_else(|| Error::from(format!("{} shares no history with {parent}", self.id)))
+        if let Some(landed) = metadata.landed_at(self.tip) {
+            return Ok(landed.bases.nonempty_iter().map(|&tip| Branch::new(txn, self.id.clone(), tip)).collect());
+        }
+        let base = |parent: &ChangeId| {
+            let tip = txn
+                .merge_base(self.tip, txn.branch(parent)?.tip)?
+                .ok_or_else(|| Error::from(format!("{} shares no history with {parent}", self.id)))?;
+            Ok::<_, Error>(Branch::new(txn, parent.clone(), tip))
         };
         let mut parents = metadata.parents.iter();
-        let Some(first) = parents.next() else { return Ok(NEBTreeSet::new(self.tip)) };
-        let mut candidates = NEBTreeSet::new(merge_base(first)?);
+        let Some(first) = parents.next() else { return Ok(NEVec::new(self.clone())) };
+        let mut bases = NEVec::new(base(first)?);
         for parent in parents {
-            candidates.insert(merge_base(parent)?);
+            bases.push(base(parent)?);
         }
-        txn.maximal_revisions(&candidates)
+        Ok(bases)
     }
 
     /// The revision this branch's diff is computed against.
-    pub fn base(&self, metadata: &Metadata<'_>) -> Result<RevisionId> { self.merged(&self.bases(metadata)?) }
+    pub fn base(&self, metadata: &Metadata<'_>) -> Result<RevisionId> {
+        let bases = self.parent_bases(metadata)?;
+        self.merged(bases.first().tip, &bases)
+    }
 
-    /// Several revisions merge into a virtual one, as git's recursive merge does; it lives only
-    /// in the object database and is the same commit for the same revisions.
-    fn merged(&self, revisions: &NEBTreeSet<RevisionId>) -> Result<RevisionId> {
-        let revisions = self.txn.maximal_revisions(revisions)?;
-        let repo = &self.txn.repo;
-        let merged =
-            repo.virtual_merge_base(revisions.iter().map(|revision| revision.0), repo.tree_merge_options()?)?;
-        Ok(RevisionId(merged.commit_id.detach()))
+    /// `start` with each of `bases` merged in as this branch merges its parents, so that a
+    /// conflict reads as it does in this branch's own merges.
+    fn merged(&self, start: RevisionId, bases: &NEVec<Branch<'txn>>) -> Result<RevisionId> {
+        let mut merged = Branch::new(self.txn, self.id.clone(), start);
+        for base in bases {
+            merged.merge_by(base, |tree, parents| virtual_commit(&self.txn.repo, tree, parents))?;
+        }
+        Ok(merged.tip)
     }
 
     /// The file-level changes this branch presents against its base, restricted to those
@@ -109,27 +121,24 @@ impl<'txn> Branch<'txn> {
     }
 
     /// The file-level changes a reviewer has left to read against the bases, given `review`, the
-    /// tip they last marked each file reviewed at: each file as the tip differs from the bases
-    /// merged with that tip, so only what has changed since remains to read, or from the plain
-    /// base for a file never marked. Files are keyed by where they end up.
+    /// tip they last marked each file reviewed at, a file never marked counting as reviewed at the
+    /// base: each file as the tip differs from that revision with the bases merged in as a rebase
+    /// would, so only what has changed since remains to read. Files are keyed by where they end up.
     pub fn review_diffs(
         &self,
         metadata: &Metadata<'_>,
         review: &BTreeMap<RepoPath, RevisionId>,
         pathspecs: &[Pathspec],
     ) -> Result<Vec<FileDiff>> {
-        let bases = self.bases(metadata)?;
-        // One diff per distinct reviewed tip, `None` covering the files never marked.
-        let mut groups: BTreeSet<Option<RevisionId>> = review.values().map(|revision| Some(*revision)).collect();
-        groups.insert(None);
+        let bases = self.parent_bases(metadata)?;
+        let base = self.merged(bases.first().tip, &bases)?;
+        let reviewed_at = |path: &RepoPath| review.get(path).copied().unwrap_or(base);
         let mut files = Vec::new();
-        for reviewed in groups {
-            let mut revisions = bases.clone();
-            revisions.extend(reviewed);
-            let base = self.merged(&revisions)?;
-            let mut changed = self.changed_files_from(base, pathspecs)?;
-            changed.retain(|file| review.get(file.path()).copied() == reviewed);
-            files.extend(changed.into_iter().map(|file| FileDiff::new(file, base, self.tip)));
+        for reviewed in review.values().copied().chain([base]).collect::<BTreeSet<_>>() {
+            let before = self.merged(reviewed, &bases)?;
+            let mut changed = self.changed_files_from(before, pathspecs)?;
+            changed.retain(|file| reviewed_at(file.path()) == reviewed);
+            files.extend(changed.into_iter().map(|file| FileDiff::new(file, before, self.tip)));
         }
         files.sort_by(|a, b| a.file.path().cmp(b.file.path()));
         Ok(files)
@@ -387,6 +396,16 @@ impl<'txn> Branch<'txn> {
     /// when it already contains `other`, else the files left conflicted. A branch with nothing
     /// of its own fast-forwards instead.
     pub fn merge(&mut self, other: &Branch<'txn>, operation: &str) -> Result<Option<BTreeSet<RepoPath>>> {
+        let (txn, message) = (self.txn, format!("{operation}: merge {} into {}", other.id, self.id));
+        self.merge_by(other, |tree, parents| txn.commit(tree, parents, message))
+    }
+
+    /// [`Self::merge`], writing a merge commit with `commit`.
+    fn merge_by(
+        &mut self,
+        other: &Branch<'txn>,
+        commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
+    ) -> Result<Option<BTreeSet<RepoPath>>> {
         let txn = self.txn;
         if txn.is_predecessor(other.tip, self.tip)? {
             return Ok(None);
@@ -395,21 +414,27 @@ impl<'txn> Branch<'txn> {
             self.tip = other.tip;
             return Ok(Some(BTreeSet::new()));
         }
-        Ok(Some(self.merge_commit(other, format!("{operation}: merge {} into {}", other.id, self.id))?))
+        Ok(Some(self.merge_commit(other, commit)?))
     }
 
     /// Land `other` into this branch as a commit of its own with `message`, so that this branch's
     /// first parents list what landed in it, returning the files left conflicted. One it already
     /// contains has nothing to land: retiring it is archiving's job.
     pub fn land(&mut self, other: &Branch<'txn>, message: String) -> Result<BTreeSet<RepoPath>> {
-        if self.txn.is_predecessor(other.tip, self.tip)? {
+        let txn = self.txn;
+        if txn.is_predecessor(other.tip, self.tip)? {
             Err(format!("{} adds nothing to {}; archive it instead", other.id, self.id))?;
         }
-        self.merge_commit(other, message)
+        self.merge_commit(other, |tree, parents| txn.commit(tree, parents, message))
     }
 
-    /// Commit the merge of `other` into this branch, returning the files left conflicted.
-    fn merge_commit(&mut self, other: &Branch<'txn>, message: String) -> Result<BTreeSet<RepoPath>> {
+    /// Commit the merge of `other` into this branch with `commit`, returning the files left
+    /// conflicted.
+    fn merge_commit(
+        &mut self,
+        other: &Branch<'txn>,
+        commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
+    ) -> Result<BTreeSet<RepoPath>> {
         let txn = self.txn;
         // Labels are forced rather than read from config so the committed conflict text is
         // identical no matter whose clone performs the merge.
@@ -427,9 +452,29 @@ impl<'txn> Branch<'txn> {
             .map(|change| RepoPath::from_bytes(change.location()))
             .collect::<Result<_>>()?;
 
-        self.tip = txn.commit(tree, vec![self.tip, other.tip], message)?;
+        self.tip = commit(tree, vec![self.tip, other.tip])?;
         Ok(conflicts)
     }
+}
+
+/// A merge commit no branch holds, written from its `tree` and `parents` alone so that the same
+/// merge is the same revision whenever and by whoever it is made.
+fn virtual_commit(repo: &gix::Repository, tree: TreeId, parents: Vec<RevisionId>) -> Result<RevisionId> {
+    let signature = gix::actor::Signature {
+        name: "cabaret".into(),
+        email: "cabaret".into(),
+        time: gix::date::Time { seconds: 0, offset: 0 },
+    };
+    let commit = gix::objs::Commit {
+        tree: tree.0,
+        parents: parents.into_iter().map(Into::into).collect(),
+        author: signature.clone(),
+        committer: signature,
+        encoding: None,
+        message: "virtual merge\n".into(),
+        extra_headers: Vec::new(),
+    };
+    Ok(RevisionId(repo.write_object(&commit)?.detach()))
 }
 
 /// Whether `path` is an obligations file or a role file.
