@@ -141,7 +141,8 @@ fn change_on_conflicting_parents_starts_with_nothing_to_diff() {
             =======
             right
             >>>>>>> right
-    "#]].assert_eq(&sides(&fixture, "both", DiffView::Diff));
+    "#]]
+    .assert_eq(&sides(&fixture, "both", DiffView::Diff));
     expect![[r#"
         Modified { path: "file.txt" }
           before:
@@ -158,7 +159,8 @@ fn change_on_conflicting_parents_starts_with_nothing_to_diff() {
             =======
             right
             >>>>>>> right
-    "#]].assert_eq(&sides(&fixture, "both", DiffView::Review));
+    "#]]
+    .assert_eq(&sides(&fixture, "both", DiffView::Review));
 }
 
 #[test]
@@ -177,7 +179,8 @@ fn change_on_conflicting_parents_diffs_resolution_against_conflict() {
             >>>>>>>>> Temporary merge branch 2
           after:
             left and right
-    "#]].assert_eq(&sides(&fixture, "both", DiffView::Diff));
+    "#]]
+    .assert_eq(&sides(&fixture, "both", DiffView::Diff));
 }
 
 #[test]
@@ -201,7 +204,8 @@ fn rebase_into_conflict_after_mark_leaves_nothing_to_review() {
             =======
             main2
             >>>>>>> main
-    "#]].assert_eq(&sides(&fixture, "change", DiffView::Review));
+    "#]]
+    .assert_eq(&sides(&fixture, "change", DiffView::Review));
 }
 
 #[test]
@@ -220,7 +224,8 @@ fn resolution_after_rebase_into_conflict_is_reviewed_against_conflict() {
             >>>>>>>>> Temporary merge branch 2
           after:
             change and main2
-    "#]].assert_eq(&sides(&fixture, "change", DiffView::Review));
+    "#]]
+    .assert_eq(&sides(&fixture, "change", DiffView::Review));
 }
 
 #[test]
