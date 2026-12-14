@@ -91,16 +91,8 @@ cabaret.stepOut
   > feature
   cabaret:/show/feature:0: feature
 cabaret.stepOut
-<<<<<<< vscode-tests-next-step
-  > owned
-  cabaret:/home/owned:4: ○   feature  request review
-||||||| base
-  > owned
-  cabaret:/home/owned:4: ○   feature
-=======
   > review
   cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
->>>>>>> main
 `,
     );
   });
@@ -158,16 +150,8 @@ cabaret.mark
       assert.equal(
         actual,
         `cabaret.home
-<<<<<<< vscode-tests-next-step
-  > owned
-  cabaret:/home/owned:4: ○   feature  endorsement by test@example.com
-||||||| base
-  > owned
-  cabaret:/home/owned:4: ○   feature
-=======
   > review
   cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
->>>>>>> main
 cabaret.stepIn at "workspaces"
   > workspaces
   cabaret:/home/workspaces:0:  ╭──────────┬─────────┬──────────────╮
