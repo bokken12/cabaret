@@ -55,6 +55,7 @@ suite("workflows", () => {
   test("moving between pages and file diffs replaces a single tab", async () => {
     const actual = await transcript([
       ["cabaret.home"],
+      ["cabaret.stepIn", "owned"],
       ["cabaret.stepIn", "feature"],
       ["cabaret.diff"],
       ["cabaret.stepIn", "a.txt"],
@@ -66,6 +67,9 @@ suite("workflows", () => {
     assert.equal(
       actual,
       `cabaret.home
+  > review
+  cabaret:/home/review:0:  ╭──────────┬─────────┬──────────────╮
+cabaret.stepIn at "owned"
   > owned
   cabaret:/home/owned:0:  ╭──────────┬─────────┬──────────────╮
 cabaret.stepIn at "feature"
@@ -87,8 +91,8 @@ cabaret.stepOut
   > feature
   cabaret:/show/feature:0: feature
 cabaret.stepOut
-  > owned
-  cabaret:/home/owned:4: ○   feature
+  > review
+  cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
 `,
     );
   });
@@ -96,6 +100,7 @@ cabaret.stepOut
   test("marking file diffs reviewed moves through review to its emptied page", async () => {
     const actual = await transcript([
       ["cabaret.home"],
+      ["cabaret.stepIn", "owned"],
       ["cabaret.stepIn", "feature"],
       ["cabaret.review"],
       ["cabaret.stepIn", "a.txt"],
@@ -105,6 +110,9 @@ cabaret.stepOut
     assert.equal(
       actual,
       `cabaret.home
+  > review
+  cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
+cabaret.stepIn at "owned"
   > owned
   cabaret:/home/owned:4: ○   feature
 cabaret.stepIn at "feature"
@@ -142,8 +150,8 @@ cabaret.mark
       assert.equal(
         actual,
         `cabaret.home
-  > owned
-  cabaret:/home/owned:4: ○   feature
+  > review
+  cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
 cabaret.stepIn at "workspaces"
   > workspaces
   cabaret:/home/workspaces:0:  ╭──────────┬─────────┬──────────────╮
@@ -220,7 +228,7 @@ feature · uncommitted files
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder, "no workspace folder");
     const git = (...args: string[]) => execFileSync("git", args, { cwd: folder.uri.fsPath, stdio: "ignore" });
-    await transcript([["cabaret.home"], ["cabaret.stepIn", "feature"], ["cabaret.diff"]]);
+    await transcript([["cabaret.home"], ["cabaret.stepIn", "owned"], ["cabaret.stepIn", "feature"], ["cabaret.diff"]]);
     const page = vscode.window.activeTextEditor?.document;
     assert.ok(page, "no active editor");
     const before = page.getText();

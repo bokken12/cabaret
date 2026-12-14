@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, str::FromStr};
 
 use gix::ObjectId;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -15,6 +15,12 @@ impl From<RevisionId> for ObjectId {
     fn from(revision: RevisionId) -> Self { revision.0 }
 }
 
+impl FromStr for RevisionId {
+    type Err = <ObjectId as FromStr>::Err;
+
+    fn from_str(hex: &str) -> std::result::Result<Self, Self::Err> { hex.parse().map(Self) }
+}
+
 impl Serialize for RevisionId {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         serializer.collect_str(&self.0)
@@ -23,7 +29,6 @@ impl Serialize for RevisionId {
 
 impl<'de> Deserialize<'de> for RevisionId {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        let hex = String::deserialize(deserializer)?;
-        hex.parse().map(RevisionId).map_err(serde::de::Error::custom)
+        String::deserialize(deserializer)?.parse().map_err(serde::de::Error::custom)
     }
 }
