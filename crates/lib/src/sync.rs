@@ -3,13 +3,7 @@ use std::{
     process::{Command, Output},
 };
 
-<<<<<<< forge-sync-opt-in
-use cabaret_config::{ForgeCursor, ForgeSyncing, Scope};
-||||||| base
-use cabaret_config::{ForgeCursor, ForgeExporting, Scope};
-=======
-use cabaret_config::{ForgeCursor, ForgeExporting, Scope, SyncedAt};
->>>>>>> main
+use cabaret_config::{ForgeCursor, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{GitHub, PullRequest, Updated};
 use cabaret_transaction::{Branch, BranchOp, Status};
 use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind};
