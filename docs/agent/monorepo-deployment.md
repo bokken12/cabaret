@@ -35,7 +35,9 @@ Rollback is restoring `CODEOWNERS` and its rules, which takes minutes.
 
 - Counts as reviewed by everyone. Review is never carried into one. Whoever owes review on work that landed in a trunk keeps it on the change that landed, and catches up there after it is archived, as `open-questions.md` already decides for a single trunk.
 - May have a parent: `qa`'s is `alpha`, `alpha`'s is `stable`. Today Cabaret's trunk is in effect a root, so "trunk" becomes a declared property separate from having no parent.
-- Is never archived by landing.
+- Is never archived by landing, as a permanent change already is not.
+
+Review is carried today into any parent that is not a root (`Cabaret::land`, `land_through_forge`); that test becomes whether the parent is a trunk.
 
 Everything enters a trunk through a pull request that passed the check, which is what makes counting it reviewed sound. Integration branches are trunks only because nobody can commit to them today. As teams rely on Cabaret's review state, an integration branch can become an ordinary change, with review carried into it; nothing in this plan depends on that.
 
@@ -47,7 +49,7 @@ A release goes, roughly: `alpha` lands into `stable`; `stable` flows down into `
 
 - A trunk landing into its parent owes no review, since everything in it was reviewed on the way in.
 - Flowing down is a rebase the server performs. A clean merge alters nothing anyone has reviewed and is pushed with the server's bypass. A conflicted one becomes a change off the lower trunk holding the merge with its conflicts committed (`conflicts.md`); those obliged on the conflicted files resolve it and review only the resolution. A conflict stalls the train until it lands, as today.
-- A flow-down where the lower trunk is already contained in the higher should move the lower trunk forward, not write a merge commit. Whether Cabaret's rebase does this today is to be checked.
+- A flow-down where the lower trunk is already contained in the higher moves it forward without a merge commit, as rebase already does.
 - At first each step is a separate action. A single server action for the whole train can follow once the order is settled.
 
 ### Hotfixes and Release Branches
@@ -106,6 +108,8 @@ GitHub's login as the primary identity was the alternative: nothing to map, but 
 
 The one difference in meaning: in `CODEOWNERS` the last matching rule wins, while in Cabaret every matching rule applies. The vendored tree has a broad rule and narrower rules for subdirectories, so in `CODEOWNERS` only the specialists may approve those subdirectories. Each gets an `obligations.toml` with `inherit = false` to keep that.
 
+Follow obligations are wanted from the start, though `CODEOWNERS` has nothing to translate into them; they are written fresh. Before a land the server requests followers on GitHub like anyone else, and the change does not wait for them. After a land, follow review is left on the archived change, and the web UI is where it is done. A GitHub-only follower can still approve a merged pull request, if GitHub allows reviews once merged (to be checked), and that approval imports as their marks on the archived change. Otherwise the web UI is the only place to do it, which is the case for having it soon after the switch.
+
 Cabaret can also hold the header's policy: refusing, as a safeguard, an obligation with a single owner, and showing time waiting on home.
 
 ## Submodules
@@ -145,5 +149,4 @@ Not needed for the first version, but needed before local clients spread:
 ## Open Questions
 
 - **Release branches.** How they are cut, and where `beta/*` and `stable-*` branches fit.
-- **Follow obligations.** A straight translation of `CODEOWNERS` gives only blocking ones. Whether follow review is wanted from the start, since it is only visible in the web UI.
 - **Server operations.** Where it runs, who deploys it, and the admin bypass procedure.
