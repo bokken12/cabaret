@@ -87,6 +87,7 @@ An approval at a commit marks every file the approver has review of, at that com
 - The server requests on GitHub whoever Cabaret is asking now: owners while the change is up for review by owners, then everyone its obligations ask. For `1 of` a set, it requests every member and withdraws the rest once one has reviewed.
 - Requests the server made never come back as ownership. GitHub records who made each request, which tells them apart.
 - Staged review stays: owners first, then the obliged. Code owners being asked after the owners is acceptable.
+- The repository's minimum number of owners is one. A pull request opened with no reviewer has only its author as owner, and with a minimum of two its review would never open to the obliged. With one, the author's endorsement on opening asks the obliged at once, as `CODEOWNERS` does. The minimum can rise as more people use Cabaret.
 - Bots and automated reviewers, such as Copilot, are ignored: requesting one makes it no owner.
 
 ### Identity
@@ -143,7 +144,6 @@ Not needed for the first version, but needed before local clients spread:
 
 ## Open Questions
 
-- **A pull request with no reviewer** has only its author as owner, so review never opens to the obliged and code owners are never asked. Setting the repository's minimum number of owners to one would let the author's endorsement open it to everyone. The lean is that, depending on how often reviewers are added by hand today.
 - **Release branches.** How they are cut, and where `beta/*` and `stable-*` branches fit.
 - **Follow obligations.** A straight translation of `CODEOWNERS` gives only blocking ones. Whether follow review is wanted from the start, since it is only visible in the web UI.
 - **Server operations.** Where it runs, who deploys it, and the admin bypass procedure.
