@@ -8,6 +8,7 @@ mod identity;
 mod prefix;
 mod setting;
 mod sync_interval;
+mod synced_at;
 
 pub use forge_cursor::ForgeCursor;
 pub use forge_syncing::ForgeSyncing;
@@ -15,3 +16,4 @@ pub use hints::Hints;
 pub use prefix::Prefix;
 pub use setting::{Scope, Setting, get, set, unset};
 pub use sync_interval::SyncInterval;
+pub use synced_at::SyncedAt;

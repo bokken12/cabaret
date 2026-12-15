@@ -203,9 +203,11 @@ pub enum ChangeCommand {
 
 impl ChangeCommand {
     pub fn run(self, cabaret: &Cabaret) -> Result<()> {
-        let or_current = |change: Option<ChangeId>| match change {
-            Some(change) => Ok(change),
-            None => cabaret.current_change(),
+        let or_current = |change: Option<ChangeId>| -> Result<ChangeId> {
+            match change {
+                Some(change) => Ok(change),
+                None => Ok(cabaret.current_change()?.ok_or("no change is checked out here; pass --change")?),
+            }
         };
         match self {
             ChangeCommand::Archive { change, undo, allow } => {
@@ -239,7 +241,7 @@ impl ChangeCommand {
                         println!("created {id}");
                     }
                     (None, None) => {
-                        let parent = cabaret.current_change()?;
+                        let parent = cabaret.current_change()?.ok_or("no change is checked out here; pass --parent")?;
                         let id = cabaret.create(&name, &NEBTreeSet::new(parent.clone()), owner, allow)?;
                         println!("created {id} with parent {parent}");
                     }

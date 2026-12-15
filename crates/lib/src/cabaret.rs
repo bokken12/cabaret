@@ -3,10 +3,13 @@ use std::{
     fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
-use cabaret_config::{Hints, Prefix};
-use cabaret_page::{DiffView, Home, HomeDetail, HomeGraph, HomeNode, NextStep, Page, Route, TabCounts, WorkspaceState};
+use cabaret_config::{Hints, Prefix, SyncedAt};
+use cabaret_page::{
+    DiffView, Home, HomeDetail, HomeGraph, HomeNode, LastSync, NextStep, Page, Route, TabCounts, WorkspaceState,
+};
 use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
@@ -105,7 +108,8 @@ impl Cabaret {
         })
     }
 
-    pub fn current_change(&self) -> Result<ChangeId> { self.store.query(|txn| txn.current_change()) }
+    /// The change checked out where this instance was opened, if it was in a workspace with one.
+    pub fn current_change(&self) -> Result<Option<ChangeId>> { self.store.query(|txn| txn.current_change()) }
 
     pub fn trunk(&self) -> Result<ChangeId> { self.store.query(|txn| txn.default_branch()) }
 
@@ -810,8 +814,20 @@ impl Cabaret {
     /// those up for review with files `viewer` has left to review (see `review_diffs`), open or
     /// landed, since review left on a change stays due after its land; and every change checked
     /// out in this device's workspaces, archived or not, since those are still active here; each
-    /// with its ancestors as context.
+    /// with its ancestors as context. Also how long ago this device last synced, since every
+    /// section is only as fresh as that.
     pub fn home(&self, viewer: &Identity) -> Result<Home> {
+        let last_sync = match self.has_origin() {
+            // Reloaded, since another instance may have synced since this one read config.
+            true => Some(match cabaret_config::get::<SyncedAt>(&self.reloaded()?)? {
+                // Clamped, as the clock may have moved back since.
+                Some(SyncedAt(at)) => LastSync::Ago(Duration::from_secs(
+                    u64::try_from(jiff::Timestamp::now().as_second() - at).unwrap_or(0),
+                )),
+                None => LastSync::Never,
+            }),
+            false => None,
+        };
         self.store.query(|txn| {
             let trunk = txn.default_branch()?;
             let mut changes = BTreeMap::new();
@@ -871,6 +887,7 @@ impl Cabaret {
             }
             Ok(Home {
                 viewer: viewer.clone(),
+                last_sync,
                 review: home_graph(&changes, to_review, &blocked, &trunk),
                 owned: home_graph(&changes, owned, &blocked, &trunk),
                 workspaces: home_graph(&changes, checked_out, &blocked, &trunk),

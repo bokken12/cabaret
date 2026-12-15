@@ -31,9 +31,9 @@ fn remove_locks_on_exit() {
     assert_eq!(registered, 0, "atexit registration failed");
 }
 
-/// How the workspace a [`Cabaret`] was opened in reaches a change's files. Each `dedicated` says
-/// whether the workspace named, or this one when the change is checked out nowhere, is its
-/// change's own rather than one to switch between changes; see [`Cabaret::workspace_is_dedicated`].
+/// How the workspace a [`Cabaret`] was opened in, if any, reaches a change's files. Each
+/// `dedicated` says whether the workspace named is its change's own rather than one to switch
+/// between changes; see [`Cabaret::workspace_is_dedicated`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[napi(discriminant = "kind", object_from_js = false)]
 pub enum Placement {
@@ -41,17 +41,22 @@ pub enum Placement {
     Here { workspace: WorkspaceId, dedicated: bool },
     /// The change is checked out in another workspace.
     Elsewhere { workspace: WorkspaceId, path: String, dedicated: bool },
-    /// The change is checked out nowhere. This workspace could switch to it, unless dedicated.
-    Nowhere { dedicated: bool },
+    /// The change is checked out nowhere. `switchable` when this instance was opened in a
+    /// workspace that is not dedicated, and so could check the change out.
+    Nowhere { switchable: bool },
 }
 
 fn placement(cabaret: &Cabaret, change: &ChangeIdRef) -> Result<Placement> {
     let current = cabaret.workspace_current()?;
     let Some(workspace) = cabaret.workspace_holding(change)? else {
-        return Ok(Placement::Nowhere { dedicated: cabaret.workspace_is_dedicated(current.to_ref())? });
+        let switchable = match current {
+            Some(current) => !cabaret.workspace_is_dedicated(current.to_ref())?,
+            None => false,
+        };
+        return Ok(Placement::Nowhere { switchable });
     };
     let dedicated = cabaret.workspace_is_dedicated(workspace.to_ref())?;
-    Ok(if workspace == current {
+    Ok(if current.as_ref() == Some(&workspace) {
         Placement::Here { workspace, dedicated }
     } else {
         Placement::Elsewhere { path: path_string(cabaret.workspace_path(workspace.to_ref())?)?, workspace, dedicated }
@@ -123,7 +128,9 @@ impl CabaretJs {
     }
 
     #[napi]
-    pub async fn current_change(&self) -> napi::Result<ChangeId> { self.blocking(Cabaret::current_change).await }
+    pub async fn current_change(&self) -> napi::Result<Option<ChangeId>> {
+        self.blocking(Cabaret::current_change).await
+    }
 
     /// Git's user.email, as which this acts.
     #[napi]
@@ -222,7 +229,8 @@ impl CabaretJs {
         allow: BTreeSet<SafeguardKind>,
     ) -> napi::Result<Either<(), Refused>> {
         self.blocking(move |cabaret| {
-            attempt(cabaret.workspace_switch(cabaret.workspace_current()?.to_ref(), &change, &allow))
+            let current = cabaret.workspace_current()?.ok_or("not opened inside a workspace")?;
+            attempt(cabaret.workspace_switch(current.to_ref(), &change, &allow))
         })
         .await
     }
