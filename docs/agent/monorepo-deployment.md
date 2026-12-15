@@ -50,6 +50,8 @@ Integration branches are trunks today only because nobody can commit to them. Un
 
 Its owners owe review only of commits made on it directly, such as fixing a conflicted rebase. Work landed into it passed the check on the way in, so it counts as reviewed by them; obligations are carried as usual, so a code owner does not review the same work twice. Without this, every owner of an integration branch would owe review of everything their team landed in it.
 
+Integration branches lose their pull-request requirement at the switch. They were protected because they were trusted on their way into `qa`; now the check on that landing fails if they hold anything unreviewed, and a direct push shows up as files owed review like any commit. So a conflicted rebase is fixed with a plain push. Force pushes stay refused, so nobody can erase teammates' work. `stable`, `alpha` and `qa` keep their protection until enough people have moved to Cabaret.
+
 Nothing records today who owns which integration branch, so none are seeded: people set owners as they come to need them.
 
 At the switch, an integration branch's existing contents were reviewed under `CODEOWNERS` but Cabaret holds no record of it, so the server writes a baseline marking them reviewed.
@@ -65,7 +67,7 @@ A release goes, roughly: `alpha` lands into `stable`; `stable` flows down into `
 
 ### Flowing Down
 
-Flowing down is rebasing a trunk or an integration branch onto its parent. Nobody can push to those, so the server performs it, but only when a person asks: from the web UI, or by a comment on an integration branch's pull request, which replaces the comment command used today. The server never flows down of its own accord, since `qa` moves all day and every push to an integration branch runs CI.
+Flowing down is rebasing a trunk or an integration branch onto its parent. The server performs it, since nobody else may push to a trunk, but only when a person asks: from the web UI, or by a comment on an integration branch's pull request, which replaces the comment command used today. The server never flows down of its own accord, since `qa` moves all day and every push to an integration branch runs CI.
 
 - A clean merge alters nothing anyone has reviewed, and is pushed with the server's bypass.
 - A branch already contained in its parent moves forward without a merge commit, as rebase already does.
@@ -86,7 +88,7 @@ Squash and rebase merges are turned off everywhere.
 The server posts a commit status, say `cabaret/review`, on each pull request's head. It passes when Cabaret would let the change land: every owner has reviewed and endorsed, and every blocking obligation, read from the head's tree, is met. The server recomputes it whenever it writes a log, and whenever polling shows a push or a review on GitHub.
 
 - **Merge queue.** `qa` and `alpha` land through GitHub's merge queue, one pull request per group. Landing through the server enqueues instead of merging, and the land is recorded when the queue's merge is imported. A queue candidate needs the check too: the server polls queue state on a short interval (seconds) and posts the verdict of the candidate's pull request on its merge group commit. A pull request dropped from the queue is a land that did not happen, and its lander sees why on home.
-- **The server's bypass** covers the branches it pushes requested flow-downs into: `alpha`, `qa` and `integration/*`. Never `stable`, which only changes through pull requests that passed the check. This keeps the guard rail the existing sync App follows.
+- **The server's bypass** covers the trunks it pushes requested flow-downs into: `alpha` and `qa`. Never `stable`, which only changes through pull requests that passed the check. This keeps the guard rail the existing sync App follows.
 - **Required approval counts** are removed along with `CODEOWNERS`, since a change reviewed wholly in Cabaret has no GitHub approvals.
 - **Dismissing stale approvals** is turned off. Import reads a dismissal as withdrawing an endorsement, so with it on, a clean rebase or flow-down would cost every GitHub reviewer theirs, though Cabaret knows nothing they reviewed has changed. Cabaret tracks staleness itself, per file: a real change leaves files to review, a clean merge leaves none. An approval then stays shown on GitHub after a push, so the check's description names who still has files to review, and how many.
 - **Availability.** With the server down, statuses stop updating and merges stop. The server is expected to stay up; an admin bypass is the escape. Computing the check in a GitHub Action from the logs in git is a later option if outages become a problem, at the cost of the same logic running in two places.
@@ -174,7 +176,7 @@ Not needed for the first version, but needed before local clients spread:
 7. **Obligations** translated from `CODEOWNERS`.
 8. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
 9. **Export, review requests and landing through the server**, the merge queue included.
-10. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals and the workaround Actions removed; the server's bypass set.
+10. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals, the workaround Actions and integration branches' pull-request requirement removed; the server's bypass set.
 11. **Flow-downs on request**, from a comment and later the web UI, with conflicts left on the rebased branch for whoever asked to fix.
 12. **The web UI**, and follow obligations with it.
 13. **Submodules in workspaces, then local clients for more people.**
