@@ -47,15 +47,15 @@ Everything enters a trunk through a pull request that passed the check, or from 
 
 ### Integration Branches
 
-Integration branches are trunks today only because nobody can commit to them. Under Cabaret each is a permanent change owned by its team, whose parent is `qa`. Review is carried into it as changes land, so its landing into `qa` passes the check when the work it holds was reviewed on the way in, and a conflicted rebase is handled as on any change.
+Integration branches are trunks today only because nobody can commit to them. Cabaret has no notion of them: each becomes a permanent change, owned by its team, whose parent is `qa`, and every rule below holds for any change. Teams may well stop keeping them once review is tracked. Review is carried into it as changes land, so its landing into `qa` passes the check when the work it holds was reviewed on the way in, and a conflicted rebase is handled as on any change.
 
-Its owners owe review only of commits made on it directly, such as fixing a conflicted rebase. Work landed into it passed the check on the way in, so it counts as reviewed by them; obligations are carried as usual, so a code owner does not review the same work twice. Without this, every owner of an integration branch would owe review of everything their team landed in it.
+Its owners owe review only of commits made on it directly, such as fixing a conflicted rebase. Work landed into it passed the check on the way in, so it counts as reviewed by them; obligations are carried as usual, so a code owner does not review the same work twice. Without this, every owner of an integration branch would owe review of everything their team landed in it. Whether this holds for every change, stacks included, or only permanent ones is open.
 
-Integration branches lose their pull-request requirement at the switch. They were protected because they were trusted on their way into `qa`; now the check on that landing fails if they hold anything unreviewed, and a direct push shows up as files owed review like any commit. So a conflicted rebase is fixed with a plain push, which runs CI as a push to the head of an open pull request into `qa` does, or through a push trigger for an integration branch with none. Force pushes stay refused, so nobody can erase teammates' work. `stable`, `alpha` and `qa` keep their protection until enough people have moved to Cabaret.
+In GitHub's rules, integration branches lose their pull-request requirement at the switch. They were protected because they were trusted on their way into `qa`; now the check on that landing fails if they hold anything unreviewed, and a direct push shows up as files owed review like any commit. So a conflicted rebase is fixed with a plain push, which runs CI as a push to the head of an open pull request into `qa` does, or through a push trigger for an integration branch with none. Force pushes stay refused, so nobody can erase teammates' work. `stable`, `alpha` and `qa` keep their protection until enough people have moved to Cabaret.
 
 Nothing records today who owns which integration branch, so none are seeded: people set owners as they come to need them.
 
-At the switch, an integration branch's existing contents were reviewed under `CODEOWNERS` but Cabaret holds no record of it, so the server writes a baseline marking them reviewed.
+At the switch, the contents of every long-lived branch, integration branches among them, were reviewed under `CODEOWNERS` but Cabaret holds no record of it, so the server writes a baseline marking them reviewed.
 
 ### The Release Train
 
@@ -68,7 +68,7 @@ A release goes, roughly: `alpha` lands into `stable`; `stable` flows down into `
 
 Flowing down is rebasing a branch onto its parent.
 
-- **Into an integration branch**, which is no longer protected against pushes, anyone can rebase. The server also does it on request, from the web UI or a comment on the integration branch's pull request, replacing the comment command used today. It never does so of its own accord, since `qa` moves all day and every push runs CI. A conflicted rebase is committed with its conflicts (`conflicts.md`), leaving the branch conflicted as any rebase does; whoever asked fixes it with a push, and the fix is files to review for those obliged on them.
+- **Into a change**, an integration branch included, which is no longer protected against pushes, anyone can rebase. The server also does it on request, from the web UI or a comment on the change's pull request, replacing the comment command used today. It never does so of its own accord, since `qa` moves all day and every push runs CI. A conflicted rebase is committed with its conflicts (`conflicts.md`), leaving the branch conflicted as any rebase does; whoever asked fixes it with a push, and the fix is files to review for those obliged on them.
 - **Into `qa` or `alpha`**, only after a hotfix, and for now only by the deployment's owner, who is exempt from the branch rules and resolves any conflict before pushing. The server does not do it, so trunks never hold conflicts and need no review state of their own.
 
 A clean merge alters nothing anyone has reviewed, and a branch already contained in its parent moves forward without a merge commit, as rebase already does.
@@ -171,16 +171,17 @@ Not needed for the first version, but needed before local clients spread:
 2. **Correctness on this repository.** Gitlinks read as opaque, local branches for parents, and an import that skips a failing pull request instead of failing the sync.
 3. **Trunks** declared in config, with parents, counting as reviewed by everyone, and carrying no review.
 4. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
-5. **Integration branches** as permanent team-owned changes, and the baseline of their contents.
+5. **Landed work counts as reviewed by the owners** of the change it lands into, and the baseline of long-lived branches at the switch.
 6. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
 7. **Obligations** translated from `CODEOWNERS`.
 8. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
 9. **Export, review requests and landing through the server**, the merge queue included.
 10. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals, the workaround Actions and integration branches' pull-request requirement removed.
-11. **Flow-downs into integration branches on request**, from a comment and later the web UI, with conflicts left on the rebased branch for whoever asked to fix.
+11. **Rebases on request** through the server, from a comment and later the web UI, with conflicts left on the rebased branch for whoever asked to fix.
 12. **The web UI**, and follow obligations with it.
 13. **Submodules in workspaces, then local clients for more people.**
 
 ## Open Questions
 
+- **Landed work and owners.** Whether a change's owners owe no review of work landed into it for every change, or only for permanent ones.
 - **Server operations.** Where it runs, who deploys it, and what to do when it is down and merges stop.
