@@ -34,7 +34,7 @@ Rollback is restoring `CODEOWNERS` and its rules, which takes minutes.
 
 ## Trunks
 
-`stable`, `alpha`, `qa` and `integration/*` are trunks, declared by pattern in the repository's config file. A trunk:
+`stable`, `alpha` and `qa` are trunks, declared in in the repository's config file. A trunk:
 
 - Counts as reviewed by everyone. Review is never carried into one. Whoever owes review on work that landed in a trunk keeps it on the change that landed, and catches up there after it is archived, as `open-questions.md` already decides for a single trunk.
 - May have a parent: `qa`'s is `alpha`, `alpha`'s is `stable`. Today Cabaret's trunk is in effect a root, so "trunk" becomes a declared property separate from having no parent.
@@ -42,7 +42,13 @@ Rollback is restoring `CODEOWNERS` and its rules, which takes minutes.
 
 Review is carried today into any parent that is not a root (`Cabaret::land`, `land_through_forge`); that test becomes whether the parent is a trunk.
 
-Everything enters a trunk through a pull request that passed the check, which is what makes counting it reviewed sound. Integration branches are trunks only because nobody can commit to them today. As teams rely on Cabaret's review state, an integration branch can become an ordinary change, with review carried into it; nothing in this plan depends on that.
+Everything enters a trunk through a pull request that passed the check, which is what makes counting it reviewed sound.
+
+### Integration Branches
+
+Integration branches are trunks today only because nobody can commit to them. Under Cabaret each is a permanent change owned by its team, whose parent is `qa`. Review is carried into it as changes land, so its landing into `qa` passes the check when the work it holds was reviewed on the way in, and a conflicted rebase is handled as on any change.
+
+At the switch, an integration branch's existing contents were reviewed under `CODEOWNERS` but Cabaret holds no record of it, so the server writes a baseline marking them reviewed.
 
 `bugfix/*` and `ci/*` stop being special. A fix is a change whose parent is the trunk it targets.
 
@@ -55,11 +61,11 @@ A release goes, roughly: `alpha` lands into `stable`; `stable` flows down into `
 
 ### Flowing Down
 
-Flowing down is rebasing a trunk onto its parent. Nobody can push to a trunk, so the server performs it, but only when a person asks: from the web UI, or by a comment on an integration branch's pull request, which replaces the comment command used today. The server never flows down of its own accord, since `qa` moves all day and every push to an integration branch runs CI.
+Flowing down is rebasing a trunk or an integration branch onto its parent. Nobody can push to those, so the server performs it, but only when a person asks: from the web UI, or by a comment on an integration branch's pull request, which replaces the comment command used today. The server never flows down of its own accord, since `qa` moves all day and every push to an integration branch runs CI.
 
 - A clean merge alters nothing anyone has reviewed, and is pushed with the server's bypass.
-- A trunk already contained in its parent moves forward without a merge commit, as rebase already does.
-- A conflicted merge becomes a change off the lower trunk holding the merge with its conflicts committed (`conflicts.md`). Whoever asked owns it and resolves it, those obliged on the conflicted files review only the resolution, and it lands like any change.
+- A branch already contained in its parent moves forward without a merge commit, as rebase already does.
+- A conflicted merge is committed with its conflicts (`conflicts.md`), leaving the branch conflicted, as any rebase does. Whoever asked fixes it, and the fix is files to review for those obliged on them.
 
 No flow-down is needed before landing: the merge queue tests the merge of a pull request's head with its base's current tip, which is the commit that lands. Branches that are not trunks need none of this, since their authors can merge the trunk into them and push.
 
@@ -76,7 +82,7 @@ Squash and rebase merges are turned off everywhere.
 The server posts a commit status, say `cabaret/review`, on each pull request's head. It passes when Cabaret would let the change land: every owner has reviewed and endorsed, and every blocking obligation, read from the head's tree, is met. The server recomputes it whenever it writes a log, and whenever polling shows a push or a review on GitHub.
 
 - **Merge queue.** `qa` and `alpha` land through GitHub's merge queue, one pull request per group. Landing through the server enqueues instead of merging, and the land is recorded when the queue's merge is imported. A queue candidate needs the check too: the server polls queue state on a short interval (seconds) and posts the verdict of the candidate's pull request on its merge group commit. A pull request dropped from the queue is a land that did not happen, and its lander sees why on home.
-- **The server's bypass** covers the trunks it pushes requested flow-downs into: `alpha`, `qa` and `integration/*`. Never `stable`, which only changes through pull requests that passed the check. This keeps the guard rail the existing sync App follows.
+- **The server's bypass** covers the branches it pushes requested flow-downs into: `alpha`, `qa` and `integration/*`. Never `stable`, which only changes through pull requests that passed the check. This keeps the guard rail the existing sync App follows.
 - **Required approval counts** are removed along with `CODEOWNERS`, since a change reviewed wholly in Cabaret has no GitHub approvals.
 - **Dismissing stale approvals** is turned off. Import reads a dismissal as withdrawing an endorsement, so with it on, a clean rebase or flow-down would cost every GitHub reviewer theirs, though Cabaret knows nothing they reviewed has changed. Cabaret tracks staleness itself, per file: a real change leaves files to review, a clean merge leaves none. An approval then stays shown on GitHub after a push, so the check's description names who still has files to review, and how many.
 - **Availability.** With the server down, statuses stop updating and merges stop. The server is expected to stay up; an admin bypass is the escape. Computing the check in a GitHub Action from the logs in git is a later option if outages become a problem, at the cost of the same logic running in two places.
@@ -159,14 +165,15 @@ Not needed for the first version, but needed before local clients spread:
 2. **Correctness on this repository.** Gitlinks read as opaque, local branches for parents, and an import that skips a failing pull request instead of failing the sync.
 3. **Trunks** declared by pattern, with parents, counting as reviewed by everyone, and flow-downs that move forward rather than merge where they can.
 4. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
-5. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
-6. **Obligations** translated from `CODEOWNERS`.
-7. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
-8. **Export, review requests and landing through the server**, the merge queue included.
-9. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals and the workaround Actions removed; the server's bypass set.
-10. **Flow-downs on request**, from a comment and later the web UI, with conflicts as changes owned by whoever asked.
-11. **The web UI**, and follow obligations with it.
-12. **Submodules in workspaces, then local clients for more people.**
+5. **Integration branches** as permanent team-owned changes, and the baseline of their contents.
+6. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
+7. **Obligations** translated from `CODEOWNERS`.
+8. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
+9. **Export, review requests and landing through the server**, the merge queue included.
+10. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals and the workaround Actions removed; the server's bypass set.
+11. **Flow-downs on request**, from a comment and later the web UI, with conflicts as changes owned by whoever asked.
+12. **The web UI**, and follow obligations with it.
+13. **Submodules in workspaces, then local clients for more people.**
 
 ## Open Questions
 
