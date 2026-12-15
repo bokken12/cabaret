@@ -48,6 +48,10 @@ Everything enters a trunk through a pull request that passed the check, which is
 
 Integration branches are trunks today only because nobody can commit to them. Under Cabaret each is a permanent change owned by its team, whose parent is `qa`. Review is carried into it as changes land, so its landing into `qa` passes the check when the work it holds was reviewed on the way in, and a conflicted rebase is handled as on any change.
 
+Its owners owe review only of commits made on it directly, such as fixing a conflicted rebase. Work landed into it passed the check on the way in, so it counts as reviewed by them; obligations are carried as usual, so a code owner does not review the same work twice. Without this, every owner of an integration branch would owe review of everything their team landed in it.
+
+Nothing records today who owns which integration branch, so none are seeded: people set owners as they come to need them.
+
 At the switch, an integration branch's existing contents were reviewed under `CODEOWNERS` but Cabaret holds no record of it, so the server writes a baseline marking them reviewed.
 
 `bugfix/*` and `ci/*` stop being special. A fix is a change whose parent is the trunk it targets.
