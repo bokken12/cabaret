@@ -1,3 +1,4 @@
+mod actor;
 mod archive;
 mod changed_files;
 mod commit;

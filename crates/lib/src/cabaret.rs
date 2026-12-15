@@ -14,7 +14,7 @@ use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
+    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
     RepoPath, Result, Reviewing, RevisionId, ViewDiff,
     safeguard::{Safeguard, SafeguardKind},
 };
@@ -56,7 +56,14 @@ impl From<gix::ThreadSafeRepository> for Cabaret {
 // 2. Split up where these different pieces of logic live by file and/or impl block?
 // 3. Other cleaning that allows this file to be more readable/skimmable?
 impl Cabaret {
+    /// The repository holding `dir`, acting as git's committer.
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> { Ok(Self { store: Store::open(dir)? }) }
+
+    /// The same repository acting as `actor`, who its writes are then attributed to and authored
+    /// by, and whom its pages are rendered for.
+    pub fn acting_as(&self, actor: Actor) -> Self {
+        Self { store: Store { repo: self.store.repo.clone(), locks: self.store.locks.clone(), actor } }
+    }
 
     /// A new repository at `dir`, made if need be, empty or cloned from `from`. An empty
     /// directory becomes a project directory, the bare repository `.bare` with room beside it

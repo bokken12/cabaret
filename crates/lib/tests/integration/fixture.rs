@@ -316,6 +316,14 @@ impl Fixture {
         self.repo.find_commit(revision.0).unwrap().message_raw().unwrap().to_string()
     }
 
+    /// Who wrote the commit `revision`, as `name <email>`; its author and committer are one.
+    pub fn author(&self, revision: RevisionId) -> String {
+        let commit = self.repo.find_commit(revision.0).unwrap();
+        let (author, committer) = (commit.author().unwrap(), commit.committer().unwrap());
+        assert_eq!((author.name, author.email), (committer.name, committer.email));
+        format!("{} <{}>", author.name, author.email)
+    }
+
     /// Whether anything has been logged about `change`.
     pub fn has_log(&self, change: &str) -> bool {
         self.repo.try_find_reference(&id(change).log_ref()).unwrap().is_some()

@@ -24,7 +24,10 @@ use gix::{
 };
 use nonempty_collections::NEBTreeSet;
 
-use crate::{transaction::Transaction, tree::diff3};
+use crate::{
+    transaction::{Transaction, signature},
+    tree::diff3,
+};
 
 const ACTIONS_FILE: &str = "actions.jsonl";
 /// Always present, empty for no description, so clearing it on one device while editing it on
@@ -166,11 +169,7 @@ fn write_tree(
 /// commit on every device.
 fn forge_commit(repo: &Repository, event: &ForgeEvent) -> Result<ObjectId> {
     let text = log::render(&event.actions)?;
-    let signature = gix::actor::Signature {
-        name: event.author.as_ref().into(),
-        email: event.author.as_ref().into(),
-        time: gix::date::Time { seconds: event.time, offset: 0 },
-    };
+    let signature = signature(&event.author, gix::date::Time { seconds: event.time, offset: 0 });
     let commit = gix::objs::Commit {
         tree: write_tree(repo, &text, "", Some(&event.id))?.0,
         parents: event.actions.iter().filter_map(LogAction::revision).map(ObjectId::from).collect(),
