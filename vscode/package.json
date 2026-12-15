@@ -53,7 +53,8 @@
     "configurationDefaults": {
       "[cabaret]": {
         "editor.lineHeight": 1.2
-      }
+      },
+      "diffEditor.hideUnchangedRegions.enabled": true
     },
     "commands": [
       {
