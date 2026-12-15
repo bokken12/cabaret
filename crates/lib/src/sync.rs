@@ -1,9 +1,11 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
 };
 
-use cabaret_config::{ForgeCursor, ForgeExporting, Scope, SyncedAt};
+use cabaret_config::{ForgeCursor, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{GitHub, PullRequest, Updated};
 use cabaret_transaction::{Branch, BranchOp, Status};
 use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind};
@@ -190,32 +192,41 @@ impl Cabaret {
         Ok(Synced { apart, squashed })
     }
 
-    // TODO-someday(joel): a repository setting saying a dedicated bridge imports, so that other
-    // devices stop asking the forge.
+    // TODO-someday(joel): say which device imports in the repository's shared config, rather
+    // than in each device's own.
     /// Import the history of each of origin's pull requests that has changed since the last
-    /// import, or of each open one the first time. Does nothing when origin is not on a forge
-    /// Cabaret knows, or nothing here authenticates to it: whoever can reach the forge imports
-    /// for everyone, through the logs. Returns the changes it learned were squashed.
+    /// import, or of each open one the first time. Does nothing unless the repository has asked
+    /// for it, origin is on a forge Cabaret knows, and something here authenticates to it: one
+    /// device imports for everyone, through the logs. Returns the changes it learned were squashed.
     fn import_forge(&self) -> Result<BTreeSet<ChangeId>> {
         let repo = self.reloaded()?;
+        if forge_syncing(&repo)? == ForgeSyncing::Off {
+            return Ok(BTreeSet::new());
+        }
         let Some(github) = github(&repo)? else { return Ok(BTreeSet::new()) };
         let mut squashed = BTreeSet::new();
         let cursor = cabaret_config::get::<ForgeCursor>(&repo)?;
         let updated = github.updated(cursor.map(|cursor| cursor.0))?;
+        // Asked of what listing says, which spares fetching a history only to skip it.
+        let mut importing = Vec::new();
         for pull_request in &updated {
-            // Asked of what listing says, which spares fetching a history only to skip it.
-            if !self.imports(pull_request)? {
-                continue;
+            if self.imports(pull_request)? {
+                importing.push(pull_request.number);
             }
-            let pull_request = github.pull_request(pull_request.number)?;
+        }
+        let fetched = concurrently(&importing, |&number| {
+            let pull_request = github.pull_request(number)?;
             let merge_base = match pull_request.merge()? {
-                Some(merge) => {
-                    fetch_revision(&repo, merge.commit)?;
-                    Some(github.merge_base(merge.onto, merge.revision)?)
-                }
+                Some(merge) => Some((merge.commit, github.merge_base(merge.onto, merge.revision)?)),
                 None => None,
             };
-            if self.import_pull_request(&pull_request, merge_base)? {
+            Ok((pull_request, merge_base))
+        })?;
+        for (pull_request, merge_base) in fetched {
+            if let Some((commit, _)) = merge_base {
+                fetch_revision(&repo, commit)?;
+            }
+            if self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))? {
                 squashed.insert(pull_request.change()?);
             }
         }
@@ -232,8 +243,9 @@ impl Cabaret {
     /// people who have never heard of Cabaret will see. Returns whether it opened a forge change.
     fn export_forge(&self) -> Result<bool> {
         let repo = self.reloaded()?;
-        if cabaret_config::get::<ForgeExporting>(&repo)?.unwrap_or_default() == ForgeExporting::Off {
-            return Ok(false);
+        match forge_syncing(&repo)? {
+            ForgeSyncing::Off | ForgeSyncing::Import => return Ok(false),
+            ForgeSyncing::ImportExport => {}
         }
         let Some(github) = github(&repo)? else { return Ok(false) };
         let mut opened = false;
@@ -398,6 +410,37 @@ impl Cabaret {
             Ok(!behind)
         })
     }
+}
+
+/// How many requests importing keeps in flight: each waits mostly on GitHub, and a first import
+/// asks for every open pull request's history.
+const CONCURRENCY: usize = 16;
+
+/// `fetch` of each of `items`, in their order, `CONCURRENCY` at a time.
+fn concurrently<T: Sync, U: Send>(items: &[T], fetch: impl Fn(&T) -> Result<U> + Sync) -> Result<Vec<U>> {
+    let next = AtomicUsize::new(0);
+    let mut fetched: Vec<(usize, Result<U>)> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..CONCURRENCY.min(items.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut fetched = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(index) else { break };
+                        fetched.push((index, fetch(item)));
+                    }
+                    fetched
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|worker| worker.join().expect("a fetch panicked")).collect()
+    });
+    fetched.sort_by_key(|(index, _)| *index);
+    fetched.into_iter().map(|(_, fetched)| fetched).collect()
+}
+
+fn forge_syncing(repo: &gix::Repository) -> Result<ForgeSyncing> {
+    Ok(cabaret_config::get::<ForgeSyncing>(repo)?.unwrap_or_default())
 }
 
 /// Origin's repository on GitHub; `None` when origin is not there, or nothing here authenticates
