@@ -4,6 +4,7 @@ pub mod log;
 mod napi;
 pub mod safeguard;
 
+mod actor;
 mod change_id;
 mod change_snapshot;
 mod changed_file;
@@ -24,6 +25,7 @@ mod tree_id;
 mod view_diff;
 mod workspace_id;
 
+pub use actor::Actor;
 pub use change_id::{ChangeId, ChangeIdRef};
 pub use change_snapshot::ChangeSnapshot;
 pub use changed_file::ChangedFile;

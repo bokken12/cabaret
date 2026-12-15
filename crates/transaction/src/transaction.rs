@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, fmt};
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, Error, FileVersion, Identity, RepoPath, Result, RevisionId, TreeId,
+    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, Error, FileVersion, Identity, RepoPath, Result, RevisionId, TreeId,
     WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
 };
@@ -24,6 +24,7 @@ use crate::{branch::Branch, metadata::Metadata, workspace::Workspace};
 /// One transaction's view of the repository, holding its resources' locks
 pub struct Transaction<'txn> {
     pub repo: Repository,
+    actor: &'txn Actor,
     metadata: FrozenBTreeMap<ChangeId, Box<Metadata<'txn>>>,
     branches: FrozenBTreeMap<ChangeId, Box<Branch<'txn>>>,
     workspaces: FrozenBTreeMap<WorkspaceId, Box<Workspace<'txn>>>,
@@ -40,9 +41,15 @@ impl fmt::Debug for Transaction<'_> {
 }
 
 impl<'txn> Transaction<'txn> {
-    pub fn new(repo: Repository, locks: Vec<Marker>, allowed_safeguards: &'txn BTreeSet<SafeguardKind>) -> Self {
+    pub fn new(
+        repo: Repository,
+        actor: &'txn Actor,
+        locks: Vec<Marker>,
+        allowed_safeguards: &'txn BTreeSet<SafeguardKind>,
+    ) -> Self {
         Self {
             repo,
+            actor,
             metadata: FrozenBTreeMap::new(),
             branches: FrozenBTreeMap::new(),
             workspaces: FrozenBTreeMap::new(),
@@ -172,20 +179,29 @@ impl<'txn> Transaction<'txn> {
         Ok(RevisionId(self.repo.rev_parse_single(spec)?.object()?.peel_to_commit()?.id))
     }
 
-    /// The identity this repository acts as: git's user.email.
+    /// The identity this transaction acts as: its actor's.
     pub fn identity(&self) -> Result<Identity> {
-        let committer = self.repo.committer().ok_or("no git identity; set user.email")??;
-        Ok(Identity(committer.email.to_string()))
+        Ok(match self.actor {
+            Actor::Committer => Identity(self.committer()?.email.to_string()),
+            Actor::Authenticated(identity) => identity.clone(),
+        })
     }
 
-    /// Write a commit of `tree` on `parents` as this repository's identity, without moving any ref.
+    fn committer(&self) -> Result<gix::actor::SignatureRef<'_>> {
+        Ok(self.repo.committer().ok_or("no git identity; set user.email")??)
+    }
+
+    /// Write a commit of `tree` on `parents` as this transaction's actor, without moving any ref.
     pub fn commit(&self, tree: TreeId, parents: Vec<RevisionId>, message: impl Into<BString>) -> Result<RevisionId> {
-        let committer = self.repo.committer().ok_or("no git identity; set user.email")??.to_owned()?;
+        let signature = match self.actor {
+            Actor::Committer => self.committer()?.to_owned()?,
+            Actor::Authenticated(identity) => signature(identity, gix::date::Time::now_local_or_utc()),
+        };
         let commit = Commit {
             tree: tree.0,
             parents: parents.into_iter().map(Into::into).collect(),
-            author: committer.clone(),
-            committer,
+            author: signature.clone(),
+            committer: signature,
             encoding: None,
             message: message.into(),
             extra_headers: Vec::new(),
@@ -256,4 +272,10 @@ impl<'txn> Transaction<'txn> {
         }
         Ok(maximal)
     }
+}
+
+/// `identity` as git records the author of a commit, named by the identity itself since nothing
+/// else is known of them.
+pub(crate) fn signature(identity: &Identity, time: gix::date::Time) -> gix::actor::Signature {
+    gix::actor::Signature { name: identity.as_ref().into(), email: identity.as_ref().into(), time }
 }

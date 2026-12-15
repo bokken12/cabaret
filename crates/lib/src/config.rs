@@ -5,6 +5,7 @@ use crate::cabaret::Cabaret;
 
 impl Cabaret {
     // TODO(joel): delete?
+    /// The identity this acts as: its actor's.
     pub fn identity(&self) -> Result<Identity> { self.store.query(|txn| txn.identity()) }
 
     /// `S` as git config reads it here, from whichever scope sets it.

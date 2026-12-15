@@ -6,7 +6,8 @@ use std::{
 };
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, Result, RevisionId, WorkspaceId, WorkspaceIdRef, log::ForgeEvent, safeguard::SafeguardKind,
+    Actor, ChangeId, ChangeIdRef, Result, RevisionId, WorkspaceId, WorkspaceIdRef, log::ForgeEvent,
+    safeguard::SafeguardKind,
 };
 use gix::{
     Repository, ThreadSafeRepository,
@@ -144,6 +145,8 @@ impl Resource {
 /// A repository together with the directory its transactions lock resources in.
 pub struct Store {
     pub repo: ThreadSafeRepository,
+    /// Who its transactions act as.
+    pub actor: Actor,
     /// Under the common dir, so every workspace of the repository shares the same locks.
     pub locks: PathBuf,
 }
@@ -151,7 +154,7 @@ pub struct Store {
 impl From<ThreadSafeRepository> for Store {
     fn from(repo: ThreadSafeRepository) -> Self {
         let locks = repo.to_thread_local().common_dir().join("cabaret").join("locks");
-        Self { repo, locks }
+        Self { repo, actor: Actor::default(), locks }
     }
 }
 
@@ -230,7 +233,7 @@ impl Store {
         let branch_ids = branch_ops.iter().map(BranchOp::id).chain(held.iter().map(|change| &**change));
         locks.extend(self.lock(Resource::Branch, branch_ids)?);
         // TODO(joel): retry on ref contention instead of surfacing it
-        let txn = Transaction::new(repo, locks, allow);
+        let txn = Transaction::new(repo, &self.actor, locks, allow);
 
         // TODO(joel): reconsider this?
         // Metadata needs no insert: a change without a log has empty metadata, and its first
@@ -378,7 +381,8 @@ impl Store {
         F: for<'txn> FnOnce(&'txn Metadata<'txn>) -> Result<Option<RefEdit>>,
     {
         let allow = BTreeSet::new();
-        let txn = Transaction::new(self.repo.to_thread_local(), self.lock(Resource::Metadata, [id])?, &allow);
+        let txn =
+            Transaction::new(self.repo.to_thread_local(), &self.actor, self.lock(Resource::Metadata, [id])?, &allow);
         if let Some(edit) = f(txn.metadata(id)?)? {
             txn.repo.edit_reference(edit)?;
         }
