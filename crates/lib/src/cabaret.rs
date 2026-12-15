@@ -108,7 +108,8 @@ impl Cabaret {
         })
     }
 
-    pub fn current_change(&self) -> Result<ChangeId> { self.store.query(|txn| txn.current_change()) }
+    /// The change checked out where this instance was opened, if it was in a workspace with one.
+    pub fn current_change(&self) -> Result<Option<ChangeId>> { self.store.query(|txn| txn.current_change()) }
 
     pub fn trunk(&self) -> Result<ChangeId> { self.store.query(|txn| txn.default_branch()) }
 

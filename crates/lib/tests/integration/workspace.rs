@@ -238,6 +238,22 @@ fn bare_repository_has_no_main_workspace() {
 }
 
 #[test]
+fn bare_project_root_is_in_no_workspace_yet_archives() {
+    let fixture = two_changes_in(Fixture::bare());
+    let current =
+        format!("{:?}", (fixture.cabaret.workspace_current().unwrap(), fixture.cabaret.current_change().unwrap()));
+    expect!["(None, None)"].assert_eq(&current);
+    expect!["done"].assert_eq(&shown(fixture.cabaret.archive(&id("two"), &BTreeSet::new())));
+}
+
+#[test]
+fn detached_head_has_no_current_change() {
+    let fixture = two_changes();
+    fixture.detach("one");
+    expect!["None"].assert_eq(&format!("{:?}", fixture.cabaret.current_change().unwrap()));
+}
+
+#[test]
 fn bare_add_makes_workspace_beside_git_dir() {
     let fixture = two_changes_in(Fixture::bare());
     let path = fixture.cabaret.workspace_add(&id("two"), None).unwrap();
@@ -276,7 +292,7 @@ fn workspace_outlives_workspace_it_was_added_from() {
     let two = fixture.cabaret.workspace_add(&id("two"), None).unwrap();
     let one = open_cabaret(&two).workspace_add(&id("one"), None).unwrap();
     expect!["done"].assert_eq(&remove(&fixture, "two", &BTreeSet::new()));
-    expect![[r#""one""#]].assert_eq(&format!("{:?}", open_cabaret(&one).workspace_current().unwrap()));
+    expect![[r#"Some("one")"#]].assert_eq(&format!("{:?}", open_cabaret(&one).workspace_current().unwrap()));
 }
 
 fn dedicated(fixture: &Fixture, workspace: &WorkspaceId) -> bool {

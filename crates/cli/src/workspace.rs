@@ -54,7 +54,7 @@ impl WorkspaceCommand {
             WorkspaceCommand::Switch { switch_to, change, path, allow } => {
                 let workspace = match named(cabaret, change, path)? {
                     Some(workspace) => workspace,
-                    None => cabaret.workspace_current()?,
+                    None => cabaret.workspace_current()?.ok_or("not in a workspace; pass --change or --path")?,
                 };
                 cabaret.workspace_switch(workspace.to_ref(), &switch_to, &BTreeSet::from_iter(allow))?;
             }
