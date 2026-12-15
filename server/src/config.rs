@@ -1,4 +1,4 @@
-use std::{num::NonZeroU64, path::PathBuf, time::Duration};
+use std::{net::SocketAddr, num::NonZeroU64, path::PathBuf, time::Duration};
 
 use clap::Parser;
 
@@ -13,6 +13,10 @@ pub struct Config {
     /// Seconds between syncs with origin.
     #[arg(long, env = "CABARET_SYNC_INTERVAL", default_value = "60")]
     sync_interval: NonZeroU64,
+    /// Where to serve the web UI. Whoever reaches it acts as the clone's git identity, so it is
+    /// for a network that is trusted.
+    #[arg(long, env = "CABARET_LISTEN", default_value = "127.0.0.1:8137")]
+    pub listen: SocketAddr,
 }
 
 impl Config {

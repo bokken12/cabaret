@@ -1,9 +1,23 @@
-use cabaret_lib::{Cabaret, Result};
+use std::{sync::Arc, thread};
+
+use cabaret_lib::{Actor, Cabaret, Result};
 use cabaret_server::{
+    app::App,
     config::Config,
+    http,
     sync::{self, Schedule},
 };
 use clap::Parser;
+
+/// Requests answered at once; each waits mostly on the disk.
+const WORKERS: usize = 8;
+
+/// Ends the process if the thread holding it unwinds, rather than leave the rest running without it.
+struct AbortOnUnwind;
+
+impl Drop for AbortOnUnwind {
+    fn drop(&mut self) { std::process::abort() }
+}
 
 fn main() -> Result<()> {
     let config = Config::parse();
@@ -12,5 +26,19 @@ fn main() -> Result<()> {
         Err(format!("{} has no origin to sync with", config.repo.display()))?;
     }
     let (schedule, woken) = Schedule::new();
-    sync::run(&cabaret, &schedule, &woken, config.sync_interval())
+    let schedule = Arc::new(schedule);
+    let server = tiny_http::Server::http(config.listen)?;
+    eprintln!("serving {} on http://{}", config.repo.display(), config.listen);
+    let app = App { cabaret: cabaret.acting_as(Actor::Committer), schedule: Arc::clone(&schedule) };
+    thread::scope(|scope| {
+        let (cabaret, schedule, interval) = (&cabaret, &*schedule, config.sync_interval());
+        scope.spawn(move || {
+            let _syncing = AbortOnUnwind;
+            sync::run(cabaret, schedule, &woken, interval)
+        });
+        for _ in 0..WORKERS {
+            scope.spawn(|| http::serve(&server, &app));
+        }
+    });
+    Ok(())
 }

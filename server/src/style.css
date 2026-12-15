@@ -1,0 +1,82 @@
+:root {
+  color-scheme: light dark;
+  --muted: light-dark(#6e7781, #8b949e);
+  --accent: light-dark(#8250df, #d2a8ff);
+  --link: light-dark(#0969da, #58a6ff);
+  --added: light-dark(#1a7f37, #3fb950);
+  --deleted: light-dark(#cf222e, #f85149);
+  --modified: light-dark(#9a6700, #d29922);
+}
+
+body {
+  font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  margin: 1.5em 2em;
+}
+
+header,
+footer {
+  margin: 1em 0;
+}
+
+.line {
+  white-space: pre;
+  min-height: 1lh;
+}
+
+summary.line {
+  cursor: pointer;
+}
+
+details:not([open]) > summary.line::after {
+  content: " …";
+  color: var(--muted);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+a:hover,
+header a {
+  text-decoration: underline;
+}
+
+.heading {
+  font-weight: bold;
+}
+
+.change-id,
+.revision {
+  color: var(--link);
+}
+
+.label,
+.muted {
+  color: var(--muted);
+}
+
+.accent,
+.shortcut {
+  color: var(--accent);
+}
+
+.archived {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.blocked,
+.deleted {
+  color: var(--deleted);
+}
+
+.added {
+  color: var(--added);
+}
+
+.modified,
+.renamed,
+.copied {
+  color: var(--modified);
+}

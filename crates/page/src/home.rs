@@ -136,7 +136,7 @@ impl Home {
 }
 
 /// `age` in its largest whole unit, up to days.
-fn ago(age: Duration) -> String {
+pub fn ago(age: Duration) -> String {
     const UNITS: [(u64, &str); 3] = [(86400, "day"), (3600, "hour"), (60, "minute")];
     let seconds = age.as_secs();
     match UNITS.into_iter().find(|(unit, _)| seconds >= *unit) {
