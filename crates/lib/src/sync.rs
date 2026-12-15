@@ -3,7 +3,7 @@ use std::{
     process::{Command, Output},
 };
 
-use cabaret_config::{ForgeCursor, ForgeExporting, Scope};
+use cabaret_config::{ForgeCursor, ForgeSyncing, Scope};
 use cabaret_forge::github::{GitHub, PullRequest, Updated};
 use cabaret_transaction::{Branch, BranchOp, Status};
 use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind};
@@ -190,11 +190,14 @@ impl Cabaret {
     // TODO-someday(joel): a repository setting saying a dedicated bridge imports, so that other
     // devices stop asking the forge.
     /// Import the history of each of origin's pull requests that has changed since the last
-    /// import, or of each open one the first time. Does nothing when origin is not on a forge
-    /// Cabaret knows, or nothing here authenticates to it: whoever can reach the forge imports
-    /// for everyone, through the logs. Returns the changes it learned were squashed.
+    /// import, or of each open one the first time. Does nothing unless the repository has asked
+    /// for it, origin is on a forge Cabaret knows, and something here authenticates to it: one
+    /// device imports for everyone, through the logs. Returns the changes it learned were squashed.
     fn import_forge(&self) -> Result<BTreeSet<ChangeId>> {
         let repo = self.reloaded()?;
+        if forge_syncing(&repo)? == ForgeSyncing::Off {
+            return Ok(BTreeSet::new());
+        }
         let Some(github) = github(&repo)? else { return Ok(BTreeSet::new()) };
         let mut squashed = BTreeSet::new();
         let cursor = cabaret_config::get::<ForgeCursor>(&repo)?;
@@ -229,8 +232,9 @@ impl Cabaret {
     /// people who have never heard of Cabaret will see. Returns whether it opened a forge change.
     fn export_forge(&self) -> Result<bool> {
         let repo = self.reloaded()?;
-        if cabaret_config::get::<ForgeExporting>(&repo)?.unwrap_or_default() == ForgeExporting::Off {
-            return Ok(false);
+        match forge_syncing(&repo)? {
+            ForgeSyncing::Off | ForgeSyncing::Import => return Ok(false),
+            ForgeSyncing::ImportExport => {}
         }
         let Some(github) = github(&repo)? else { return Ok(false) };
         let mut opened = false;
@@ -395,6 +399,10 @@ impl Cabaret {
             Ok(!behind)
         })
     }
+}
+
+fn forge_syncing(repo: &gix::Repository) -> Result<ForgeSyncing> {
+    Ok(cabaret_config::get::<ForgeSyncing>(repo)?.unwrap_or_default())
 }
 
 /// Origin's repository on GitHub; `None` when origin is not there, or nothing here authenticates

@@ -24,7 +24,7 @@ So for a field written from both sides, the value is the latest forge event's un
 
 ### Everyone Is the Bridge
 
-Any device with a forge credential imports during `cab sync`. Identical event commits make any number of importers safe, so a solo user, a small team, and a headless `cab sync` run by a bot are the same code. Actions the forge attributes to a person (an approval, a comment) can only be pushed by that person's own device.
+Any device whose repository sets `cabaret.forge.sync` to `import` or `import-export` (`cab config forge-sync set import`) and has a forge credential imports during `cab sync`. It is off by default, so that one device, such as a headless `cab sync` run by a bot, can import for everyone through the logs. Identical event commits make any number of importers safe, so a solo user, a small team, and a bot are the same code. Actions the forge attributes to a person (an approval, a comment) can only be pushed by that person's own device.
 
 ### Linkage
 
@@ -55,9 +55,9 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - `Cabaret::import_forge_events`, which writes and joins event commits and skips events the log already holds.
 - `cabaret-forge`, whose `github` module holds the GraphQL query for a pull request's history, lenient response types, and the reading of that history as events. Opening is synthesized under the pull request's own id, since GitHub keeps no event for it.
 - `github::GitHub`, the client: it lists pull requests by last update over REST, and fetches one pull request's history over GraphQL a page at a time. It uses the `curl` crate gix already builds, so it adds no dependencies and nothing is async.
-- The import in `cab sync`, after origin's logs are merged and before anything is pushed: it lists the pull requests changed since the time kept in git config as `cabaret.forge.imported` (those open, the first time), and imports the history of each that is not from a fork and is either open or already has a log. Without a GitHub origin or a token it does nothing.
+- The import in `cab sync`, after origin's logs are merged and before anything is pushed: it lists the pull requests changed since the time kept in git config as `cabaret.forge.imported` (those open, the first time), and imports the history of each that is not from a fork and is either open or already has a log. Unless `cabaret.forge.sync` asks for it, without a GitHub origin, or without a token it does nothing.
 - `Cabaret::forge_exports`, which says what exporting would do without doing it: for each open change you own with one parent, open its forge change once it is up for review, or bring that forge change's title, parent and description level with it. It compares the change with `Metadata::forge`, the fold of its forge events alone.
-- The export in `cab sync`, after pushing: it carries out `forge_exports` against GitHub, opening a pull request or editing its title, base and body. It is off unless the repository sets `cabaret.forge.export` (`cab config forge-export set true`), since it writes where people who do not use Cabaret will see.
+- The export in `cab sync`, after pushing: it carries out `forge_exports` against GitHub, opening a pull request or editing its title, base and body. It is off unless the repository sets `cabaret.forge.sync` to `import-export` (`cab config forge-sync set import-export`), since it writes where people who do not use Cabaret will see.
 
 ## Remaining
 
