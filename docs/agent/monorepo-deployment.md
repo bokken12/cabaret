@@ -51,9 +51,17 @@ Everything enters a trunk through a pull request that passed the check, which is
 A release goes, roughly: `alpha` lands into `stable`; `stable` flows down into `alpha` and `alpha` into `qa`; integration branches land into `qa`; `qa` lands into `alpha`. Nothing is held back from a promotion.
 
 - A trunk landing into its parent owes no review, since everything in it was reviewed on the way in.
-- Flowing down is a rebase the server performs. A clean merge alters nothing anyone has reviewed and is pushed with the server's bypass. A conflicted one becomes a change off the lower trunk holding the merge with its conflicts committed (`conflicts.md`); those obliged on the conflicted files resolve it and review only the resolution. A conflict stalls the train until it lands, as today.
-- A flow-down where the lower trunk is already contained in the higher moves it forward without a merge commit, as rebase already does.
-- At first each step is a separate action. A single server action for the whole train can follow once the order is settled.
+- At first each step is a separate action. A single action for the whole train can follow once the order is settled.
+
+### Flowing Down
+
+Flowing down is rebasing a trunk onto its parent. Nobody can push to a trunk, so the server performs it, but only when a person asks: from the web UI, or by a comment on an integration branch's pull request, which replaces the comment command used today. The server never flows down of its own accord, since `qa` moves all day and every push to an integration branch runs CI.
+
+- A clean merge alters nothing anyone has reviewed, and is pushed with the server's bypass.
+- A trunk already contained in its parent moves forward without a merge commit, as rebase already does.
+- A conflicted merge becomes a change off the lower trunk holding the merge with its conflicts committed (`conflicts.md`). Whoever asked owns it and resolves it, those obliged on the conflicted files review only the resolution, and it lands like any change.
+
+No flow-down is needed before landing: the merge queue tests the merge of a pull request's head with its base's current tip, which is the commit that lands. Branches that are not trunks need none of this, since their authors can merge the trunk into them and push.
 
 ### Hotfixes
 
@@ -68,7 +76,7 @@ Squash and rebase merges are turned off everywhere.
 The server posts a commit status, say `cabaret/review`, on each pull request's head. It passes when Cabaret would let the change land: every owner has reviewed and endorsed, and every blocking obligation, read from the head's tree, is met. The server recomputes it whenever it writes a log, and whenever polling shows a push or a review on GitHub.
 
 - **Merge queue.** `qa` and `alpha` land through GitHub's merge queue, one pull request per group. Landing through the server enqueues instead of merging, and the land is recorded when the queue's merge is imported. A queue candidate needs the check too: the server polls queue state on a short interval (seconds) and posts the verdict of the candidate's pull request on its merge group commit. A pull request dropped from the queue is a land that did not happen, and its lander sees why on home.
-- **The server's bypass** covers the trunks it pushes flow-downs into: `alpha`, `qa` and `integration/*`. Never `stable`, which only changes through pull requests that passed the check. This keeps the guard rail the existing sync App follows.
+- **The server's bypass** covers the trunks it pushes requested flow-downs into: `alpha`, `qa` and `integration/*`. Never `stable`, which only changes through pull requests that passed the check. This keeps the guard rail the existing sync App follows.
 - **Required approval counts** are removed along with `CODEOWNERS`, since a change reviewed wholly in Cabaret has no GitHub approvals.
 - **Dismissing stale approvals** is turned off. Import reads a dismissal as withdrawing an endorsement, so with it on, a clean rebase or flow-down would cost every GitHub reviewer theirs, though Cabaret knows nothing they reviewed has changed. Cabaret tracks staleness itself, per file: a real change leaves files to review, a clean merge leaves none. An approval then stays shown on GitHub after a push, so the check's description names who still has files to review, and how many.
 - **Availability.** With the server down, statuses stop updating and merges stop. The server is expected to stay up; an admin bypass is the escape. Computing the check in a GitHub Action from the logs in git is a later option if outages become a problem, at the cost of the same logic running in two places.
@@ -156,7 +164,7 @@ Not needed for the first version, but needed before local clients spread:
 7. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
 8. **Export, review requests and landing through the server**, the merge queue included.
 9. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals and the workaround Actions removed; the server's bypass set.
-10. **Flow-downs by the server**, conflicts as changes.
+10. **Flow-downs on request**, from a comment and later the web UI, with conflicts as changes owned by whoever asked.
 11. **The web UI**, and follow obligations with it.
 12. **Submodules in workspaces, then local clients for more people.**
 
