@@ -163,7 +163,7 @@ Not needed for the first version, but needed before local clients spread:
 
 1. **Forge sync opt-in and concurrent import**, already written.
 2. **Correctness on this repository.** Gitlinks read as opaque, local branches for parents, and an import that skips a failing pull request instead of failing the sync.
-3. **Trunks** declared by pattern, with parents, counting as reviewed by everyone, and flow-downs that move forward rather than merge where they can.
+3. **Trunks** declared in config, with parents, counting as reviewed by everyone, and flow-downs that move forward rather than merge where they can.
 4. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
 5. **Integration branches** as permanent team-owned changes, and the baseline of their contents.
 6. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
@@ -171,7 +171,7 @@ Not needed for the first version, but needed before local clients spread:
 8. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
 9. **Export, review requests and landing through the server**, the merge queue included.
 10. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals and the workaround Actions removed; the server's bypass set.
-11. **Flow-downs on request**, from a comment and later the web UI, with conflicts as changes owned by whoever asked.
+11. **Flow-downs on request**, from a comment and later the web UI, with conflicts left on the rebased branch for whoever asked to fix.
 12. **The web UI**, and follow obligations with it.
 13. **Submodules in workspaces, then local clients for more people.**
 
