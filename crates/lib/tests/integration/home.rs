@@ -47,16 +47,13 @@ fn owned_changes_plus_open_ancestors_as_context() {
 }
 
 #[test]
-fn landed_parent_stays_above_children_until_they_are_fixed() {
+fn archived_parent_stays_above_children_until_they_are_fixed() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("base", "main", &alice());
-    fixture.commit("base", &[("base.txt", "base\n")]);
     fixture.create("left", "base", &alice());
     fixture.create("right", "base", &alice());
-    fixture.mark_all("base");
-    fixture.endorse("base");
-    fixture.cabaret.land(&id("base"), &BTreeSet::new()).unwrap();
+    fixture.archive("base");
     expect![[r#"
         Review
         nothing awaiting review by alice@example.com

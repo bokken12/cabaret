@@ -391,14 +391,18 @@ impl Cabaret {
     /// parent. Conflicts landing in a root are errors, since a root is never searched for them:
     /// rebase and resolve them first. Safeguards not in `allow` refuse, checked last so that
     /// allowing them cannot run into an error. A change with a forge change is merged by the forge
-    /// instead, once the same has been weighed; see [`Self::land_through_forge`].
-    // TODO-someday(joel): an option, perhaps the default, to fix the parents of the landed
-    // change's children, which are otherwise each left to fix their own.
+    /// instead, once the same has been weighed; see [`Self::land_through_forge`]. The change's
+    /// open children then have their parents fixed, which keeps their bases since it landed;
+    /// children this repository has yet to see are left to fix their own.
     pub fn land(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<ChangeId> {
-        match self.forge_merge(change_id, allow)? {
-            Some(merge) => self.land_through_forge(&merge),
-            None => self.land_recording(change_id, allow, true),
+        let parent = match self.forge_merge(change_id, allow)? {
+            Some(merge) => self.land_through_forge(&merge)?,
+            None => self.land_recording(change_id, allow, true)?,
+        };
+        for child in self.children(change_id)? {
+            self.fix_parents(&child, &BTreeSet::new())?;
         }
+        Ok(parent)
     }
 
     /// What [`Self::land`] would return, refuse or fail with, landing nothing.
