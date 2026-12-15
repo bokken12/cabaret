@@ -1,9 +1,10 @@
 //! Syncing: exchanging logs with origin both ways, merging writes that did not see each other,
 //! and bringing the branches of origin's default branch and of open changes level either way.
 
+use cabaret_lib::Cabaret;
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, carol, id};
+use super::fixture::{Fixture, alice, bob, carol, id, open_cabaret};
 
 /// A bare origin holding `child` on `main`, and a repository on it that has synced once, as bob,
 /// and checked out `main`.
@@ -15,6 +16,19 @@ fn synced() -> (Fixture, Fixture) {
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     clone.checkout("main");
     (origin, clone)
+}
+
+/// Seen by an instance opened before the sync too, as an editor's long-lived one is.
+#[test]
+fn home_says_when_this_device_last_synced() {
+    let origin = Fixture::bare();
+    let clone = Fixture::with_origin(&origin);
+    clone.root("main", &[]);
+    let earlier = open_cabaret(clone.path("main"));
+    let footer = |cabaret: &Cabaret| cabaret.home_page(&bob()).unwrap().to_string().lines().last().unwrap().to_owned();
+    expect!["never synced with origin"].assert_eq(&footer(&earlier));
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    expect!["synced with origin just now"].assert_eq(&footer(&earlier));
 }
 
 #[test]
