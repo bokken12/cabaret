@@ -399,13 +399,14 @@ impl Transaction<'_> {
         Ok(workspaces)
     }
 
-    /// The workspace this transaction's repository was opened in.
-    pub fn current_workspace(&self) -> Result<WorkspaceId> {
-        let worktree = self.repo.worktree().ok_or("not opened inside a workspace")?;
-        Ok(match worktree.id()? {
+    /// The workspace this transaction's repository was opened in, or `None` when opened outside
+    /// any, as at the root of a bare repository's project.
+    pub fn current_workspace(&self) -> Result<Option<WorkspaceId>> {
+        let Some(worktree) = self.repo.worktree() else { return Ok(None) };
+        Ok(Some(match worktree.id()? {
             None => WorkspaceId::Main,
             Some(id) => WorkspaceId::Linked(id.to_owned()),
-        })
+        }))
     }
 }
 
