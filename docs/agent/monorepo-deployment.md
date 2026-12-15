@@ -24,9 +24,8 @@ All of this stands in for tracking review: reviewing work once, and carrying tha
 
 The server is infrastructure for this deployment, not part of Cabaret. It adds no behaviour of its own, only scheduling, credentials and a host for the web UI: everything it does, `cab` on a device with the same GitHub token can do, and a repository with no server works with only latency and availability lost. So the review verdict, posting it, the forge rules below, trunks and landing through the merge queue all live in the core, and the server runs them in a loop. Its code is a crate in a top-level `server/` folder of this repository, versioned and built with the core it wraps. The web UI is a frontend of its own beside `vscode/`, which the server hosts and `cab` can serve locally. Deployment configuration, such as the repository, the App's key and poll intervals, lives outside this repository, which is public.
 
-
-- **A Cabaret server**, a GitHub App on a VM with a persistent full clone, in GCP or on premises, reachable only over the company's Tailscale network. It talks to GitHub outbound only: it polls for changes, imports and exports pull requests (`cabaret.forge.sync = import-export`), posts the review check, and merges. Laptops never talk to GitHub on Cabaret's behalf.
-- **A review check replaces `CODEOWNERS`.** The server posts a required status on every pull request. `CODEOWNERS` is removed, its rules become `.cabaret/` obligations, and the Actions above retire. Pull requests stay required and force pushes stay refused.
+- **A Cabaret server**, a GitHub App on a VM with a persistent full clone, in GCP or on premises, reachable only over the company's Tailscale network. It talks to GitHub outbound only: it polls for changes, imports and exports pull requests (`cabaret.forge.sync = import-export`), posts the review check, and lands through the merge queue. Laptops never talk to GitHub on Cabaret's behalf.
+- **A review check replaces `CODEOWNERS`.** The server posts a required status on every pull request. `CODEOWNERS` is removed, its rules become `.cabaret/` obligations, and the Actions above retire. Trunks still require pull requests, and force pushes stay refused everywhere.
 - **Either side alone works.** Someone who only uses GitHub opens, approves and merges pull requests as now, and that satisfies what Cabaret asks of them. Someone who only uses Cabaret need not open GitHub.
 - **The web UI comes after sync and the check.** Most engineers keep using git as they do now and do Cabaret's log actions in the web UI, which is also where catch-up review happens. A few people, starting with the deployment's owner, use local clients and are exempt from the branch rules. Local clients roll out slowly.
 
@@ -34,7 +33,7 @@ Rollback is restoring `CODEOWNERS` and its rules, which takes minutes.
 
 ## Trunks
 
-`stable`, `alpha` and `qa` are trunks, declared in in the repository's config file. A trunk:
+`stable`, `alpha` and `qa` are trunks, declared in the repository's config file. A trunk:
 
 - Counts as reviewed by everyone. Review is never carried into one. Whoever owes review on work that landed in a trunk keeps it on the change that landed, and catches up there after it is archived, as `open-questions.md` already decides for a single trunk.
 - May have a parent: `qa`'s is `alpha`, `alpha`'s is `stable`. Today Cabaret's trunk is in effect a root, so "trunk" becomes a declared property separate from having no parent.
@@ -42,7 +41,9 @@ Rollback is restoring `CODEOWNERS` and its rules, which takes minutes.
 
 Review is carried today into any parent that is not a root (`Cabaret::land`, `land_through_forge`); that test becomes whether the parent is a trunk.
 
-Everything enters a trunk through a pull request that passed the check, which is what makes counting it reviewed sound.
+Everything enters a trunk through a pull request that passed the check, or from the deployment's owner, which is what makes counting it reviewed sound.
+
+`bugfix/*` and `ci/*` stop being special. A fix is a change whose parent is the trunk it targets.
 
 ### Integration Branches
 
@@ -55,8 +56,6 @@ Integration branches lose their pull-request requirement at the switch. They wer
 Nothing records today who owns which integration branch, so none are seeded: people set owners as they come to need them.
 
 At the switch, an integration branch's existing contents were reviewed under `CODEOWNERS` but Cabaret holds no record of it, so the server writes a baseline marking them reviewed.
-
-`bugfix/*` and `ci/*` stop being special. A fix is a change whose parent is the trunk it targets.
 
 ### The Release Train
 
@@ -94,7 +93,7 @@ The server posts a commit status, say `cabaret/review`, on each pull request's h
 - **Dismissing stale approvals** is turned off. Import reads a dismissal as withdrawing an endorsement, so with it on, a clean rebase or flow-down would cost every GitHub reviewer theirs, though Cabaret knows nothing they reviewed has changed. Cabaret tracks staleness itself, per file: a real change leaves files to review, a clean merge leaves none. An approval then stays shown on GitHub after a push, so the check's description names who still has files to review, and how many.
 - **Availability.** With the server down, statuses stop updating and merges stop. The server is expected to stay up; an admin bypass is the escape. Computing the check in a GitHub Action from the logs in git is a later option if outages become a problem, at the cost of the same logic running in two places.
 - **Log integrity is light.** The goal is engineering safety, not audit. Anyone with push access could write a mark in another's name, as `open-questions.md` accepts. Protecting `refs/cabaret/**` so that only the server and exempt users push them is available if it proves needed; signed log commits are the option once local clients are widespread.
-- **Shadow first.** Before `CODEOWNERS` is removed, the check is posted but not required, and compared against `CODEOWNERS`' verdict on every pull request.
+- **Shadow first.** Before `CODEOWNERS` is removed, the check is posted but not required, and compared against `CODEOWNERS`' verdict on every pull request. The server requests no reviewers meanwhile, so nobody is asked twice.
 
 ## GitHub and Cabaret Review
 
@@ -170,7 +169,7 @@ Not needed for the first version, but needed before local clients spread:
 
 1. **Forge sync opt-in and concurrent import**, already written.
 2. **Correctness on this repository.** Gitlinks read as opaque, local branches for parents, and an import that skips a failing pull request instead of failing the sync.
-3. **Trunks** declared in config, with parents, counting as reviewed by everyone, and flow-downs that move forward rather than merge where they can.
+3. **Trunks** declared in config, with parents, counting as reviewed by everyone, and carrying no review.
 4. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
 5. **Integration branches** as permanent team-owned changes, and the baseline of their contents.
 6. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
