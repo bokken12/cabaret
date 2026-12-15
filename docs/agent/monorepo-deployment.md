@@ -70,6 +70,7 @@ The server posts a commit status, say `cabaret/review`, on each pull request's h
 - **Merge queue.** `qa` and `alpha` land through GitHub's merge queue, one pull request per group. Landing through the server enqueues instead of merging, and the land is recorded when the queue's merge is imported. A queue candidate needs the check too: the server polls queue state on a short interval (seconds) and posts the verdict of the candidate's pull request on its merge group commit. A pull request dropped from the queue is a land that did not happen, and its lander sees why on home.
 - **The server's bypass** covers the trunks it pushes flow-downs into: `alpha`, `qa` and `integration/*`. Never `stable` or `release/*`, which only change through pull requests that passed the check. This keeps the guard rail the existing sync App follows.
 - **Required approval counts** are removed along with `CODEOWNERS`, since a change reviewed wholly in Cabaret has no GitHub approvals.
+- **Dismissing stale approvals** is turned off. Import reads a dismissal as withdrawing an endorsement, so with it on, a clean rebase or flow-down would cost every GitHub reviewer theirs, though Cabaret knows nothing they reviewed has changed. Cabaret tracks staleness itself, per file: a real change leaves files to review, a clean merge leaves none. An approval then stays shown on GitHub after a push, so the check's description names who still has files to review, and how many.
 - **Availability.** With the server down, statuses stop updating and merges stop. The server is expected to stay up; an admin bypass is the escape. Computing the check in a GitHub Action from the logs in git is a later option if outages become a problem, at the cost of the same logic running in two places.
 - **Log integrity is light.** The goal is engineering safety, not audit. Anyone with push access could write a mark in another's name, as `open-questions.md` accepts. Protecting `refs/cabaret/**` so that only the server and exempt users push them is available if it proves needed; signed log commits are the option once local clients are widespread.
 - **Shadow first.** Before `CODEOWNERS` is removed, the check is posted but not required, and compared against `CODEOWNERS`' verdict on every pull request.
@@ -154,7 +155,7 @@ Not needed for the first version, but needed before local clients spread:
 6. **Obligations** translated from `CODEOWNERS`.
 7. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
 8. **Export, review requests and landing through the server**, the merge queue included.
-9. **Switch.** The check required; `CODEOWNERS`, approval counts and the workaround Actions removed; the server's bypass set.
+9. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals and the workaround Actions removed; the server's bypass set.
 10. **Flow-downs by the server**, conflicts as changes, and release branches merging forward.
 11. **The web UI.**
 12. **Submodules in workspaces, then local clients for more people.**
