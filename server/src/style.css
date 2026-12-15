@@ -80,3 +80,34 @@ header a {
 .copied {
   color: var(--modified);
 }
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+form {
+  display: inline;
+}
+
+.line form {
+  margin-left: 2ch;
+}
+
+.actions {
+  margin: 1em 0;
+}
+
+.actions > form {
+  margin-right: 1ch;
+}
+
+.actions details form {
+  display: block;
+  margin: 0.5em 0;
+}
+
+.actions textarea {
+  display: block;
+}

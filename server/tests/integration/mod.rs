@@ -3,5 +3,7 @@
 #[allow(dead_code)]
 #[path = "../../../crates/lib/tests/integration/fixture.rs"]
 mod fixture;
+
+mod actions;
 mod pages;
 mod sync;
