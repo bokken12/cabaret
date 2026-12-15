@@ -1,113 +1,175 @@
 # Monorepo Deployment
 
-What it takes for Cabaret's first real deployment: one company monorepo whose engineers mostly stay on GitHub while some move to Cabaret. `open-questions.md` names this audience as the one Cabaret must work for end to end next. This doc covers the obstacles, how each is to be met, and the order of work. Decisions it relies on are in `open-questions.md` and `forge-sync.md` and are not repeated here.
+What it takes for Cabaret's first real deployment: one company monorepo, where some engineers move to Cabaret and the rest stay on GitHub. `open-questions.md` names this audience as the one Cabaret must work for end to end next. This doc describes how the repository works today, the shape of the deployment, the obstacles, and the order of work. Where the deployment needs a decision in `open-questions.md` revisited, it says so.
 
-## The Target
+## The Repository Today
 
-Rough scale of the repository the plan is measured against:
+Scale:
 
 - About 100k commits, 9k branches and 1,100 open pull requests.
 - Submodules, including vendored third-party trees.
-- Clones that are partial (`--filter=blob:none`), with several worktrees from one clone. This is how at least one engineer works, and is assumed common.
-- Assumed: trunk branch protection and required CI checks on GitHub.
-- Most of its users will never install Cabaret.
+- Partial clones (`--filter=blob:none`) with several worktrees per clone are common.
+
+Branches form a chain of trunks, one per stage of testing: `stable`, under it `alpha`, under that `qa`, and under `qa` integration branches. Work is promoted up the chain by pull request. GitHub rules forbid direct commits to every one of them, forbid force pushes, and require `CODEOWNERS` approval.
+
+The code is critical enough that `CODEOWNERS` is worth having, but it cannot tell what has already been reviewed. It asks again at every pull request, including a promotion that only carries work already reviewed below, and a merge that applied cleanly. So the workflow is bent around it:
+
+- Integration branches serve as pseudo-trunks. Code owner review happens when work merges into one, and is skipped when the integration branch merges into `qa`, and when `qa` merges into `alpha`.
+- Moving fixes down from a higher trunk to a lower one is a GitHub Action. When the move conflicts, it opens a synthetic pull request that needs code owner review of the whole move, not just the resolution.
+- Keeping work up to date with its trunk is hard, because nothing a person can push to is allowed to move freely.
+
+All of this stands in for tracking review: reviewing work once and carrying that review as the work moves. Carrying review is what Cabaret does.
 
 ## Shape of the Deployment
 
-- **One bridge.** A headless `cab sync` on a server is the only device that talks to GitHub: it imports every pull request's history into the logs and exports Cabaret's changes as pull requests. `cabaret.forge.sync` makes forge sync opt-in (`forge-sync-opt-in`), so the server sets `import-export` and nothing else sets anything. Users sync with origin alone and see GitHub through the logs.
-- **GitHub stays the system of record for those not on Cabaret.** A Cabaret change up for review is an ordinary pull request to everyone else, and their approvals and comments come back as endorsements and comments (`open-questions.md`: forge accounts only endorse).
-- **Cabaret users adopt alone.** Nothing about one engineer's use of Cabaret may need a teammate to act, or show them anything unusual on GitHub.
+- **A Cabaret server** on persistent infrastructure holds a full clone and a token whose account may bypass the branch rules. It is the only device that talks to GitHub: it syncs logs with pull requests in both directions, continually, with `cabaret.forge.sync = import-export` (`forge-sync-opt-in`). Laptops sync with origin alone. It also serves a web UI, which does not exist yet.
+- **A review check replaces `CODEOWNERS`.** The server posts a required status on every pull request saying whether Cabaret considers its review complete. `CODEOWNERS` is removed, and its rules move to `.cabaret/` obligations. The other rules stay: pull requests are still required, and force pushes are still refused. A required count of approving reviews goes too, since a change reviewed wholly in Cabaret has no GitHub approvals.
+- **Either side alone works.** Someone who only uses GitHub approves pull requests and is requested as a reviewer as today, and their approvals satisfy what Cabaret asks of them. Someone who only uses Cabaret never opens GitHub. Nobody needs the other side to unblock anyone.
+- **Cabaret is how the awkward rules are got around safely.** Promotions, moving fixes down, and keeping changes up to date go through the server's account, and Cabaret's review state is what makes that safe.
+- **The web UI comes first; local clients come slowly.** At first nearly everyone keeps using git as they do now, committing to branches and opening pull requests, and does Cabaret's log actions (marking, endorsing, owners, landing) on the server's web page. A few people, starting with the deployment's owner, use the CLI and VS Code client and are exempted from the branch rules. Rules are relaxed and local clients rolled out once the review check has earned trust.
 
 ## Challenges
 
-### Initial Import
+### The Review Check
 
-Importing every open pull request is the first thing the bridge does, and was 15 minutes run serially. Fetching histories 16 at a time (`forge-import-concurrent`) brought it to 74 seconds; later syncs are about 4 seconds of fetch plus a few of import. That is good enough to deploy.
+The server posts a commit status, say `cabaret/review`, on each pull request's head. It passes when Cabaret would let the change land: every owner has reviewed and endorsed, and every blocking obligation is met, read from the head's tree. It must be recomputed when the log moves as well as when the branch does, since review completes without a push.
 
-Left open: paging is still untested (`forge-sync.md`), and 1,100 pull requests will include some with more than one page of events. One failing pull request, or a rate limit, fails the whole sync before it pushes, which a bridge cannot afford: a failed import should skip that pull request and be retried next sync.
+The check fails closed. With the server down, nothing merges except through a bypass, which is the right default and needs an owner on call.
 
-### User Devices Must Not Need GitHub
+The bigger issue: today GitHub authenticates every approval, and with the check as the gate, the log becomes the gate. Anyone with push access can write a log commit marking files as reviewed in someone else's name. `open-questions.md` decided this was acceptable because blocking obligations are advisory and users are not malicious. Replacing `CODEOWNERS` is exactly the case where that decision does not hold, since the reason to keep the rules is that some people will not wait for review. Options:
 
-The single-bridge plan breaks wherever a user's device still calls GitHub:
+- **The server is the only writer of log refs.** A ruleset protects `refs/cabaret/**`, and laptops send actions to the server. Simple and strong, but laptops then need the server to act, and offline work queues.
+- **Signed log commits.** The server counts only marks and endorsements whose commit is signed by a key belonging to the identity named. GitHub publishes each account's SSH signing keys, so the server can check them without a key registry of its own. Laptops stay peers of each other.
+- **Accept it**, and audit afterwards.
 
-- **Landing.** `land_through_forge` asks GitHub to merge from the lander's device, with their token. Landing could instead be recorded as a request in the log, which the bridge carries out and imports. That costs latency on landing, and needs the bridge to act for the lander. A token on the user's device remains an option for those who have one.
-- **Outbound approval.** Endorsing is meant to approve on GitHub with the endorser's own token (`forge-sync.md`, Remaining). From the bridge it would approve as the bridge's account, which branch protection may not count. Leaning: approve from the user's device when it has a token, and otherwise leave the pull request unapproved and land through Cabaret's own rules, which needs branch protection to allow it (below).
-- **Exporting as the user.** Pull requests the bridge opens are authored by its account, not the change's creator. GitHub users then see the bot as the author and request review from it. Leaning: accept this for the trial, and say who the change's owners are in the pull request body.
+Leaning: protect log refs at first. With the web UI as the client, the server writes nearly every log commit already, and the few local-client users can be allowed to push logs as they are allowed past the branch rules. Move to signed log commits as local clients roll out, since that keeps the design local-first.
+
+### Trunks and Promotion
+
+`stable`, `alpha` and `qa` become permanent changes, each the parent of the next (`cab change make-permanent`). A promotion, such as `qa` into `alpha`, is a land of a permanent change into its parent. Today a promotion either asks for review it does not need or skips review it does need. With review carried, the check passes exactly when everything the promotion brings was reviewed on the way into the lower trunk.
+
+This depends on review carried across a land (`carry_review`, question 5) working for permanent changes:
+
+- Landing a change into `qa` carries its review into `qa`, so `qa`'s own review state says who has reviewed what it holds.
+- Landing `qa` into `alpha` leaves `qa` open, since it is permanent, and the promotion's check reads `qa`'s review state.
+- Question 5's gaps matter here: review is carried only for whoever reviews both, and a land performed by the forge records nothing yet. Both need closing before promotions can pass the check honestly.
+
+Integration branches stop being needed to carry review. They can remain as permanent changes if they also serve testing.
+
+### Moving Fixes Down
+
+When a higher trunk moves, the server merges it into the trunk below, and so on down the chain and into open changes, pushing with its bypass. A clean merge alters nothing anyone has reviewed, so it needs no review. That replaces the GitHub Action.
+
+A conflicted merge cannot be pushed straight into a trunk. The server instead creates a change off the lower trunk holding the merge, with its conflicts committed as text (`conflicts.md`). The people obliged on the conflicted files resolve it and review only the resolution, and it lands like any change. That replaces the synthetic pull request. Merging into open changes too is the same, with conflicts going to the change's owners. But a push to someone's pull request branch that they did not make leaves their local branch behind, which surprises people who use git alone. So the server merges into an open change only when one of its owners uses Cabaret, or asks for it from the web UI.
+
+### Approval From GitHub
+
+`open-questions.md` decided that a forge account only endorses and is never asked to review files. That has to change here, because obligations are what the check enforces, and someone who only uses GitHub must be able to meet theirs.
+
+- An approval at a commit marks every file the approver has review of, at that commit, and endorses. GitHub records the commit each review was made at.
+- A later commit leaves them files to review again, as it does any owner. The server re-requests their review on GitHub, which is how they find out.
+- "Changes requested" withdraws the endorsement, as it does now.
+
+This requires knowing which obligations a GitHub account satisfies, which is the identity problem.
+
+### Requesting Reviewers on GitHub
+
+The server requests on GitHub whoever Cabaret is asking now: owners while the change is up for review by owners, then everyone its obligations ask. For a role like `1 of storage`, it requests every member and removes the requests once one has reviewed, as home does. A change not up for review requests nobody. Cabaret users are requested too, so the pull request shows the truth to people on GitHub.
+
+Import currently makes every requested reviewer an owner. Requests the server made must not come back as ownership. They need recording, as `open-questions.md` already plans for exported descriptions.
 
 ### Identity
 
-A Cabaret user is an email, and the same person on GitHub is `github:<login>`. There are no aliases (`open-questions.md`), so someone who opens a pull request on GitHub and then works on it from Cabaret adds their email as an owner. This is the expected case for every early adopter, because each has a backlog of pull requests already open. Without anything more, each of those shows its author twice and asks both to endorse.
+Cabaret identifies people by email, and GitHub by login. Both directions need mapping: an approval by a login must satisfy an obligation that names an email, and an obligation naming an email must become a GitHub review request. It has to be seamless; nobody should think about which identity they are using.
 
-Options: a one-time `cab` command that adds your email as owner to every open change whose forge author is your login, and the trial treats that as setup. This keeps aliases out of the model.
+`open-questions.md` decided there are no aliases, and that imports never map a login to an email. The second was because devices would write different commits. Mapping when reading, not when writing, avoids that. Options:
 
-### Partial Clones and Worktrees
+1. **GitHub login as the primary identity for this deployment.** Laptops write `github:<login>`, learned once from the token, and obligations and roles name logins. Nothing to map, but it ties identity to one forge, and agents need GitHub accounts.
+2. **One in-tree file of people**, each with their emails and logins, resolved when reading. Logs stay as written, so devices still write identical commits. The server seeds it from GitHub's own linking of commit emails to accounts, and proposes additions as changes when it sees new people. Obligations can name either form.
 
-A `blob:none` clone has no blobs it has not checked out. Home, diffs and conflict search read blobs Cabaret assumes are local and fail when they are not. gix does not fetch from a promisor remote on demand.
+Leaning: 2. It keeps Cabaret forge-neutral, and the server seeding it makes it automatic for nearly everyone. Signing in to the web UI through GitHub gives the server a login together with its verified emails, which links both for anyone who has used the web UI. An agent is still a separate person, with no entry of its own. This revises "There are no aliases" to "a person's identities are declared in the tree". If seeding misses too many people, fall back to 1.
 
-Options: require a full clone for the trial (simplest, 17 minutes once); fetch missing blobs in a batch before any read that walks trees, which is the right fix and needs a list of the blobs first; or shell out to `git` for the missing objects. Leaning: full clone first, batch fetch soon after, since engineers will not keep two clones.
+GitHub teams are the other half: `CODEOWNERS` names teams, and roles are files in the tree. Either translate teams into roles once and keep them in the tree, or let a role name a GitHub team that the server expands. Leaning: translate once, so membership changes are reviewed like everything else.
 
-Several worktrees sharing one clone is close to what Cabaret's workspaces already are, but Cabaret's workspaces are its own. A user who already has worktrees needs to either adopt them as workspaces or keep them off Cabaret's changes.
+### Laptops Do Not Talk to GitHub
+
+- **Sync** is with origin alone; only the server imports and exports.
+- **Landing** cannot merge from a laptop: it has no bypass, and perhaps no token. Landing from the web UI is the server merging, once Cabaret allows it. Landing from a local client writes a request to the log for the server to carry out. Someone on GitHub merges with the button, since the check passes. `land_through_forge` from a laptop goes away.
+- **Approving outwards** is unnecessary: an endorsement made in Cabaret counts through the check, so GitHub's approval count does not matter. "Outbound approval" in `forge-sync.md` can be dropped for this deployment.
+- **Pull requests the server opens** are authored by its account. The body names the change's owners. A GitHub App instead of a user account would give better rate limits and a clearer identity for branch rules to trust.
+
+### Performance on Laptops
+
+It has to feel instant on every laptop, with thousands of branches and changes. Measured so far: home took 5.8 seconds cold and 0.4 warm on a nearly empty page with 1,100 open changes. Known costs that grow:
+
+- **Fetching** every log ref on each sync, on top of 9k branches. Not yet measured.
+- **Review left on landed changes**, found by scanning every landed change (question 5). This grows with history.
+- **Review diffs**, which need a merge per reviewer and revision pair (question 26). Not yet measured.
+- **Dead logs** that are never cleaned up (question 18). Every imported pull request adds one.
+- **Permanent trunks** carry review for everything that lands in them, so their review state is large.
+
+Most laptops at first run no Cabaret at all, so this matters most for the server and for the few local clients, and becomes urgent as local clients roll out. Laptops keep computing locally, cached by ref (`performance.md`), so the CLI and editor work offline. The server computes the same thing for the web UI and the check. Publishing the server's results for laptops to read is the fallback if local computation cannot be made fast enough. Everything above is to be measured on the real repository before optimising.
+
+Correctness on this repository also needs:
+
+- **Partial clones.** Cabaret reads blobs it assumes are local. gix does not fetch missing objects on demand, so they must be fetched in a batch before any read that walks trees.
+- **Parent branches.** Sync does not create a local branch for a change's parent, so a change based on a trunk the user has not checked out is broken on arrival.
 
 ### Submodules
 
-Gitlinks in a tree point at commits in another repository. Home and diff try to read them as objects and fail. A workspace with a modified submodule is refused outright (`workspace.rs`).
+Today home and diff read a gitlink, a submodule's entry in the tree, as if it were an object of this repository, and fail. A workspace with a modified submodule is refused (`workspace.rs`). The minimum is to treat a gitlink as an opaque file whose content is its commit id everywhere a tree is walked. Supporting submodules well also needs:
 
-Plan: treat a gitlink as an opaque file whose content is its commit id, everywhere a tree is walked. Its diff is the old and new id. Reviewing what a bump brings in is not attempted.
+- **Reviewing a bump.** The diff of a gitlink is two commit ids, which says nothing. A reviewer needs the commits and diff between them in the submodule's repository, which the server must fetch.
+- **Obligations on a submodule's path** apply to its bumps, so whoever owns vendored code reviews what changes in it.
+- **Conflicts.** Two changes that bump the same submodule conflict with no text to merge. The resolution picks a commit, ideally one that contains both, and committing the conflict as text (`conflicts.md`) cannot represent it.
+- **Workspaces** that check out submodules at the commit the change names, and that allow committing a bump.
+- **Moving fixes down** through trunks that bump submodules differently.
 
-### Branches the Changes Need
-
-A change's parent, such as `main` or a release branch, must be a local branch, but sync does not create one from origin. So an imported change whose base is any branch the user has not checked out is broken on arrival. Sync should create the local branch for every parent of a change it holds, and follow origin for those with no local work (question 23 in `open-questions.md`).
-
-### Scale of Home
-
-Home computes state for every change to find the relevant ones (`performance.md`). With 1,100 open changes it took 5.8 seconds cold and 0.4 warm on a nearly empty page. That is acceptable warm and should not regress as more is shown. Known growth:
-
-- Review left on landed changes is found by scanning every landed change (question 5), which grows with the repository's history.
-- Review diffs need a merge per reviewer and revision pair (question 26), not yet measured here.
-- Refs: 9k branches plus a log per change. Dead logs are never cleaned up (question 18), and imported pull requests add a log each.
-
-Plan: measure each on the target before optimising. The cache by ref is the main lever. Home should show what it has and fill in the rest, as `performance.md` allows.
+Whether a submodule's own repository is ever reviewed with Cabaret is out of scope.
 
 ### Workspaces
 
-A workspace per change multiplies checkout size, dependency installs and build caches (question 25). On this repository a fresh checkout is minutes, not seconds. The trial can work without it, since log-only actions no longer need a workspace and review needs only diffs. Before anyone writes code through Cabaret daily, workspaces need to be reused across changes or cloned copy-on-write.
+A workspace per change multiplies checkout size, dependency installs and build caches (question 25). On this repository a fresh checkout takes minutes. Options, cheapest first: reuse an idle workspace by switching it to the new change; clone an existing one copy-on-write, build caches included; sparse checkouts. Leaning: reuse first. Review and log-only actions need no workspace, so a reviewer pays none of this.
 
-### Branch Protection and Landing
+Existing worktrees are close to what workspaces are. Adopting them as workspaces saves people a second set.
 
-The trunk is protected and needs CI checks. Landing through the forge (question 14) already asks GitHub for the merge, which respects both. Left open:
+### Moving Off `CODEOWNERS`
 
-- A merge GitHub holds for checks, or a merge queue, is currently taken as a refusal. The land should instead be left pending and recorded when the merge is imported.
-- If the repository allows only squash, landing squashes, which Cabaret supports and discourages. The repository's settings decide the trial's experience of stacks more than anything in Cabaret.
-- Required approvals count GitHub approvals only. Cabaret's endorsements from users without a token reach GitHub as nothing, so a change reviewed wholly in Cabaret cannot merge. Either such reviewers keep a token, or the bridge's account is allowed to bypass, and Cabaret's own rules stand in for review. The second is a decision for the repository's admins, not for Cabaret.
+A tool translates `CODEOWNERS` into `.cabaret/` obligations and roles once. The two differ in meaning: in `CODEOWNERS` the last matching line wins, while in Cabaret every matching rule applies, from the file's directory and every one above. The translation must produce `inherit = false` and narrower patterns where needed, and is reviewed by the code owners it affects.
 
-### Obligations
+Obligations replace `CODEOWNERS` outright; the two are not kept side by side. The only overlap is a short shadow period before the switch, when the check is posted but not required, and compared against `CODEOWNERS`' verdict on every pull request. Any disagreement is either a translation bug or a case Cabaret meant to change, such as a promotion.
 
-The repository may already use `CODEOWNERS`. Cabaret neither reads nor writes it. A reviewer GitHub requests through it becomes an owner as a forge account, which only endorses. So the trial runs with no `.cabaret/` obligations at all, and GitHub's own requests stand in. Obligations are added for a team once that team uses Cabaret, and the two coexist for as long as some of the team is on GitHub.
+### Writing Where Everyone Sees
 
-### Visibility to Others
+Export, review requests and the check all write to pull requests that people who do not use Cabaret will see. Each is tried first on a sandbox repository with the same rules, then turned on for the real repository.
 
-Export writes where people who do not use Cabaret will see it. Anything odd it does, such as a body rewritten with conflict text, or a base flipping during a rebase, reaches the whole company. Before export is turned on for the repository, it should run against a sandbox repository with the same branch protection, and the bridge should be able to export only the changes of users who have opted in.
+### Initial Import
+
+Importing every open pull request took 15 minutes serially and 74 seconds fetching 16 at a time (`forge-import-concurrent`). Later syncs take a few seconds. Left open: paging is untested, and one failing pull request, or a rate limit, fails the whole sync. The server should skip a failed pull request and retry it next sync.
 
 ## Steps
 
 In order. Each step is a change or a small stack.
 
-1. **Land forge sync opt-in and concurrent import** (`forge-sync-opt-in`, `forge-import-concurrent`).
-2. **Make import robust.** Skip and retry a pull request that fails instead of failing the sync; test paging against a pull request with more than one page of events.
-3. **Read gitlinks as opaque**, in home, diff and conflict search. Allow a workspace whose submodules are unchanged.
-4. **Create local branches for parents** during sync.
-5. **Run the bridge**: a server holding a full clone, `cabaret.forge.sync = import`, on an interval. Import only at first, so nothing is written to GitHub.
-6. **Read-only trial.** A few engineers use home and review diffs from a full clone, with no forge credentials. Measure home, review diffs and ref counts on the real data.
-7. **Claim existing pull requests**, the command that adds your email as an owner where your login is the forge author.
-8. **Decide how landing and approval leave a device** without a token: a land request carried out by the bridge, or a token on the device. This is the decision the rest of deployment most depends on.
-9. **Export, in a sandbox first**, then for opted-in users on the real repository, with the bridge at `import-export`.
-10. **Batch-fetch missing blobs**, so partial clones work.
-11. **Reusable or copy-on-write workspaces**, before Cabaret is used to write code daily.
-12. **Obligations** for the first team to adopt fully.
+1. **Forge sync opt-in and concurrent import** (`forge-sync-opt-in`, `forge-import-concurrent`).
+2. **Correctness on the repository.** Gitlinks read as opaque, local branches for parents, and an import that survives a failed pull request.
+3. **The server, import only.** Full clone, on an interval, writing nothing to GitHub. Measure its costs on the real data.
+4. **The web UI**, signed in through GitHub: home, review diffs, marking, endorsing and owners, with the server writing the log.
+5. **Identity.** The people file, seeded from GitHub and from web UI sign-ins, read wherever identities are compared.
+6. **Approval from GitHub marks files**, and review requests go out from the server.
+7. **Obligations translated from `CODEOWNERS`**, and roles from teams.
+8. **The review check, in shadow**, compared against `CODEOWNERS`.
+9. **Protected log refs**, writable by the server and the few exempted local-client users.
+10. **Export and landing through the server.** Land requests carried out by the server.
+11. **Required check, `CODEOWNERS` removed.**
+12. **Trunks as permanent changes.** Review carried through promotions, and fixes moved down by the server with conflicts as changes. This is where the integration-branch workflow can retire.
+13. **Submodules supported well**: bump review, gitlink conflicts, workspaces with submodules.
+14. **Local clients for more people.** Signed log commits in place of protected refs, laptop performance from what step 3 measured, partial clones by batch fetch, reusable workspaces.
 
 ## Open Questions
 
-- Who runs the bridge, where its token comes from, and what its account may bypass.
-- Whether a land request in the log is a new action, and how a lander learns that the bridge refused it.
-- How a user notices the bridge has stopped, given that their home would only grow stale. Home already says when it last synced, but that is the device's sync, not the bridge's import.
-- Whether exported pull requests should be authored by a GitHub App rather than a user account, which changes rate limits and what branch protection can be told to trust.
+- Who owns the server, where its token comes from, and who is on call when the check fails closed.
+- Whether a land request is a new log action, and how a lander learns that the server refused it.
+- How a user notices the server has stopped importing, since their home would only go stale. Home says when the device last synced, not when the server last imported.
+- Whether the check should pass for a promotion whose carried review is incomplete only because of question 5's gaps, or hold it until they are closed.
+- Whether people keep integration branches for testing once review no longer needs them.
