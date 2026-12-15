@@ -33,21 +33,17 @@ Rollback is restoring `CODEOWNERS` and its rules, which takes minutes.
 
 ## Trunks
 
-`stable`, `alpha` and `qa` are trunks, declared in the repository's config file. A trunk:
+Cabaret needs no notion of a trunk here. `stable` is a root, as Cabaret's trunk already is. `alpha` and `qa` are permanent changes, `qa`'s parent being `alpha` and `alpha`'s `stable`, so landing never archives them and they can be rebased onto their parents.
 
-- Counts as reviewed by everyone. Review is never carried into one. Whoever owes review on work that landed in a trunk keeps it on the change that landed, and catches up there after it is archived, as `open-questions.md` already decides for a single trunk.
-- May have a parent: `qa`'s is `alpha`, `alpha`'s is `stable`. Today Cabaret's trunk is in effect a root, so "trunk" becomes a declared property separate from having no parent.
-- Is never archived by landing, as a permanent change already is not.
+What a trunk should mean is that review owed on work landed into it is never moved into it: it stays on the change that landed, to be caught up there. `review.md`'s landing rules already give that, once the bug in `bugs.md` is fixed. Review moves from a child into its parent only for someone who had not finished reviewing the parent, and nearly nothing leaves review owed on `qa` itself: landings fast-forward those who had finished, clean rebases alter nothing, and the baseline at the switch clears what is there. What remains is rare and fair to review on `qa`: a direct commit, such as a conflict resolved while a hotfix flows down, and a new obligation whose reviewer owes `qa`'s existing work until they catch up.
 
-Review is carried today into any parent that is not a root (`Cabaret::land`, `land_through_forge`); that test becomes whether the parent is a trunk.
+If review piles up on `qa` in practice anyway, a log action marking a change as one review never moves into is the flag to add, like `permanent`. It cannot skip any review, so it needs no safeguard. Counting a trunk as reviewed by everyone was the alternative, and was turned down: it would let a direct commit go unreviewed.
 
-Everything enters a trunk through a pull request that passed the check, or from the deployment's owner, which is what makes counting it reviewed sound.
-
-`bugfix/*` and `ci/*` stop being special. A fix is a change whose parent is the trunk it targets.
+`bugfix/*` and `ci/*` stop being special. A fix is a change whose parent is the branch it targets.
 
 ### Integration Branches
 
-Integration branches are trunks today only because nobody can commit to them. Cabaret has no notion of them: each becomes a permanent change, owned by its team, whose parent is `qa`, and every rule below holds for any change. Teams may well stop keeping them once review is tracked. Review is carried into it as changes land, so its landing into `qa` passes the check when the work it holds was reviewed on the way in, and a conflicted rebase is handled as on any change.
+Integration branches are pseudo-trunks today only because nobody can commit to them. Cabaret has no notion of them: each becomes a permanent change, owned by its team, whose parent is `qa`, and every rule below holds for any change. Teams may well stop keeping them once review is tracked. Review is carried into it as changes land, so its landing into `qa` passes the check when the work it holds was reviewed on the way in, and a conflicted rebase is handled as on any change.
 
 Its owners owe review only of commits made on it directly, such as fixing a conflicted rebase, and not of work landed into it. That is `review.md`'s landing rule for any change: someone who had finished reviewing the parent and has nothing to review in the child is fast-forwarded in the parent. The code does not yet do this. `carry_review` visits only the child's reviewers, so an owner of the parent alone is left the child's work to review, which question 5 in `open-questions.md` records as if intended. Without the fix, every owner of an integration branch would owe review of everything their team landed in it.
 
@@ -61,7 +57,7 @@ At the switch, the contents of every long-lived branch, integration branches amo
 
 A release goes, roughly: `alpha` lands into `stable`; `stable` flows down into `alpha` and `alpha` into `qa`; integration branches land into `qa`; `qa` lands into `alpha`. Nothing is held back from a promotion.
 
-- A trunk landing into its parent owes no review, since everything in it was reviewed on the way in.
+- A promotion owes no review: everything in `qa` was reviewed on the way in, and review left on it stayed on the changes that landed.
 - At first each step is a separate action. A single action for the whole train can follow once the order is settled.
 
 ### Flowing Down
@@ -69,7 +65,7 @@ A release goes, roughly: `alpha` lands into `stable`; `stable` flows down into `
 Flowing down is rebasing a branch onto its parent.
 
 - **Into a change**, an integration branch included, which is no longer protected against pushes, anyone can rebase. The server also does it on request, from the web UI or a comment on the change's pull request, replacing the comment command used today. It never does so of its own accord, since `qa` moves all day and every push runs CI. A conflicted rebase is committed with its conflicts (`conflicts.md`), leaving the branch conflicted as any rebase does; whoever asked fixes it with a push, and the fix is files to review for those obliged on them.
-- **Into `qa` or `alpha`**, only after a hotfix, and for now only by the deployment's owner, who is exempt from the branch rules and resolves any conflict before pushing. The server does not do it, so trunks never hold conflicts and need no review state of their own.
+- **Into `qa` or `alpha`**, only after a hotfix, and for now only by the deployment's owner, who is exempt from the branch rules and resolves any conflict before pushing. The server does not do it, so these never hold conflicts. A resolution is a commit like any other, and those obliged on its files review it.
 
 A clean merge alters nothing anyone has reviewed, and a branch already contained in its parent moves forward without a merge commit, as rebase already does.
 
@@ -169,17 +165,16 @@ Not needed for the first version, but needed before local clients spread:
 
 1. **Forge sync opt-in and concurrent import**, already written.
 2. **Correctness on this repository.** Gitlinks read as opaque, local branches for parents, and an import that skips a failing pull request instead of failing the sync.
-3. **Trunks** declared in config, with parents, counting as reviewed by everyone, and carrying no review.
-4. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
-5. **Landing fast-forwards reviewers of the parent alone**, as `review.md` says, and the baseline of long-lived branches at the switch.
-6. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
-7. **Obligations** translated from `CODEOWNERS`.
-8. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
-9. **Export, review requests and landing through the server**, the merge queue included.
-10. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals, the workaround Actions and integration branches' pull-request requirement removed.
-11. **Rebases on request** through the server, from a comment and later the web UI, with conflicts left on the rebased branch for whoever asked to fix.
-12. **The web UI**, and follow obligations with it.
-13. **Submodules in workspaces, then local clients for more people.**
+3. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
+4. **Landing fast-forwards reviewers of the parent alone**, as `review.md` says, with `alpha` and `qa` as permanent changes, and the baseline of long-lived branches at the switch.
+5. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
+6. **Obligations** translated from `CODEOWNERS`.
+7. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
+8. **Export, review requests and landing through the server**, the merge queue included.
+9. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals, the workaround Actions and integration branches' pull-request requirement removed.
+10. **Rebases on request** through the server, from a comment and later the web UI, with conflicts left on the rebased branch for whoever asked to fix.
+11. **The web UI**, and follow obligations with it.
+12. **Submodules in workspaces, then local clients for more people.**
 
 ## Open Questions
 
