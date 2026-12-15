@@ -796,18 +796,27 @@ impl Cabaret {
             if metadata.reviewing == reviewing {
                 return Ok(());
             }
-            change_reviewing(txn, change_id, metadata, reviewing)
+            txn.check_owner(change_id)?;
+            if reviewing == Reviewing::All {
+                let minimum = txn.branch(change_id)?.config()?.minimum_owners.get();
+                if metadata.owners.len() < minimum {
+                    txn.check(Safeguard::FewOwners { owners: metadata.owners.len(), minimum });
+                }
+            }
+            metadata.reviewing = reviewing;
+            Ok(())
         })
     }
 
     /// Put the change up for review by the next wider audience: owners from no one, all from owners.
     pub fn widen_reviewing(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Reviewing> {
-        self.store.update_metadata(allow, change_id, |txn, metadata| {
-            let reviewing =
-                metadata.reviewing.widened().ok_or_else(|| format!("{change_id} is already up for review by all"))?;
-            change_reviewing(txn, change_id, metadata, reviewing)?;
-            Ok(reviewing)
-        })
+        let reviewing = self
+            .snapshot(change_id)?
+            .reviewing
+            .widened()
+            .ok_or_else(|| format!("{change_id} is already up for review by all"))?;
+        self.set_reviewing(change_id, reviewing, allow)?;
+        Ok(reviewing)
     }
 }
 
@@ -1009,23 +1018,6 @@ fn catching_up<'txn>(
     Ok(NEBTreeSet::try_from_set(conflicted)
         .map(|parents| NextStep::ResolveParentConflicts { parents })
         .or_else(|| NEBTreeSet::try_from_set(stale).map(|parents| NextStep::Rebase { parents })))
-}
-
-fn change_reviewing<'txn>(
-    txn: &'txn Transaction<'txn>,
-    change_id: &ChangeIdRef,
-    metadata: &mut Metadata<'txn>,
-    reviewing: Reviewing,
-) -> Result<()> {
-    txn.check_owner(change_id)?;
-    if reviewing == Reviewing::All {
-        let minimum = txn.branch(change_id)?.config()?.minimum_owners.get();
-        if metadata.owners.len() < minimum {
-            txn.check(Safeguard::FewOwners { owners: metadata.owners.len(), minimum });
-        }
-    }
-    metadata.reviewing = reviewing;
-    Ok(())
 }
 
 /// Put a change up for review by all once its owners are done with it: each has reviewed every
