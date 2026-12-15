@@ -13,3 +13,14 @@ pub enum Reviewing {
     Owners,
     All,
 }
+
+impl Reviewing {
+    /// The next wider audience, if any.
+    pub fn widened(self) -> Option<Self> {
+        match self {
+            Self::None => Some(Self::Owners),
+            Self::Owners => Some(Self::All),
+            Self::All => None,
+        }
+    }
+}
