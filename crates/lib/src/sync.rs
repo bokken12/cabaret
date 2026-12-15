@@ -187,8 +187,8 @@ impl Cabaret {
         Ok(Synced { apart, squashed })
     }
 
-    // TODO-someday(joel): a repository setting saying a dedicated bridge imports, so that other
-    // devices stop asking the forge.
+    // TODO-someday(joel): say which device imports in the repository's shared config, rather
+    // than in each device's own.
     /// Import the history of each of origin's pull requests that has changed since the last
     /// import, or of each open one the first time. Does nothing unless the repository has asked
     /// for it, origin is on a forge Cabaret knows, and something here authenticates to it: one
