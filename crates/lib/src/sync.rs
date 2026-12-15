@@ -1,6 +1,8 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
 };
 
 use cabaret_config::{ForgeCursor, ForgeSyncing, Scope, SyncedAt};
@@ -205,20 +207,26 @@ impl Cabaret {
         let mut squashed = BTreeSet::new();
         let cursor = cabaret_config::get::<ForgeCursor>(&repo)?;
         let updated = github.updated(cursor.map(|cursor| cursor.0))?;
+        // Asked of what listing says, which spares fetching a history only to skip it.
+        let mut importing = Vec::new();
         for pull_request in &updated {
-            // Asked of what listing says, which spares fetching a history only to skip it.
-            if !self.imports(pull_request)? {
-                continue;
+            if self.imports(pull_request)? {
+                importing.push(pull_request.number);
             }
-            let pull_request = github.pull_request(pull_request.number)?;
+        }
+        let fetched = concurrently(&importing, |&number| {
+            let pull_request = github.pull_request(number)?;
             let merge_base = match pull_request.merge()? {
-                Some(merge) => {
-                    fetch_revision(&repo, merge.commit)?;
-                    Some(github.merge_base(merge.onto, merge.revision)?)
-                }
+                Some(merge) => Some((merge.commit, github.merge_base(merge.onto, merge.revision)?)),
                 None => None,
             };
-            if self.import_pull_request(&pull_request, merge_base)? {
+            Ok((pull_request, merge_base))
+        })?;
+        for (pull_request, merge_base) in fetched {
+            if let Some((commit, _)) = merge_base {
+                fetch_revision(&repo, commit)?;
+            }
+            if self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))? {
                 squashed.insert(pull_request.change()?);
             }
         }
@@ -402,6 +410,33 @@ impl Cabaret {
             Ok(!behind)
         })
     }
+}
+
+/// How many requests importing keeps in flight: each waits mostly on GitHub, and a first import
+/// asks for every open pull request's history.
+const CONCURRENCY: usize = 16;
+
+/// `fetch` of each of `items`, in their order, `CONCURRENCY` at a time.
+fn concurrently<T: Sync, U: Send>(items: &[T], fetch: impl Fn(&T) -> Result<U> + Sync) -> Result<Vec<U>> {
+    let next = AtomicUsize::new(0);
+    let mut fetched: Vec<(usize, Result<U>)> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..CONCURRENCY.min(items.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut fetched = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(index) else { break };
+                        fetched.push((index, fetch(item)));
+                    }
+                    fetched
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|worker| worker.join().expect("a fetch panicked")).collect()
+    });
+    fetched.sort_by_key(|(index, _)| *index);
+    fetched.into_iter().map(|(_, fetched)| fetched).collect()
 }
 
 fn forge_syncing(repo: &gix::Repository) -> Result<ForgeSyncing> {
