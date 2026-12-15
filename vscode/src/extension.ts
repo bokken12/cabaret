@@ -1617,6 +1617,16 @@ async function toggleEndorsed(cabaret: Cabaret, change: ChangeId): Promise<Step>
   return { report: `endorsed ${change}`, complete: true };
 }
 
+/** Put the change up for review by the next wider audience, asking before going despite safeguards. */
+async function widenReviewing(cabaret: Cabaret, change: ChangeId): Promise<Step> {
+  const widening = (allow: Set<SafeguardKind>) => cabaret.widenReviewing(change, allow);
+  const widened = await despite(`Widen review of ${change}`, "Widen Anyway", widening);
+  if (widened === undefined) {
+    return { report: `did not widen review of ${change}`, complete: false };
+  }
+  return { report: `${change} reviewing: ${widened.done}`, complete: true };
+}
+
 /**
  * Toggle whether each change is archived. Archiving leaves a change's dedicated workspace nothing
  * to do, so the user is first offered deleting those workspaces, as when landing. Children are
@@ -1868,6 +1878,7 @@ export function activate(context: vscode.ExtensionContext) {
     sequencedAction("cabaret.rebase", provider, rebase),
     plannedSequence("cabaret.toggleArchived", provider, planToggleArchived),
     sequencedAction("cabaret.toggleEndorsed", provider, toggleEndorsed),
+    sequencedAction("cabaret.widenReviewing", provider, widenReviewing),
     action("cabaret.commitAll", provider, commitAll),
     action("cabaret.commitSelected", provider, (cabaret, change) => commitSelected(cabaret, provider, change)),
     action("cabaret.discardSelected", provider, (cabaret, change) => discardSelected(cabaret, provider, change)),

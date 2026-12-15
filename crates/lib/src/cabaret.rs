@@ -807,6 +807,17 @@ impl Cabaret {
             Ok(())
         })
     }
+
+    /// Put the change up for review by the next wider audience: owners from no one, all from owners.
+    pub fn widen_reviewing(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Reviewing> {
+        let reviewing = self
+            .snapshot(change_id)?
+            .reviewing
+            .widened()
+            .ok_or_else(|| format!("{change_id} is already up for review by all"))?;
+        self.set_reviewing(change_id, reviewing, allow)?;
+        Ok(reviewing)
+    }
 }
 
 impl Cabaret {
