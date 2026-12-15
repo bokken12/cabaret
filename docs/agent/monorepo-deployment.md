@@ -51,7 +51,7 @@ Integration branches are trunks today only because nobody can commit to them. Un
 
 Its owners owe review only of commits made on it directly, such as fixing a conflicted rebase. Work landed into it passed the check on the way in, so it counts as reviewed by them; obligations are carried as usual, so a code owner does not review the same work twice. Without this, every owner of an integration branch would owe review of everything their team landed in it.
 
-Integration branches lose their pull-request requirement at the switch. They were protected because they were trusted on their way into `qa`; now the check on that landing fails if they hold anything unreviewed, and a direct push shows up as files owed review like any commit. So a conflicted rebase is fixed with a plain push. Force pushes stay refused, so nobody can erase teammates' work. `stable`, `alpha` and `qa` keep their protection until enough people have moved to Cabaret.
+Integration branches lose their pull-request requirement at the switch. They were protected because they were trusted on their way into `qa`; now the check on that landing fails if they hold anything unreviewed, and a direct push shows up as files owed review like any commit. So a conflicted rebase is fixed with a plain push, which runs CI as a push to the head of an open pull request into `qa` does, or through a push trigger for an integration branch with none. Force pushes stay refused, so nobody can erase teammates' work. `stable`, `alpha` and `qa` keep their protection until enough people have moved to Cabaret.
 
 Nothing records today who owns which integration branch, so none are seeded: people set owners as they come to need them.
 
@@ -184,4 +184,3 @@ Not needed for the first version, but needed before local clients spread:
 ## Open Questions
 
 - **Server operations.** Where it runs, who deploys it, and what to do when it is down and merges stop.
-- **CI on integration branches.** With direct pushes allowed, a broken push is caught only when the branch enters `qa`'s merge queue, unless pushes to integration branches run CI too.
