@@ -11,8 +11,8 @@ use std::{
 use cabaret_config::SyncInterval;
 use cabaret_page::{DiffView, Page, Route};
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Pathspec, RepoPath, Result, RevisionId,
-    ViewDiff, WorkspaceId, safeguard::SafeguardKind,
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Pathspec, RepoPath, Result, Reviewing,
+    RevisionId, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
@@ -338,6 +338,15 @@ impl CabaretJs {
     #[napi]
     pub async fn unendorse(&self, change: ChangeId) -> napi::Result<()> {
         self.blocking(move |cabaret| cabaret.unendorse(&change)).await
+    }
+
+    #[napi]
+    pub async fn widen_reviewing(
+        &self,
+        change: ChangeId,
+        allow: BTreeSet<SafeguardKind>,
+    ) -> napi::Result<Either<Reviewing, Refused>> {
+        self.blocking(move |cabaret| attempt(cabaret.widen_reviewing(&change, &allow))).await
     }
 
     #[napi]

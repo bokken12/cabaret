@@ -188,6 +188,13 @@ pub enum ChangeCommand {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
     },
+    /// Put the change up for review by the next wider audience: owners from none, all from owners.
+    Widen {
+        #[arg(long, add = change_completer())]
+        change: Option<ChangeId>,
+        #[arg(long, hide = true, value_parser = safeguard_kind())]
+        allow: Vec<SafeguardKind>,
+    },
     /// Set the change's title; blank or omitted clears it.
     Title {
         #[arg(long, add = change_completer())]
@@ -332,6 +339,11 @@ impl ChangeCommand {
             ChangeCommand::Reviewing { change, reviewing, allow } => {
                 let change = or_current(change)?;
                 cabaret.set_reviewing(&change, reviewing, &BTreeSet::from_iter(allow))?;
+                println!("{change} reviewing: {reviewing}");
+            }
+            ChangeCommand::Widen { change, allow } => {
+                let change = or_current(change)?;
+                let reviewing = cabaret.widen_reviewing(&change, &BTreeSet::from_iter(allow))?;
                 println!("{change} reviewing: {reviewing}");
             }
             ChangeCommand::Show { change } => print!("{}", cabaret.show_page(&or_current(change)?)?),

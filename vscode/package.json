@@ -158,6 +158,10 @@
         "title": "Cabaret: Toggle Endorsed"
       },
       {
+        "command": "cabaret.widenReviewing",
+        "title": "Cabaret: Widen Reviewing"
+      },
+      {
         "command": "cabaret.createWorkspace",
         "title": "Cabaret: Create Workspace"
       },
@@ -341,6 +345,16 @@
       {
         "command": "cabaret.toggleEndorsed",
         "key": "shift+1 e",
+        "when": "editorTextFocus && cabaret.page == 'home' && (!vim.active || vim.mode == 'Normal' || vim.mode == 'Visual' || vim.mode == 'VisualLine')"
+      },
+      {
+        "command": "cabaret.widenReviewing",
+        "key": "shift+1 v",
+        "when": "editorTextFocus && cabaret.actsOnChange && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
+      },
+      {
+        "command": "cabaret.widenReviewing",
+        "key": "shift+1 v",
         "when": "editorTextFocus && cabaret.page == 'home' && (!vim.active || vim.mode == 'Normal' || vim.mode == 'Visual' || vim.mode == 'VisualLine')"
       },
       {
