@@ -201,7 +201,7 @@ fn signing_out_makes_a_stranger_again() {
     let held = browser.0.clone();
     let out = browser.request(&app, Method::Post, "/sign-out");
     assert_eq!((out.status, out.location.as_deref()), (303, Some("/")));
-    assert!(browser.0.is_empty());
+    assert_eq!(browser.0, []);
     // The key it held is no longer one, whoever still holds it.
     browser.0 = held;
     assert!(browser.get(&app, "/").location.unwrap().contains("/login/oauth/authorize"));
