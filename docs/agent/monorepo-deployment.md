@@ -34,7 +34,7 @@ Rollback is restoring `CODEOWNERS` and its rules, which takes minutes.
 
 ## Trunks
 
-`stable`, `alpha`, `qa`, `integration/*` and `release/*` are trunks, declared by pattern in the repository's config file. A trunk:
+`stable`, `alpha`, `qa` and `integration/*` are trunks, declared by pattern in the repository's config file. A trunk:
 
 - Counts as reviewed by everyone. Review is never carried into one. Whoever owes review on work that landed in a trunk keeps it on the change that landed, and catches up there after it is archived, as `open-questions.md` already decides for a single trunk.
 - May have a parent: `qa`'s is `alpha`, `alpha`'s is `stable`. Today Cabaret's trunk is in effect a root, so "trunk" becomes a declared property separate from having no parent.
@@ -55,11 +55,11 @@ A release goes, roughly: `alpha` lands into `stable`; `stable` flows down into `
 - A flow-down where the lower trunk is already contained in the higher moves it forward without a merge commit, as rebase already does.
 - At first each step is a separate action. A single server action for the whole train can follow once the order is settled.
 
-### Hotfixes and Release Branches
+### Hotfixes
 
 A hotfix is a change on `stable` that flows down like any other `stable` commit.
 
-A fix a release needs is a change whose parent is that release branch. Once it lands, the release branch merges forward into `stable`, which brings only the fix, since the rest is in `stable` already, and it flows down from there. A fix needed on several releases lands on the oldest and merges forward through each. This replaces cherry-picked backports, so a fix is reviewed once and has one commit. A release-only workaround that is wrong for newer code is reverted on the way up.
+`release/*` branches, and the backports onto them, are left out of this plan.
 
 Squash and rebase merges are turned off everywhere.
 
@@ -68,7 +68,7 @@ Squash and rebase merges are turned off everywhere.
 The server posts a commit status, say `cabaret/review`, on each pull request's head. It passes when Cabaret would let the change land: every owner has reviewed and endorsed, and every blocking obligation, read from the head's tree, is met. The server recomputes it whenever it writes a log, and whenever polling shows a push or a review on GitHub.
 
 - **Merge queue.** `qa` and `alpha` land through GitHub's merge queue, one pull request per group. Landing through the server enqueues instead of merging, and the land is recorded when the queue's merge is imported. A queue candidate needs the check too: the server polls queue state on a short interval (seconds) and posts the verdict of the candidate's pull request on its merge group commit. A pull request dropped from the queue is a land that did not happen, and its lander sees why on home.
-- **The server's bypass** covers the trunks it pushes flow-downs into: `alpha`, `qa` and `integration/*`. Never `stable` or `release/*`, which only change through pull requests that passed the check. This keeps the guard rail the existing sync App follows.
+- **The server's bypass** covers the trunks it pushes flow-downs into: `alpha`, `qa` and `integration/*`. Never `stable`, which only changes through pull requests that passed the check. This keeps the guard rail the existing sync App follows.
 - **Required approval counts** are removed along with `CODEOWNERS`, since a change reviewed wholly in Cabaret has no GitHub approvals.
 - **Dismissing stale approvals** is turned off. Import reads a dismissal as withdrawing an endorsement, so with it on, a clean rebase or flow-down would cost every GitHub reviewer theirs, though Cabaret knows nothing they reviewed has changed. Cabaret tracks staleness itself, per file: a real change leaves files to review, a clean merge leaves none. An approval then stays shown on GitHub after a push, so the check's description names who still has files to review, and how many.
 - **Availability.** With the server down, statuses stop updating and merges stop. The server is expected to stay up; an admin bypass is the escape. Computing the check in a GitHub Action from the logs in git is a later option if outages become a problem, at the cost of the same logic running in two places.
@@ -122,7 +122,7 @@ How the web UI authenticates is the host's choice and does not matter to Cabaret
 
 The one difference in meaning: in `CODEOWNERS` the last matching rule wins, while in Cabaret every matching rule applies. The vendored tree has a broad rule and narrower rules for subdirectories, so in `CODEOWNERS` only the specialists may approve those subdirectories. Each gets an `obligations.toml` with `inherit = false` to keep that.
 
-Follow obligations are wanted from the start, though `CODEOWNERS` has nothing to translate into them; they are written fresh. Before a land the server requests followers on GitHub like anyone else, and the change does not wait for them. After a land, follow review is left on the archived change, and the web UI is where it is done. A GitHub-only follower can still approve a merged pull request, if GitHub allows reviews once merged (to be checked), and that approval imports as their marks on the archived change. Otherwise the web UI is the only place to do it, which is the case for having it soon after the switch.
+Follow obligations are wanted soon after the switch, alongside the web UI, though `CODEOWNERS` has nothing to translate into them; they are written fresh. Before a land the server requests followers on GitHub like anyone else, and the change does not wait for them. After a land, follow review is left on the archived change, and the web UI is where it is done. A GitHub-only follower can still approve a merged pull request, if GitHub allows reviews once merged (to be checked), and that approval imports as their marks on the archived change. Otherwise the web UI is the only place to do it, which is the case for having it soon after the switch.
 
 Cabaret can also hold the header's policy: refusing, as a safeguard, an obligation with a single owner, and showing time waiting on home.
 
@@ -156,11 +156,10 @@ Not needed for the first version, but needed before local clients spread:
 7. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
 8. **Export, review requests and landing through the server**, the merge queue included.
 9. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals and the workaround Actions removed; the server's bypass set.
-10. **Flow-downs by the server**, conflicts as changes, and release branches merging forward.
-11. **The web UI.**
+10. **Flow-downs by the server**, conflicts as changes.
+11. **The web UI**, and follow obligations with it.
 12. **Submodules in workspaces, then local clients for more people.**
 
 ## Open Questions
 
-- **Release branches.** How they are cut, and where `beta/*` and `stable-*` branches fit.
 - **Server operations.** Where it runs, who deploys it, and the admin bypass procedure.
