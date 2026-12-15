@@ -13,7 +13,13 @@ use crate::app::{App, Method, Provenance, Request, Response};
 const BODY_LIMIT: u64 = 1 << 20;
 
 fn plain(status: u16, body: &str) -> Response {
-    Response { status, content_type: "text/plain; charset=utf-8", location: None, body: body.to_owned() }
+    Response {
+        status,
+        content_type: "text/plain; charset=utf-8",
+        location: None,
+        cookies: Vec::new(),
+        body: body.to_owned(),
+    }
 }
 
 fn respond(app: &App, request: &mut tiny_http::Request) -> Response {
@@ -34,7 +40,8 @@ fn respond(app: &App, request: &mut tiny_http::Request) -> Response {
     };
     let from = Provenance::new(header("Sec-Fetch-Site"), header("Origin"), header("Host"));
     let (path, query) = request.url().split_once('?').unwrap_or((request.url(), ""));
-    let respond = || app.respond(&Request { method, path, query, body: &body, from });
+    let cookies = header("Cookie").unwrap_or("");
+    let respond = || app.respond(&Request { method, path, query, body: &body, from, cookies });
     // A bug met while answering one request is that request's alone; the hook has already logged it.
     catch_unwind(AssertUnwindSafe(respond)).unwrap_or_else(|_| plain(500, "internal error\n"))
 }
@@ -49,13 +56,16 @@ pub fn serve(server: &Server, app: &App) -> ! {
                 continue;
             }
         };
-        let Response { status, content_type, location, body } = respond(app, &mut request);
+        let Response { status, content_type, location, cookies, body } = respond(app, &mut request);
         let header = |name: &str, value: &str| Header::from_bytes(name, value).expect("headers written here are ASCII");
         let mut response = tiny_http::Response::from_string(body)
             .with_status_code(status)
             .with_header(header("Content-Type", content_type));
         if let Some(location) = location {
             response.add_header(header("Location", &location));
+        }
+        for cookie in cookies {
+            response.add_header(header("Set-Cookie", &cookie));
         }
         // The client having gone away is no one's problem.
         let _ = request.respond(response);

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use cabaret_lib::{ChangedFile, DiffView, HomeSection, Route, Target};
 use cabaret_server::{
     app::{App, Method, Provenance, Request, Response},
+    auth::Auth,
     sync::Schedule,
     view::View,
 };
@@ -18,12 +19,12 @@ pub fn app(fixture: &Fixture) -> App {
     let (schedule, woken) = Schedule::new();
     // Kept open, as the sync loop keeps it.
     std::mem::forget(woken);
-    App { cabaret: open_cabaret(fixture.path("main")), schedule: Arc::new(schedule) }
+    App { cabaret: open_cabaret(fixture.path("main")), schedule: Arc::new(schedule), auth: Auth::Local }
 }
 
 pub fn get(app: &App, url: &str) -> Response {
     let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    app.respond(&Request { method: Method::Get, path, query, body: "", from: Provenance::Here })
+    app.respond(&Request { method: Method::Get, path, query, body: "", from: Provenance::Here, cookies: "" })
 }
 
 /// The page element of the document at `url`, without the frame every page shares.
@@ -177,7 +178,14 @@ fn unknown_pages_and_failures_say_so() {
     expect![[r#"404 <div class="line"><span class="muted">no such page</span></div>"#]]
         .assert_eq(&shown("/files?change=bottom&view=sideways"));
     expect![[r#"500 <div class="line"><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
-    let post = app.respond(&Request { method: Method::Post, path: "/", query: "", body: "", from: Provenance::Here });
+    let post = app.respond(&Request {
+        method: Method::Post,
+        path: "/",
+        query: "",
+        body: "",
+        from: Provenance::Here,
+        cookies: "",
+    });
     assert_eq!(post.status, 405);
 }
 

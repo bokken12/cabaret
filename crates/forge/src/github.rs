@@ -250,9 +250,10 @@ pub enum ReviewState {
 
 // TODO-someday(joel): a login can be renamed, after which the same event imports as a different
 // commit; the account's numeric id never changes, but is not what people write.
-fn identity(actor: Option<&Actor>) -> Identity {
-    Identity(format!("github:{}", actor.map_or("ghost", |actor| &actor.login)))
-}
+fn identity(actor: Option<&Actor>) -> Identity { account(actor.map_or("ghost", |actor| &actor.login)) }
+
+/// The identity of the GitHub account `login`.
+fn account(login: &str) -> Identity { Identity(format!("github:{login}")) }
 
 fn time(timestamp: &str) -> Result<TimestampS> { Ok(timestamp.parse::<jiff::Timestamp>()?.as_second()) }
 
@@ -661,32 +662,96 @@ impl GitHub {
 
     /// What GitHub answers to `method` at `url`, sent with `body` if given.
     fn request<T: DeserializeOwned>(&self, method: &str, url: &str, body: Option<&[u8]>) -> Result<T> {
-        let mut headers = List::new();
-        headers.append(&format!("Authorization: Bearer {}", self.token))?;
-        headers.append("Accept: application/vnd.github+json")?;
-        // GitHub refuses requests that do not say what sent them.
-        headers.append("User-Agent: cabaret")?;
-        let mut easy = Easy::new();
-        easy.url(url)?;
-        easy.http_headers(headers)?;
-        if let Some(body) = body {
-            easy.post_fields_copy(body)?;
-        }
-        easy.custom_request(method)?;
-        let mut answer = Vec::new();
-        {
-            let mut transfer = easy.transfer();
-            transfer.write_function(|data| {
-                answer.extend_from_slice(data);
-                Ok(data.len())
-            })?;
-            transfer.perform()?;
-        }
-        let status = easy.response_code()?;
-        if !(200..300).contains(&status) {
-            Err(format!("GitHub answered {status} at {url}: {}", String::from_utf8_lossy(&answer).trim_end()))?;
-        }
-        Ok(serde_json::from_slice(&answer)?)
+        request(Some(&self.token), method, url, body)
+    }
+}
+
+/// What GitHub answers to `method` at `url`, sent with `body` if given, as whoever `token`
+/// authenticates.
+fn request<T: DeserializeOwned>(token: Option<&str>, method: &str, url: &str, body: Option<&[u8]>) -> Result<T> {
+    let mut headers = List::new();
+    if let Some(token) = token {
+        headers.append(&format!("Authorization: Bearer {token}"))?;
+    }
+    headers.append("Accept: application/vnd.github+json")?;
+    if body.is_some() {
+        headers.append("Content-Type: application/json")?;
+    }
+    // GitHub refuses requests that do not say what sent them.
+    headers.append("User-Agent: cabaret")?;
+    let mut easy = Easy::new();
+    easy.url(url)?;
+    easy.http_headers(headers)?;
+    if let Some(body) = body {
+        easy.post_fields_copy(body)?;
+    }
+    easy.custom_request(method)?;
+    let mut answer = Vec::new();
+    {
+        let mut transfer = easy.transfer();
+        transfer.write_function(|data| {
+            answer.extend_from_slice(data);
+            Ok(data.len())
+        })?;
+        transfer.perform()?;
+    }
+    let status = easy.response_code()?;
+    if !(200..300).contains(&status) {
+        Err(format!("GitHub answered {status} at {url}: {}", String::from_utf8_lossy(&answer).trim_end()))?;
+    }
+    Ok(serde_json::from_slice(&answer)?)
+}
+
+/// An OAuth app registered with GitHub, through which someone proves which account is theirs.
+#[derive(Debug, Clone)]
+pub struct OAuthApp {
+    client_id: String,
+    client_secret: String,
+    /// Where people sign in, and where the API is.
+    site: String,
+    api: String,
+}
+
+/// What GitHub answers a code with: it says a refused one with a success, as an `error`.
+#[derive(Deserialize)]
+struct Granted {
+    access_token: Option<String>,
+    error_description: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct User {
+    login: String,
+}
+
+impl OAuthApp {
+    pub fn new(client_id: String, client_secret: String) -> Self {
+        Self::at(client_id, client_secret, "https://github.com".to_owned(), API.to_owned())
+    }
+
+    /// An app of a GitHub whose `site` and `api` are elsewhere than github.com's.
+    pub fn at(client_id: String, client_secret: String, site: String, api: String) -> Self {
+        Self { client_id, client_secret, site, api }
+    }
+
+    /// Where to send someone to sign in. GitHub sends them on to the app's callback URL with a
+    /// `code` and this `state`, which is to be something only their browser was told. No scope
+    /// is asked for: which account is theirs is all that is wanted.
+    pub fn authorize_url(&self, state: &str) -> String {
+        let encode = |text: &str| Easy::new().url_encode(text.as_bytes());
+        format!("{}/login/oauth/authorize?client_id={}&state={}", self.site, encode(&self.client_id), encode(state))
+    }
+
+    /// Whoever GitHub granted `code` to, as importing writes them.
+    pub fn identity(&self, code: &str) -> Result<Identity> {
+        let fields = json!({ "client_id": self.client_id, "client_secret": self.client_secret, "code": code });
+        let url = format!("{}/login/oauth/access_token", self.site);
+        let granted: Granted = request(None, "POST", &url, Some(&serde_json::to_vec(&fields)?))?;
+        let Some(token) = granted.access_token else {
+            Err(format!("GitHub refused the sign-in: {}", granted.error_description.unwrap_or_default()))?
+        };
+        let user: User = request(Some(&token), "GET", &format!("{}/user", self.api), None)?;
+        Ok(account(&user.login))
     }
 }
 

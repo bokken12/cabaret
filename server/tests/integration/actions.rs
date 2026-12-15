@@ -44,7 +44,7 @@ fn form(html: &str, label: &str, typed: &[(&str, &str)]) -> String {
 }
 
 fn post(app: &App, body: &str) -> Response {
-    app.respond(&Request { method: Method::Post, path: "/act", query: "", body, from: Provenance::Here })
+    app.respond(&Request { method: Method::Post, path: "/act", query: "", body, from: Provenance::Here, cookies: "" })
 }
 
 /// Submit the form saying `label` on the page at `url`, returning the status and where it leads.
@@ -195,8 +195,9 @@ fn only_this_sites_own_forms_are_taken() {
     let fixture = feature();
     let app = app(&fixture);
     let body = form(&get(&app, "/change?id=feature").body, "Request review by owners", &[]);
-    let status =
-        |body: &str, from| app.respond(&Request { method: Method::Post, path: "/act", query: "", body, from }).status;
+    let status = |body: &str, from| {
+        app.respond(&Request { method: Method::Post, path: "/act", query: "", body, from, cookies: "" }).status
+    };
     assert_eq!(status(&body, Provenance::Elsewhere), 403);
     assert_eq!(status("action=land&change=feature&back=%2F", Provenance::Here), 400);
     assert_eq!(status(&format!("{body}&extra=1"), Provenance::Here), 400);
