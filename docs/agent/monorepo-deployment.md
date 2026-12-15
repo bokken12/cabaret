@@ -91,6 +91,15 @@ Leaning: 2. It keeps Cabaret forge-neutral, and the server seeding it makes it a
 
 GitHub teams are the other half: `CODEOWNERS` names teams, and roles are files in the tree. Either translate teams into roles once and keep them in the tree, or let a role name a GitHub team that the server expands. Leaning: translate once, so membership changes are reviewed like everything else.
 
+### Merge Queue
+
+At least one trunk lands through GitHub's merge queue. Landing through the forge (question 14) takes a queue as a refusal today. Instead:
+
+- **Landing enqueues.** Where the parent has a queue, the server adds the pull request to it in place of merging. The land is recorded when the queue's merge is imported, as for any land through the forge. The change shows as queued in the meantime.
+- **The check on queue commits.** A queue tests a merge group commit and requires the same checks on it. Review does not change in the queue, so the server posts `cabaret/review` on each merge group commit with the verdict of the pull requests in it. Otherwise every queued land waits for ever.
+- **Leaving the queue.** A pull request removed from the queue, by a failed check or by hand, is a land that did not happen. The lander sees why on home. A push to a queued change removes it from the queue on GitHub's side already.
+- **Batches.** A queue may merge several pull requests together. Each still needs its own land recorded, with the merge commit that took it in.
+
 ### Laptops Do Not Talk to GitHub
 
 - **Sync** is with origin alone; only the server imports and exports.
@@ -160,7 +169,7 @@ In order. Each step is a change or a small stack.
 7. **Obligations translated from `CODEOWNERS`**, and roles from teams.
 8. **The review check, in shadow**, compared against `CODEOWNERS`.
 9. **Protected log refs**, writable by the server and the few exempted local-client users.
-10. **Export and landing through the server.** Land requests carried out by the server.
+10. **Export and landing through the server.** Land requests carried out by the server, enqueuing where a trunk has a merge queue.
 11. **Required check, `CODEOWNERS` removed.**
 12. **Trunks as permanent changes.** Review carried through promotions, and fixes moved down by the server with conflicts as changes. This is where the integration-branch workflow can retire.
 13. **Submodules supported well**: bump review, gitlink conflicts, workspaces with submodules.
