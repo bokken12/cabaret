@@ -205,13 +205,13 @@ impl Cabaret {
         let cursor = cabaret_config::get::<ForgeCursor>(&repo)?;
         let updated = github.updated(cursor.map(|cursor| cursor.0))?;
         // Asked of what listing says, which spares fetching a history only to skip it.
-        let mut imported = Vec::new();
+        let mut importing = Vec::new();
         for pull_request in &updated {
             if self.imports(pull_request)? {
-                imported.push(pull_request.number);
+                importing.push(pull_request.number);
             }
         }
-        let fetched = concurrently(&imported, |&number| {
+        let fetched = concurrently(&importing, |&number| {
             let pull_request = github.pull_request(number)?;
             let merge_base = match pull_request.merge()? {
                 Some(merge) => Some((merge.commit, github.merge_base(merge.onto, merge.revision)?)),
