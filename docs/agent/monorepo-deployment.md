@@ -176,7 +176,7 @@ Not needed for the first version, but needed before local clients spread:
 1. **Forge sync opt-in and concurrent import**, already written.
 2. **Correctness on this repository.** Gitlinks read as opaque, local branches for parents, and an import that skips a failing pull request instead of failing the sync.
 3. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
-4. **Landing rules computed when reading**, in place of `carry_review`; the minimum number of owners enforced at land; `alpha` and `qa` as permanent changes; and the baseline of long-lived branches.
+4. **Landing rules computed when reading**, in place of `carry_review`; the minimum number of owners enforced at land; `alpha` and `qa` as permanent changes, which a forge merge or close no longer archives (`bugs.md`); and the baseline of long-lived branches.
 5. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
 6. **Obligations** translated from `CODEOWNERS`.
 7. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
