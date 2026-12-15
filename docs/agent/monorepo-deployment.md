@@ -22,6 +22,9 @@ All of this stands in for tracking review: reviewing work once, and carrying tha
 
 ## Shape of the Deployment
 
+The server is infrastructure for this deployment, not part of Cabaret. It adds no behaviour of its own, only scheduling, credentials and a host for the web UI: everything it does, `cab` on a device with the same GitHub token can do, and a repository with no server works with only latency and availability lost. So the review verdict, posting it, the forge rules below, trunks and landing through the merge queue all live in the core, and the server runs them in a loop. Its code is a crate in a top-level `server/` folder of this repository, versioned and built with the core it wraps. The web UI is a frontend of its own beside `vscode/`, which the server hosts and `cab` can serve locally. Deployment configuration, such as the repository, the App's key and poll intervals, lives outside this repository, which is public.
+
+
 - **A Cabaret server**, a GitHub App on a VM with a persistent full clone, in GCP or on premises, reachable only over the company's Tailscale network. It talks to GitHub outbound only: it polls for changes, imports and exports pull requests (`cabaret.forge.sync = import-export`), posts the review check, and merges. Laptops never talk to GitHub on Cabaret's behalf.
 - **A review check replaces `CODEOWNERS`.** The server posts a required status on every pull request. `CODEOWNERS` is removed, its rules become `.cabaret/` obligations, and the Actions above retire. Pull requests stay required and force pushes stay refused.
 - **Either side alone works.** Someone who only uses GitHub opens, approves and merges pull requests as now, and that satisfies what Cabaret asks of them. Someone who only uses Cabaret need not open GitHub.
@@ -96,11 +99,21 @@ An approval at a commit marks every file the approver has review of, at that com
 
 Cabaret identifies people by email, GitHub by login, and both directions need mapping: an approval by a login must satisfy an obligation naming an email, and an obligation naming an email must become a review request. Nobody should have to think about which identity they are using.
 
-One file in the tree lists each person's emails and logins, and identities are resolved through it when reading, never when writing, so devices still write identical log commits. That keeps the reason behind "imports never map a login to an email" and revises "There are no aliases" to "a person's identities are declared in the tree". An agent stays a separate person. The server seeds the file from GitHub's own matching of commit emails to accounts, which covers nearly everyone since work emails are linked, and proposes additions as changes.
+Logs keep the identities they were written with: emails from Cabaret, `github:<login>` from imports. Everything that reasons about review compares people, resolved through links between identities, so an owner added under both is one owner and `2 of` a role is two people. Resolving is a type: logs hold identities, and review is computed over people, so a comparison that skips resolving does not compile. Obligations name work emails; the translation from `CODEOWNERS` maps logins through the links.
 
-The web UI, being only on the tailnet, can identify users through Tailscale rather than a sign-in of its own, which gives their work email directly if the tailnet signs in with work accounts.
+There is no SSO on GitHub, so no list of every member's email. Links come instead from what GitHub has verified, one at a time:
 
-GitHub's login as the primary identity was the alternative: nothing to map, but tied to one forge.
+- **Commits.** GitHub attaches an account to a commit only when its email is verified on that account. Importing a pull request's commits links its author.
+- **Signing in with GitHub**, in the web UI or `cab`, which can read the user's own verified emails. This covers people who review but never commit.
+- **No-reply addresses**, which hold the login.
+
+Each link is recorded as forge events are: a commit written from the link alone, without parents, collected under a ref such as `refs/cabaret/identities`. Any device that finds a link writes the same commit, so links found by many devices join without conflict, and the server, which finds them continually, is not needed for them. An approval from an account with no link is not counted, and the server says so on the pull request, asking its author to sign in once.
+
+A file in the tree, reviewed like any other, overrides the links: a personal email someone commits with, an email moved to another account.
+
+This keeps the reason behind "imports never map a login to an email", since mapping happens when reading, and revises "There are no aliases" to "a person's identities are linked". An agent stays a separate person.
+
+How the web UI authenticates is the host's choice and does not matter to Cabaret: Tailscale's identity, Google or GitHub sign-in with work accounts, or none on a trusted network.
 
 ## Obligations From `CODEOWNERS`
 
@@ -137,7 +150,7 @@ Not needed for the first version, but needed before local clients spread:
 2. **Correctness on this repository.** Gitlinks read as opaque, local branches for parents, and an import that skips a failing pull request instead of failing the sync.
 3. **Trunks** declared by pattern, with parents, counting as reviewed by everyone, and flow-downs that move forward rather than merge where they can.
 4. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
-5. **Identity.** The people file, seeded from GitHub, used wherever identities are compared.
+5. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
 6. **Obligations** translated from `CODEOWNERS`.
 7. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
 8. **Export, review requests and landing through the server**, the merge queue included.
