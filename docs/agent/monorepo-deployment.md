@@ -49,7 +49,7 @@ Everything enters a trunk through a pull request that passed the check, or from 
 
 Integration branches are trunks today only because nobody can commit to them. Cabaret has no notion of them: each becomes a permanent change, owned by its team, whose parent is `qa`, and every rule below holds for any change. Teams may well stop keeping them once review is tracked. Review is carried into it as changes land, so its landing into `qa` passes the check when the work it holds was reviewed on the way in, and a conflicted rebase is handled as on any change.
 
-Its owners owe review only of commits made on it directly, such as fixing a conflicted rebase. Work landed into it passed the check on the way in, so it counts as reviewed by them; obligations are carried as usual, so a code owner does not review the same work twice. Without this, every owner of an integration branch would owe review of everything their team landed in it. Whether this holds for every change, stacks included, or only permanent ones is open.
+Its owners owe review only of commits made on it directly, such as fixing a conflicted rebase, and not of work landed into it. That is `review.md`'s landing rule for any change: someone who had finished reviewing the parent and has nothing to review in the child is fast-forwarded in the parent. The code does not yet do this. `carry_review` visits only the child's reviewers, so an owner of the parent alone is left the child's work to review, which question 5 in `open-questions.md` records as if intended. Without the fix, every owner of an integration branch would owe review of everything their team landed in it.
 
 In GitHub's rules, integration branches lose their pull-request requirement at the switch. They were protected because they were trusted on their way into `qa`; now the check on that landing fails if they hold anything unreviewed, and a direct push shows up as files owed review like any commit. So a conflicted rebase is fixed with a plain push, which runs CI as a push to the head of an open pull request into `qa` does, or through a push trigger for an integration branch with none. Force pushes stay refused, so nobody can erase teammates' work. `stable`, `alpha` and `qa` keep their protection until enough people have moved to Cabaret.
 
@@ -105,7 +105,7 @@ The rule keys on who really opened the pull request. One the server opened for a
 
 ### Approvals
 
-An approval at a commit marks every file the approver has review of, at that commit, and endorses. This revises "A forge account only endorses", since obligations are now what the check enforces and a GitHub-only reviewer must be able to meet theirs. A later commit leaves them files again, as for any owner, and the server re-requests their review on GitHub. "Changes requested" withdraws the endorsement, as now.
+An approval at a commit marks every file the approver has review of, at that commit, and endorses. This revises "A forge account only endorses", and `review.md`'s forge approval that counts however the change evolves, since obligations are now what the check enforces and a GitHub-only reviewer must be able to meet theirs. A later commit leaves them files again, as for any owner, and the server re-requests their review on GitHub. "Changes requested" withdraws the endorsement, as now.
 
 ### Reviewers
 
@@ -171,7 +171,7 @@ Not needed for the first version, but needed before local clients spread:
 2. **Correctness on this repository.** Gitlinks read as opaque, local branches for parents, and an import that skips a failing pull request instead of failing the sync.
 3. **Trunks** declared in config, with parents, counting as reviewed by everyone, and carrying no review.
 4. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
-5. **Landed work counts as reviewed by the owners** of the change it lands into, and the baseline of long-lived branches at the switch.
+5. **Landing fast-forwards reviewers of the parent alone**, as `review.md` says, and the baseline of long-lived branches at the switch.
 6. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
 7. **Obligations** translated from `CODEOWNERS`.
 8. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
@@ -183,5 +183,4 @@ Not needed for the first version, but needed before local clients spread:
 
 ## Open Questions
 
-- **Landed work and owners.** Whether a change's owners owe no review of work landed into it for every change, or only for permanent ones.
 - **Server operations.** Where it runs, who deploys it, and what to do when it is down and merges stop.
