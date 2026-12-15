@@ -77,7 +77,7 @@ fn edits_made_knowing_forge_change_are_exported() {
             r#"[ForgeExport { change: "child", exists: true, title: "Retitled here", parent: "main", description: None }]"#
         ]],
     );
-    let allow = BTreeSet::from(["redundant-parent".parse().unwrap(), "base-moves".parse().unwrap()]);
+    let allow = BTreeSet::from(["unfixed-parents".parse().unwrap(), "base-moves".parse().unwrap()]);
     fixture.cabaret.add_parent(&id("child"), &id("other"), &allow).unwrap();
     check(&fixture, &expect!["[]"]);
     fixture.cabaret.remove_parent(&id("child"), &id("main"), &allow).unwrap();
@@ -251,5 +251,6 @@ fn landing_asks_forge_for_merge_commit_worded_as_one_made_here() {
 fn landing_through_forge_weighs_safeguards() {
     let fixture = forge_change();
     fixture.cabaret.add_owner(&id("child"), &bob()).unwrap();
-    expect!["refused: bob@example.com has files of it left to review; not all owners have endorsed (remaining: bob@example.com)"].assert_eq(&forge_merge(&fixture, "child"));
+    expect!["refused: files left to review by: bob@example.com; owners not yet endorsed: bob@example.com"]
+        .assert_eq(&forge_merge(&fixture, "child"));
 }

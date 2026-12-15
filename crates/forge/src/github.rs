@@ -66,8 +66,6 @@ pub struct PullRequest {
     pub head_ref_name: String,
     /// The head branch's tip, which stays as it was merged once merged.
     pub head_ref_oid: RevisionId,
-    /// Whether the head branch lives in a fork rather than beside the base.
-    pub is_cross_repository: bool,
     pub author: Option<Actor>,
     pub body: String,
     /// Whether the oldest of the edits is the body as the pull request was opened with, which
@@ -287,15 +285,15 @@ impl PullRequest {
     /// for review: on opening it so, and on each later marking of it as ready. Each edit of the
     /// body is an event too, setting the description to the body it left. A merge is the forge
     /// landing the change, measured from `merge_base`, that of the revisions [`Self::merge`] names.
+    /// Every page of both must be read, as [`GitHub::pull_request`] reads them.
     // TODO-someday(joel): what a review asks of its author's files is not recorded: owners are to
     // endorse, and may come to review only what they choose to.
     pub fn events(&self, merge_base: Option<RevisionId>) -> Result<Vec<ForgeEvent>> {
-        if self.timeline_items.page_info.has_next_page {
-            Err(format!("pull request {} is missing the later pages of its events", self.id))?;
-        }
-        if self.user_content_edits.page_info.has_next_page {
-            Err(format!("pull request {} is missing the earlier pages of its body's edits", self.id))?;
-        }
+        assert!(
+            !self.timeline_items.page_info.has_next_page && !self.user_content_edits.page_info.has_next_page,
+            "pull request {} is missing pages of its events or its body's edits",
+            self.id
+        );
         let (opened, edits) = match self.user_content_edits.nodes.split_last() {
             Some((opened, edits)) if self.includes_created_edit => (Some(opened), edits),
             _ => (None, &self.user_content_edits.nodes[..]),
