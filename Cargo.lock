@@ -193,6 +193,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cabaret-server"
+version = "0.0.0"
+dependencies = [
+ "cabaret-lib",
+ "clap",
+ "expect-test",
+ "gix",
+ "nonempty-collections",
+ "tempfile",
+]
+
+[[package]]
 name = "cabaret-transaction"
 version = "0.0.0"
 dependencies = [
