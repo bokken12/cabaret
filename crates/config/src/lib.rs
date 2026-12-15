@@ -2,7 +2,7 @@
 //! git config beside git's own.
 
 mod forge_cursor;
-mod forge_exporting;
+mod forge_syncing;
 mod hints;
 mod identity;
 mod prefix;
@@ -11,7 +11,7 @@ mod sync_interval;
 mod synced_at;
 
 pub use forge_cursor::ForgeCursor;
-pub use forge_exporting::ForgeExporting;
+pub use forge_syncing::ForgeSyncing;
 pub use hints::Hints;
 pub use prefix::Prefix;
 pub use setting::{Scope, Setting, get, set, unset};
