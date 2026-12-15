@@ -35,7 +35,7 @@ Rollback is restoring `CODEOWNERS` and its rules, which takes minutes.
 
 Cabaret needs no notion of a trunk here. `stable` is a root, as Cabaret's trunk already is. `alpha` and `qa` are permanent changes, `qa`'s parent being `alpha` and `alpha`'s `stable`, so landing never archives them and they can be rebased onto their parents.
 
-What a trunk should mean is that review owed on work landed into it is never moved into it: it stays on the change that landed, to be caught up there. `review.md`'s landing rules already give that, once the bug in `bugs.md` is fixed. Review moves from a child into its parent only for someone who had not finished reviewing the parent, and nearly nothing leaves review owed on `qa` itself: landings fast-forward those who had finished, clean rebases alter nothing, and the baseline at the switch clears what is there. What remains is rare and fair to review on `qa`: a direct commit, such as a conflict resolved while a hotfix flows down, and a new obligation whose reviewer owes `qa`'s existing work until they catch up.
+What a trunk should mean is that review owed on work landed into it is never moved into it: it stays on the change that landed, to be caught up there. `review.md`'s landing rules already give that, once they are computed as described below. Review moves from a child into its parent only for someone who had not finished reviewing the parent, and nearly nothing leaves review owed on `qa` itself: landings fast-forward those who had finished, clean rebases alter nothing, and the baseline at the switch clears what is there. What remains is rare and fair to review on `qa`: a direct commit, such as a conflict resolved while a hotfix flows down, and a new obligation whose reviewer owes `qa`'s existing work until they catch up.
 
 If review piles up on `qa` in practice anyway, a log action marking a change as one review never moves into is the flag to add, like `permanent`. It cannot skip any review, so it needs no safeguard. Counting a trunk as reviewed by everyone was the alternative, and was turned down: it would let a direct commit go unreviewed.
 
@@ -45,7 +45,17 @@ If review piles up on `qa` in practice anyway, a log action marking a change as 
 
 Integration branches are pseudo-trunks today only because nobody can commit to them. Cabaret has no notion of them: each becomes a permanent change, owned by its team, whose parent is `qa`, and every rule below holds for any change. Teams may well stop keeping them once review is tracked. Review is carried into it as changes land, so its landing into `qa` passes the check when the work it holds was reviewed on the way in, and a conflicted rebase is handled as on any change.
 
-Its owners owe review only of commits made on it directly, such as fixing a conflicted rebase, and not of work landed into it. That is `review.md`'s landing rule for any change: someone who had finished reviewing the parent and has nothing to review in the child is fast-forwarded in the parent. The code does not yet do this. `carry_review` visits only the child's reviewers, so an owner of the parent alone is left the child's work to review, which question 5 in `open-questions.md` records as if intended. Without the fix, every owner of an integration branch would owe review of everything their team landed in it.
+Its owners owe review only of commits made on it directly, such as fixing a conflicted rebase, and not of work landed into it. That is `review.md`'s landing rule for any change: someone who had finished reviewing the parent and has nothing to review in the child is fast-forwarded in the parent. Without it, every owner of an integration branch would owe review of everything their team landed in it.
+
+### Landing Rules Computed When Reading
+
+Review marks are per change, so after a land the parent's tip has moved past every mark on it, and the landed work looks new to everyone in the parent unless something says otherwise. Today `carry_review` says so by writing marks on the parent at the landed tip, and it falls short three ways:
+
+- It runs only when the land runs through `cab`. A merge GitHub performs, by its button or its queue, is imported as a land with no marks, since an import is written from the event alone and these marks depend on the log's review state. In this deployment nearly every land is GitHub's, so a code owner who reviewed a feature would owe it again in the integration branch.
+- It visits only the child's reviewers, so an owner of the parent alone is never fast-forwarded (`bugs.md`).
+- It skips anyone with no review state in the parent before the land, such as a code owner the parent's obligations ask only once the child's files arrive.
+
+Instead, the landing rules are applied when review state is read. Each land is recorded in the log with the revision that landed, its bases and the commit it made, whoever performed it. Working out what someone owes on the parent, a recorded land they had finished on both sides, counting having no review there as finished, is reviewed. Local and forge lands then behave alike, imports stay written from events alone, and `carry_review`'s writes go away. The rare case of combining unreviewed work in both follows from the same reading.
 
 In GitHub's rules, integration branches lose their pull-request requirement at the switch. They were protected because they were trusted on their way into `qa`; now the check on that landing fails if they hold anything unreviewed, and a direct push shows up as files owed review like any commit. So a conflicted rebase is fixed with a plain push, which runs CI as a push to the head of an open pull request into `qa` does, or through a push trigger for an integration branch with none. Force pushes stay refused, so nobody can erase teammates' work. `stable`, `alpha` and `qa` keep their protection until enough people have moved to Cabaret.
 
@@ -109,7 +119,7 @@ An approval at a commit marks every file the approver has review of, at that com
 - The server requests on GitHub whoever Cabaret is asking now: owners while the change is up for review by owners, then everyone its obligations ask. For `1 of` a set, it requests every member and withdraws the rest once one has reviewed.
 - Requests the server made never come back as ownership. GitHub records who made each request, which tells them apart.
 - Staged review stays: owners first, then the obliged. Code owners being asked after the owners is acceptable.
-- The repository's minimum number of owners is one. A pull request opened with no reviewer has only its author as owner, and with a minimum of two its review would never open to the obliged. With one, the author's endorsement on opening asks the obliged at once, as `CODEOWNERS` does. The minimum can rise as more people use Cabaret.
+- Someone other than the author reads every change. The minimum number of owners stays at Cabaret's default of two, and landing enforces it; today it only governs opening review to all. A pull request opened on GitHub with no reviewer has its author as sole owner, and the check says to add a reviewer. That reviewer becomes an owner, and their approval opens review to the obliged, whom the server then requests. Code owners are asked later than `CODEOWNERS` asks them, which is accepted.
 - Bots and automated reviewers, such as Copilot, are ignored: requesting one makes it no owner.
 
 ### Identity
@@ -166,7 +176,7 @@ Not needed for the first version, but needed before local clients spread:
 1. **Forge sync opt-in and concurrent import**, already written.
 2. **Correctness on this repository.** Gitlinks read as opaque, local branches for parents, and an import that skips a failing pull request instead of failing the sync.
 3. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
-4. **Landing fast-forwards reviewers of the parent alone**, as `review.md` says, with `alpha` and `qa` as permanent changes, and the baseline of long-lived branches at the switch.
+4. **Landing rules computed when reading**, in place of `carry_review`; the minimum number of owners enforced at land; `alpha` and `qa` as permanent changes; and the baseline of long-lived branches.
 5. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
 6. **Obligations** translated from `CODEOWNERS`.
 7. **The server, import only**, then posting the check in shadow beside `CODEOWNERS`.
