@@ -214,6 +214,8 @@ fn malformed_obligations_file_breaks_change_naming_it() {
         1 | [[rule]]
           | ^^^^^^^^
         the rule for ["*.sql"] asks for no review
+
+        (no description)
     "#]]
     .assert_eq(&next_step_on(&fixture));
 }
@@ -227,6 +229,8 @@ fn rule_naming_unknown_role_breaks_change_naming_its_file() {
 
         .cabaret/obligations.toml:
         no role is named storage
+
+        (no description)
     "#]]
     .assert_eq(&next_step_on(&fixture));
 }
@@ -248,6 +252,8 @@ fn malformed_role_file_breaks_change_naming_it() {
 
         .cabaret/roles/storage:
         "not a member" is neither an email nor a role
+
+        (no description)
     "#]]
     .assert_eq(&next_step_on(&fixture));
 }

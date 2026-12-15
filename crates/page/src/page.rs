@@ -210,8 +210,8 @@ pub struct Tab {
 }
 
 impl Page {
-    /// Headed by the change's title, with its id on a line of its own. Parents are listed by id,
-    /// as pointers out should be unique. `workspace` is the working directory of the workspace
+    /// Headed by the change's title, then its metadata and next step, with its description last.
+    /// Parents are listed by id, as pointers out should be unique. `workspace` is the working directory of the workspace
     /// holding the change, if any. When `hints` are shown, the next step names the key frontends
     /// bind to taking it, where there is one and it is `viewer`'s to take: reviewing for its
     /// reviewers, acting on the change itself for owners, and stepping up to parents for anyone.
@@ -225,13 +225,6 @@ impl Page {
     ) -> Self {
         let heading = Line::default().push(Segment::tagged(name(id, change.title.as_deref()), Tag::Heading));
         let mut lines = vec![heading.leading_to(Target::Title { change: id.to_owned() }), Line::default()];
-        let description = || Target::Description { change: id.to_owned() };
-        match &change.description {
-            Some(text) => lines.extend(text.lines().map(|line| Line::plain(line).leading_to(description()))),
-            None => lines
-                .push(Line::default().push(Segment::tagged("(no description)", Tag::Muted)).leading_to(description())),
-        }
-        lines.push(Line::default());
         let status = match (change.archived, change.permanent) {
             (true, _) => "archived",
             (false, true) => "permanent",
@@ -262,6 +255,13 @@ impl Page {
                 lines.push(Line::default().push(Segment::tagged(format!("{file}:"), Tag::Blocked)));
                 lines.extend(why.lines().map(Line::plain));
             }
+        }
+        lines.push(Line::default());
+        let description = || Target::Description { change: id.to_owned() };
+        match &change.description {
+            Some(text) => lines.extend(text.lines().map(|line| Line::plain(line).leading_to(description()))),
+            None => lines
+                .push(Line::default().push(Segment::tagged("(no description)", Tag::Muted)).leading_to(description())),
         }
         Self { lines, ..Self::default() }
     }
