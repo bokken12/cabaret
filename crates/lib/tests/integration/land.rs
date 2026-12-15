@@ -401,6 +401,23 @@ fn fixed_parents_land_past_archived_parent() {
 }
 
 #[test]
+fn landing_fixes_parents_of_children() {
+    let fixture = diverged();
+    fixture.create("grandchild", "child", &alice());
+    fixture.commit("grandchild", &[("grandchild.txt", "grandchild\n")]);
+    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+    expect![[r#"
+        grandchild
+          parents main
+          owners alice@example.com
+          title grandchild
+          base e0d18e9e
+          diff +grandchild.txt
+    "#]]
+    .assert_eq(&fixture.describe("grandchild"));
+}
+
+#[test]
 fn errors_come_before_safeguards() {
     let fixture = diverged();
     fixture.cabaret.set_owners(&id("child"), &[bob()].into(), &BTreeSet::new()).unwrap();
