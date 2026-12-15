@@ -6,6 +6,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroUsize,
     path::PathBuf,
+    time::Duration,
 };
 
 use cabaret_types::{ChangeId, Identity, Result};
@@ -47,10 +48,19 @@ pub struct HomeGraph {
     pub nodes: BTreeMap<ChangeId, HomeNode>,
 }
 
+/// How long ago this device last synced with origin.
+pub enum LastSync {
+    Never,
+    Ago(Duration),
+}
+
 /// What one viewer sees on this device: the changes with files left for them to review, the
-/// changes they own, and the changes checked out in its workspaces.
+/// changes they own, the changes checked out in its workspaces, and how fresh its view of origin
+/// is.
 pub struct Home {
     pub viewer: Identity,
+    /// `None` without an origin to sync with.
+    pub last_sync: Option<LastSync>,
     pub review: HomeGraph,
     pub owned: HomeGraph,
     // TODO-someday(joel): just showing workspaces on this device is insufficient for many real workflows. Consider
@@ -112,6 +122,30 @@ impl Home {
             HomeSection::Workspaces => "no changes checked out in a workspace".to_owned(),
         }))
     }
+
+    /// A muted line saying how stale the page may be, after a blank one.
+    fn footer(&self, page: &mut Page) {
+        let Some(last_sync) = &self.last_sync else { return };
+        let text = match last_sync {
+            LastSync::Never => "never synced with origin".to_owned(),
+            LastSync::Ago(age) => format!("synced with origin {}", ago(*age)),
+        };
+        page.lines.push(Line::default());
+        page.append(Page::message(text));
+    }
+}
+
+/// `age` in its largest whole unit, up to days.
+fn ago(age: Duration) -> String {
+    const UNITS: [(u64, &str); 3] = [(86400, "day"), (3600, "hour"), (60, "minute")];
+    let seconds = age.as_secs();
+    match UNITS.into_iter().find(|(unit, _)| seconds >= *unit) {
+        Some((unit, name)) => {
+            let count = seconds / unit;
+            format!("{count} {name}{} ago", if count == 1 { "" } else { "s" })
+        }
+        None => "just now".to_owned(),
+    }
 }
 
 impl Page {
@@ -129,6 +163,7 @@ impl Page {
             page.lines.push(Line::default().push(Segment::tagged(section.heading(), Tag::Heading)));
             page.append(body);
         }
+        home.footer(&mut page);
         Ok(page)
     }
 
@@ -145,6 +180,7 @@ impl Page {
         }));
         page.lines.push(Line::default());
         page.append(home.body(section)?);
+        home.footer(&mut page);
         Ok(page)
     }
 

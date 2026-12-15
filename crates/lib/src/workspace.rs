@@ -62,8 +62,8 @@ impl Cabaret {
     /// The git directory every workspace of the repository shares, where changes are recorded.
     pub fn common_dir(&self) -> PathBuf { self.store.repo.to_thread_local().common_dir().to_owned() }
 
-    /// The workspace this instance was opened in.
-    pub fn workspace_current(&self) -> Result<WorkspaceId> { self.store.query(|txn| txn.current_workspace()) }
+    /// The workspace this instance was opened in, `None` when opened outside any.
+    pub fn workspace_current(&self) -> Result<Option<WorkspaceId>> { self.store.query(|txn| txn.current_workspace()) }
 
     pub fn workspace_path(&self, workspace_id: WorkspaceIdRef<'_>) -> Result<PathBuf> {
         self.store.query(|txn| Ok(txn.workspace(workspace_id)?.path().to_owned()))

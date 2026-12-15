@@ -3,7 +3,13 @@ use std::{
     process::{Command, Output},
 };
 
+<<<<<<< forge-sync-opt-in
 use cabaret_config::{ForgeCursor, ForgeSyncing, Scope};
+||||||| base
+use cabaret_config::{ForgeCursor, ForgeExporting, Scope};
+=======
+use cabaret_config::{ForgeCursor, ForgeExporting, Scope, SyncedAt};
+>>>>>>> main
 use cabaret_forge::github::{GitHub, PullRequest, Updated};
 use cabaret_transaction::{Branch, BranchOp, Status};
 use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind};
@@ -118,7 +124,8 @@ impl Cabaret {
     /// has: fetch origin's, merge each of its logs into the local one, import what its forge
     /// changes have seen happen (see [`Self::import_forge`]), bring each synced branch level with
     /// origin's, push every local log and each synced branch origin is behind on, then tell the
-    /// forge what your changes say that it does not (see [`Self::export_forge`]).
+    /// forge what your changes say that it does not (see [`Self::export_forge`]), and record when
+    /// it began as [`SyncedAt`].
     /// The synced branches are origin's default branch and those of unarchived changes with a
     /// log; any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
     /// apart from origin's, each with why, and the changes it found squashed.
@@ -129,6 +136,7 @@ impl Cabaret {
         let origin_logs = format!("+{logs}:{}*", ChangeIdRef::ORIGIN_LOG_REF_PREFIX);
         remote.replace_refspecs(["+refs/heads/*:refs/remotes/origin/*", origin_logs.as_str()], Direction::Fetch)?;
         let seen = origin_branches(&repo)?;
+        let started = SyncedAt(jiff::Timestamp::now().as_second());
         // Only asked for, so that origin advertises which branch it holds as HEAD.
         let head = gix::refspec::parse("HEAD".into(), gix::refspec::parse::Operation::Fetch)?.to_owned();
         let options = gix::remote::ref_map::Options { extra_refspecs: vec![head], ..Default::default() };
@@ -184,6 +192,7 @@ impl Cabaret {
         if self.export_forge()? {
             squashed.extend(self.import_forge()?);
         }
+        cabaret_config::set(&repo, Scope::Local, &started)?;
         Ok(Synced { apart, squashed })
     }
 
@@ -261,7 +270,7 @@ impl Cabaret {
 
     /// The repository as it now is on disk: config is otherwise read as of opening, and an
     /// earlier sync may have written it since.
-    fn reloaded(&self) -> Result<gix::Repository> {
+    pub(crate) fn reloaded(&self) -> Result<gix::Repository> {
         let mut repo = self.store.repo.to_thread_local();
         repo.reload()?;
         Ok(repo)

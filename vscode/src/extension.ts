@@ -848,7 +848,9 @@ async function impliedChange(cabaret: Cabaret, provider: PageProvider): Promise<
   if (editor.document.uri.scheme === DESCRIPTION_SCHEME) {
     return descriptionChange(editor.document.uri);
   }
-  return vscode.workspace.getWorkspaceFolder(editor.document.uri) === undefined ? undefined : cabaret.currentChange();
+  return vscode.workspace.getWorkspaceFolder(editor.document.uri) === undefined
+    ? undefined
+    : ((await cabaret.currentChange()) ?? undefined);
 }
 
 /** `run` on the change the active page is about, or one the user picks; nothing if they decline. */
@@ -984,7 +986,7 @@ async function changeItems(cabaret: Cabaret, changes: Iterable<ChangeId>, curren
 }
 
 async function pickChange(cabaret: Cabaret, title: string): Promise<ChangeId | undefined> {
-  const items = await changeItems(cabaret, await cabaret.changes(), await cabaret.currentChange());
+  const items = await changeItems(cabaret, await cabaret.changes(), (await cabaret.currentChange()) ?? undefined);
   const picked = await vscode.window.showQuickPick(items, {
     title,
     placeHolder: items.length === 0 ? "no changes" : undefined,
@@ -1095,15 +1097,15 @@ async function workspaceFor(
     case "Elsewhere":
       return placement;
     case "Nowhere": {
-      const offer = placement.dedicated ? "Create Workspace" : "Check Out Here";
-      const detail = placement.dedicated
-        ? `Create a workspace for ${change} and open it in a new window.`
-        : `Check ${change} out in this workspace.`;
+      const offer = placement.switchable ? "Check Out Here" : "Create Workspace";
+      const detail = placement.switchable
+        ? `Check ${change} out in this workspace.`
+        : `Create a workspace for ${change} and open it in a new window.`;
       const message = `Cabaret: ${change} is not checked out in any workspace`;
       if ((await vscode.window.showInformationMessage(message, { modal: true, detail }, offer)) === undefined) {
         return undefined;
       }
-      if (placement.dedicated) {
+      if (!placement.switchable) {
         return { kind: "Elsewhere", path: await cabaret.workspaceAdd(change) };
       }
       const switching = (allow: Set<SafeguardKind>) => cabaret.workspaceSwitch(change, allow);

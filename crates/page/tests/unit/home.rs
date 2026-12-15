@@ -1,6 +1,8 @@
-use std::num::NonZeroUsize;
+use std::{num::NonZeroUsize, time::Duration};
 
-use cabaret_page::{Home, HomeDetail, HomeGraph, HomeNode, HomeSection, NextStep, Page, Target, WorkspaceState};
+use cabaret_page::{
+    Home, HomeDetail, HomeGraph, HomeNode, HomeSection, LastSync, NextStep, Page, Target, WorkspaceState,
+};
 use cabaret_types::{ChangeId, Identity};
 use expect_test::{Expect, expect};
 
@@ -217,6 +219,7 @@ fn a_parent_cycle_is_an_error() {
 fn home_heads_each_graph_and_says_when_one_is_empty() {
     let home = Home {
         viewer: Identity("alice@example.com".into()),
+        last_sync: None,
         review: graph(&[]),
         owned: graph(&[("feat", true, "")]),
         workspaces: graph(&[]),
@@ -238,10 +241,49 @@ fn home_heads_each_graph_and_says_when_one_is_empty() {
 }
 
 #[test]
+fn home_ends_saying_how_long_ago_it_synced_in_the_largest_whole_unit() {
+    let footer = |last_sync| {
+        let home = Home {
+            viewer: Identity("alice@example.com".into()),
+            last_sync: Some(last_sync),
+            review: graph(&[]),
+            owned: graph(&[]),
+            workspaces: graph(&[]),
+        };
+        let full = Page::home(&home).unwrap().to_string();
+        let section = Page::home_section(&home, HomeSection::Review).unwrap().to_string();
+        assert_eq!(full.lines().last(), section.lines().last());
+        full.lines().last().unwrap().to_owned()
+    };
+    let ages = [0, 59, 60, 119, 120, 3599, 3600, 86399, 86400, 172_800];
+    let lines: Vec<String> = std::iter::once(footer(LastSync::Never))
+        .chain(ages.map(|seconds| format!("{seconds}: {}", footer(LastSync::Ago(Duration::from_secs(seconds))))))
+        .collect();
+    expect![[r#"
+        never synced with origin
+        0: synced with origin just now
+        59: synced with origin just now
+        60: synced with origin 1 minute ago
+        119: synced with origin 1 minute ago
+        120: synced with origin 2 minutes ago
+        3599: synced with origin 59 minutes ago
+        3600: synced with origin 1 hour ago
+        86399: synced with origin 23 hours ago
+        86400: synced with origin 1 day ago
+        172800: synced with origin 2 days ago"#]]
+    .assert_eq(&lines.join("\n"));
+}
+
+#[test]
 fn home_headings_fold_their_sections_around_the_graph_folds() {
     let stack = || graph(&[("base", true, ""), ("top", true, "base")]);
-    let home =
-        Home { viewer: Identity("alice@example.com".into()), review: stack(), owned: stack(), workspaces: stack() };
+    let home = Home {
+        viewer: Identity("alice@example.com".into()),
+        last_sync: None,
+        review: stack(),
+        owned: stack(),
+        workspaces: stack(),
+    };
     let page = Page::home(&home).unwrap();
     expect![[r#"
         Review
@@ -538,6 +580,7 @@ fn a_dense_thicket_routes_completely() {
 fn home_section_tabs_count_selected_changes_and_mute_empty_sections() {
     let home = Home {
         viewer: Identity("alice@example.com".into()),
+        last_sync: None,
         review: graph(&[]),
         owned: graph(&[("base", false, ""), ("top", true, "base"), ("side", true, "")]),
         workspaces: graph(&[("top", true, "")]),
