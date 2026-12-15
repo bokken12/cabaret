@@ -2,6 +2,7 @@
 
 In the Cabaret repository, please follow Cabaret conventions. Notably:
 
+- Write your features as cabaret changes.
 - Commit eagerly to share your work, but don't land yourself without review.
 - Prefer dogfooding `cab` CLI to plain `git`. You can run your local CLI with `pnpm cab`.
 - If you notice something that could be improved about Cabaret, consider adding it as a separate change for review.
