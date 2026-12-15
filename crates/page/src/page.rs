@@ -5,10 +5,15 @@
 use std::{collections::BTreeSet, fmt, path::Path};
 
 use cabaret_config::Hints;
-use cabaret_types::{ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Identity, LineCounts, RepoPath, RevisionId};
+use cabaret_types::{
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Hunks, Identity, LineChange, LineCounts, RepoPath, RevisionId,
+};
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
-use crate::{file_tree::FileTree, home::HomeSection};
+use crate::{
+    file_tree::{FileTree, file_row},
+    home::HomeSection,
+};
 
 /// The first thing standing between a change and landing, in the order they must be resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -296,6 +301,51 @@ impl Page {
             let row = page.lines.iter().position(|line| line.target == first).expect("every listed file has a row");
             page.cursor = u32::try_from(row).expect("pages are short");
         }
+        page
+    }
+
+    /// The diffs of the `files` that `change`'s `view` diffs, headed by the change's name. Each
+    /// file's row leads to its diff alone and folds its hunks away, and each hunk's header folds
+    /// its lines. Lines read as a unified diff's, and are tagged by which side they are on.
+    pub fn diff(change: &ChangeIdRef, title: Option<&str>, view: DiffView, files: &[(ChangedFile, Hunks)]) -> Self {
+        let kind = view.kind();
+        let heading = Line::default()
+            .push(Segment::tagged(name(change, title), Tag::Heading))
+            .push(Segment::tagged(format!(" · {kind} lines"), Tag::Muted));
+        let mut page = Self { lines: vec![heading], cursor: 2, ..Self::default() };
+        if files.is_empty() {
+            page.lines.push(Line::default());
+            page.append(Self::message(format!("no {kind} files")));
+        }
+        let row = |page: &Self| u32::try_from(page.lines.len()).expect("pages are short");
+        for (file, hunks) in files {
+            page.lines.push(Line::default());
+            let start = row(&page);
+            let target = Target::Diff { view, change: change.to_owned(), files: vec![file.clone()] };
+            page.lines.push(file_row(file, Some(hunks.counts()), file.path().as_ref()).leading_to(target));
+            let Hunks::Text(hunks) = hunks else { continue };
+            for hunk in hunks {
+                let header = row(&page);
+                page.lines.push(Line::default().push(Segment::tagged(&hunk.header, Tag::Muted)));
+                for (change, line) in &hunk.lines {
+                    let text = String::from_utf8_lossy(line);
+                    let text = format!("{}{}", change.prefix(), text.strip_suffix('\n').unwrap_or(&text));
+                    page.lines.push(Line::default().push(match change {
+                        LineChange::Context => Segment::plain(text),
+                        LineChange::Added => Segment::tagged(text, Tag::Added),
+                        LineChange::Removed => Segment::tagged(text, Tag::Deleted),
+                    }));
+                    if !line.ends_with(b"\n") {
+                        page.append(Self::message("\\ No newline at end of file"));
+                    }
+                }
+                page.folds.push(Fold { start: header, end: row(&page) - 1 });
+            }
+            if !hunks.is_empty() {
+                page.folds.push(Fold { start, end: row(&page) - 1 });
+            }
+        }
+        page.folds.sort_by_key(|fold| fold.start);
         page
     }
 
