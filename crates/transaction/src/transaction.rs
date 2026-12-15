@@ -193,8 +193,11 @@ impl<'txn> Transaction<'txn> {
         Ok(RevisionId(self.repo.write_object(&commit)?.detach()))
     }
 
-    pub fn current_change(&'txn self) -> Result<ChangeId> {
-        Ok(self.workspace(self.current_workspace()?.to_ref())?.change().ok_or("HEAD is detached")?.clone())
+    /// The change checked out in the current workspace; `None` outside any workspace or when HEAD
+    /// is detached.
+    pub fn current_change(&'txn self) -> Result<Option<ChangeId>> {
+        let Some(workspace) = self.current_workspace()? else { return Ok(None) };
+        Ok(self.workspace(workspace.to_ref())?.change().cloned())
     }
 
     /// `path` as `revision` has it, or `None` when no file is there.

@@ -82,6 +82,27 @@ fn non_owner_refuses_unless_allowed() {
     expect!["reviewing: owners"].assert_eq(&set_reviewing(&fixture, Reviewing::Owners, &allow));
 }
 
+#[test]
+fn widening_steps_from_none_to_owners_to_all_then_fails() {
+    let fixture = feature();
+    fixture.cabaret.add_owner(&id("feature"), &bob()).unwrap();
+    let out: Vec<String> = (0..3)
+        .map(|_| match fixture.cabaret.widen_reviewing(&id("feature"), &BTreeSet::new()) {
+            Ok(reviewing) => reviewing.to_string(),
+            Err(error) => format!("error: {error:?}"),
+        })
+        .collect();
+    expect!["owners; all; error: feature is already up for review by all"].assert_eq(&out.join("; "));
+}
+
+#[test]
+fn widening_to_all_keeps_its_safeguards() {
+    let fixture = feature();
+    fixture.request_review("feature");
+    expect!["refused: it has fewer owners (1) than the 2 it is to have before all review it"]
+        .assert_eq(&format!("{:?}", fixture.cabaret.widen_reviewing(&id("feature"), &BTreeSet::new()).unwrap_err()));
+}
+
 /// `feature` with a file for its owners to review.
 fn written() -> Fixture {
     let fixture = feature();

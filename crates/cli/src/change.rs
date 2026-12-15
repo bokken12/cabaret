@@ -188,6 +188,13 @@ pub enum ChangeCommand {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
     },
+    /// Put the change up for review by the next wider audience: owners from none, all from owners.
+    Widen {
+        #[arg(long, add = change_completer())]
+        change: Option<ChangeId>,
+        #[arg(long, hide = true, value_parser = safeguard_kind())]
+        allow: Vec<SafeguardKind>,
+    },
     /// Set the change's title; blank or omitted clears it.
     Title {
         #[arg(long, add = change_completer())]
@@ -203,9 +210,11 @@ pub enum ChangeCommand {
 
 impl ChangeCommand {
     pub fn run(self, cabaret: &Cabaret) -> Result<()> {
-        let or_current = |change: Option<ChangeId>| match change {
-            Some(change) => Ok(change),
-            None => cabaret.current_change(),
+        let or_current = |change: Option<ChangeId>| -> Result<ChangeId> {
+            match change {
+                Some(change) => Ok(change),
+                None => Ok(cabaret.current_change()?.ok_or("no change is checked out here; pass --change")?),
+            }
         };
         match self {
             ChangeCommand::Archive { change, undo, allow } => {
@@ -239,7 +248,7 @@ impl ChangeCommand {
                         println!("created {id}");
                     }
                     (None, None) => {
-                        let parent = cabaret.current_change()?;
+                        let parent = cabaret.current_change()?.ok_or("no change is checked out here; pass --parent")?;
                         let id = cabaret.create(&name, &NEBTreeSet::new(parent.clone()), owner, allow)?;
                         println!("created {id} with parent {parent}");
                     }
@@ -330,6 +339,11 @@ impl ChangeCommand {
             ChangeCommand::Reviewing { change, reviewing, allow } => {
                 let change = or_current(change)?;
                 cabaret.set_reviewing(&change, reviewing, &BTreeSet::from_iter(allow))?;
+                println!("{change} reviewing: {reviewing}");
+            }
+            ChangeCommand::Widen { change, allow } => {
+                let change = or_current(change)?;
+                let reviewing = cabaret.widen_reviewing(&change, &BTreeSet::from_iter(allow))?;
                 println!("{change} reviewing: {reviewing}");
             }
             ChangeCommand::Show { change } => print!("{}", cabaret.show_page(&or_current(change)?)?),

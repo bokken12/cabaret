@@ -108,7 +108,8 @@ impl Cabaret {
         })
     }
 
-    pub fn current_change(&self) -> Result<ChangeId> { self.store.query(|txn| txn.current_change()) }
+    /// The change checked out where this instance was opened, if it was in a workspace with one.
+    pub fn current_change(&self) -> Result<Option<ChangeId>> { self.store.query(|txn| txn.current_change()) }
 
     pub fn trunk(&self) -> Result<ChangeId> { self.store.query(|txn| txn.default_branch()) }
 
@@ -805,6 +806,17 @@ impl Cabaret {
             metadata.reviewing = reviewing;
             Ok(())
         })
+    }
+
+    /// Put the change up for review by the next wider audience: owners from no one, all from owners.
+    pub fn widen_reviewing(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Reviewing> {
+        let reviewing = self
+            .snapshot(change_id)?
+            .reviewing
+            .widened()
+            .ok_or_else(|| format!("{change_id} is already up for review by all"))?;
+        self.set_reviewing(change_id, reviewing, allow)?;
+        Ok(reviewing)
     }
 }
 
