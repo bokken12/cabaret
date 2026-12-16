@@ -14,8 +14,16 @@ use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
 use cabaret_types::{
+<<<<<<< diff-page
     Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity, LineCounts,
     Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
+||||||| base
+    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
+    RepoPath, Result, Reviewing, RevisionId, ViewDiff,
+=======
+    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
+    RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
+>>>>>>> main
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -140,6 +148,15 @@ impl Cabaret {
         self.store.query(|txn| txn.blob(revision, path))
     }
 
+    /// The file `diff` is of as each side has it, `None` where a side lacks it.
+    pub fn sides(&self, diff: &FileDiff) -> Result<(Option<FileVersion>, Option<FileVersion>)> {
+        let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
+            let Some(revision) = revision else { return Ok(None) };
+            Ok(Some(self.blob(revision, path)?.expect("a changed file is on the side it differs on")))
+        };
+        Ok((version(diff.before, diff.file.source())?, version(diff.after, diff.file.path())?))
+    }
+
     pub fn base(&self, change_id: &ChangeIdRef) -> Result<RevisionId> {
         self.store.query(|txn| txn.branch(change_id)?.base(txn.metadata(change_id)?))
     }
@@ -216,15 +233,27 @@ impl Cabaret {
         let files = diff
             .files
             .into_iter()
-            .map(|FileDiff { file, before, after }| {
+            .map(|diff| {
                 let counts = match counted {
+<<<<<<< diff-page
                     true => Some(LineCounts::new(
                         self.side(before, file.source())?.as_ref(),
                         self.side(after, file.path())?.as_ref(),
                     )),
+||||||| base
+                    true => Some(LineCounts::new(
+                        version(before, file.source())?.as_ref(),
+                        version(after, file.path())?.as_ref(),
+                    )),
+=======
+                    true => {
+                        let (before, after) = self.sides(&diff)?;
+                        Some(LineCounts::new(before.as_ref(), after.as_ref()))
+                    }
+>>>>>>> main
                     false => None,
                 };
-                Ok((file, counts))
+                Ok((diff.file, counts))
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Page::files(change_id, self.title(change_id)?.as_deref(), view, &files))
@@ -286,6 +315,31 @@ impl Cabaret {
                 }
             };
             Ok(ViewDiff { tip, files })
+        })
+    }
+
+    /// The `TODO`s of every kind on the lines `change_id` adds from its base to its tip, in file
+    /// then line order. They are searched for anew each time, so there is nothing kept to fall
+    /// out of date.
+    pub fn added_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
+        let mut todos = Vec::new();
+        for diff in self.view_diff(change_id, DiffView::Diff, &[])?.files {
+            let (before, after) = self.sides(&diff)?;
+            todos.extend(Todo::added(diff.file.path(), before.as_ref(), after.as_ref()));
+        }
+        Ok(todos)
+    }
+
+    /// The `TODO`s of every kind anywhere in the files `change_id` has at its tip, searched for
+    /// anew as [`Self::added_todos`] are.
+    pub fn tree_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
+        self.store.query(|txn| {
+            let mut todos = Vec::new();
+            txn.each_file(txn.branch(change_id)?.tip, |path, file| {
+                todos.extend(Todo::added(&path, None, Some(&file)));
+                Ok(())
+            })?;
+            Ok(todos)
         })
     }
 
@@ -855,7 +909,8 @@ impl Cabaret {
 impl Cabaret {
     /// The changes `viewer` owns that are still open, since owners are to push those forward;
     /// those up for review with files `viewer` has left to review (see `review_diffs`), open or
-    /// landed, since review left on a change stays due after its land; and every change checked
+    /// landed, since review left on a change stays due after its land, or open and left only for
+    /// `viewer` to endorse as an owner, since its land waits on that too; and every change checked
     /// out in this device's workspaces, archived or not, since those are still active here; each
     /// with its ancestors as context. Also how long ago this device last synced, since every
     /// section is only as fresh as that.
@@ -905,11 +960,22 @@ impl Cabaret {
                     continue;
                 }
                 // Review left on a change stays due after its land, unlike on one archived unlanded.
-                if (!metadata.archived || metadata.landed_at(branch.tip).is_some())
-                    && let Some(files) = NonZeroUsize::new(review_diffs(metadata, branch, viewer, &[])?.len())
-                {
-                    to_review.insert(id.clone(), HomeDetail::Review { files });
+                if metadata.archived && metadata.landed_at(branch.tip).is_none() {
+                    continue;
                 }
+                let detail = match NonZeroUsize::new(review_diffs(metadata, branch, viewer, &[])?.len()) {
+                    Some(files) => HomeDetail::Review { files },
+                    // A blocked tip is first its owners' to fix.
+                    None if !metadata.archived
+                        && metadata.owners.contains(viewer)
+                        && !metadata.endorsers.contains(viewer)
+                        && !blocked.contains(id) =>
+                    {
+                        HomeDetail::Endorse
+                    }
+                    None => continue,
+                };
+                to_review.insert(id.clone(), detail);
             }
             let project = project_directory(&txn.repo)?;
             let mut checked_out = BTreeMap::new();
@@ -1009,13 +1075,17 @@ fn next_step<'txn>(
     // Parents keep moving, so catching up with them waits behind what `viewer` has to do
     // themselves, but goes ahead of waiting on others, who are then spared reviewing twice.
     let catch_up = || catching_up(txn, &parents, branch);
-    match NEBTreeSet::try_from_set(unreviewed) {
-        Some(reviewers) if reviewers.contains(viewer) => return Ok(Some(NextStep::Review { reviewers })),
-        Some(reviewers) => return Ok(Some(catch_up()?.unwrap_or(NextStep::Review { reviewers }))),
-        None if awaited => return Ok(Some(NextStep::RequestReview)),
-        None => {}
+    let unendorsed = NEBTreeSet::try_from_set(metadata.unendorsed());
+    let yours = unendorsed.clone().filter(|owners| owners.contains(viewer));
+    match (NEBTreeSet::try_from_set(unreviewed), yours) {
+        (Some(reviewers), _) if reviewers.contains(viewer) => return Ok(Some(NextStep::Review { reviewers })),
+        // Having read every file, `viewer` need not wait on other reviewers to endorse.
+        (Some(_), Some(owners)) => return Ok(Some(NextStep::Endorse { owners })),
+        (Some(reviewers), None) => return Ok(Some(catch_up()?.unwrap_or(NextStep::Review { reviewers }))),
+        (None, _) if awaited => return Ok(Some(NextStep::RequestReview)),
+        (None, _) => {}
     }
-    match NEBTreeSet::try_from_set(metadata.unendorsed()) {
+    match unendorsed {
         Some(owners) if owners.contains(viewer) => return Ok(Some(NextStep::Endorse { owners })),
         Some(owners) => return Ok(Some(catch_up()?.unwrap_or(NextStep::Endorse { owners }))),
         None => {}
