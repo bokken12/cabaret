@@ -636,13 +636,15 @@ fn blocked_change_keeps_its_tag_on_next_step() {
 }
 
 #[test]
-fn changes_to_review_show_files_left() {
-    let mut graph = graph(&[("one", true, ""), ("several", true, "one")]);
+fn changes_to_review_show_what_is_left() {
+    let mut graph = graph(&[("one", true, ""), ("several", true, "one"), ("read", true, "")]);
     detailed(&mut graph, "one", HomeDetail::Review { files: NonZeroUsize::new(1).unwrap() });
     detailed(&mut graph, "several", HomeDetail::Review { files: NonZeroUsize::new(12).unwrap() });
+    detailed(&mut graph, "read", HomeDetail::Endorse);
     expect![[r#"
         ○   [ChangeId|one]        [Muted|1 file] => change:one
         ╰─○   [ChangeId|several]  [Muted|12 files] => change:several
+        ○   [ChangeId|read]       [Muted|endorse] => change:read
     "#]]
     .assert_eq(&super::page::markup(&Page::graph(&graph).unwrap()));
 }

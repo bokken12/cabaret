@@ -62,7 +62,7 @@ fn each_actor_sees_their_own_pages() {
     let owned = |cabaret: &Cabaret| cabaret.page(&Route::Home { section: HomeSection::Owned }).unwrap().to_string();
     expect![[r#"
          ╭──────────┬─────────┬──────────────╮
-         │ review 0 │ owned 2 │ workspaces 1 │
+         │ review 1 │ owned 2 │ workspaces 1 │
         ─┴──────────┘         └──────────────┴─
 
         ○   alices  add code

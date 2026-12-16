@@ -225,7 +225,8 @@ fn nothing_owned_says_so() {
 }
 
 /// Owners are to review every file of their changes, so one up for review whose files they have
-/// not marked at the tip awaits them; changes owned by others do not, whatever their state.
+/// not marked at the tip awaits them, and then awaits their endorsement; changes owned by others
+/// do not, whatever their state.
 #[test]
 fn owned_changes_with_unmarked_files_await_review() {
     let fixture = Fixture::new();
@@ -253,7 +254,8 @@ fn owned_changes_with_unmarked_files_await_review() {
     fixture.mark_all("feature");
     expect![[r#"
         Review
-        nothing awaiting review by alice@example.com
+        ◌   infra
+        ╰─○   feature  endorse
 
         Owned
         ○   empty      add code
@@ -264,6 +266,21 @@ fn owned_changes_with_unmarked_files_await_review() {
         ○   main  main
     "#]]
     .assert_eq(&home(&fixture));
+    fixture.endorse("feature");
+    expect![[r#"
+        Review
+        nothing awaiting review by alice@example.com
+
+        Owned
+        ○   empty      add code
+        ◌   infra
+        ╰─○   feature  add owners
+
+        Workspaces
+        ○   main  main
+    "#]]
+    .assert_eq(&home(&fixture));
+    fixture.cabaret.unendorse(&id("feature")).unwrap();
     fixture.commit("feature", &[("feature.txt", "feature 2\n")]);
     expect![[r#"
         Review
@@ -319,7 +336,7 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
     expect![[r#"
         Review
-        nothing awaiting review by alice@example.com
+        ○   feature  endorse
 
         Owned
         ○   feature  endorsement by alice@example.com
