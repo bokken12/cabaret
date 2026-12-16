@@ -93,6 +93,34 @@ fn marking_a_file_from_the_review_list_returns_to_what_is_left() {
 }
 
 #[test]
+fn marking_a_files_diff_leads_to_the_next_left_to_review() {
+    let fixture = feature();
+    let app = app(&fixture);
+    let diff = |path: &str| format!("/diff?change=feature&view=review&path={path}");
+    // From the last, around to the first still unreviewed; from the only one left, to the list.
+    expect!["303 /diff?change=feature&view=review&path=one.txt"].assert_eq(&submit(
+        &app,
+        &diff("src%2Ftwo.txt"),
+        "mark reviewed",
+        &[],
+    ));
+    fixture.commit("feature", &[("src/two.txt", "two, again\n")]);
+    expect!["303 /diff?change=feature&view=review&path=src%2Ftwo.txt"].assert_eq(&submit(
+        &app,
+        &diff("one.txt"),
+        "mark reviewed",
+        &[],
+    ));
+    expect!["303 /files?change=feature&view=review"].assert_eq(&submit(
+        &app,
+        &diff("src%2Ftwo.txt"),
+        "mark reviewed",
+        &[],
+    ));
+    assert_eq!(left_to_review(&fixture), [""; 0]);
+}
+
+#[test]
 fn marking_reaches_only_what_the_reader_was_shown() {
     let fixture = feature();
     let app = app(&fixture);

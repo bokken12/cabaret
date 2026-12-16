@@ -228,14 +228,30 @@ impl Visit<'_> {
                 self.cabaret.diff_page(change, *view, &pathspecs)?
             }
         };
-        // Marking sends the reader on to what is left to review.
+        // Marking one file's diff leads on to the next left to review, as the editor does, and
+        // any other marking to the list of what is left.
+        let review = match view {
+            View::Diff { change, view: DiffView::Review, paths } if !paths.is_empty() => {
+                self.cabaret.view_files(change, DiffView::Review, &[])?
+            }
+            View::Page(_) | View::Diff { .. } => Vec::new(),
+        };
         let mark = |target: &Target| -> Option<Submission> {
             let Target::Diff { view: DiffView::Review, change, files } = target else { return None };
             let paths = NEBTreeSet::try_from_set(files.iter().map(|file| file.path().clone()).collect())?;
+            let after = review.iter().rposition(|file| files.contains(file)).and_then(|at| review.get(at + 1));
+            let next = after.or_else(|| review.iter().find(|file| !files.contains(file)));
             Some(Submission {
                 action: Action::Mark { change: change.clone(), tip: tip?, paths },
                 allow: BTreeSet::new(),
-                back: View::Page(Route::Files { view: DiffView::Review, change: change.clone() }),
+                back: match next {
+                    Some(next) => View::of(&Target::Diff {
+                        view: DiffView::Review,
+                        change: change.clone(),
+                        files: vec![next.clone()],
+                    })?,
+                    None => View::Page(Route::Files { view: DiffView::Review, change: change.clone() }),
+                },
             })
         };
         let controls =
