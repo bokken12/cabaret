@@ -1,6 +1,6 @@
 //! What the server answers a request with, apart from how requests reach it.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{cell::RefCell, collections::BTreeSet, sync::Arc, time::Duration};
 
 use cabaret_lib::{
     Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result, Route, Target,
@@ -17,7 +17,7 @@ use crate::{
     auth::{self, Auth, Sessions, Visitor},
     html,
     sync::Schedule,
-    view::View,
+    view::{Field, View},
 };
 
 const STYLE: &str = include_str!("style.css");
@@ -121,7 +121,7 @@ impl App {
             _ => {}
         }
         let stranger = |status: StatusCode, text: &str| {
-            let body = html::page(&Page::message(text), &|_| String::new());
+            let body = html::page(&Page::message(text), &|_| String::new(), &|_| None);
             response(status, HTML, html::document(status.as_str(), None, None, &self.schedule.status(), &body))
         };
         let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
@@ -230,7 +230,7 @@ impl Visit<'_> {
                 let again = Submission { action: action.clone(), allow, back: back.clone() };
                 let body = format!(
                     "{}<section class=\"actions\">{}<a href=\"{}\">Cancel</a></section>\n",
-                    html::page(&page, &|_| String::new()),
+                    html::page(&page, &|_| String::new(), &|_| None),
                     html::button(&again, "Proceed anyway", None),
                     html::escape(&back.href()),
                 );
@@ -246,12 +246,13 @@ impl Visit<'_> {
         // Read before the page, so that what a form marks reviewed is no newer than what was shown.
         let tip = match view {
             View::Page(Route::Home { .. }) => None,
-            View::Page(Route::Show { change } | Route::Files { change, .. }) | View::Diff { change, .. } => {
-                Some(self.cabaret.snapshot(change)?.tip)
-            }
+            View::Page(Route::Show { change } | Route::Files { change, .. })
+            | View::Edit { change, .. }
+            | View::Diff { change, .. } => Some(self.cabaret.snapshot(change)?.tip),
         };
         let page = match view {
             View::Page(route) => self.cabaret.page(route)?,
+            View::Edit { change, .. } => self.cabaret.page(&Route::Show { change: change.clone() })?,
             View::Diff { change, view, paths } => {
                 let pathspecs: Vec<_> = paths.iter().map(cabaret_lib::Pathspec::literal).collect();
                 self.cabaret.diff_page(change, *view, &pathspecs)?
@@ -263,7 +264,7 @@ impl Visit<'_> {
             View::Diff { change, view: DiffView::Review, paths } if !paths.is_empty() => {
                 self.cabaret.view_files(change, DiffView::Review, &[])?
             }
-            View::Page(_) | View::Diff { .. } => Vec::new(),
+            View::Page(_) | View::Edit { .. } | View::Diff { .. } => Vec::new(),
         };
         let mark = |target: &Target| -> Option<Submission> {
             let Target::Diff { view: DiffView::Review, change, files } = target else { return None };
@@ -283,19 +284,54 @@ impl Visit<'_> {
                 },
             })
         };
-        let controls =
-            |target: &Target| mark(target).map_or_default(|mark| html::button(&mark, "mark reviewed", Some("!m")));
+        // A field is edited from a link beside where it is shown: one for each, on its first line.
+        let offered = RefCell::new(Vec::new());
+        let edit = |target: &Target| -> Option<String> {
+            let (change, field) = Field::of(target)?;
+            if offered.borrow().contains(&field) {
+                return None;
+            }
+            offered.borrow_mut().push(field);
+            Some(html::edit(&View::Edit { change: change.clone(), field }))
+        };
+        let controls = |target: &Target| match mark(target) {
+            Some(mark) => html::button(&mark, "mark reviewed", Some("!m")),
+            None => edit(target).unwrap_or_default(),
+        };
+        // The field being edited is a form where its lines stood: the first of them, the rest gone.
+        let editor = match view {
+            View::Edit { change, field } => Some((*field, RefCell::new(Some(self.editor(change, *field)?)))),
+            View::Page(_) | View::Diff { .. } => None,
+        };
+        let replacing = |target: &Target| -> Option<String> {
+            let (editing, form) = editor.as_ref()?;
+            let (_, field) = Field::of(target)?;
+            (field == *editing).then(|| form.borrow_mut().take().unwrap_or_default())
+        };
         let mut body = notice.map_or_default(html::notice);
-        body.push_str(&html::page(&page, &controls));
+        body.push_str(&html::page(&page, &controls, &replacing));
         if let View::Page(Route::Show { change }) = view {
             body.push_str(&self.change_actions(change, view)?);
         }
         self.document(&view.title(), view.up().as_ref(), &body)
     }
 
+    /// A form setting `field` of `change` from what it holds now, returning to the change's page.
+    fn editor(&self, change: &ChangeIdRef, field: Field) -> Result<String> {
+        let ChangeSnapshot { title, description, owners, .. } = self.cabaret.snapshot(change)?;
+        let change = change.to_owned();
+        let (action, multiline) = match field {
+            Field::Title => (Action::SetTitle { change: change.clone(), title }, false),
+            Field::Description => (Action::SetDescription { change: change.clone(), description }, true),
+            Field::Owners => (Action::SetOwners { change: change.clone(), owners }, false),
+        };
+        let back = View::Page(Route::Show { change });
+        Ok(html::editor(&Submission { action, allow: BTreeSet::new(), back }, field.name(), multiline))
+    }
+
     /// What can be done to `change` as a whole, each returning to `back`.
     fn change_actions(&self, change: &ChangeIdRef, back: &View) -> Result<String> {
-        let ChangeSnapshot { title, description, owners, endorsers, reviewing, .. } = self.cabaret.snapshot(change)?;
+        let ChangeSnapshot { endorsers, reviewing, .. } = self.cabaret.snapshot(change)?;
         let viewer = self.viewer()?;
         let submission = |action| Submission { action, allow: BTreeSet::new(), back: back.clone() };
         let change = || change.to_owned();
@@ -322,14 +358,7 @@ impl Visit<'_> {
             }
             _ => {}
         }
-        out.push_str("\n<details><summary>Edit</summary>\n");
-        let title = submission(Action::SetTitle { change: change(), title });
-        out.push_str(&html::editor(&title, "title", false, "Set title", "!t"));
-        let description = submission(Action::SetDescription { change: change(), description });
-        out.push_str(&html::editor(&description, "description", true, "Set description", "!d"));
-        let owners = submission(Action::SetOwners { change: change(), owners });
-        out.push_str(&html::editor(&owners, "owners", false, "Set owners", "!o"));
-        out.push_str("\n</details>\n</section>\n");
+        out.push_str("\n</section>\n");
         Ok(out)
     }
 
@@ -346,7 +375,7 @@ impl Visit<'_> {
 
     /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
     fn message(&self, status: StatusCode, text: &str) -> Response<String> {
-        let body = html::page(&Page::message(text), &|_| String::new());
+        let body = html::page(&Page::message(text), &|_| String::new(), &|_| None);
         let body = self.document(status.as_str(), None, &body).unwrap_or(body);
         response(status, HTML, body)
     }

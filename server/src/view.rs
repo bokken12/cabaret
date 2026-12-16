@@ -18,9 +18,40 @@ fn parsed<T: Copy>(names: &[(T, &'static str)], name: &str) -> Option<T> {
     names.iter().find(|(_, named)| *named == name).map(|(value, _)| *value)
 }
 
+/// Something of a change that its page edits where it shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Title,
+    Description,
+    Owners,
+}
+
+const FIELDS: [(Field, &str); 3] =
+    [(Field::Title, "title"), (Field::Description, "description"), (Field::Owners, "owners")];
+
+impl Field {
+    /// The field `target` shows, and of which change.
+    pub fn of(target: &Target) -> Option<(&ChangeId, Self)> {
+        match target {
+            Target::Title { change } => Some((change, Self::Title)),
+            Target::Description { change } => Some((change, Self::Description)),
+            Target::Owners { change } => Some((change, Self::Owners)),
+            Target::Change { .. } | Target::Home { .. } | Target::Files { .. } | Target::Diff { .. } => None,
+        }
+    }
+
+    /// As forms and URLs name it.
+    pub fn name(self) -> &'static str { named(&FIELDS, self) }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum View {
     Page(Route),
+    /// `change`'s page with `field` open to edit where it stands.
+    Edit {
+        change: ChangeId,
+        field: Field,
+    },
     /// The diffs of `paths` among the files `change`'s `view` diffs, all of them when empty.
     Diff {
         change: ChangeId,
@@ -49,6 +80,9 @@ impl View {
                 change: one(take("change"))?.parse().ok()?,
                 view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
             }),
+            "/edit" => {
+                Self::Edit { change: one(take("change"))?.parse().ok()?, field: parsed(&FIELDS, &one(take("field"))?)? }
+            }
             "/diff" => Self::Diff {
                 change: one(take("change"))?.parse().ok()?,
                 view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
@@ -75,6 +109,10 @@ impl View {
                 query.append_pair("change", &change.to_string()).append_pair("view", named(&DIFF_VIEWS, *view));
                 "/files"
             }
+            Self::Edit { change, field } => {
+                query.append_pair("change", &change.to_string()).append_pair("field", field.name());
+                "/edit"
+            }
             Self::Diff { change, view, paths } => {
                 query.append_pair("change", &change.to_string()).append_pair("view", named(&DIFF_VIEWS, *view));
                 for path in paths {
@@ -98,7 +136,8 @@ impl View {
                 // Both ends of a rename, which is only seen as one with its source in view.
                 paths: files.iter().flat_map(ChangedFile::paths).cloned().collect(),
             },
-            Target::Title { .. } | Target::Description { .. } => return None,
+            // Edited in place, by a link of its own beside it; see [`Field::of`].
+            Target::Title { .. } | Target::Description { .. } | Target::Owners { .. } => return None,
         })
     }
 
@@ -108,6 +147,9 @@ impl View {
             Self::Page(Route::Files { view: DiffView::Diff, .. }) => Some("d"),
             Self::Page(Route::Files { view: DiffView::Review, .. }) => Some("r"),
             Self::Page(Route::Files { view: DiffView::Workspace, .. }) => Some("w"),
+            Self::Edit { field: Field::Title, .. } => Some("!t"),
+            Self::Edit { field: Field::Description, .. } => Some("!d"),
+            Self::Edit { field: Field::Owners, .. } => Some("!o"),
             Self::Page(Route::Home { .. } | Route::Show { .. }) | Self::Diff { .. } => None,
         }
     }
@@ -118,7 +160,9 @@ impl View {
         match self {
             Self::Page(Route::Home { .. }) => None,
             Self::Page(Route::Show { .. }) => Some(Self::Page(Route::Home { section: HomeSection::Review })),
-            Self::Page(Route::Files { change, .. }) => Some(Self::Page(Route::Show { change: change.clone() })),
+            Self::Page(Route::Files { change, .. }) | Self::Edit { change, .. } => {
+                Some(Self::Page(Route::Show { change: change.clone() }))
+            }
             Self::Diff { change, view, .. } => Some(Self::Page(Route::Files { view: *view, change: change.clone() })),
         }
     }
@@ -127,9 +171,9 @@ impl View {
     pub fn title(&self) -> String {
         match self {
             Self::Page(Route::Home { .. }) => "Home".to_owned(),
-            Self::Page(Route::Show { change } | Route::Files { change, .. }) | Self::Diff { change, .. } => {
-                change.to_string()
-            }
+            Self::Page(Route::Show { change } | Route::Files { change, .. })
+            | Self::Edit { change, .. }
+            | Self::Diff { change, .. } => change.to_string(),
         }
     }
 }

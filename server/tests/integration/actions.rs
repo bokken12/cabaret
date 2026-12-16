@@ -169,9 +169,6 @@ fn change_page_offers_its_actions() {
     expect![[r#"
         <section class="actions">
         <form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="back" value="/change?id=feature"><button data-key="!e">Endorse</button></form><form method="post" action="/act"><input type="hidden" name="action" value="widen-reviewing"><input type="hidden" name="change" value="feature"><input type="hidden" name="back" value="/change?id=feature"><button data-key="!v">Request review by owners</button></form>
-        <details><summary>Edit</summary>
-        <form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="feature"><input name="title" data-key="!t" value="feature" size="60"><input type="hidden" name="back" value="/change?id=feature"><button>Set title</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="feature"><textarea name="description" data-key="!d" rows="8" cols="80"></textarea><input type="hidden" name="back" value="/change?id=feature"><button>Set description</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-owners"><input type="hidden" name="change" value="feature"><input name="owners" data-key="!o" value="alice@example.com, bob@example.com" size="60"><input type="hidden" name="back" value="/change?id=feature"><button>Set owners</button></form>
-        </details>
         </section>
         </body>
         </html>
@@ -188,23 +185,56 @@ fn reviewing_widens_a_step_at_a_time() {
     assert!(!get(&app, "/change?id=feature").body().contains("Request review"));
 }
 
+/// The top of a change's page at `url`, down to its id.
+fn heading(app: &App, url: &str) -> String {
+    let body = get(app, url).into_body();
+    let (_, page) = body.split_once("<main class=\"page\">\n").unwrap();
+    page.split_once("<div class=\"line\"><span class=\"label\">Id:").unwrap().0.to_owned()
+}
+
+#[test]
+fn a_field_is_edited_where_it_is_shown() {
+    let fixture = stack();
+    let app = app(&fixture);
+    expect![[r#"
+        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title">edit</a></div>
+        <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
+        <div class="line"></div>
+        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description">edit</a></div>
+        <div class="line"></div>
+    "#]].assert_eq(&heading(&app, "/change?id=bottom"));
+    expect![[r#"
+        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title">edit</a></div>
+        <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
+        <div class="line"></div>
+        <div class="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="bottom"><textarea name="description" rows="8" cols="100" autofocus>Says &lt;more&gt;.</textarea><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
+        <div class="line"></div>
+    "#]].assert_eq(&heading(&app, "/edit?change=bottom&field=description"));
+    expect![[r#"
+        <div class="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="bottom"><input name="title" value="bottom" size="80" autofocus><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
+        <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
+        <div class="line"></div>
+        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description">edit</a></div>
+        <div class="line"></div>
+    "#]].assert_eq(&heading(&app, "/edit?change=bottom&field=title"));
+}
+
 #[test]
 fn title_and_description_are_set_and_cleared() {
     let fixture = feature();
     let app = app(&fixture);
-    let change = "/change?id=feature";
-    submit(&app, change, "Set title", &[("title", "A <better> title")]);
-    submit(&app, change, "Set description", &[("description", "Two\r\nlines & more.")]);
+    submit(&app, "/edit?change=feature&field=title", "Save", &[("title", "A <better> title")]);
+    submit(&app, "/edit?change=feature&field=description", "Save", &[("description", "Two\r\nlines & more.")]);
     let snapshot = fixture.snapshot("feature");
     expect![[r#"(Some("A <better> title"), Some("Two\nlines & more."))"#]]
         .assert_eq(&format!("{:?}", (snapshot.title, snapshot.description)));
     // What was set is what the forms then hold, so saving one untouched changes nothing.
     let head = fixture.log_head("feature");
-    submit(&app, change, "Set title", &[]);
-    submit(&app, change, "Set description", &[]);
+    submit(&app, "/edit?change=feature&field=title", "Save", &[]);
+    submit(&app, "/edit?change=feature&field=description", "Save", &[]);
     assert_eq!(fixture.log_head("feature"), head);
-    submit(&app, change, "Set title", &[("title", " ")]);
-    submit(&app, change, "Set description", &[("description", "")]);
+    submit(&app, "/edit?change=feature&field=title", "Save", &[("title", " ")]);
+    submit(&app, "/edit?change=feature&field=description", "Save", &[("description", "")]);
     let snapshot = fixture.snapshot("feature");
     assert_eq!((snapshot.title, snapshot.description), (None, None));
 }
@@ -213,12 +243,14 @@ fn title_and_description_are_set_and_cleared() {
 fn owners_are_added_freely_and_removed_past_a_safeguard() {
     let fixture = feature();
     let app = app(&fixture);
-    let change = "/change?id=feature";
     let owners = || fixture.snapshot("feature").owners.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ");
     let typed = [("owners", "alice@example.com, bob@example.com github:carol")];
-    expect!["303 /change?id=feature"].assert_eq(&submit(&app, change, "Set owners", &typed));
+    expect!["303 /change?id=feature"].assert_eq(&submit(&app, "/edit?change=feature&field=owners", "Save", &typed));
     expect!["alice@example.com bob@example.com github:carol"].assert_eq(&owners());
-    let refused = post(&app, &form(get(&app, change).body(), "Set owners", &[("owners", "alice@example.com")]));
+    let refused = post(
+        &app,
+        &form(get(&app, "/edit?change=feature&field=owners").body(), "Save", &[("owners", "alice@example.com")]),
+    );
     assert_eq!(refused.status(), 409);
     assert!(refused.body().contains("bob@example.com, github:carol would no longer own it"), "{}", refused.body());
     assert_eq!(post(&app, &form(refused.body(), "Proceed anyway", &[])).status(), 303);

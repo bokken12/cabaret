@@ -52,6 +52,7 @@ fn describe(target: &Target) -> String {
         }
         Target::Title { change } => format!("title:{change}"),
         Target::Description { change } => format!("description:{change}"),
+        Target::Owners { change } => format!("owners:{change}"),
     }
 }
 
@@ -111,7 +112,7 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
 
         [Label|Id:] [ChangeId|add-parser]
         [Label|Status:] open
-        [Label|Owners:] alice@example.com, bob@example.com
+        [Label|Owners:] alice@example.com, bob@example.com => owners:add-parser
         [Label|Endorsed by:] [Muted|(none)]
         [Label|Reviewing:] none
         [Label|Parents:] [ChangeId>change:lexer|lexer], [ChangeId>change:tokens|tokens]
@@ -163,7 +164,7 @@ fn a_bare_show_page_marks_what_is_missing() {
 
         [Label|Id:] [ChangeId|bare]
         [Label|Status:] open
-        [Label|Owners:] [Muted|(none)]
+        [Label|Owners:] [Muted|(none)] => owners:bare
         [Label|Endorsed by:] [Muted|(none)]
         [Label|Reviewing:] none
         [Label|Parents:] [Muted|(none)]
@@ -216,7 +217,7 @@ fn show_page_of_landed_change_shows_commit_that_landed_it() {
 
         [Label|Id:] [ChangeId|feature]
         [Label|Status:] archived
-        [Label|Owners:] [Muted|(none)]
+        [Label|Owners:] [Muted|(none)] => owners:feature
         [Label|Endorsed by:] [Muted|(none)]
         [Label|Reviewing:] none
         [Label|Parents:] [ChangeId>change:trunk|trunk]

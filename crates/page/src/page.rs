@@ -141,6 +141,8 @@ pub enum Target {
     Title { change: ChangeId },
     /// The description of `change`, for editing.
     Description { change: ChangeId },
+    /// The owners of `change`, for editing.
+    Owners { change: ChangeId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -269,7 +271,10 @@ impl Page {
         };
         lines.push(list("Id:", std::iter::once(Segment::tagged(id.to_string(), Tag::ChangeId))));
         lines.push(list("Status:", std::iter::once(Segment::plain(status))));
-        lines.push(list("Owners:", change.owners.iter().map(|owner| Segment::plain(owner.to_string()))));
+        lines.push(
+            list("Owners:", change.owners.iter().map(|owner| Segment::plain(owner.to_string())))
+                .leading_to(Target::Owners { change: id.to_owned() }),
+        );
         lines.push(list("Endorsed by:", change.endorsers.iter().map(|endorser| Segment::plain(endorser.to_string()))));
         lines.push(list("Reviewing:", std::iter::once(Segment::plain(change.reviewing.to_string()))));
         lines.push(list(

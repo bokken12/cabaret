@@ -80,6 +80,9 @@ fn tabs(out: &mut String, tabs: &[Tab]) {
 /// What a line that leads to `target` offers to do there, as HTML placed after it.
 pub type Controls<'a> = &'a dyn Fn(&Target) -> String;
 
+/// The HTML to stand in place of a line that leads to `target`; empty takes the line away.
+pub type Replacing<'a> = &'a dyn Fn(&Target) -> Option<String>;
+
 /// A line that leads somewhere is one link. Links do not nest, so where some of its segments
 /// lead elsewhere, each of the others leads where the line does instead.
 fn line(out: &mut String, element: &str, Line { segments, target }: &Line, cursor: bool, controls: Controls<'_>) {
@@ -114,6 +117,7 @@ fn lines(
     rows: Range<usize>,
     folds: &mut Peekable<slice::Iter<'_, Fold>>,
     controls: Controls<'_>,
+    replacing: Replacing<'_>,
 ) {
     let row = |fold: u32| usize::try_from(fold).expect("a row fits in memory");
     let cursor = row(page.cursor);
@@ -122,6 +126,11 @@ fn lines(
         if let Some(strip) = page.tabs.as_ref().filter(|strip| row(strip.start) == at) {
             tabs(out, &strip.tabs);
             at = row(strip.end) + 1;
+            continue;
+        }
+        if let Some(instead) = page.lines[at].target.as_ref().and_then(replacing) {
+            out.push_str(&instead);
+            at += 1;
             continue;
         }
         // Folds starting on one line fold as the widest of them.
@@ -133,7 +142,7 @@ fn lines(
             Some(end) => {
                 out.push_str("<details open>\n");
                 line(out, "summary", &page.lines[at], cursor == at, controls);
-                lines(out, page, at + 1..end + 1, folds, controls);
+                lines(out, page, at + 1..end + 1, folds, controls, replacing);
                 out.push_str("</details>\n");
                 at = end + 1;
             }
@@ -145,12 +154,13 @@ fn lines(
     }
 }
 
-/// `page` as an element of its own, each line that leads somewhere followed by its `controls`,
-/// and the line its cursor starts on marked for the keys to find.
-pub fn page(page: &Page, controls: Controls<'_>) -> String {
+/// `page` as an element of its own, each line that leads somewhere followed by its `controls`
+/// or stood in for as `replacing` says, and the line its cursor starts on marked for the keys to
+/// find.
+pub fn page(page: &Page, controls: Controls<'_>, replacing: Replacing<'_>) -> String {
     let mut out = String::from("<main class=\"page\">\n");
     let mut folds = page.folds.iter().peekable();
-    lines(&mut out, page, 0..page.lines.len(), &mut folds, controls);
+    lines(&mut out, page, 0..page.lines.len(), &mut folds, controls, replacing);
     assert!(folds.next().is_none(), "folds are sorted, and nest or stay disjoint");
     out.push_str("</main>\n");
     out
@@ -207,10 +217,17 @@ pub fn notice(text: &str) -> String { format!("<p class=\"notice\" role=\"status
 /// A form posting `submission`, as a button saying `label` that `key` presses.
 pub fn button(submission: &Submission, label: &str, key: Option<&str>) -> String { form(submission, None, label, key) }
 
-/// A form posting `submission` with its `field` open to edit, in one line or `multiline`, under
-/// a button saying `label`; `key` goes to the field.
-pub fn editor(submission: &Submission, field: &'static str, multiline: bool, label: &str, key: &str) -> String {
-    form(submission, Some((field, multiline)), label, Some(key))
+/// A link beside what `view` edits, which `key` follows.
+pub fn edit(view: &View) -> String {
+    let key = view.key().map_or_default(|key| format!(" data-key=\"{key}\""));
+    format!("<a class=\"edit\"{key} href=\"{}\">edit</a>", escape(&view.href()))
+}
+
+/// A form posting `submission` with its `field` open to edit, in one line or `multiline`, in
+/// place of what it edits; saving and cancelling both lead back to where it was shown.
+pub fn editor(submission: &Submission, field: &'static str, multiline: bool) -> String {
+    let form = form(submission, Some((field, multiline)), "Save", None);
+    format!("<div class=\"editing\">{form} <a href=\"{}\">Cancel</a></div>\n", escape(&submission.back.href()))
 }
 
 fn form(submission: &Submission, editing: Option<(&'static str, bool)>, label: &str, key: Option<&str>) -> String {
@@ -221,9 +238,15 @@ fn form(submission: &Submission, editing: Option<(&'static str, bool)>, label: &
         let value = escape(&value);
         match editing.filter(|(field, _)| *field == name) {
             Some((_, true)) => {
-                write!(out, "<textarea name=\"{name}\"{field_key} rows=\"8\" cols=\"80\">{value}</textarea>")
+                let rows = value.lines().count().max(6) + 2;
+                write!(
+                    out,
+                    "<textarea name=\"{name}\"{field_key} rows=\"{rows}\" cols=\"100\" autofocus>{value}</textarea>"
+                )
             }
-            Some((_, false)) => write!(out, "<input name=\"{name}\"{field_key} value=\"{value}\" size=\"60\">"),
+            Some((_, false)) => {
+                write!(out, "<input name=\"{name}\"{field_key} value=\"{value}\" size=\"80\" autofocus>")
+            }
             None => write!(out, "<input type=\"hidden\" name=\"{name}\" value=\"{value}\">"),
         }
         .expect("writing to a string cannot fail");

@@ -4,7 +4,12 @@
 use std::sync::Arc;
 
 use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, Target};
-use cabaret_server::{app::App, auth::Auth, sync::Schedule, view::View};
+use cabaret_server::{
+    app::App,
+    auth::Auth,
+    sync::Schedule,
+    view::{Field, View},
+};
 use expect_test::expect;
 use http::{
     Method, Request, Response,
@@ -105,14 +110,14 @@ fn home_links_each_change() {
 #[test]
 fn change_page() {
     expect![[r#"
-        <div class="line" data-cursor><span class="heading">bottom</span></div>
+        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title">edit</a></div>
         <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
         <div class="line"></div>
-        <div class="line prose">Says &lt;more&gt;.</div>
+        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description">edit</a></div>
         <div class="line"></div>
         <div class="line"><span class="label">Id:</span> <span class="change-id">bottom</span></div>
         <div class="line"><span class="label">Status:</span> open</div>
-        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com</div>
+        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com<a class="edit" data-key="!o" href="/edit?change=bottom&amp;field=owners">edit</a></div>
         <div class="line"><span class="label">Endorsed by:</span> <span class="muted">(none)</span></div>
         <div class="line"><span class="label">Reviewing:</span> owners</div>
         <div class="line"><span class="label">Parents:</span> <a class="change-id" href="/change?id=main">main</a></div>
@@ -238,13 +243,13 @@ fn pages_mark_what_keys_act_on() {
     expect![[r#"
         href="/">
         cursor: <div class="line" data-cursor
+        data-key="!t" href="/edit?change=bottom&amp;field=title"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review"
+        data-key="!d" href="/edit?change=bottom&amp;field=description"
+        data-key="!o" href="/edit?change=bottom&amp;field=owners"
         data-key="!e"
-        data-key="!v"
-        data-key="!t" value="bottom" size="60"
-        data-key="!d" rows="8" cols="80"
-        data-key="!o" value="alice@example.com, bob@example.com" size="60""#]]
+        data-key="!v""#]]
     .assert_eq(&marked("/change?id=bottom"));
     expect![[r#"
         href="/change?id=bottom">
@@ -274,6 +279,7 @@ fn every_view_parses_back_from_its_url() {
         View::Page(Route::Home { section: HomeSection::Workspaces }),
         View::Page(Route::Show { change: change.clone() }),
         View::Page(Route::Files { view: DiffView::Workspace, change: change.clone() }),
+        View::Edit { change: change.clone(), field: Field::Description },
         View::Diff { change: change.clone(), view: DiffView::Review, paths: vec![] },
         View::Diff { change: change.clone(), view: DiffView::Diff, paths: vec![path("a b/ü.rs"), path("c?.rs")] },
     ];
@@ -291,6 +297,7 @@ fn every_view_parses_back_from_its_url() {
         /home?section=workspaces
         /change?id=team%2Fa%26b%3Dc%2Bd
         /files?change=team%2Fa%26b%3Dc%2Bd&view=workspace
+        /edit?change=team%2Fa%26b%3Dc%2Bd&field=description
         /diff?change=team%2Fa%26b%3Dc%2Bd&view=review
         /diff?change=team%2Fa%26b%3Dc%2Bd&view=diff&path=a+b%2F%C3%BC.rs&path=c%3F.rs
     "#]]
