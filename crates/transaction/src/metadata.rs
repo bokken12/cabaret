@@ -106,12 +106,12 @@ fn commits(repo: &Repository, head: ObjectId) -> Result<BTreeMap<ObjectId, LogCo
     Ok(commits)
 }
 
-/// Every action of the log ending at `head`, each after all those its commit was written on.
-/// Commits written without seeing each other go in time order, ties broken by id, so that every
-/// device folds the same log alike. A forge event goes after every write that did not see it,
-/// whatever their clocks say: the forge holds what it reports, so only a write made knowing of
-/// the event can mean to change it.
-fn actions(repo: &Repository, head: ObjectId) -> Result<Vec<LogAction>> {
+/// Every commit of the log ending at `head`, each after all those it was written on. Commits
+/// written without seeing each other go in time order, ties broken by id, so that every device
+/// folds the same log alike. A forge event goes after every write that did not see it, whatever
+/// their clocks say: the forge holds what it reports, so only a write made knowing of the event
+/// can mean to change it.
+fn folded(repo: &Repository, head: ObjectId) -> Result<Vec<LogCommit>> {
     let mut commits = commits(repo, head)?;
 
     let mut children: BTreeMap<ObjectId, Vec<ObjectId>> = BTreeMap::new();
@@ -127,9 +127,9 @@ fn actions(repo: &Repository, head: ObjectId) -> Result<Vec<LogAction>> {
         .filter(|(_, commit)| commit.parents.is_empty())
         .map(|(id, commit)| commit.fold_order(*id))
         .collect();
-    let mut actions = Vec::new();
+    let mut folded = Vec::new();
     while let Some((_, _, id)) = ready.pop_first() {
-        actions.extend(commits.remove(&id).expect("each commit is ready once").actions);
+        folded.push(commits.remove(&id).expect("each commit is ready once"));
         for child in children.remove(&id).into_iter().flatten() {
             let unfolded = unfolded_parents.get_mut(&child).expect("every child is a commit of the log");
             *unfolded -= 1;
@@ -139,7 +139,7 @@ fn actions(repo: &Repository, head: ObjectId) -> Result<Vec<LogAction>> {
         }
     }
     assert!(commits.is_empty(), "every commit of a log is folded");
-    Ok(actions)
+    Ok(folded)
 }
 
 /// A log commit's tree: `actions` in the latest format, the description as it then is, and the
@@ -295,11 +295,36 @@ impl<'txn> Metadata<'txn> {
         let commit = reference.into_fully_peeled_id()?.detach();
         let tree = txn.repo.find_commit(commit)?.tree()?;
         let mut metadata = Metadata::new(txn, id.to_owned(), Some(commit));
-        for action in actions(&txn.repo, commit)? {
-            metadata.apply(&action);
+        for action in folded(&txn.repo, commit)?.iter().flat_map(|commit| &commit.actions) {
+            metadata.apply(action);
         }
         metadata.description = file(&tree, DESCRIPTION_FILE)?.filter(|text| !text.is_empty());
         Ok(metadata)
+    }
+
+    /// This change as the land that `commit` made left it: what its log folds to up to that
+    /// land, so with whatever was written without seeing the land yet folds before it. It reads
+    /// as archived even where the land left it open, so that it stays measured against what the
+    /// land recorded; see [`Self::landed_at`]. Its description is the file as the land's own
+    /// write had it, or for a land the forge reported, as the forge had set it by then.
+    pub fn at_land(&self, commit: RevisionId) -> Result<Self> {
+        let txn = self.txn;
+        let mut metadata = Metadata::new(txn, self.id.clone(), self.commit);
+        for log_commit in self.commit.map(|head| folded(&txn.repo, head)).transpose()?.into_iter().flatten() {
+            for action in &log_commit.actions {
+                metadata.apply(action);
+                if !matches!(action, LogAction::Land { commit: landed, .. } if *landed == commit) {
+                    continue;
+                }
+                if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
+                    let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
+                    metadata.description = Some(text).filter(|text| !text.is_empty());
+                }
+                metadata.archived = true;
+                return Ok(metadata);
+            }
+        }
+        Err(format!("{} never landed as {commit}", self.id))?
     }
 
     /// This change as its forge change has it: what its forge events alone fold to, in the

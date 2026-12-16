@@ -307,14 +307,7 @@ impl Cabaret {
             let (metadata, branch) = (txn.metadata(change_id)?, txn.branch(change_id)?);
             let tip = branch.tip;
             let files = match view {
-                DiffView::Diff => {
-                    let base = branch.base(metadata)?;
-                    branch
-                        .changed_files(metadata, pathspecs)?
-                        .into_iter()
-                        .map(|file| FileDiff::new(file, base, tip))
-                        .collect()
-                }
+                DiffView::Diff => diffs(metadata, branch, pathspecs)?,
                 DiffView::Review => review_diffs(metadata, branch, &txn.identity()?, pathspecs)?,
                 DiffView::Workspace => {
                     let workspace = txn.workspace(workspace_id.as_ref().expect("looked up above").to_ref())?;
@@ -325,6 +318,24 @@ impl Cabaret {
                 }
             };
             Ok(ViewDiff { tip, files })
+        })
+    }
+
+    /// `change_id` as the land that `commit` made left it, whatever has become of it since, and
+    /// checked out nowhere; see [`Metadata::at_land`].
+    pub fn land_snapshot(&self, change_id: &ChangeIdRef, commit: RevisionId) -> Result<ChangeSnapshot> {
+        self.store.query(|txn| {
+            let (metadata, branch) = at_land(txn, change_id, commit)?;
+            Ok(ChangeSnapshot { workspace: None, ..Transaction::snapshot_of(&metadata, &branch)? })
+        })
+    }
+
+    /// What the land of `change_id` that `commit` made brought: the files it changed from its
+    /// base to its tip as both then were, restricted to `pathspecs` (all when empty).
+    pub fn land_diff(&self, change_id: &ChangeIdRef, commit: RevisionId, pathspecs: &[Pathspec]) -> Result<ViewDiff> {
+        self.store.query(|txn| {
+            let (metadata, branch) = at_land(txn, change_id, commit)?;
+            Ok(ViewDiff { tip: branch.tip, files: diffs(&metadata, &branch, pathspecs)? })
         })
     }
 
@@ -1302,6 +1313,26 @@ fn open_children<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) ->
         }
     }
     Ok(children)
+}
+
+/// `change_id`'s metadata as the land that `commit` made left it, and its branch at the tip that
+/// landed.
+fn at_land<'txn>(
+    txn: &'txn Transaction<'txn>,
+    change_id: &ChangeIdRef,
+    commit: RevisionId,
+) -> Result<(Metadata<'txn>, Branch<'txn>)> {
+    let metadata = txn.metadata(change_id)?.at_land(commit)?;
+    let tip = metadata.landed.as_ref().expect("read as a land left it").revision;
+    Ok((metadata, Branch::new(txn, change_id.to_owned(), tip)))
+}
+
+/// The files `branch` changes from its base to its tip, restricted to `pathspecs` (all when
+/// empty), with the revisions holding both sides of each.
+fn diffs(metadata: &Metadata<'_>, branch: &Branch<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
+    let base = branch.base(metadata)?;
+    let files = branch.changed_files(metadata, pathspecs)?;
+    Ok(files.into_iter().map(|file| FileDiff::new(file, base, branch.tip)).collect())
 }
 
 /// The one parent `change_id` lands into.
