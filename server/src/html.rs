@@ -1,8 +1,9 @@
-//! Pages as HTML: tags become classes, targets become links, and folds become `<details>`.
+//! Pages as HTML: tags become classes, targets become links, folds become `<details>`, and the
+//! lines drawing tabs become a `<nav>` of them.
 
 use std::{fmt::Write as _, iter::Peekable, ops::Range, slice};
 
-use cabaret_lib::{Fold, Identity, Line, Page, Segment, Tag, Target, ago};
+use cabaret_lib::{Fold, Identity, Line, Page, Segment, Tab, Tag, Target, ago};
 
 use crate::{
     action::{self, Submission},
@@ -59,6 +60,23 @@ fn segment(out: &mut String, Segment { text, tag, target }: &Segment, fallback: 
     .expect("writing to a string cannot fail");
 }
 
+/// Tabs as links, in place of the lines drawing them as text.
+fn tabs(out: &mut String, tabs: &[Tab]) {
+    out.push_str("<nav class=\"tabs\">");
+    for Tab { text, showing, muted, target } in tabs {
+        let view = View::of(target).expect("a tab leads to a page");
+        let class = match (showing, muted) {
+            (true, _) => " class=\"showing\" aria-current=\"page\"",
+            (false, true) => " class=\"muted\"",
+            (false, false) => "",
+        };
+        let key = view.key().map_or_default(|key| format!(" data-key=\"{key}\""));
+        write!(out, "<a{class}{key} href=\"{}\">{}</a>", escape(&view.href()), escape(text))
+            .expect("writing to a string cannot fail");
+    }
+    out.push_str("</nav>\n");
+}
+
 /// What a line that leads to `target` offers to do there, as HTML placed after it.
 pub type Controls<'a> = &'a dyn Fn(&Target) -> String;
 
@@ -96,6 +114,11 @@ fn lines(
     let cursor = row(page.cursor);
     let mut at = rows.start;
     while at < rows.end {
+        if let Some(strip) = page.tabs.as_ref().filter(|strip| row(strip.start) == at) {
+            tabs(out, &strip.tabs);
+            at = row(strip.end) + 1;
+            continue;
+        }
         // Folds starting on one line fold as the widest of them.
         let mut end = None;
         while let Some(fold) = folds.next_if(|fold| row(fold.start) == at) {

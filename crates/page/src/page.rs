@@ -194,6 +194,21 @@ pub struct Page {
     pub folds: Vec<Fold>,
     /// The line to start the cursor on when there is no position to return to.
     pub cursor: u32,
+    pub tabs: Option<Tabs>,
+}
+
+/// Lines `start..=end` draw `tabs` as text, for a frontend with tabs of its own to show in
+/// their place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
+pub struct Tabs {
+    pub start: u32,
+    pub end: u32,
+    pub tabs: Vec<Tab>,
+}
+
+impl Tabs {
+    fn moved(self, by: u32) -> Self { Self { start: self.start + by, end: self.end + by, ..self } }
 }
 
 /// Something of the workspace holding a change, on the device rendering its pages.
@@ -215,6 +230,8 @@ pub struct TabCounts {
 
 /// One tab of a [`Page::strip`]: `showing` for the page it heads, `muted` when it leads to
 /// nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Tab {
     pub text: String,
     pub showing: bool,
@@ -424,7 +441,7 @@ impl Page {
         bottom.push('─');
         let border = |text: &str| Segment::tagged(text, Tag::Muted);
         let mut labels = Line::default().push(border(" │"));
-        for Tab { text, showing, muted, target } in tabs {
+        for Tab { text, showing, muted, target } in tabs.clone() {
             let tag = match (showing, muted) {
                 (true, _) => Some(Tag::Heading),
                 (false, true) => Some(Tag::Muted),
@@ -435,7 +452,11 @@ impl Page {
                 .push(border("│"));
         }
         let rule = |text: String| Line::default().push(Segment::tagged(text, Tag::Muted));
-        Self { lines: vec![rule(top), labels, rule(bottom)], ..Self::default() }
+        Self {
+            lines: vec![rule(top), labels, rule(bottom)],
+            tabs: Some(Tabs { start: 0, end: 2, tabs }),
+            ..Self::default()
+        }
     }
 
     /// A page of one muted line, for when there is nothing to show.
@@ -443,16 +464,24 @@ impl Page {
         Self { lines: vec![Line::default().push(Segment::tagged(text, Tag::Muted))], ..Self::default() }
     }
 
-    /// Continue with `other`'s lines, its folds moved down to them.
+    /// Take `other`'s tabs, which lie `offset` lines down this page; a page has one strip of them.
+    fn take_tabs(&mut self, other: Option<Tabs>, offset: u32) {
+        let Some(tabs) = other else { return };
+        assert!(self.tabs.is_none(), "a page has one strip of tabs");
+        self.tabs = Some(tabs.moved(offset));
+    }
+
+    /// Continue with `other`'s lines, its folds and tabs moved down to them.
     pub fn append(&mut self, other: Self) {
         let offset = u32::try_from(self.lines.len()).expect("pages are short");
+        self.take_tabs(other.tabs, offset);
         self.lines.extend(other.lines);
         self.folds
             .extend(other.folds.into_iter().map(|fold| Fold { start: fold.start + offset, end: fold.end + offset }));
     }
 
-    /// Put `other`'s lines before line `at`, moving the folds and cursor from there on down past
-    /// them.
+    /// Put `other`'s lines before line `at`, moving the folds, tabs and cursor from there on down
+    /// past them.
     pub fn insert(&mut self, at: usize, other: Self) {
         let start = u32::try_from(at).expect("pages are short");
         let offset = u32::try_from(other.lines.len()).expect("pages are short");
@@ -466,6 +495,12 @@ impl Page {
         if self.cursor >= start {
             self.cursor += offset;
         }
+        assert!(
+            !self.tabs.as_ref().is_some_and(|tabs| tabs.start < start && start <= tabs.end),
+            "line {at} is inside the tabs"
+        );
+        self.tabs = self.tabs.take().map(|tabs| if tabs.start >= start { tabs.moved(offset) } else { tabs });
+        self.take_tabs(other.tabs, start);
         self.lines.splice(at..at, other.lines);
     }
 }

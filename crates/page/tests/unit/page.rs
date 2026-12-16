@@ -428,6 +428,31 @@ fn tabs_underline_showing_page_and_mute_empty_views() {
 }
 
 #[test]
+fn tabs_are_named_with_the_lines_drawing_them() {
+    let change = "change".parse::<ChangeId>().unwrap();
+    let counts = TabCounts { diff: 1, review: 0, workspace: CheckedOut::Hidden };
+    let mut page = Page::message("heading");
+    page.append(Page::message("body"));
+    page.insert(1, Page::change_tabs(&change, Some(DiffView::Diff), counts, Hints::Hidden));
+    page.insert(0, Page::message("above"));
+    let tabs = page.tabs.unwrap();
+    expect!["2..=4: overview, diff 1 (showing), review 0 (muted)"].assert_eq(&format!(
+        "{}..={}: {}",
+        tabs.start,
+        tabs.end,
+        tabs.tabs
+            .iter()
+            .map(|tab| match (tab.showing, tab.muted) {
+                (true, _) => format!("{} (showing)", tab.text),
+                (false, true) => format!("{} (muted)", tab.text),
+                (false, false) => tab.text.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+}
+
+#[test]
 fn show_page_tab_is_overview() {
     let change = "change".parse::<ChangeId>().unwrap();
     let page =
@@ -448,7 +473,8 @@ fn hidden_workspaces_are_left_off_a_changes_pages() {
          ╭──────────┬────────────┬──────────────╮
          │ overview │ [d] diff 1 │ [r] review 1 │
         ─┘          └────────────┴──────────────┴─
-    "#]].assert_eq(&Page::change_tabs(&change, None, counts, Hints::Shown).to_string());
+    "#]]
+    .assert_eq(&Page::change_tabs(&change, None, counts, Hints::Shown).to_string());
     let shown = Page::show(&change, &snapshot(None, None, &[], &[]), CheckedOut::Hidden, None, &viewer(), Hints::Shown);
     assert!(!shown.to_string().contains("Workspace"), "{shown}");
 }
@@ -550,8 +576,12 @@ fn hidden_next_step_hint_keeps_the_action_and_parent_link() {
 #[test]
 fn inserted_page_moves_later_folds_and_cursor_down() {
     let fold = |start, end| Fold { start, end };
-    let page =
-        |lines: &[&str], folds, cursor| Page { lines: lines.iter().copied().map(Line::plain).collect(), folds, cursor };
+    let page = |lines: &[&str], folds, cursor| Page {
+        lines: lines.iter().copied().map(Line::plain).collect(),
+        folds,
+        cursor,
+        tabs: None,
+    };
     let mut outer = page(&["heading", "files", "  a", "  b"], vec![fold(1, 3)], 2);
     outer.insert(1, page(&["tabs", "  hint"], vec![fold(0, 1)], 0));
     expect![[r#"

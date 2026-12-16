@@ -614,15 +614,18 @@ fn home_without_workspaces_has_no_section_for_them() {
 
         Owned
         ○   top
-    "#]].assert_eq(&Page::home(&home).unwrap().to_string());
+    "#]]
+    .assert_eq(&Page::home(&home).unwrap().to_string());
     expect![[r#"
          ╭──────────┬─────────╮
          │ review 0 │ owned 1 │
         ─┴──────────┘         └─
 
         ○   top
-    "#]].assert_eq(&Page::home_section(&home, HomeSection::Owned).unwrap().to_string());
-    expect!["Err(home has no workspaces here)"].assert_eq(&format!("{:?}", Page::home_section(&home, HomeSection::Workspaces).map(drop)));
+    "#]]
+    .assert_eq(&Page::home_section(&home, HomeSection::Owned).unwrap().to_string());
+    expect!["Err(home has no workspaces here)"]
+        .assert_eq(&format!("{:?}", Page::home_section(&home, HomeSection::Workspaces).map(drop)));
 }
 
 #[test]

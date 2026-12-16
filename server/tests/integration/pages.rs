@@ -80,9 +80,7 @@ fn whole_document() {
         <body>
         <header><a href="/">Cabaret</a> <span class="muted">alice@example.com</span></header>
         <main class="page">
-        <div class="line" data-cursor><span class="muted"> ╭──────────┬─────────╮</span></div>
-        <div class="line"><span class="muted"> │</span><a class="muted" href="/"> review 0 </a><span class="muted">│</span><a class="heading" href="/home?section=owned"> owned 0 </a><span class="muted">│</span></div>
-        <div class="line"><span class="muted">─┴──────────┘         └─</span></div>
+        <nav class="tabs"><a class="muted" href="/">review 0</a><a class="showing" aria-current="page" href="/home?section=owned">owned 0</a></nav>
         <div class="line"></div>
         <div class="line"><span class="muted">no open changes owned by alice@example.com</span></div>
         </main>
@@ -94,9 +92,7 @@ fn whole_document() {
 #[test]
 fn home_links_each_change() {
     expect![[r#"
-        <div class="line" data-cursor><span class="muted"> ╭──────────┬─────────╮</span></div>
-        <div class="line"><span class="muted"> │</span><a href="/"> review 1 </a><span class="muted">│</span><a class="heading" href="/home?section=owned"> owned 3 </a><span class="muted">│</span></div>
-        <div class="line"><span class="muted">─┴──────────┘         └─</span></div>
+        <nav class="tabs"><a href="/">review 1</a><a class="showing" aria-current="page" href="/home?section=owned">owned 3</a></nav>
         <div class="line"></div>
         <details open>
         <summary class="line"><a href="/change?id=bottom">○   <span class="change-id">bottom</span>    <span class="accent">review by alice@example.com, bob@example.com</span></a></summary>
@@ -110,9 +106,7 @@ fn home_links_each_change() {
 fn change_page() {
     expect![[r#"
         <div class="line" data-cursor><span class="heading">bottom</span></div>
-        <div class="line"><span class="muted"> ╭──────────┬────────────┬──────────────╮</span></div>
-        <div class="line"><span class="muted"> │</span><a class="heading" href="/change?id=bottom"> overview </a><span class="muted">│</span><a data-key="d" href="/files?change=bottom&amp;view=diff"> [d] diff 2 </a><span class="muted">│</span><a data-key="r" href="/files?change=bottom&amp;view=review"> [r] review 2 </a><span class="muted">│</span></div>
-        <div class="line"><span class="muted">─┘          └────────────┴──────────────┴─</span></div>
+        <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
         <div class="line"></div>
         <div class="line">Says &lt;more&gt;.</div>
         <div class="line"></div>
@@ -134,9 +128,7 @@ fn change_page() {
 fn files_fold_under_their_folders() {
     expect![[r#"
         <div class="line"><span class="heading">bottom</span><span class="muted"> · unreviewed files</span></div>
-        <div class="line"><span class="muted"> ╭──────────┬────────────┬──────────────╮</span></div>
-        <div class="line"><span class="muted"> │</span><a href="/change?id=bottom"> overview </a><span class="muted">│</span><a data-key="d" href="/files?change=bottom&amp;view=diff"> [d] diff 2 </a><span class="muted">│</span><a class="heading" data-key="r" href="/files?change=bottom&amp;view=review"> [r] review 2 </a><span class="muted">│</span></div>
-        <div class="line"><span class="muted">─┴──────────┴────────────┘              └─</span></div>
+        <nav class="tabs"><a href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a class="showing" aria-current="page" data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
         <div class="line"></div>
         <div class="line" data-cursor><a href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">○ <span class="modified">greeting.txt</span><span class="added"> +1</span></a><form method="post" action="/act"><input type="hidden" name="action" value="mark"><input type="hidden" name="change" value="bottom"><input type="hidden" name="tip" value="5ba0304fbde0984969fdab5fabe37e4f365f1ff9"><input type="hidden" name="path" value="greeting.txt"><input type="hidden" name="back" value="/files?change=bottom&amp;view=review"><button data-key="!m">mark reviewed</button></form></div>
         <div class="line"><a href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">○ <span class="added">src/new.txt</span><span class="added"> +1</span></a><form method="post" action="/act"><input type="hidden" name="action" value="mark"><input type="hidden" name="change" value="bottom"><input type="hidden" name="tip" value="5ba0304fbde0984969fdab5fabe37e4f365f1ff9"><input type="hidden" name="path" value="src/new.txt"><input type="hidden" name="back" value="/files?change=bottom&amp;view=review"><button data-key="!m">mark reviewed</button></form></div>
@@ -147,9 +139,7 @@ fn files_fold_under_their_folders() {
 fn diff_folds_files_and_hunks() {
     expect![[r#"
         <div class="line"><span class="heading">bottom</span><span class="muted"> · changed lines</span></div>
-        <div class="line"><span class="muted"> ╭──────────┬────────────┬──────────────╮</span></div>
-        <div class="line"><span class="muted"> │</span><a href="/change?id=bottom"> overview </a><span class="muted">│</span><a class="heading" data-key="d" href="/files?change=bottom&amp;view=diff"> [d] diff 2 </a><span class="muted">│</span><a data-key="r" href="/files?change=bottom&amp;view=review"> [r] review 2 </a><span class="muted">│</span></div>
-        <div class="line"><span class="muted">─┴──────────┘            └──────────────┴─</span></div>
+        <nav class="tabs"><a href="/change?id=bottom">overview</a><a class="showing" aria-current="page" data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
         <div class="line"></div>
         <details open>
         <summary class="line" data-cursor><a href="/diff?change=bottom&amp;view=diff&amp;path=greeting.txt"><span class="modified">greeting.txt</span><span class="added"> +1</span></a></summary>
@@ -190,8 +180,10 @@ fn unknown_pages_and_failures_say_so() {
     expect![[r#"500 <div class="line" data-cursor><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
     assert_eq!(app.respond(&request(Method::POST, "/").body(String::new()).unwrap()).status(), 405);
     // What the server's device has checked out is nothing to those it answers.
-    expect![[r#"500 <div class="line" data-cursor><span class="muted">home has no workspaces here</span></div>"#]].assert_eq(&shown("/home?section=workspaces"));
-    expect![[r#"500 <div class="line" data-cursor><span class="muted">workspaces are not shown here</span></div>"#]].assert_eq(&shown("/files?change=bottom&view=workspace"));
+    expect![[r#"500 <div class="line" data-cursor><span class="muted">home has no workspaces here</span></div>"#]]
+        .assert_eq(&shown("/home?section=workspaces"));
+    expect![[r#"500 <div class="line" data-cursor><span class="muted">workspaces are not shown here</span></div>"#]]
+        .assert_eq(&shown("/files?change=bottom&view=workspace"));
 }
 
 #[test]
@@ -242,7 +234,7 @@ fn pages_mark_what_keys_act_on() {
         }
         marks.join("\n")
     };
-    expect![[r#"cursor: <div class="line" data-cursor"#]].assert_eq(&marked("/"));
+    expect![""].assert_eq(&marked("/"));
     expect![[r#"
         href="/">
         cursor: <div class="line" data-cursor
