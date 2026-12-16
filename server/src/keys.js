@@ -50,7 +50,7 @@ function help() {
     dialog = document.createElement("dialog");
     dialog.className = "keys";
     const fixed = [
-      ["j / k", "move down / up"],
+      ["j / k, ↓ / ↑", "move down / up"],
       ["gg / G", "move to the top / bottom"],
       ["enter", "open what the line leads to"],
       ["tab", "fold or unfold the line"],
@@ -87,6 +87,8 @@ function stepOut() {
 const fixed = {
   j: () => step(1),
   k: () => step(-1),
+  ArrowDown: () => step(1),
+  ArrowUp: () => step(-1),
   gg: () => moveTo(lines()[0]),
   G: () => moveTo(lines().at(-1)),
   Enter: () => cursor?.querySelector("a")?.click(),
