@@ -722,6 +722,9 @@ async function follow(cabaret: Cabaret, provider: PageProvider, target: Target):
     case "Description":
       await editDescription(target.change);
       break;
+    case "Owners":
+      await vscode.commands.executeCommand("cabaret.addOwner");
+      break;
   }
 }
 

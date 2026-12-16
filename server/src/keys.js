@@ -104,6 +104,9 @@ document.addEventListener("keydown", (event) => {
   if (event.target.matches("input, textarea")) {
     if (event.key === "Escape") {
       event.target.blur();
+    } else if (event.key === "Enter" && event.shiftKey) {
+      event.preventDefault();
+      event.target.form.requestSubmit();
     }
     return;
   }
@@ -173,3 +176,10 @@ document.addEventListener(
 );
 
 moveTo(cursor);
+
+// Double-clicking what can be edited opens it to edit, as the link beside it does.
+document.addEventListener("dblclick", (event) => {
+  const line = event.target.closest(".line");
+  const edit = line?.querySelector("a.edit") ?? (line?.matches(".prose") ? bound("!d") : undefined);
+  edit?.click();
+});

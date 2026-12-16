@@ -146,13 +146,21 @@ form {
   margin-right: 1ch;
 }
 
-.actions details form {
-  display: block;
-  margin: 0.5em 0;
+.edit {
+  margin-left: 2ch;
+  color: var(--muted);
 }
 
-.actions textarea {
+.editing {
+  margin: 0.25em 0;
+}
+
+.editing input,
+.editing textarea {
   display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-bottom: 0.25em;
 }
 
 .line.cursor {
