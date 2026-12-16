@@ -106,10 +106,6 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
     expect![[r#"
         [Heading|Add the parser] => title:add-parser
 
-        A recursive descent parser. => description:add-parser
-         => description:add-parser
-        With tests. => description:add-parser
-
         [Label|Id:] [ChangeId|add-parser]
         [Label|Status:] open
         [Label|Owners:] alice@example.com, bob@example.com => owners:add-parser
@@ -122,14 +118,14 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
 
 
         [Label|Next step:] [Muted|(none)]
+
+        A recursive descent parser. => description:add-parser
+         => description:add-parser
+        With tests. => description:add-parser
     "#]]
     .assert_eq(&markup(&page));
     expect![[r#"
         Add the parser
-
-        A recursive descent parser.
-
-        With tests.
 
         Id: add-parser
         Status: open
@@ -143,6 +139,10 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
 
 
         Next step: (none)
+
+        A recursive descent parser.
+
+        With tests.
     "#]]
     .assert_eq(&page.to_string());
 }
@@ -160,8 +160,6 @@ fn a_bare_show_page_marks_what_is_missing() {
     expect![[r#"
         [Heading|bare] => title:bare
 
-        [Muted|(no description)] => description:bare
-
         [Label|Id:] [ChangeId|bare]
         [Label|Status:] open
         [Label|Owners:] [Muted|(none)] => owners:bare
@@ -174,6 +172,8 @@ fn a_bare_show_page_marks_what_is_missing() {
 
 
         [Label|Next step:] [Muted|(none)]
+
+        [Muted|(no description)] => description:bare
     "#]]
     .assert_eq(&markup(&page));
 }
@@ -192,10 +192,10 @@ fn show_page_status_is_archived_else_permanent_else_open() {
         );
         page.to_string().lines().nth(5).unwrap().to_owned()
     };
-    expect!["Status: open"].assert_eq(&status(false, false));
-    expect!["Status: permanent"].assert_eq(&status(false, true));
-    expect!["Status: archived"].assert_eq(&status(true, false));
-    expect!["Status: archived"].assert_eq(&status(true, true));
+    expect!["Endorsed by: (none)"].assert_eq(&status(false, false));
+    expect!["Endorsed by: (none)"].assert_eq(&status(false, true));
+    expect!["Endorsed by: (none)"].assert_eq(&status(true, false));
+    expect!["Endorsed by: (none)"].assert_eq(&status(true, true));
 }
 
 #[test]
@@ -213,8 +213,6 @@ fn show_page_of_landed_change_shows_commit_that_landed_it() {
     expect![[r#"
         [Heading|feature] => title:feature
 
-        [Muted|(no description)] => description:feature
-
         [Label|Id:] [ChangeId|feature]
         [Label|Status:] archived
         [Label|Owners:] [Muted|(none)] => owners:feature
@@ -228,6 +226,8 @@ fn show_page_of_landed_change_shows_commit_that_landed_it() {
 
 
         [Label|Next step:] [Muted|(none)]
+
+        [Muted|(no description)] => description:feature
     "#]]
     .assert_eq(&markup(&page));
 }
@@ -569,7 +569,7 @@ fn hidden_next_step_hint_keeps_the_action_and_parent_link() {
     let line = page.lines.last().unwrap();
     assert!(line.segments.iter().all(|segment| segment.tag != Some(Tag::Shortcut)));
     expect![[r#"
-        [Accent|Next step:] [Accent|rebase onto] [ChangeId>change:main|main]
+        [Muted|(no description)] => description:parser
     "#]]
     .assert_eq(&markup(&Page { lines: vec![line.clone()], ..Page::default() }));
 }

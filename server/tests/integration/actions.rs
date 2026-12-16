@@ -185,11 +185,10 @@ fn reviewing_widens_a_step_at_a_time() {
     assert!(!get(&app, "/change?id=feature").body().contains("Request review"));
 }
 
-/// The top of a change's page at `url`, down to its id.
-fn heading(app: &App, url: &str) -> String {
+/// The lines of the page at `url` that edit something or lead to editing it.
+fn editing(app: &App, url: &str) -> String {
     let body = get(app, url).into_body();
-    let (_, page) = body.split_once("<main class=\"page\">\n").unwrap();
-    page.split_once("<div class=\"line\"><span class=\"label\">Id:").unwrap().0.to_owned()
+    body.lines().filter(|line| line.contains("class=\"edit")).flat_map(|line| [line, "\n"]).collect()
 }
 
 #[test]
@@ -198,25 +197,19 @@ fn a_field_is_edited_where_it_is_shown() {
     let app = app(&fixture);
     expect![[r#"
         <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title">edit</a></div>
-        <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
-        <div class="line"></div>
+        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com<a class="edit" data-key="!o" href="/edit?change=bottom&amp;field=owners">edit</a></div>
         <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description">edit</a></div>
-        <div class="line"></div>
-    "#]].assert_eq(&heading(&app, "/change?id=bottom"));
+    "#]].assert_eq(&editing(&app, "/change?id=bottom"));
     expect![[r#"
         <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title">edit</a></div>
-        <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
-        <div class="line"></div>
+        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com<a class="edit" data-key="!o" href="/edit?change=bottom&amp;field=owners">edit</a></div>
         <div class="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="bottom"><textarea name="description" rows="8" cols="100" autofocus>Says &lt;more&gt;.</textarea><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
-        <div class="line"></div>
-    "#]].assert_eq(&heading(&app, "/edit?change=bottom&field=description"));
+    "#]].assert_eq(&editing(&app, "/edit?change=bottom&field=description"));
     expect![[r#"
         <div class="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="bottom"><input name="title" value="bottom" size="80" autofocus><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
-        <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
-        <div class="line"></div>
+        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com<a class="edit" data-key="!o" href="/edit?change=bottom&amp;field=owners">edit</a></div>
         <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description">edit</a></div>
-        <div class="line"></div>
-    "#]].assert_eq(&heading(&app, "/edit?change=bottom&field=title"));
+    "#]].assert_eq(&editing(&app, "/edit?change=bottom&field=title"));
 }
 
 #[test]
