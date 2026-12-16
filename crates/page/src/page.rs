@@ -257,9 +257,7 @@ impl Page {
         let mut lines = vec![heading.leading_to(Target::Title { change: id.to_owned() }), Line::default()];
         let description = || Target::Description { change: id.to_owned() };
         match &change.description {
-            Some(text) => {
-                lines.extend(text.lines().flat_map(wrapped).map(|line| Line::plain(line).leading_to(description())));
-            }
+            Some(text) => lines.extend(text.lines().map(|line| Line::plain(line).leading_to(description()))),
             None => lines
                 .push(Line::default().push(Segment::tagged("(no description)", Tag::Muted)).leading_to(description())),
         }
@@ -568,34 +566,6 @@ impl NextStep {
         }
         segments
     }
-}
-
-/// A description's lines run no wider than this, so that prose written as one line per paragraph
-/// reads without scrolling sideways.
-const DESCRIPTION_WIDTH: usize = 80;
-
-/// `line` broken between words into lines of at most [`DESCRIPTION_WIDTH`], each indented as it
-/// is. A word wider than that stands whole on a line of its own, and a line that fits is left as
-/// written.
-fn wrapped(line: &str) -> Vec<String> {
-    if line.chars().count() <= DESCRIPTION_WIDTH {
-        return vec![line.to_owned()];
-    }
-    let indent = &line[..line.len() - line.trim_start().len()];
-    let mut lines = vec![indent.to_owned()];
-    for word in line.split_whitespace() {
-        let last = lines.last_mut().expect("starts with a line");
-        let started = last.len() > indent.len();
-        if started && last.chars().count() + 1 + word.chars().count() > DESCRIPTION_WIDTH {
-            lines.push(format!("{indent}{word}"));
-        } else {
-            if started {
-                last.push(' ');
-            }
-            last.push_str(word);
-        }
-    }
-    lines
 }
 
 /// `Label: a, b` or `Label: (none)`.

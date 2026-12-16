@@ -23,6 +23,12 @@ footer {
   min-height: 1lh;
 }
 
+.line.prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100ch;
+}
+
 /* A page's outermost folds keep their line in view while what they fold scrolls by, so that
    what the line offers, as a file's does marking it reviewed, stays in reach. */
 :where(.page > details) > summary.line {
