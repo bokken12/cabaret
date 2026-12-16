@@ -8,6 +8,8 @@ use crate::{html, sync::Schedule, view::View};
 
 const STYLE: &str = include_str!("style.css");
 
+// TODO(joel for claude): I'm a little surprised to see these built up from scratch. Is there no good minimal crate to
+// use here?
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Get,
