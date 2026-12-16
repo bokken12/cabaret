@@ -133,8 +133,12 @@ fn warning(Status { synced, failing }: &Status) -> String {
     format!("<footer class=\"blocked\">sync failing: {} · {synced}</footer>\n", escape(why))
 }
 
-/// A whole document holding `body`, which is HTML already, for `viewer`.
-pub fn document(title: &str, viewer: &Identity, syncing: &Status, body: &str) -> String {
+/// A whole document holding `body`, which is HTML already. Its head names the `viewer` it is for,
+/// if there is one yet, followed by HTML of what they can do about being them.
+pub fn document(title: &str, viewer: Option<(&Identity, &str)>, syncing: &Status, body: &str) -> String {
+    let viewer = viewer.map_or_default(|(viewer, controls)| {
+        format!(" <span class=\"muted\">{}</span>{controls}", escape(viewer.as_ref()))
+    });
     format!(
         "<!DOCTYPE html>
 <html lang=\"en\">
@@ -145,12 +149,11 @@ pub fn document(title: &str, viewer: &Identity, syncing: &Status, body: &str) ->
 <link rel=\"stylesheet\" href=\"/style.css\">
 </head>
 <body>
-<header><a href=\"/\">Cabaret</a> <span class=\"muted\">{viewer}</span></header>
+<header><a href=\"/\">Cabaret</a>{viewer}</header>
 {body}{warning}</body>
 </html>
 ",
         title = escape(title),
-        viewer = escape(viewer.as_ref()),
         warning = warning(syncing),
     )
 }

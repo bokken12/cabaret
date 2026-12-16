@@ -3,6 +3,7 @@
 
 pub mod action;
 pub mod app;
+pub mod auth;
 pub mod config;
 pub mod html;
 pub mod http;

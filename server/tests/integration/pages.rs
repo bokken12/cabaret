@@ -4,9 +4,12 @@
 use std::sync::Arc;
 
 use cabaret_lib::{ChangedFile, DiffView, HomeSection, Route, Target};
-use cabaret_server::{app::App, sync::Schedule, view::View};
+use cabaret_server::{app::App, auth::Auth, sync::Schedule, view::View};
 use expect_test::expect;
-use http::{Request, Response, header::CONTENT_TYPE};
+use http::{
+    Method, Request, Response,
+    header::{CONTENT_TYPE, HOST},
+};
 
 use super::fixture::{Fixture, alice, bob, id, open_cabaret};
 
@@ -15,10 +18,17 @@ pub fn app(fixture: &Fixture) -> App {
     let (schedule, woken) = Schedule::new();
     // Kept open, as the sync loop keeps it.
     std::mem::forget(woken);
-    App { cabaret: open_cabaret(fixture.path("main")), schedule: Arc::new(schedule) }
+    App { cabaret: open_cabaret(fixture.path("main")), schedule: Arc::new(schedule), auth: Auth::Local }
 }
 
-pub fn get(app: &App, url: &str) -> Response<String> { app.respond(&Request::get(url).body(String::new()).unwrap()) }
+/// A request as a browser on the server's own device makes it.
+pub fn request(method: Method, url: &str) -> http::request::Builder {
+    Request::builder().method(method).uri(url).header(HOST, "localhost")
+}
+
+pub fn get(app: &App, url: &str) -> Response<String> {
+    app.respond(&request(Method::GET, url).body(String::new()).unwrap())
+}
 
 /// The page element of the document at `url`, without the frame every page shares.
 pub fn page(app: &App, url: &str) -> String {
@@ -172,7 +182,7 @@ fn unknown_pages_and_failures_say_so() {
     expect![[r#"404 <div class="line"><span class="muted">no such page</span></div>"#]]
         .assert_eq(&shown("/files?change=bottom&view=sideways"));
     expect![[r#"500 <div class="line"><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
-    assert_eq!(app.respond(&Request::post("/").body(String::new()).unwrap()).status(), 405);
+    assert_eq!(app.respond(&request(Method::POST, "/").body(String::new()).unwrap()).status(), 405);
 }
 
 #[test]

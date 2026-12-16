@@ -46,11 +46,14 @@ pub fn serve(server: &Server, app: &App) -> ! {
             }
         };
         let (head, body) = respond(app, &mut request).into_parts();
-        let mut response = tiny_http::Response::from_string(body).with_status_code(head.status.as_u16());
+        let header =
+            |name: &str, value: &[u8]| Header::from_bytes(name, value).expect("headers written here are ASCII");
+        let mut response = tiny_http::Response::from_string(body)
+            .with_status_code(head.status.as_u16())
+            // Framed by another site's page, a button here could be clicked unseen.
+            .with_header(header("Content-Security-Policy", b"frame-ancestors 'none'"));
         for (name, value) in &head.headers {
-            response.add_header(
-                Header::from_bytes(name.as_str(), value.as_bytes()).expect("headers written here are ASCII"),
-            );
+            response.add_header(header(name.as_str(), value.as_bytes()));
         }
         // The client having gone away is no one's problem.
         let _ = request.respond(response);

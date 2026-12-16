@@ -29,7 +29,8 @@ fn main() -> Result<()> {
     let schedule = Arc::new(schedule);
     let server = tiny_http::Server::http(config.listen)?;
     eprintln!("serving {} on http://{}", config.repo.display(), config.listen);
-    let app = App { cabaret: cabaret.acting_as(Actor::Committer), schedule: Arc::clone(&schedule) };
+    let app =
+        App { cabaret: cabaret.acting_as(Actor::Committer), schedule: Arc::clone(&schedule), auth: config.auth() };
     thread::scope(|scope| {
         let (cabaret, schedule, interval) = (&cabaret, &*schedule, config.sync_interval());
         scope.spawn(move || {

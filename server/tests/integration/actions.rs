@@ -10,14 +10,14 @@ use cabaret_server::{
 };
 use expect_test::expect;
 use http::{
-    HeaderMap, HeaderName, Request, Response,
+    HeaderMap, HeaderName, Method, Response,
     header::{HOST, LOCATION, ORIGIN},
 };
 use nonempty_collections::nebts;
 
 use super::{
     fixture::{Fixture, alice, bob, id},
-    pages::{app, get},
+    pages::{app, get, request},
 };
 
 fn unescape(text: &str) -> String {
@@ -48,7 +48,7 @@ fn form(html: &str, label: &str, typed: &[(&str, &str)]) -> String {
 }
 
 fn post(app: &App, body: &str) -> Response<String> {
-    app.respond(&Request::post("/act").body(body.to_owned()).unwrap())
+    app.respond(&request(Method::POST, "/act").body(body.to_owned()).unwrap())
 }
 
 /// Where `response` redirects to.
@@ -203,7 +203,7 @@ fn only_this_sites_own_forms_are_taken() {
     let app = app(&fixture);
     let body = form(get(&app, "/change?id=feature").body(), "Request review by owners", &[]);
     let status = |body: &str| post(&app, body).status();
-    let elsewhere = Request::post("/act").header("Sec-Fetch-Site", "cross-site").body(body.clone()).unwrap();
+    let elsewhere = request(Method::POST, "/act").header("Sec-Fetch-Site", "cross-site").body(body.clone()).unwrap();
     assert_eq!(app.respond(&elsewhere).status(), 403);
     assert_eq!(status("action=land&change=feature&back=%2F"), 400);
     assert_eq!(status(&format!("{body}&extra=1")), 400);
