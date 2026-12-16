@@ -10,6 +10,12 @@ use crate::Error;
 #[cfg_attr(feature = "napi", napi_derive::napi(transparent))]
 pub struct Identity(pub String);
 
+impl Identity {
+    /// Whether this is an account on a forge, written under the forge's name as `github:alice`,
+    /// rather than an email.
+    pub fn is_forge_account(&self) -> bool { self.0.starts_with("github:") }
+}
+
 impl From<String> for Identity {
     fn from(s: String) -> Self { Self(s) }
 }

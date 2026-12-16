@@ -3,12 +3,13 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    Error,
+    Error, Identity, RevisionId,
+    log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, alice, bob, id, short};
 
 fn shown(safeguards: impl IntoIterator<Item = Safeguard>) -> String {
     let shown: Vec<String> = safeguards.into_iter().map(|safeguard| safeguard.to_string()).collect();
@@ -42,6 +43,7 @@ fn land_allowing(fixture: &Fixture, change: &str, allow: &BTreeSet<SafeguardKind
 fn change_merged_into_parent_and_archived() {
     let fixture = diverged();
     fixture.checkout("main");
+    let fork = short(fixture.cabaret.base(&id("child")).unwrap());
     expect!["landed into main"].assert_eq(&land(&fixture, "child"));
     expect![[r#"
         main
@@ -56,11 +58,12 @@ fn change_merged_into_parent_and_archived() {
           owners alice@example.com
           endorsers alice@example.com
           archived
+          reviewing owners
           title child
-          base child
-          diff (empty)
+          base <fork>
+          diff +child.txt
     "#]]
-    .assert_eq(&fixture.describe("child"));
+    .assert_eq(&fixture.describe("child").replace(&fork, "<fork>"));
     expect![[r#"
         clean
         child.txt "child\n"
@@ -70,16 +73,102 @@ fn change_merged_into_parent_and_archived() {
     .assert_eq(&fixture.worktree());
 }
 
+/// The first parent of `change`'s tip, the others, and its message.
+fn tip_commit(fixture: &Fixture, change: &str, names: &[(&str, RevisionId)]) -> String {
+    let tip = fixture.tip(change);
+    let name =
+        |parent: &RevisionId| names.iter().find(|(_, revision)| revision == parent).map_or("?", |(name, _)| name);
+    let parents: Vec<&str> = fixture.parents(tip).iter().map(name).collect();
+    format!("parents {}\n{}", parents.join(" "), fixture.message(tip))
+}
+
 #[test]
-fn parent_that_has_not_moved_fast_forwards() {
+fn change_level_with_parent_lands_as_commit_of_its_own() {
     let fixture = Fixture::new();
-    fixture.root("main", &[]);
+    fixture.root("main", &[("shared.txt", "shared\n")]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.cabaret.set_title(&id("child"), Some("Add child file".into())).unwrap();
+    fixture.cabaret.set_description(&id("child"), Some("So that there is one.\n".into())).unwrap();
     fixture.mark_all("child");
     fixture.endorse("child");
+    let names = [("main", fixture.tip("main")), ("child", fixture.tip("child"))];
     expect!["landed into main"].assert_eq(&land(&fixture, "child"));
-    assert_eq!(fixture.tip("main"), fixture.tip("child"));
+    expect![[r#"
+        parents main child
+        Add child file
+
+        So that there is one.
+
+        Change: child
+    "#]]
+    .assert_eq(&tip_commit(&fixture, "main", &names));
+}
+
+#[test]
+fn land_recorded_in_log_of_landed_change() {
+    let fixture = diverged();
+    let names = [("fork", fixture.snapshot("child").bases), ("child", [fixture.tip("child")].into())];
+    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+    let landed = fixture.snapshot("child").landed;
+    assert_eq!(landed, Some(fixture.tip("main")));
+    let mut log = fixture.metadata("child").replace(&landed.unwrap().to_string(), "<landed>");
+    for (name, revisions) in names {
+        let [revision] = revisions.into_iter().collect::<Vec<_>>().try_into().unwrap();
+        log = log.replace(&revision.to_string(), &format!("<{name}>"));
+    }
+    expect![[r#"
+        message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
+        description.md ""
+        format "v3"
+    "#]].assert_eq(&log);
+}
+
+#[test]
+fn landed_commit_outlasts_unarchiving() {
+    let fixture = diverged();
+    land(&fixture, "child");
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    assert_eq!(fixture.snapshot("child").landed, Some(fixture.tip("main")));
+}
+
+#[test]
+fn untitled_change_lands_under_its_id() {
+    let fixture = diverged();
+    fixture.cabaret.set_title(&id("child"), None).unwrap();
+    let names = [("main", fixture.tip("main")), ("child", fixture.tip("child"))];
+    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+    expect![[r#"
+        parents main child
+        child
+
+        Change: child
+    "#]]
+    .assert_eq(&tip_commit(&fixture, "main", &names));
+}
+
+#[test]
+fn dry_run_answers_as_landing_would_and_lands_nothing() {
+    let fixture = diverged();
+    let dry_run =
+        |allow: &[SafeguardKind]| match fixture.cabaret.land_dry_run(&id("child"), &allow.iter().copied().collect()) {
+            Ok(parent) => format!("can land into {parent}"),
+            Err(error) => format!("{error:?}"),
+        };
+    let ready = fixture.state();
+    expect!["can land into main"].assert_eq(&dry_run(&[]));
+    assert_eq!(fixture.state(), ready);
+    fixture.commit("child", &[("later.txt", "later\n")]);
+    fixture.cabaret.set_owners(&id("child"), &[alice(), bob()].into(), &BTreeSet::new()).unwrap();
+    let unready = fixture.state();
+    expect![
+        "refused: files left to review by: alice@example.com, bob@example.com; owners not yet endorsed: bob@example.com"
+    ]
+    .assert_eq(&dry_run(&[]));
+    expect!["refused: owners not yet endorsed: bob@example.com"].assert_eq(&dry_run(&[SafeguardKind::Unreviewed]));
+    expect!["can land into main"].assert_eq(&dry_run(&[SafeguardKind::Unreviewed, SafeguardKind::Unendorsed]));
+    assert_eq!(fixture.state(), unready);
 }
 
 #[test]
@@ -133,14 +222,38 @@ fn conflicts_refuse_unless_allowed() {
 }
 
 #[test]
-fn empty_refuses_unless_allowed() {
+fn conflicts_committed_by_rebase_refuse_fast_forward() {
+    let fixture = conflicting();
+    fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    fixture.mark_all("child");
+    let tip = fixture.tip("mid");
+    expect!["refused: conflicts in greeting.txt"].assert_eq(&land(&fixture, "child"));
+    assert_eq!(fixture.tip("mid"), tip);
+}
+
+#[test]
+fn conflicts_committed_by_rebase_into_root_refuse() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("greeting.txt", "hello\n")]);
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    fixture.commit("main", &[("greeting.txt", "hey\n")]);
+    fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    let tip = fixture.tip("main");
+    let allow = BTreeSet::from([SafeguardKind::Conflicted, SafeguardKind::Unreviewed, SafeguardKind::Unendorsed]);
+    expect!["error: child would land conflicts in main, a root; rebase and resolve first"]
+        .assert_eq(&land_allowing(&fixture, "child", &allow));
+    assert_eq!(fixture.tip("main"), tip);
+}
+
+#[test]
+fn change_adding_nothing_is_error() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("empty", "main", &alice());
     fixture.endorse("empty");
-    expect!["refused: it adds nothing to main"].assert_eq(&land(&fixture, "empty"));
-    expect!["landed into main"].assert_eq(&land_allowing(&fixture, "empty", &BTreeSet::from([SafeguardKind::Empty])));
-    assert!(fixture.snapshot("empty").archived);
+    expect!["error: empty adds nothing to main; archive it instead"].assert_eq(&land(&fixture, "empty"));
+    assert!(!fixture.snapshot("empty").archived);
 }
 
 #[test]
@@ -148,7 +261,7 @@ fn unreviewed_parent_refuses_unless_allowed() {
     let fixture = conflicting();
     fixture.commit("mid", &[("greeting.txt", "hi\n")]);
     fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
-    expect!["refused: alice@example.com has files of mid left to review"].assert_eq(&land(&fixture, "child"));
+    expect!["refused: files of mid left to review by: alice@example.com"].assert_eq(&land(&fixture, "child"));
     expect!["landed into mid"].assert_eq(&land_allowing(
         &fixture,
         "child",
@@ -183,8 +296,7 @@ fn unreviewed_refuses_unless_allowed() {
     let fixture = diverged();
     fixture.commit("child", &[("more.txt", "more\n")]);
     let tip = fixture.tip("main");
-    expect!["refused: not all review obligations have been fulfilled (remaining: alice@example.com)"]
-        .assert_eq(&land(&fixture, "child"));
+    expect!["refused: files left to review by: alice@example.com"].assert_eq(&land(&fixture, "child"));
     assert_eq!(fixture.tip("main"), tip);
     expect!["landed into main"].assert_eq(&land_allowing(
         &fixture,
@@ -198,13 +310,37 @@ fn unendorsed_refuses_unless_allowed() {
     let fixture = diverged();
     fixture.cabaret.unendorse(&id("child")).unwrap();
     let tip = fixture.tip("main");
-    expect!["refused: not all owners have endorsed (remaining: alice@example.com)"].assert_eq(&land(&fixture, "child"));
+    expect!["refused: owners not yet endorsed: alice@example.com"].assert_eq(&land(&fixture, "child"));
     assert_eq!(fixture.tip("main"), tip);
     expect!["landed into main"].assert_eq(&land_allowing(
         &fixture,
         "child",
         &BTreeSet::from([SafeguardKind::Unendorsed]),
     ));
+}
+
+#[test]
+fn forge_account_owner_need_only_endorse() {
+    let fixture = diverged();
+    let carol = Identity("github:carol".into());
+    let event = |id: &str, time, action| ForgeEvent {
+        id: id.parse().unwrap(),
+        author: carol.clone(),
+        time,
+        actions: vec![action],
+    };
+    let requested = event("requested", 20, LogAction::AddOwner { owner: carol.clone() });
+    fixture.cabaret.import_forge_events(&id("child"), &[requested]).unwrap();
+    // A change with a forge change lands through the forge, so only what landing would do is asked.
+    let would_land = || match fixture.cabaret.land_dry_run(&id("child"), &BTreeSet::new()) {
+        Ok(parent) => format!("would land into {parent}"),
+        Err(Error::Refused(refused)) => format!("refused: {}", shown(refused)),
+        Err(error) => format!("error: {error:?}"),
+    };
+    expect!["refused: owners not yet endorsed: github:carol"].assert_eq(&would_land());
+    let approved = event("approved", 30, LogAction::Endorse { endorser: carol.clone() });
+    fixture.cabaret.import_forge_events(&id("child"), &[approved]).unwrap();
+    expect!["would land into main"].assert_eq(&would_land());
 }
 
 #[test]
@@ -219,13 +355,13 @@ fn endorsement_outlasts_later_commits() {
 fn each_safeguard_needs_allowing() {
     let fixture = diverged();
     fixture.cabaret.set_owners(&id("child"), &[bob()].into(), &BTreeSet::new()).unwrap();
-    expect!["refused: you (alice@example.com) are not an owner (owners: bob@example.com); not all review obligations have been fulfilled (remaining: bob@example.com); not all owners have endorsed (remaining: bob@example.com)"].assert_eq(&land(&fixture, "child"));
-    expect!["refused: you (alice@example.com) are not an owner (owners: bob@example.com); not all owners have endorsed (remaining: bob@example.com)"].assert_eq(&land_allowing(
+    expect!["refused: you (alice@example.com) are not an owner (owners: bob@example.com); files left to review by: bob@example.com; owners not yet endorsed: bob@example.com"].assert_eq(&land(&fixture, "child"));
+    expect!["refused: you (alice@example.com) are not an owner (owners: bob@example.com); owners not yet endorsed: bob@example.com"].assert_eq(&land_allowing(
         &fixture,
         "child",
         &BTreeSet::from([SafeguardKind::Unreviewed]),
     ));
-    expect!["refused: not all owners have endorsed (remaining: bob@example.com)"].assert_eq(&land_allowing(
+    expect!["refused: owners not yet endorsed: bob@example.com"].assert_eq(&land_allowing(
         &fixture,
         "child",
         &BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::NonOwner]),
@@ -262,6 +398,23 @@ fn fixed_parents_land_past_archived_parent() {
     fixture.archive("parent");
     fixture.cabaret.fix_parents(&id("child"), &BTreeSet::new()).unwrap();
     expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+}
+
+#[test]
+fn landing_fixes_parents_of_children() {
+    let fixture = diverged();
+    fixture.create("grandchild", "child", &alice());
+    fixture.commit("grandchild", &[("grandchild.txt", "grandchild\n")]);
+    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+    expect![[r#"
+        grandchild
+          parents main
+          owners alice@example.com
+          title grandchild
+          base e0d18e9e
+          diff +grandchild.txt
+    "#]]
+    .assert_eq(&fixture.describe("grandchild"));
 }
 
 #[test]

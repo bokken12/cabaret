@@ -16,4 +16,4 @@ It should be possible to use all of the features of Cabaret entirely via keybind
 
 ## Onboarding
 
-It can be hard to get new users fluent with a set of keybindings. Where possible, we should make it easy to learn and search through the keybindings (e.g. with the `?` menu), and even sometimes even hint/remind users more proactively.
+It can be hard to get new users fluent with a set of keybindings. Where possible, we should make it easy to learn and search through the keybindings (e.g. with the `?` menu), and even sometimes hint/remind users more proactively.

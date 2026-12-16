@@ -6,12 +6,19 @@ use cabaret_forge::github::{GitHub, Response};
 use cabaret_types::log;
 use expect_test::{Expect, expect};
 
-/// The events of the pull request in `response`, each as its id, time, and author over its actions.
+/// The events of the pull request in `response`, each as its id, time, and author over its
+/// actions. One that was merged is measured from what it was merged onto, standing in for the
+/// merge base GitHub is asked for.
 fn events(response: &str) -> String {
     let response: Response = serde_json::from_str(response).unwrap();
     let pull_request = response.pull_request().unwrap();
     let mut out = format!("change {}\n", pull_request.change().unwrap());
-    for event in pull_request.events().unwrap() {
+    let merge = pull_request.merge().unwrap();
+    if merge.is_some_and(|merge| merge.squashed) {
+        out.push_str("squashed\n");
+    }
+    let merge_base = merge.map(|merge| merge.onto);
+    for event in pull_request.events(merge_base).unwrap() {
         writeln!(out, "{} at {} by {}", event.id, event.time, event.author).unwrap();
         for action in log::render(&event.actions).unwrap().lines() {
             writeln!(out, "  {action}").unwrap();
@@ -30,9 +37,11 @@ fn reviewed() {
             change highlight-next-step
             PR_kwDOSmvcWM8AAAABG1q_Gg at 1791258786 by github:alice
               {"action":"add-owner","owner":"github:alice"}
+              {"action":"endorse","endorser":"github:alice"}
               {"action":"set-title","title":"Highlight the next action beneath the lump of metadata"}
               {"action":"add-parent","parent":"main"}
               {"action":"set-reviewing","reviewing":"owners"}
+              {"action":"set-description","description":null}
             PRR_kwDOSmvcWM8AAAABQ6TD9w at 1791296599 by github:bob
               {"action":"add-owner","owner":"github:bob"}
               {"action":"unendorse","endorser":"github:bob"}
@@ -57,9 +66,11 @@ fn renamed_and_retargeted() {
             change rebase-outcome
             PR_kwDOSmvcWM71arpc at 1784817105 by github:carol
               {"action":"add-owner","owner":"github:carol"}
+              {"action":"endorse","endorser":"github:carol"}
               {"action":"set-title","title":"rebase-outcome"}
               {"action":"add-parent","parent":"fix-and-commit"}
               {"action":"set-reviewing","reviewing":"owners"}
+              {"action":"set-description","description":null}
             RTE_lADOSmvcWM8AAAABJ6GDic8AAAAGnAhnkg at 1784817126 by github:carol
               {"action":"set-title","title":"Report a conflicted rebase as its outcome, not a failure"}
             BRCE_lADOSmvcWM8AAAABJ6GDic8AAAAGnAvzwQ at 1784817398 by github:bob
@@ -84,7 +95,9 @@ fn drafted_dismissed_reopened() {
               {"action":"set-title","title":"Drafted"}
               {"action":"add-parent","parent":"main"}
               {"action":"set-reviewing","reviewing":"none"}
+              {"action":"set-description","description":null}
             RFRE_1 at 1767312000 by github:alice
+              {"action":"endorse","endorser":"github:ghost"}
               {"action":"set-reviewing","reviewing":"owners"}
             RRE_1 at 1767312001 by github:alice
               {"action":"add-owner","owner":"github:bob"}
@@ -93,6 +106,7 @@ fn drafted_dismissed_reopened() {
             RRRE_1 at 1767484801 by github:alice
               {"action":"remove-owner","owner":"github:bob"}
             CTDE_1 at 1767571200 by github:alice
+              {"action":"unendorse","endorser":"github:ghost"}
               {"action":"set-reviewing","reviewing":"none"}
             CE_1 at 1767657600 by github:alice
               {"action":"set-archived","archived":true}
@@ -136,4 +150,80 @@ fn refused_query_reports_githubs_errors() {
     .unwrap();
     expect!["GitHub refused the query: Could not resolve to a Repository"]
         .assert_eq(&format!("{:?}", response.pull_request().unwrap_err()));
+}
+
+#[test]
+fn described_and_edited() {
+    check(
+        include_str!("github_responses/described_and_edited.json"),
+        &expect![[r#"
+            change described
+            PR_kwDOWMSYA88AAAABV5Njqw at 1796941432 by github:alice
+              {"action":"add-owner","owner":"github:alice"}
+              {"action":"endorse","endorser":"github:alice"}
+              {"action":"set-title","title":"described"}
+              {"action":"add-parent","parent":"main"}
+              {"action":"set-reviewing","reviewing":"owners"}
+              {"action":"set-description","description":"Opened with this.\n"}
+            UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxgeA at 1796941440 by github:alice
+              {"action":"set-description","description":"Edited once.\nSecond line.\n"}
+            UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxkAw at 1796941443 by github:alice
+              {"action":"set-description","description":null}
+            UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxnlg at 1796941446 by github:alice
+              {"action":"set-description","description":"Edited last.\n"}
+        "#]],
+    );
+}
+
+#[test]
+fn merged() {
+    check(
+        include_str!("github_responses/merged.json"),
+        &expect![[r#"
+    change land-merge
+    PR_kwDOWMSYA88AAAABV7Kw-Q at 1796951534 by github:alice
+      {"action":"add-owner","owner":"github:alice"}
+      {"action":"endorse","endorser":"github:alice"}
+      {"action":"set-title","title":"land-merge"}
+      {"action":"add-parent","parent":"main"}
+      {"action":"set-reviewing","reviewing":"owners"}
+      {"action":"set-description","description":"Adds land-merge.txt.\n\nSecond paragraph."}
+    ME_lADOWMSYA88AAAABnVD8188AAAAJEnCIdA at 1796951547 by github:alice
+      {"action":"land","revision":"578710b716c3a9700a1c9e7f5c185699015ea811","bases":["ecff322c3282dac2510273c494688eb1aceda18a"],"commit":"5ae78b878b3994d76a4b723f5894aefbd9f7b833"}
+      {"action":"set-archived","archived":true}
+    CE_lADOWMSYA88AAAABnVD8188AAAAJEnCJGQ at 1796951547 by github:alice
+      {"action":"set-archived","archived":true}
+"#]],
+    );
+}
+
+#[test]
+fn merged_pull_request_is_not_read_without_merge_base() {
+    let response: Response = serde_json::from_str(include_str!("github_responses/merged.json")).unwrap();
+    let refused = response.pull_request().unwrap().events(None).unwrap_err();
+    expect!["pull request PR_kwDOWMSYA88AAAABV7Kw-Q was merged, so takes a merge base to read"]
+        .assert_eq(&format!("{refused:?}"));
+}
+
+#[test]
+fn squashed() {
+    check(
+        include_str!("github_responses/squashed.json"),
+        &expect![[r#"
+    change land-squash
+    squashed
+    PR_kwDOWMSYA88AAAABV7KyZg at 1796951536 by github:alice
+      {"action":"add-owner","owner":"github:alice"}
+      {"action":"endorse","endorser":"github:alice"}
+      {"action":"set-title","title":"land-squash"}
+      {"action":"add-parent","parent":"main"}
+      {"action":"set-reviewing","reviewing":"owners"}
+      {"action":"set-description","description":"Adds land-squash.txt.\n\nSecond paragraph."}
+    ME_lADOWMSYA88AAAABnVD-j88AAAAJEnDmMQ at 1796951566 by github:alice
+      {"action":"land","revision":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2","bases":["5ae78b878b3994d76a4b723f5894aefbd9f7b833"],"commit":"8d68998d8b1a9942579f3ac3b9b14faf586494fd"}
+      {"action":"set-archived","archived":true}
+    CE_lADOWMSYA88AAAABnVD-j88AAAAJEnDm4g at 1796951566 by github:alice
+      {"action":"set-archived","archived":true}
+"#]],
+    );
 }

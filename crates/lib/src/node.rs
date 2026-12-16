@@ -9,10 +9,10 @@ use std::{
 };
 
 use cabaret_config::SyncInterval;
-use cabaret_page::{DiffView, HomeSection, Page, Route};
+use cabaret_page::{DiffView, Page, Route};
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Pathspec, RepoPath, Result, RevisionId,
-    ViewDiff, WorkspaceId, safeguard::SafeguardKind,
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Pathspec, RepoPath, Result, Reviewing,
+    RevisionId, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
@@ -31,25 +31,35 @@ fn remove_locks_on_exit() {
     assert_eq!(registered, 0, "atexit registration failed");
 }
 
-/// How the workspace a [`Cabaret`] was opened in reaches a change's files.
+/// How the workspace a [`Cabaret`] was opened in, if any, reaches a change's files. Each
+/// `dedicated` says whether the workspace named is its change's own rather than one to switch
+/// between changes; see [`Cabaret::workspace_is_dedicated`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[napi(discriminant = "kind", object_from_js = false)]
 pub enum Placement {
     /// The change is checked out here.
-    Here,
+    Here { workspace: WorkspaceId, dedicated: bool },
     /// The change is checked out in another workspace.
-    Elsewhere { workspace: WorkspaceId },
-    /// The change is checked out nowhere. This workspace could switch to it, unless it is
-    /// dedicated to the change it holds; see [`Cabaret::workspace_is_dedicated`].
-    Nowhere { dedicated: bool },
+    Elsewhere { workspace: WorkspaceId, path: String, dedicated: bool },
+    /// The change is checked out nowhere. `switchable` when this instance was opened in a
+    /// workspace that is not dedicated, and so could check the change out.
+    Nowhere { switchable: bool },
 }
 
 fn placement(cabaret: &Cabaret, change: &ChangeIdRef) -> Result<Placement> {
     let current = cabaret.workspace_current()?;
-    Ok(match cabaret.workspace_holding(change)? {
-        Some(workspace) if workspace == current => Placement::Here,
-        Some(workspace) => Placement::Elsewhere { workspace },
-        None => Placement::Nowhere { dedicated: cabaret.workspace_is_dedicated(current.to_ref())? },
+    let Some(workspace) = cabaret.workspace_holding(change)? else {
+        let switchable = match current {
+            Some(current) => !cabaret.workspace_is_dedicated(current.to_ref())?,
+            None => false,
+        };
+        return Ok(Placement::Nowhere { switchable });
+    };
+    let dedicated = cabaret.workspace_is_dedicated(workspace.to_ref())?;
+    Ok(if current.as_ref() == Some(&workspace) {
+        Placement::Here { workspace, dedicated }
+    } else {
+        Placement::Elsewhere { path: path_string(cabaret.workspace_path(workspace.to_ref())?)?, workspace, dedicated }
     })
 }
 
@@ -118,7 +128,9 @@ impl CabaretJs {
     }
 
     #[napi]
-    pub async fn current_change(&self) -> napi::Result<ChangeId> { self.blocking(Cabaret::current_change).await }
+    pub async fn current_change(&self) -> napi::Result<Option<ChangeId>> {
+        self.blocking(Cabaret::current_change).await
+    }
 
     /// Git's user.email, as which this acts.
     #[napi]
@@ -147,12 +159,6 @@ impl CabaretJs {
     #[napi]
     pub async fn view_files(&self, change: ChangeId, view: DiffView) -> napi::Result<Vec<ChangedFile>> {
         self.blocking(move |cabaret| cabaret.view_files(&change, view, &[])).await
-    }
-
-    /// The first section of git's user.email's home page with changes in it.
-    #[napi]
-    pub async fn first_home_section(&self) -> napi::Result<HomeSection> {
-        self.blocking(|cabaret| cabaret.first_home_section(&cabaret.identity()?)).await
     }
 
     /// The text of `path` at `revision_id`, or `None` when no file is there.
@@ -204,22 +210,11 @@ impl CabaretJs {
 
     // TODO-someday(joel): show the editor which branches sync kept apart from origin's
     #[napi]
+    // TODO-someday(joel): say what the sync left apart and found squashed, which the CLI prints.
     pub async fn sync(&self) -> napi::Result<()> { self.blocking(|cabaret| cabaret.sync().map(drop)).await }
 
     #[napi]
     pub fn common_dir(&self) -> napi::Result<String> { Ok(path_string(self.cabaret.common_dir())?) }
-
-    #[napi]
-    pub async fn workspace_path(&self, change: ChangeId) -> napi::Result<String> {
-        self.blocking(move |cabaret| path_string(cabaret.workspace_path(cabaret.workspace_of(&change)?.to_ref())?))
-            .await
-    }
-
-    /// Whether the workspace holding `change` is that change's own rather than one to switch between changes.
-    #[napi]
-    pub async fn workspace_is_dedicated(&self, change: ChangeId) -> napi::Result<bool> {
-        self.blocking(move |cabaret| cabaret.workspace_is_dedicated(cabaret.workspace_of(&change)?.to_ref())).await
-    }
 
     #[napi]
     pub async fn placement(&self, change: ChangeId) -> napi::Result<Placement> {
@@ -234,7 +229,8 @@ impl CabaretJs {
         allow: BTreeSet<SafeguardKind>,
     ) -> napi::Result<Either<(), Refused>> {
         self.blocking(move |cabaret| {
-            attempt(cabaret.workspace_switch(cabaret.workspace_current()?.to_ref(), &change, &allow))
+            let current = cabaret.workspace_current()?.ok_or("not opened inside a workspace")?;
+            attempt(cabaret.workspace_switch(current.to_ref(), &change, &allow))
         })
         .await
     }
@@ -342,6 +338,15 @@ impl CabaretJs {
     #[napi]
     pub async fn unendorse(&self, change: ChangeId) -> napi::Result<()> {
         self.blocking(move |cabaret| cabaret.unendorse(&change)).await
+    }
+
+    #[napi]
+    pub async fn widen_reviewing(
+        &self,
+        change: ChangeId,
+        allow: BTreeSet<SafeguardKind>,
+    ) -> napi::Result<Either<Reviewing, Refused>> {
+        self.blocking(move |cabaret| attempt(cabaret.widen_reviewing(&change, &allow))).await
     }
 
     #[napi]

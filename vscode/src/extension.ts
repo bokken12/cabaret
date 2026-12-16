@@ -61,6 +61,8 @@ function isHomeSection(text: string | undefined): text is HomeSection {
   return HOME_SECTIONS.some((section) => section === text);
 }
 
+const HOME: Route = { kind: "Home", section: "review" };
+
 /** What kind of page `route` opens, as its URI and the `cabaret.page` context name it. */
 function pageKind(route: Route): "home" | "show" | DiffView {
   switch (route.kind) {
@@ -180,6 +182,7 @@ const themed = (color: string): vscode.DecorationRenderOptions => ({ color: new 
 
 const STYLES: Record<Tag, vscode.DecorationRenderOptions> = {
   Archived: themed("disabledForeground"),
+  Blocked: themed("errorForeground"),
   Heading: { fontWeight: "bold" },
   ChangeId: themed("textLink.foreground"),
   Revision: themed("textPreformat.foreground"),
@@ -288,8 +291,6 @@ class PageProvider
    * page never visited starts at its own cursor.
    */
   private readonly selections = new Map<string, vscode.Selection>();
-  /** The home section last shown, for the way back home to return to. */
-  private homeSection: HomeSection | undefined;
   private readonly changed = new vscode.EventEmitter<vscode.Uri>();
   private readonly decorations = Object.fromEntries(
     TAGS.map((tag) => [tag, vscode.window.createTextEditorDecorationType(STYLES[tag])]),
@@ -305,11 +306,6 @@ class PageProvider
     this.served.clear();
     this.pending.clear();
     this.selections.clear();
-  }
-
-  /** Home at the section last shown, or before any was, the first with changes in it. */
-  async home(cabaret: Cabaret): Promise<Route> {
-    return { kind: "Home", section: this.homeSection ?? (await cabaret.firstHomeSection()) };
   }
 
   async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
@@ -328,9 +324,6 @@ class PageProvider
   /** The page `uri` now shows in the repository. */
   private async render(uri: vscode.Uri): Promise<Page> {
     const route = parseRoute(uri);
-    if (route.kind === "Home") {
-      this.homeSection = route.section;
-    }
     this.watcher ??= vscode.Disposable.from(this.watchRepository(), syncPeriodically());
     return openCabaret().page(route);
   }
@@ -729,6 +722,9 @@ async function follow(cabaret: Cabaret, provider: PageProvider, target: Target):
     case "Description":
       await editDescription(target.change);
       break;
+    case "Owners":
+      await vscode.commands.executeCommand("cabaret.addOwner");
+      break;
   }
 }
 
@@ -815,13 +811,13 @@ function updatePageContext(): void {
   vscode.commands.executeCommand("setContext", "cabaret.actsOnChange", actsOnChange);
 }
 
-/** The scope enclosing a page: a change's diffs sit in its show page, which sits in `home`. */
-async function enclosing(route: Route, home: () => Promise<Route>): Promise<Route | undefined> {
+/** The scope enclosing a page: a change's diffs sit in its show page, which sits in home. */
+function enclosing(route: Route): Route | undefined {
   switch (route.kind) {
     case "Home":
       return undefined;
     case "Show":
-      return home();
+      return HOME;
     case "Files":
       return { kind: "Show", change: route.change };
   }
@@ -855,7 +851,9 @@ async function impliedChange(cabaret: Cabaret, provider: PageProvider): Promise<
   if (editor.document.uri.scheme === DESCRIPTION_SCHEME) {
     return descriptionChange(editor.document.uri);
   }
-  return vscode.workspace.getWorkspaceFolder(editor.document.uri) === undefined ? undefined : cabaret.currentChange();
+  return vscode.workspace.getWorkspaceFolder(editor.document.uri) === undefined
+    ? undefined
+    : ((await cabaret.currentChange()) ?? undefined);
 }
 
 /** `run` on the change the active page is about, or one the user picks; nothing if they decline. */
@@ -991,7 +989,7 @@ async function changeItems(cabaret: Cabaret, changes: Iterable<ChangeId>, curren
 }
 
 async function pickChange(cabaret: Cabaret, title: string): Promise<ChangeId | undefined> {
-  const items = await changeItems(cabaret, await cabaret.changes(), await cabaret.currentChange());
+  const items = await changeItems(cabaret, await cabaret.changes(), (await cabaret.currentChange()) ?? undefined);
   const picked = await vscode.window.showQuickPick(items, {
     title,
     placeHolder: items.length === 0 ? "no changes" : undefined,
@@ -1099,19 +1097,18 @@ async function workspaceFor(
   const placement = await cabaret.placement(change);
   switch (placement.kind) {
     case "Here":
-      return { kind: "Here" };
     case "Elsewhere":
-      return { kind: "Elsewhere", path: await cabaret.workspacePath(change) };
+      return placement;
     case "Nowhere": {
-      const offer = placement.dedicated ? "Create Workspace" : "Check Out Here";
-      const detail = placement.dedicated
-        ? `Create a workspace for ${change} and open it in a new window.`
-        : `Check ${change} out in this workspace.`;
+      const offer = placement.switchable ? "Check Out Here" : "Create Workspace";
+      const detail = placement.switchable
+        ? `Check ${change} out in this workspace.`
+        : `Create a workspace for ${change} and open it in a new window.`;
       const message = `Cabaret: ${change} is not checked out in any workspace`;
       if ((await vscode.window.showInformationMessage(message, { modal: true, detail }, offer)) === undefined) {
         return undefined;
       }
-      if (placement.dedicated) {
+      if (!placement.switchable) {
         return { kind: "Elsewhere", path: await cabaret.workspaceAdd(change) };
       }
       const switching = (allow: Set<SafeguardKind>) => cabaret.workspaceSwitch(change, allow);
@@ -1533,9 +1530,9 @@ async function deleteWorkspace(cabaret: Cabaret, change: ChangeId): Promise<bool
 async function planLand(cabaret: Cabaret, changes: ChangeId[]): Promise<Plan | undefined> {
   const doomed = new Map<ChangeId, WorkspaceId>();
   for (const change of changes) {
-    const { permanent, workspace } = await cabaret.change(change);
-    if (!permanent && workspace !== undefined && (await cabaret.workspaceIsDedicated(change))) {
-      doomed.set(change, workspace);
+    const [{ permanent }, placement] = await Promise.all([cabaret.change(change), cabaret.placement(change)]);
+    if (!permanent && placement.kind !== "Nowhere" && placement.dedicated) {
+      doomed.set(change, placement.workspace);
     }
   }
   const noun = doomed.size === 1 ? "Workspace" : "Workspaces";
@@ -1623,6 +1620,16 @@ async function toggleEndorsed(cabaret: Cabaret, change: ChangeId): Promise<Step>
   return { report: `endorsed ${change}`, complete: true };
 }
 
+/** Put the change up for review by the next wider audience, asking before going despite safeguards. */
+async function widenReviewing(cabaret: Cabaret, change: ChangeId): Promise<Step> {
+  const widening = (allow: Set<SafeguardKind>) => cabaret.widenReviewing(change, allow);
+  const widened = await despite(`Widen review of ${change}`, "Widen Anyway", widening);
+  if (widened === undefined) {
+    return { report: `did not widen review of ${change}`, complete: false };
+  }
+  return { report: `${change} reviewing: ${widened.done}`, complete: true };
+}
+
 /**
  * Toggle whether each change is archived. Archiving leaves a change's dedicated workspace nothing
  * to do, so the user is first offered deleting those workspaces, as when landing. Children are
@@ -1634,10 +1641,10 @@ async function planToggleArchived(cabaret: Cabaret, changes: ChangeId[]): Promis
   const archiving: ChangeId[] = [];
   const doomed = new Map<ChangeId, WorkspaceId>();
   for (const change of changes) {
-    const { archived, workspace } = await cabaret.change(change);
+    const [{ archived }, placement] = await Promise.all([cabaret.change(change), cabaret.placement(change)]);
     (archived ? unarchiving : archiving).push(change);
-    if (!archived && workspace !== undefined && (await cabaret.workspaceIsDedicated(change))) {
-      doomed.set(change, workspace);
+    if (!archived && placement.kind !== "Nowhere" && placement.dedicated) {
+      doomed.set(change, placement.workspace);
     }
   }
   let deleting = false;
@@ -1800,9 +1807,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("cabaret.openPage", (uri: string) =>
       reporting(() => provider.open(parseRoute(vscode.Uri.parse(uri)))),
     ),
-    command("cabaret.home", async (cabaret) => {
-      await provider.open(await provider.home(cabaret));
-    }),
+    command("cabaret.home", () => provider.open(HOME)),
     onChange("cabaret.showChange", provider, (_, change) => provider.open({ kind: "Show", change })),
     command("cabaret.diff", (cabaret) => switchView(cabaret, provider, "diff")),
     command("cabaret.review", (cabaret) => switchView(cabaret, provider, "review")),
@@ -1830,17 +1835,14 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
     // Escape: out one scope, a file diff into the view it came from.
-    command("cabaret.stepOut", async (cabaret) => {
+    command("cabaret.stepOut", async () => {
       const filesDiff = activeFilesDiff();
       if (filesDiff !== undefined) {
         await provider.open({ kind: "Files", view: filesDiff.view, change: filesDiff.change });
         return;
       }
       const editor = activePage();
-      const out =
-        editor === undefined
-          ? undefined
-          : await enclosing(parseRoute(editor.document.uri), () => provider.home(cabaret));
+      const out = editor === undefined ? undefined : enclosing(parseRoute(editor.document.uri));
       if (out !== undefined) {
         await provider.open(out);
       }
@@ -1879,6 +1881,7 @@ export function activate(context: vscode.ExtensionContext) {
     sequencedAction("cabaret.rebase", provider, rebase),
     plannedSequence("cabaret.toggleArchived", provider, planToggleArchived),
     sequencedAction("cabaret.toggleEndorsed", provider, toggleEndorsed),
+    sequencedAction("cabaret.widenReviewing", provider, widenReviewing),
     action("cabaret.commitAll", provider, commitAll),
     action("cabaret.commitSelected", provider, (cabaret, change) => commitSelected(cabaret, provider, change)),
     action("cabaret.discardSelected", provider, (cabaret, change) => discardSelected(cabaret, provider, change)),

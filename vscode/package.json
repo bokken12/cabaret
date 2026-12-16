@@ -52,8 +52,10 @@
     ],
     "configurationDefaults": {
       "[cabaret]": {
-        "editor.lineHeight": 1.2
-      }
+        "editor.lineHeight": 1.2,
+        "editor.wordWrap": "on"
+      },
+      "diffEditor.hideUnchangedRegions.enabled": true
     },
     "commands": [
       {
@@ -156,6 +158,10 @@
       {
         "command": "cabaret.toggleEndorsed",
         "title": "Cabaret: Toggle Endorsed"
+      },
+      {
+        "command": "cabaret.widenReviewing",
+        "title": "Cabaret: Widen Reviewing"
       },
       {
         "command": "cabaret.createWorkspace",
@@ -341,6 +347,16 @@
       {
         "command": "cabaret.toggleEndorsed",
         "key": "shift+1 e",
+        "when": "editorTextFocus && cabaret.page == 'home' && (!vim.active || vim.mode == 'Normal' || vim.mode == 'Visual' || vim.mode == 'VisualLine')"
+      },
+      {
+        "command": "cabaret.widenReviewing",
+        "key": "shift+1 v",
+        "when": "editorTextFocus && cabaret.actsOnChange && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
+      },
+      {
+        "command": "cabaret.widenReviewing",
+        "key": "shift+1 v",
         "when": "editorTextFocus && cabaret.page == 'home' && (!vim.active || vim.mode == 'Normal' || vim.mode == 'Visual' || vim.mode == 'VisualLine')"
       },
       {

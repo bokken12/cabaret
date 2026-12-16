@@ -1,42 +1,138 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    process::Command,
+    process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
 };
 
-use cabaret_config::{ForgeCursor, ForgeExporting, Scope};
-use cabaret_forge::github::{GitHub, PullRequest};
-use cabaret_transaction::BranchOp;
-use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent};
-use gix::{bstr::ByteSlice, protocol::handshake::Ref, remote::Direction};
+use cabaret_config::{ForgeCursor, ForgeSyncing, Scope, SyncedAt};
+use cabaret_forge::github::{GitHub, PullRequest, Updated};
+use cabaret_transaction::{Branch, BranchOp, Status};
+use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind};
+use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
 
-use crate::cabaret::Cabaret;
+use crate::cabaret::{Cabaret, carry_review, land_message};
 
-/// Something a change says that its forge change does not yet, for exporting to make so.
+/// A forge change as its change says it should be, where it is not yet so: edited to match where
+/// it `exists`, else opened. An untitled change titles it by its id, as forge changes cannot go
+/// untitled.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ForgeExport {
-    /// The change is up for review and has no forge change.
-    Open { change: ChangeId, title: String, parent: ChangeId },
-    /// The forge change's title or parent, whichever is given, is not the change's.
-    Edit { change: ChangeId, title: Option<String>, parent: Option<ChangeId> },
+pub struct ForgeExport {
+    pub change: ChangeId,
+    pub exists: bool,
+    pub title: String,
+    pub parent: ChangeId,
+    pub description: Option<String>,
+}
+
+/// What landing a change that has a forge change asks of the forge: to merge it into `parent`
+/// while its head is still `revision`, by a merge commit with `title` over `message`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeMerge {
+    pub change: ChangeId,
+    pub parent: ChangeId,
+    pub revision: RevisionId,
+    pub title: String,
+    pub message: String,
+}
+
+/// What a sync leaves to be said.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Synced {
+    /// The synced branches left apart from origin's, each with why.
+    pub apart: BTreeMap<ChangeId, String>,
+    /// The changes this sync learned the forge had landed by a squash or a rebase; see
+    /// [`Merge::squashed`](cabaret_forge::github::Merge::squashed).
+    // TODO-someday(joel): landing such a change from here is to be a safeguard, once landing
+    // asks a repository that allows no merge commits for a squash.
+    pub squashed: BTreeSet<ChangeId>,
 }
 
 impl Cabaret {
+    /// What landing `change_id` would ask of the forge; `None` when it has no forge change, so
+    /// lands here. Whatever would keep it from landing here keeps it from landing there.
+    pub fn forge_merge(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Option<ForgeMerge>> {
+        if self.store.query(|txn| Ok(txn.metadata(change_id)?.forge()?.is_none()))? {
+            return Ok(None);
+        }
+        let parent = self.land_dry_run(change_id, allow)?;
+        self.store.query(|txn| {
+            let message = land_message(change_id, txn.metadata(change_id)?);
+            let (title, message) = message.split_once("\n\n").expect("a land's message has a trailer under its title");
+            Ok(Some(ForgeMerge {
+                change: change_id.to_owned(),
+                parent,
+                revision: txn.branch(change_id)?.tip,
+                title: title.to_owned(),
+                message: message.to_owned(),
+            }))
+        })
+    }
+
+    /// Land a change by having the forge carry out `merge`. Syncing first gives origin the
+    /// change as it is here, since the forge merges what origin has; syncing after imports the
+    /// merge, which archives the change, records its land, and brings the parent's branch to it.
+    /// Review is then carried into the parent as landing here carries it.
+    // TODO-someday(joel): a change someone merges on the forge's own site carries no review into
+    // its parent, nobody having been there to say what the parent had left before.
+    pub fn land_through_forge(&self, merge: &ForgeMerge) -> Result<ChangeId> {
+        let ForgeMerge { change, parent, revision, title, message } = merge;
+        let github = github(&self.reloaded()?)?
+            .ok_or_else(|| format!("{change} has a forge change, and nothing here reaches the forge to land it"))?;
+        if let Some(reason) = self.sync()?.apart.remove(change) {
+            Err(format!("{change} is apart from origin, so the forge cannot land it: {reason}"))?;
+        }
+        let before = self.store.query(|txn| {
+            if txn.branch(change)?.tip != *revision {
+                Err(format!("syncing brought {change} commits from origin; land it again once they are reviewed"))?;
+            }
+            Ok(txn.branch(parent)?.tip)
+        })?;
+        let number = github
+            .find(&change.to_string(), true)?
+            .ok_or_else(|| format!("{change}'s forge change is not open, so the forge cannot land it"))?;
+        let commit = github.merge(number, *revision, title, message)?;
+        self.sync()?;
+        let logs = [&**change, &**parent];
+        let branches = [BranchOp::Update(parent), BranchOp::Update(change)];
+        self.store.transact(
+            &BTreeSet::new(),
+            &logs,
+            &branches,
+            &[],
+            |txn, [child, parent_log], [_, child_branch], []| {
+                if child.landed_at(child_branch.tip).is_none_or(|landed| landed.commit != commit) {
+                    Err(format!("the forge landed {change} as {commit}, which syncing has yet to record; sync again"))?;
+                }
+                // A root has no review to carry into.
+                if !parent_log.is_root() {
+                    let before = Branch::new(txn, parent.clone(), before);
+                    carry_review(child, child_branch, parent_log, &before, &Branch::new(txn, parent.clone(), commit))?;
+                }
+                Ok(parent.clone())
+            },
+        )
+    }
+
     pub fn has_origin(&self) -> bool { self.store.repo.to_thread_local().remote_names().contains(b"origin".as_bstr()) }
 
     /// Exchange logs and branches with origin, so that both end up having seen every write either
     /// has: fetch origin's, merge each of its logs into the local one, import what its forge
     /// changes have seen happen (see [`Self::import_forge`]), bring each synced branch level with
     /// origin's, push every local log and each synced branch origin is behind on, then tell the
-    /// forge what your changes say that it does not (see [`Self::export_forge`]).
+    /// forge what your changes say that it does not (see [`Self::export_forge`]), and record when
+    /// it began as [`SyncedAt`].
     /// The synced branches are origin's default branch and those of unarchived changes with a
     /// log; any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
-    /// apart from origin's, each with why.
-    pub fn sync(&self) -> Result<BTreeMap<ChangeId, String>> {
+    /// apart from origin's, each with why, and the changes it found squashed.
+    pub fn sync(&self) -> Result<Synced> {
         let repo = self.store.repo.to_thread_local();
         let mut remote = repo.find_remote("origin")?;
         let logs = format!("{}*", ChangeIdRef::LOG_REF_PREFIX);
         let origin_logs = format!("+{logs}:{}*", ChangeIdRef::ORIGIN_LOG_REF_PREFIX);
         remote.replace_refspecs(["+refs/heads/*:refs/remotes/origin/*", origin_logs.as_str()], Direction::Fetch)?;
+        let seen = origin_branches(&repo)?;
+        let started = SyncedAt(jiff::Timestamp::now().as_second());
         // Only asked for, so that origin advertises which branch it holds as HEAD.
         let head = gix::refspec::parse("HEAD".into(), gix::refspec::parse::Operation::Fetch)?.to_owned();
         let options = gix::remote::ref_map::Options { extra_refspecs: vec![head], ..Default::default() };
@@ -48,7 +144,7 @@ impl Cabaret {
         for change_id in changes_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
             self.store.merge_origin_log(&change_id)?;
         }
-        self.import_forge()?;
+        let mut squashed = self.import_forge()?;
 
         let mut synced = BTreeSet::new();
         for reference in &fetched.ref_map.remote_refs {
@@ -71,7 +167,7 @@ impl Cabaret {
         let mut refspecs = vec![format!("{logs}:{logs}")];
         let mut apart = BTreeMap::new();
         for change_id in synced {
-            match self.sync_branch(&change_id) {
+            match self.sync_branch(&change_id, seen.get(&change_id.origin_branch_ref()).copied()) {
                 Ok(true) => refspecs.push(format!("{0}:{0}", change_id.branch_ref())),
                 Ok(false) => {}
                 Err(error) => {
@@ -84,103 +180,134 @@ impl Cabaret {
         let pushed = Command::new("git")
             .arg("--git-dir")
             .arg(repo.common_dir())
-            .args(["push", "--quiet", "origin"])
+            .args(["push", "--porcelain", "origin"])
             .args(&refspecs)
             .output()?;
-        if !pushed.status.success() {
-            Err(format!("pushing to origin failed: {}", String::from_utf8_lossy(&pushed.stderr).trim_end()))?;
+        apart.extend(refused_branches(&pushed)?);
+        // A forge change opened just now is known of at once, so that landing goes through it.
+        if self.export_forge()? {
+            squashed.extend(self.import_forge()?);
         }
-        self.export_forge()?;
-        Ok(apart)
+        cabaret_config::set(&repo, Scope::Local, &started)?;
+        Ok(Synced { apart, squashed })
     }
 
-    // TODO-someday(joel): a repository setting saying a dedicated bridge imports, so that other
-    // devices stop asking the forge.
+    // TODO-someday(joel): say which device imports in the repository's shared config, rather
+    // than in each device's own.
     /// Import the history of each of origin's pull requests that has changed since the last
-    /// import, or of each open one the first time. Does nothing when origin is not on a forge
-    /// Cabaret knows, or nothing here authenticates to it: whoever can reach the forge imports
-    /// for everyone, through the logs.
-    fn import_forge(&self) -> Result<()> {
+    /// import, or of each open one the first time. Does nothing unless the repository has asked
+    /// for it, origin is on a forge Cabaret knows, and something here authenticates to it: one
+    /// device imports for everyone, through the logs. Returns the changes it learned were squashed.
+    fn import_forge(&self) -> Result<BTreeSet<ChangeId>> {
         let repo = self.reloaded()?;
-        let Some(github) = github(&repo)? else { return Ok(()) };
+        if forge_syncing(&repo)? == ForgeSyncing::Off {
+            return Ok(BTreeSet::new());
+        }
+        let Some(github) = github(&repo)? else { return Ok(BTreeSet::new()) };
+        let mut squashed = BTreeSet::new();
         let cursor = cabaret_config::get::<ForgeCursor>(&repo)?;
         let updated = github.updated(cursor.map(|cursor| cursor.0))?;
+        // Asked of what listing says, which spares fetching a history only to skip it.
+        let mut importing = Vec::new();
         for pull_request in &updated {
-            // Asked first of what listing says, which spares fetching a history only to skip it.
-            let change_id: ChangeId = pull_request.head_ref_name.parse()?;
-            if self.imports(&change_id, pull_request.is_cross_repository, pull_request.open)? {
-                self.import_pull_request(&github.pull_request(pull_request.number)?, pull_request.open)?;
+            if self.imports(pull_request)? {
+                importing.push(pull_request.number);
+            }
+        }
+        let fetched = concurrently(&importing, |&number| {
+            let pull_request = github.pull_request(number)?;
+            let merge_base = match pull_request.merge()? {
+                Some(merge) => Some((merge.commit, github.merge_base(merge.onto, merge.revision)?)),
+                None => None,
+            };
+            Ok((pull_request, merge_base))
+        })?;
+        for (pull_request, merge_base) in fetched {
+            if let Some((commit, _)) = merge_base {
+                fetch_revision(&repo, commit)?;
+            }
+            if self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))? {
+                squashed.insert(pull_request.change()?);
             }
         }
         // At or after rather than after: a pull request can change again within the second.
         if let Some(latest) = updated.iter().map(|pull_request| pull_request.at).max() {
             cabaret_config::set(&repo, Scope::Local, &ForgeCursor(latest))?;
         }
-        Ok(())
+        Ok(squashed)
     }
 
     /// Tell origin's forge what your changes say that their forge changes do not; see
     /// [`Self::forge_exports`]. Runs after pushing, since a forge change needs its branch on
     /// origin, and only where the repository has asked for it: unlike importing, it writes where
-    /// people who have never heard of Cabaret will see.
-    fn export_forge(&self) -> Result<()> {
+    /// people who have never heard of Cabaret will see. Returns whether it opened a forge change.
+    fn export_forge(&self) -> Result<bool> {
         let repo = self.reloaded()?;
-        if cabaret_config::get::<ForgeExporting>(&repo)?.unwrap_or_default() == ForgeExporting::Off {
-            return Ok(());
+        match forge_syncing(&repo)? {
+            ForgeSyncing::Off | ForgeSyncing::Import => return Ok(false),
+            ForgeSyncing::ImportExport => {}
         }
-        let Some(github) = github(&repo)? else { return Ok(()) };
-        for export in self.forge_exports()? {
-            match export {
+        let Some(github) = github(&repo)? else { return Ok(false) };
+        let mut opened = false;
+        for ForgeExport { change, exists, title, parent, description } in self.forge_exports()? {
+            let (head, base) = (change.to_string(), parent.to_string());
+            match exists {
                 // Another device may have opened it since the last import.
-                ForgeExport::Open { change, title, parent } => {
-                    if github.find(&change.to_string(), true)?.is_none() {
-                        github.open(&change.to_string(), &parent.to_string(), &title)?;
+                false => {
+                    if github.find(&head, true)?.is_none() {
+                        github.open(&head, &base, &title, description.as_deref())?;
+                        opened = true;
                     }
                 }
-                ForgeExport::Edit { change, title, parent } => {
+                true => {
                     let number = github
-                        .find(&change.to_string(), false)?
+                        .find(&head, false)?
                         .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?;
-                    github.edit(number, title.as_deref(), parent.map(|parent| parent.to_string()).as_deref())?;
+                    github.edit(number, &title, &base, description.as_deref().unwrap_or(""))?;
                 }
             }
         }
-        Ok(())
+        Ok(opened)
     }
 
     /// The repository as it now is on disk: config is otherwise read as of opening, and an
     /// earlier sync may have written it since.
-    fn reloaded(&self) -> Result<gix::Repository> {
+    pub(crate) fn reloaded(&self) -> Result<gix::Repository> {
         let mut repo = self.store.repo.to_thread_local();
         repo.reload()?;
         Ok(repo)
     }
 
-    /// Whether a pull request with head branch `change_id` is imported. One from a fork is not,
-    /// and nor is one no longer `open` unless its change already has a log: a pull request closed
-    /// before anything here knew of it is not worth a change of its own.
-    fn imports(&self, change_id: &ChangeIdRef, is_cross_repository: bool, open: bool) -> Result<bool> {
+    /// Whether `pull_request` is imported, into the change named for its head branch. One from a
+    /// fork is not, and nor is one no longer open unless its change already has a log: a pull
+    /// request closed before anything here knew of it is not worth a change of its own.
+    pub fn imports(&self, pull_request: &Updated) -> Result<bool> {
         // TODO-someday(joel): a fork's head branch is not on origin, so has no change to be the log of.
-        if is_cross_repository {
+        if pull_request.is_cross_repository {
             return Ok(false);
         }
+        let change_id: ChangeId = pull_request.head_ref_name.parse()?;
         let known = self.store.repo.to_thread_local().try_find_reference(&change_id.log_ref())?.is_some();
-        Ok(open || known)
+        Ok(pull_request.open || known)
     }
 
-    /// Record `pull_request`'s history in the log of the change named for its head branch, if it
-    /// is imported; see [`Self::imports`].
-    pub fn import_pull_request(&self, pull_request: &PullRequest, open: bool) -> Result<()> {
+    /// Record `pull_request`'s history in the log of the change named for its head branch.
+    /// `merge_base` is as [`PullRequest::events`] takes it. Returns whether this is how the log
+    /// learned of a merge that squashed the change.
+    pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
         let change_id = pull_request.change()?;
-        if !self.imports(&change_id, pull_request.is_cross_repository, open)? {
-            return Ok(());
-        }
-        self.store.import_forge_events(&change_id, &pull_request.events()?)
+        let landed = |cabaret: &Self| {
+            cabaret.store.query(|txn| Ok(txn.metadata(&change_id)?.landed.as_ref().map(|landed| landed.commit)))
+        };
+        let before = landed(self)?;
+        self.store.import_forge_events(&change_id, &pull_request.events(merge_base)?)?;
+        let squashed = pull_request.merge()?.filter(|merge| merge.squashed).map(|merge| merge.commit);
+        Ok(squashed.is_some() && squashed == landed(self)? && squashed != before)
     }
 
     /// What exporting would do: for each open change you own that lands into one parent, open
-    /// its forge change once it is up for review, or bring that forge change's title and parent
-    /// level with it. A forge event folds after every write that did not see it, so a change
+    /// its forge change once it is up for review, or bring that forge change's title, parent and
+    /// description level with it. A forge event folds after every write that did not see it, so a change
     /// differs from its forge change only by writes made knowing what the forge had.
     pub fn forge_exports(&self) -> Result<Vec<ForgeExport>> {
         self.store.query(|txn| {
@@ -193,23 +320,28 @@ impl Cabaret {
                 if metadata.archived || !metadata.owners.contains(&you) {
                     continue;
                 }
-                match metadata.forge()? {
-                    None if metadata.reviewing == Reviewing::None => {}
-                    // A forge change must add something to its parent.
-                    None if txn.is_predecessor(txn.branch(&change)?.tip, txn.branch(parent)?.tip)? => {}
-                    None => exports.push(ForgeExport::Open {
-                        title: metadata.title.clone().unwrap_or_else(|| change.to_string()),
-                        parent: parent.clone(),
-                        change,
-                    }),
-                    Some(forge) => {
-                        // A forge change cannot go untitled, so a cleared title stays here.
-                        let title = metadata.title.clone().filter(|_| metadata.title != forge.title);
-                        let parent = (forge.parents != metadata.parents).then(|| parent.clone());
-                        if title.is_some() || parent.is_some() {
-                            exports.push(ForgeExport::Edit { change, title, parent });
-                        }
+                let title = metadata.title.clone().unwrap_or_else(|| change.to_string());
+                let forge = metadata.forge()?;
+                let behind = match &forge {
+                    None => {
+                        metadata.reviewing != Reviewing::None
+                            // A forge change must add something to its parent.
+                            && !txn.is_predecessor(txn.branch(&change)?.tip, txn.branch(parent)?.tip)?
                     }
+                    Some(forge) => {
+                        forge.title.as_ref() != Some(&title)
+                            || forge.parents != metadata.parents
+                            || forge.description != metadata.description
+                    }
+                };
+                if behind {
+                    exports.push(ForgeExport {
+                        exists: forge.is_some(),
+                        title,
+                        parent: parent.clone(),
+                        description: metadata.description.clone(),
+                        change,
+                    });
                 }
             }
             Ok(exports)
@@ -222,17 +354,25 @@ impl Cabaret {
         self.store.import_forge_events(change_id, events)
     }
 
-    /// Bring `change_id`'s branch level with origin's as last fetched, by creating it or
-    /// fast-forwarding it, returning whether origin's is behind instead and so wants pushing. A
-    /// branch only ever fast-forwards, so it fails, moving nothing, if the two have diverged or
-    /// if its workspace's local changes would conflict with origin's.
-    fn sync_branch(&self, change_id: &ChangeIdRef) -> Result<bool> {
+    /// Bring `change_id`'s branch level with origin's as last fetched, returning whether origin's
+    /// is then behind and so wants pushing. A branch origin is ahead of fast-forwards. One that
+    /// both have committed to takes origin's by a merge, committed with any conflicts as a rebase
+    /// commits them. One whose history origin rewrote follows it when origin's branch as `seen`
+    /// before the fetch held everything the local one does, so that nothing is left behind, and
+    /// otherwise fails: that was done with git, and is fixed with git. It also fails, moving
+    /// nothing, rather than move a workspace with uncommitted changes, which is left behind
+    /// origin until they are committed.
+    // TODO-someday(joel): a fetch by another tool between the rewrite and this sync leaves `seen`
+    // already rewritten, and the branch is merged with what origin dropped; telling needs a
+    // record of our own.
+    // TODO-someday(joel): a local branch rewritten with git reads as one both have committed to,
+    // and is merged; telling needs a record of the tip this repository last pushed.
+    fn sync_branch(&self, change_id: &ChangeIdRef, seen: Option<RevisionId>) -> Result<bool> {
         let repo = self.store.repo.to_thread_local();
         let local = repo.try_find_reference(&change_id.branch_ref())?.is_some();
         let Some(origin) = repo.try_find_reference(&change_id.origin_branch_ref())? else { return Ok(local) };
         let origin = RevisionId(origin.into_fully_peeled_id()?.detach());
         if !local {
-            // TODO-someday(joel): check out the files in a workspace whose unborn HEAD names this branch
             let insert = BranchOp::Insert { id: change_id, tip: origin };
             self.store.transact(&BTreeSet::new(), &[], &[insert], &[], |_txn, [], [_branch], []| Ok(()))?;
             return Ok(false);
@@ -241,19 +381,66 @@ impl Cabaret {
             if txn.is_predecessor(origin, branch.tip)? {
                 return Ok(branch.tip != origin);
             }
-            if !txn.is_predecessor(branch.tip, origin)? {
-                Err("diverged from origin")?;
-            }
-            let from = branch.tip;
-            branch.tip = origin;
+            let behind = txn.is_predecessor(branch.tip, origin)?;
+            let rewritten = match seen {
+                Some(seen) if !behind && !txn.is_predecessor(seen, origin)? => {
+                    if !txn.is_predecessor(branch.tip, seen)? {
+                        Err(
+                            "origin rewrote its history, and this branch has commits origin never had; fix it with git",
+                        )?;
+                    }
+                    true
+                }
+                _ => false,
+            };
             if let Some(workspace) = branch.workspace()?
-                && txn.workspace(workspace.to_ref())?.fast_forward_conflicts(from, branch)?
+                && txn.workspace(workspace.to_ref())?.status()? != Status::Clean
             {
-                Err(format!("local changes in workspace {workspace} conflict with origin's"))?;
+                // TODO-someday(joel): offer syncing as the next step of a change left behind.
+                Err(format!("behind origin: workspace {workspace} has uncommitted changes"))?;
             }
-            Ok(false)
+            if rewritten {
+                branch.tip = origin;
+                return Ok(false);
+            }
+            // TODO-someday(joel): two repositories merging the same pair write different commits,
+            // and so merge once more; a commit written from its parents alone would be the same.
+            let theirs = Branch::new(txn, format!("origin/{change_id}").parse()?, origin);
+            branch.merge(&theirs, "sync")?;
+            Ok(!behind)
         })
     }
+}
+
+/// How many requests importing keeps in flight: each waits mostly on GitHub, and a first import
+/// asks for every open pull request's history.
+const CONCURRENCY: usize = 16;
+
+/// `fetch` of each of `items`, in their order, `CONCURRENCY` at a time.
+fn concurrently<T: Sync, U: Send>(items: &[T], fetch: impl Fn(&T) -> Result<U> + Sync) -> Result<Vec<U>> {
+    let next = AtomicUsize::new(0);
+    let mut fetched: Vec<(usize, Result<U>)> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..CONCURRENCY.min(items.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut fetched = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(index) else { break };
+                        fetched.push((index, fetch(item)));
+                    }
+                    fetched
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|worker| worker.join().expect("a fetch panicked")).collect()
+    });
+    fetched.sort_by_key(|(index, _)| *index);
+    fetched.into_iter().map(|(_, fetched)| fetched).collect()
+}
+
+fn forge_syncing(repo: &gix::Repository) -> Result<ForgeSyncing> {
+    Ok(cabaret_config::get::<ForgeSyncing>(repo)?.unwrap_or_default())
 }
 
 /// Origin's repository on GitHub; `None` when origin is not there, or nothing here authenticates
@@ -264,6 +451,60 @@ fn github(repo: &gix::Repository) -> Result<Option<GitHub>> {
     };
     let Some((owner, name)) = GitHub::repository(&url) else { return Ok(None) };
     GitHub::connect(owner, name)
+}
+
+/// Have `revision` here, fetching it from origin unless a branch already brought it. The log of a
+/// change it landed keeps it from then on.
+fn fetch_revision(repo: &gix::Repository, revision: RevisionId) -> Result<()> {
+    if repo.has_object(revision.0) {
+        return Ok(());
+    }
+    // A merge into a branch origin has since deleted is on none of the branches fetched.
+    let fetched = Command::new("git")
+        .arg("--git-dir")
+        .arg(repo.common_dir())
+        .args(["fetch", "--quiet", "origin"])
+        .arg(revision.to_string())
+        .output()?;
+    if !fetched.status.success() {
+        Err(format!(
+            "fetching {revision} from origin failed: {}",
+            String::from_utf8_lossy(&fetched.stderr).trim_end()
+        ))?;
+    }
+    Ok(())
+}
+
+/// Origin's branches as last fetched, by the ref each is kept at. Its `HEAD`, which only names
+/// one of them, is left out.
+fn origin_branches(repo: &gix::Repository) -> Result<BTreeMap<FullName, RevisionId>> {
+    let mut branches = BTreeMap::new();
+    for reference in repo.references()?.prefixed("refs/remotes/origin/")? {
+        let reference = reference?;
+        if let Some(tip) = reference.target().try_id() {
+            branches.insert(reference.name().to_owned(), RevisionId(tip.to_owned()));
+        }
+    }
+    Ok(branches)
+}
+
+/// The branches a `git push --porcelain` was refused, each with origin's reason, such as a
+/// protected branch or a push that raced another. The other refs of a push still land, so a
+/// refused branch is one more left apart. A refused log, or a push that failed without refusing
+/// any ref, is an error.
+fn refused_branches(pushed: &Output) -> Result<BTreeMap<ChangeId, String>> {
+    let mut refused = BTreeMap::new();
+    for line in pushed.stdout.to_str()?.lines() {
+        let Some(rejected) = line.strip_prefix("!\t") else { continue };
+        let (refs, reason) = rejected.split_once('\t').ok_or_else(|| format!("unreadable push result: {line}"))?;
+        let (_, to) = refs.split_once(':').ok_or_else(|| format!("unreadable push result: {line}"))?;
+        let Some(branch) = to.strip_prefix("refs/heads/") else { Err(format!("origin refused {to}: {reason}"))? };
+        refused.insert(branch.parse()?, format!("origin refused it: {reason}"));
+    }
+    if !pushed.status.success() && refused.is_empty() {
+        Err(format!("pushing to origin failed: {}", String::from_utf8_lossy(&pushed.stderr).trim_end()))?;
+    }
+    Ok(refused)
 }
 
 /// The changes named by the refs under `prefix`.

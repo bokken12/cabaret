@@ -17,6 +17,8 @@ pub struct ChangeSnapshot {
     pub title: Option<String>,
     pub description: Option<String>,
     pub archived: bool,
+    /// The commit that last landed the change in its parent.
+    pub landed: Option<RevisionId>,
     pub permanent: bool,
     pub reviewing: Reviewing,
     pub owners: BTreeSet<Identity>,

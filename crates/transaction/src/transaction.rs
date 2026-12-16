@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, fmt};
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, Error, FileVersion, Identity, RepoPath, Result, RevisionId, TreeId,
+    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, Error, FileVersion, Identity, RepoPath, Result, RevisionId, TreeId,
     WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
 };
@@ -15,7 +15,7 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
-use crate::{Revision, branch::Branch, metadata::Metadata, workspace::Workspace};
+use crate::{branch::Branch, metadata::Metadata, workspace::Workspace};
 
 // TODO-someday(joel): impl !Send + !Sync for TransactionContext
 // TODO-someday(joel): rename `TransactionContext` -> `Transaction`?
@@ -24,6 +24,7 @@ use crate::{Revision, branch::Branch, metadata::Metadata, workspace::Workspace};
 /// One transaction's view of the repository, holding its resources' locks
 pub struct Transaction<'txn> {
     pub repo: Repository,
+    actor: &'txn Actor,
     metadata: FrozenBTreeMap<ChangeId, Box<Metadata<'txn>>>,
     branches: FrozenBTreeMap<ChangeId, Box<Branch<'txn>>>,
     workspaces: FrozenBTreeMap<WorkspaceId, Box<Workspace<'txn>>>,
@@ -40,9 +41,15 @@ impl fmt::Debug for Transaction<'_> {
 }
 
 impl<'txn> Transaction<'txn> {
-    pub fn new(repo: Repository, locks: Vec<Marker>, allowed_safeguards: &'txn BTreeSet<SafeguardKind>) -> Self {
+    pub fn new(
+        repo: Repository,
+        actor: &'txn Actor,
+        locks: Vec<Marker>,
+        allowed_safeguards: &'txn BTreeSet<SafeguardKind>,
+    ) -> Self {
         Self {
             repo,
+            actor,
             metadata: FrozenBTreeMap::new(),
             branches: FrozenBTreeMap::new(),
             workspaces: FrozenBTreeMap::new(),
@@ -69,8 +76,7 @@ impl<'txn> Transaction<'txn> {
     }
 
     /// Parents in need of fixing make for a base and a landing target the change does not mean.
-    pub fn check_parents_fixed(&'txn self, change_id: &ChangeIdRef) -> Result<()> {
-        let metadata = self.metadata(change_id)?;
+    pub fn check_parents_fixed(&self, metadata: &Metadata<'txn>) -> Result<()> {
         let fixed = metadata.fixed_parents()?;
         if fixed != metadata.parents {
             self.check(Safeguard::UnfixedParents { fixed });
@@ -113,10 +119,6 @@ impl<'txn> Transaction<'txn> {
         Ok(self.workspaces.insert(workspace_id.into_owned(), Box::new(Workspace::load(self, workspace_id)?)))
     }
 
-    pub fn revision(&'txn self, revision_id: RevisionId) -> Result<Revision<'txn>> {
-        Ok(Revision(self.repo.find_commit(revision_id)?))
-    }
-
     /// Every local branch is a change, whether or not anything has been logged about it.
     pub fn changes(&self) -> Result<Vec<ChangeId>> {
         let mut changes = Vec::new();
@@ -136,6 +138,17 @@ impl<'txn> Transaction<'txn> {
             }
         }
         Ok(ancestors)
+    }
+
+    /// `changes` without any that is an ancestor of another of them.
+    pub fn maximal_changes(&'txn self, changes: &BTreeSet<ChangeId>) -> Result<BTreeSet<ChangeId>> {
+        let mut maximal = changes.clone();
+        for change in changes {
+            let mut ancestors = self.ancestors(change)?;
+            ancestors.remove(change);
+            maximal.retain(|kept| !ancestors.contains(kept));
+        }
+        Ok(maximal)
     }
 
     /// The branch changes target unless told otherwise: origin's HEAD, or without one whichever of
@@ -166,20 +179,29 @@ impl<'txn> Transaction<'txn> {
         Ok(RevisionId(self.repo.rev_parse_single(spec)?.object()?.peel_to_commit()?.id))
     }
 
-    /// The identity this repository acts as: git's user.email.
+    /// The identity this transaction acts as: its actor's.
     pub fn identity(&self) -> Result<Identity> {
-        let committer = self.repo.committer().ok_or("no git identity; set user.email")??;
-        Ok(Identity(committer.email.to_string()))
+        Ok(match self.actor {
+            Actor::Committer => Identity(self.committer()?.email.to_string()),
+            Actor::Authenticated(identity) => identity.clone(),
+        })
     }
 
-    /// Write a commit of `tree` on `parents` as this repository's identity, without moving any ref.
+    fn committer(&self) -> Result<gix::actor::SignatureRef<'_>> {
+        Ok(self.repo.committer().ok_or("no git identity; set user.email")??)
+    }
+
+    /// Write a commit of `tree` on `parents` as this transaction's actor, without moving any ref.
     pub fn commit(&self, tree: TreeId, parents: Vec<RevisionId>, message: impl Into<BString>) -> Result<RevisionId> {
-        let committer = self.repo.committer().ok_or("no git identity; set user.email")??.to_owned()?;
+        let signature = match self.actor {
+            Actor::Committer => self.committer()?.to_owned()?,
+            Actor::Authenticated(identity) => signature(identity, gix::date::Time::now_local_or_utc()),
+        };
         let commit = Commit {
             tree: tree.0,
             parents: parents.into_iter().map(Into::into).collect(),
-            author: committer.clone(),
-            committer,
+            author: signature.clone(),
+            committer: signature,
             encoding: None,
             message: message.into(),
             extra_headers: Vec::new(),
@@ -187,8 +209,11 @@ impl<'txn> Transaction<'txn> {
         Ok(RevisionId(self.repo.write_object(&commit)?.detach()))
     }
 
-    pub fn current_change(&'txn self) -> Result<ChangeId> {
-        Ok(self.workspace(self.current_workspace()?.to_ref())?.change().ok_or("HEAD is detached")?.clone())
+    /// The change checked out in the current workspace; `None` outside any workspace or when HEAD
+    /// is detached.
+    pub fn current_change(&'txn self) -> Result<Option<ChangeId>> {
+        let Some(workspace) = self.current_workspace()? else { return Ok(None) };
+        Ok(self.workspace(workspace.to_ref())?.change().cloned())
     }
 
     /// `path` as `revision` has it, or `None` when no file is there.
@@ -198,14 +223,31 @@ impl<'txn> Transaction<'txn> {
         Ok(Some(FileVersion { mode: entry.mode(), data: entry.object()?.try_into_blob()?.take_data().into() }))
     }
 
+    /// Calls `visit` with every file `revision` has, links and submodules aside, one at a time so
+    /// that no more than one is held.
+    pub fn each_file(
+        &self,
+        revision: RevisionId,
+        mut visit: impl FnMut(RepoPath, FileVersion) -> Result<()>,
+    ) -> Result<()> {
+        let mut entries = gix::traverse::tree::Recorder::default();
+        self.repo.find_commit(revision.0)?.tree()?.traverse().depthfirst(&mut entries)?;
+        for entry in entries.records.into_iter().filter(|entry| entry.mode.is_blob()) {
+            let data = self.repo.find_blob(entry.oid)?.take_data().into();
+            visit(RepoPath::from_bytes(entry.filepath.as_ref())?, FileVersion { mode: entry.mode, data })?;
+        }
+        Ok(())
+    }
+
     pub fn snapshot(&'txn self, change_id: &ChangeIdRef) -> Result<ChangeSnapshot> {
         let (metadata, branch) = (self.metadata(change_id)?, self.branch(change_id)?);
         Ok(ChangeSnapshot {
             tip: branch.tip,
-            bases: branch.bases(&metadata.parents)?.into(),
+            bases: branch.bases(metadata)?.into(),
             title: metadata.title.clone(),
             description: metadata.description.clone(),
             archived: metadata.archived,
+            landed: metadata.landed.as_ref().map(|landed| landed.commit),
             permanent: metadata.permanent,
             reviewing: metadata.reviewing,
             owners: metadata.owners.clone(),
@@ -246,4 +288,10 @@ impl<'txn> Transaction<'txn> {
         }
         Ok(maximal)
     }
+}
+
+/// `identity` as git records the author of a commit, named by the identity itself since nothing
+/// else is known of them.
+pub(crate) fn signature(identity: &Identity, time: gix::date::Time) -> gix::actor::Signature {
+    gix::actor::Signature { name: identity.as_ref().into(), email: identity.as_ref().into(), time }
 }

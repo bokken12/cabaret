@@ -6,7 +6,7 @@ Cabaret hopes to be a tool that speeds up the development process and code revie
 
 ### Needs Review
 
-The first priority for most people should be performing their code reivew obligations before writing code of their own, since this unblocks others. Within the space of changes that need your review, there may be further distinction for e.g. changes that are blocked on your review specifically and cannot be reviewed by others, or changes which have been waiting on your review for a long time.
+The first priority for most people should be performing their code review obligations before writing code of their own, since this unblocks others. Within the space of changes that need your review, there may be further distinction for e.g. changes that are blocked on your review specifically and cannot be reviewed by others, or changes which have been waiting on your review for a long time.
 
 ### Owned
 
@@ -28,7 +28,7 @@ Tools like GitHub's inbox simply show a list of changes requiring your attention
 
 ### Tree
 
-Tools with more emphasis on stacking like Iron or Graphite represent the parent-child relationship as a tree, where you can visualize depth on the x axis and see parent/sibling relationships by looking nearby. This is quite an intuituive mechanism for thinking of stacks, and can be efficiently represented in plain text. However, this requires features to have a single parent, or creating duplicate entries below each parent.
+Tools with more emphasis on stacking like Iron or Graphite represent the parent-child relationship as a tree, where you can visualize depth on the x axis and see parent/sibling relationships by looking nearby. This is quite an intuitive mechanism for thinking of stacks, and can be efficiently represented in plain text. However, this requires features to have a single parent, or creating duplicate entries below each parent.
 
 ### Gutter Graph
 

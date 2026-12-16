@@ -7,14 +7,14 @@ use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use cabaret_types::{
     ChangeId, ChangeIdRef, ForgeEventId, Identity, RepoPath, Result, Reviewing, RevisionId, TimestampS, TreeId,
-    log::{self, ForgeEvent, LogAction},
+    log::{self, ForgeEvent, Format, LogAction},
 };
 use gix::{
     ObjectId, Repository, Tree,
     diff::blob::InternedInput,
     merge::blob::builtin_driver::{
         self,
-        text::{Conflict, ConflictStyle, Labels, Options},
+        text::{Labels, Options},
     },
     objs::tree::{Entry, EntryKind},
     refs::{
@@ -22,8 +22,12 @@ use gix::{
         transaction::{Change as RefChange, LogChange, PreviousValue, RefEdit, RefLog},
     },
 };
+use nonempty_collections::NEBTreeSet;
 
-use crate::transaction::Transaction;
+use crate::{
+    transaction::{Transaction, signature},
+    tree::diff3,
+};
 
 const ACTIONS_FILE: &str = "actions.jsonl";
 /// Always present, empty for no description, so clearing it on one device while editing it on
@@ -31,6 +35,8 @@ const ACTIONS_FILE: &str = "actions.jsonl";
 const DESCRIPTION_FILE: &str = "description.md";
 /// Present only in a commit imported from a forge, holding the id of the event it records.
 const FORGE_EVENT_FILE: &str = "forge-event";
+/// Names the format the commit is written in, see [`Format::named`].
+const FORMAT_FILE: &str = "format";
 
 /// The text of `name` in `tree`, or `None` when no file is there.
 fn file(tree: &Tree<'_>, name: &str) -> Result<Option<String>> {
@@ -47,6 +53,8 @@ struct LogCommit {
     /// The forge event this records. Such a commit has no parents, since nothing of the importing
     /// log goes into it: every device importing the event writes the same commit.
     forge_event: Option<ForgeEventId>,
+    /// The blob of its description file.
+    description: Option<ObjectId>,
 }
 
 impl LogCommit {
@@ -55,8 +63,15 @@ impl LogCommit {
     fn read(repo: &Repository, id: ObjectId) -> Result<Self> {
         let commit = repo.find_commit(id)?;
         let tree = commit.tree()?;
+        let named = file(&tree, FORMAT_FILE)?;
+        let format = Format::named(named.as_deref()).ok_or_else(|| {
+            format!(
+                "log commit {id} is written in format {}, which takes a newer Cabaret than this one to read",
+                named.unwrap_or_default()
+            )
+        })?;
         let text = file(&tree, ACTIONS_FILE)?.ok_or_else(|| format!("log commit {id} has no {ACTIONS_FILE}"))?;
-        let actions = log::parse(&text)?;
+        let actions = log::parse(format, &text)?;
         let forge_event = file(&tree, FORGE_EVENT_FILE)?.map(|event| event.parse()).transpose()?;
         let referenced: BTreeSet<ObjectId> =
             actions.iter().filter_map(LogAction::revision).map(ObjectId::from).collect();
@@ -68,7 +83,8 @@ impl LogCommit {
         if forge_event.is_some() && !parents.is_empty() {
             Err(format!("log commit {id} records a forge event, so cannot have been written on other commits"))?;
         }
-        Ok(Self { time: commit.time()?.seconds, parents, actions, forge_event })
+        let description = tree.find_entry(DESCRIPTION_FILE).map(|entry| entry.object_id());
+        Ok(Self { time: commit.time()?.seconds, parents, actions, forge_event, description })
     }
 
     /// Where this folds among the commits whose parents are all folded, ties broken by `id`.
@@ -126,8 +142,8 @@ fn actions(repo: &Repository, head: ObjectId) -> Result<Vec<LogAction>> {
     Ok(actions)
 }
 
-/// A log commit's tree: `actions`, the description as it then is, and the forge event it records
-/// if any.
+/// A log commit's tree: `actions` in the latest format, the description as it then is, and the
+/// forge event it records if any.
 fn write_tree(
     repo: &Repository,
     actions: &str,
@@ -135,6 +151,7 @@ fn write_tree(
     forge_event: Option<&ForgeEventId>,
 ) -> Result<TreeId> {
     let mut files = vec![(ACTIONS_FILE, actions.to_owned()), (DESCRIPTION_FILE, description.to_owned())];
+    files.extend(log::LATEST.name().map(|format| (FORMAT_FILE, format.to_owned())));
     files.extend(forge_event.map(|event| (FORGE_EVENT_FILE, event.to_string())));
     let mut entries = Vec::new();
     for (name, text) in files {
@@ -148,17 +165,11 @@ fn write_tree(
     Ok(TreeId(repo.write_object(&gix::objs::Tree { entries })?.detach()))
 }
 
-// TODO-someday(joel): a description edited on the forge has nowhere to go: descriptions are a
-// file merged as text rather than an action, so no forge event can set one.
 /// The log commit recording `event`, written from nothing but the event so that it is the same
 /// commit on every device.
 fn forge_commit(repo: &Repository, event: &ForgeEvent) -> Result<ObjectId> {
     let text = log::render(&event.actions)?;
-    let signature = gix::actor::Signature {
-        name: event.author.as_ref().into(),
-        email: event.author.as_ref().into(),
-        time: gix::date::Time { seconds: event.time, offset: 0 },
-    };
+    let signature = signature(&event.author, gix::date::Time { seconds: event.time, offset: 0 });
     let commit = gix::objs::Commit {
         tree: write_tree(repo, &text, "", Some(&event.id))?.0,
         parents: event.actions.iter().filter_map(LogAction::revision).map(ObjectId::from).collect(),
@@ -174,6 +185,17 @@ fn forge_commit(repo: &Repository, event: &ForgeEvent) -> Result<ObjectId> {
 /// The description as the log commit `id` has it, empty for none.
 fn description(repo: &Repository, id: ObjectId) -> Result<String> {
     Ok(file(&repo.find_commit(id)?.tree()?, DESCRIPTION_FILE)?.unwrap_or_default())
+}
+
+/// A land of a change, as the land itself recorded it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Landed {
+    /// The change's tip then.
+    pub revision: RevisionId,
+    /// What that tip was then measured against, see [`Branch::bases`](crate::branch::Branch::bases).
+    pub bases: NEBTreeSet<RevisionId>,
+    /// The commit that landed it in its parent.
+    pub commit: RevisionId,
 }
 
 /// A change's metadata as of one instant: everything about it except where its branch points.
@@ -193,9 +215,21 @@ pub struct Metadata<'txn> {
     /// What the change lands into. None makes this a root.
     pub parents: BTreeSet<ChangeId>,
     pub review: BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>,
+    /// The latest land of the change, which stays after an unarchiving; see [`Self::landed_at`].
+    pub landed: Option<Landed>,
 }
 
 impl<'txn> Metadata<'txn> {
+    /// Whether the change lands into nothing, as a trunk does.
+    pub fn is_root(&self) -> bool { self.parents.is_empty() }
+
+    /// The land the change is archived by, given the `tip` of its branch: its latest, while it
+    /// stays archived where that landed it. One reopened or committed to since is a change like
+    /// any other again.
+    pub fn landed_at(&self, tip: RevisionId) -> Option<&Landed> {
+        self.landed.as_ref().filter(|landed| self.archived && landed.revision == tip)
+    }
+
     /// Empty metadata, as read from `commit` before anything in it is applied.
     pub fn new(txn: &'txn Transaction<'txn>, id: ChangeId, commit: Option<ObjectId>) -> Self {
         Self {
@@ -211,6 +245,7 @@ impl<'txn> Metadata<'txn> {
             endorsers: BTreeSet::new(),
             parents: BTreeSet::new(),
             review: BTreeMap::new(),
+            landed: None,
         }
     }
 
@@ -229,19 +264,6 @@ impl<'txn> Metadata<'txn> {
 
     /// Owners who have not endorsed the change, since every owner is to approve it before it lands.
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
-
-    pub fn is_descendant(&self, ancestor: &ChangeIdRef) -> Result<bool> {
-        if ancestor == self.id.as_ref() {
-            return Ok(true);
-        }
-        self.parents
-            .iter()
-            .try_fold(false, |acc, parent| Ok(acc || self.txn.metadata(parent)?.is_descendant(ancestor)?))
-    }
-
-    pub fn is_ancestor(&self, descendant: &ChangeIdRef) -> Result<bool> {
-        self.txn.metadata(descendant)?.is_descendant(&self.id)
-    }
 
     /// What fixing the parents leaves: archived ones replaced by their own parents, and those
     /// already an ancestor of another dropped. An archived change's parents are what it landed
@@ -264,7 +286,8 @@ impl<'txn> Metadata<'txn> {
         self.txn.maximal_changes(&candidates)
     }
 
-    /// Fold `id`'s log and read its description.
+    /// Fold `id`'s log and read its description, which is the head's file whatever a forge event
+    /// set it to along the way.
     pub fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
         let Some(reference) = txn.repo.try_find_reference(&id.log_ref())? else {
             return Ok(Metadata::new(txn, id.to_owned(), None));
@@ -311,6 +334,9 @@ impl<'txn> Metadata<'txn> {
             LogAction::Forget { reviewer, file } => {
                 self.review.entry(reviewer.clone()).or_default().remove(file);
             }
+            LogAction::Land { revision, bases, commit } => {
+                self.landed = Some(Landed { revision: *revision, bases: bases.clone(), commit: *commit });
+            }
             LogAction::Mark { reviewer, file, revision } => {
                 self.review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
             }
@@ -321,6 +347,7 @@ impl<'txn> Metadata<'txn> {
                 self.parents.remove(parent);
             }
             LogAction::SetArchived { archived } => self.archived = *archived,
+            LogAction::SetDescription { description } => self.description.clone_from(description),
             LogAction::SetPermanent { permanent } => self.permanent = *permanent,
             LogAction::SetReviewing { reviewing } => self.reviewing = *reviewing,
             LogAction::SetTitle { title } => self.title.clone_from(title),
@@ -351,6 +378,10 @@ impl<'txn> Metadata<'txn> {
         for parent in self.parents.difference(&before.parents) {
             actions.push(LogAction::AddParent { parent: parent.clone() });
         }
+        if self.landed != before.landed {
+            let Landed { revision, bases, commit } = self.landed.clone().expect("a land is never taken back");
+            actions.push(LogAction::Land { revision, bases, commit });
+        }
         if self.archived != before.archived {
             actions.push(LogAction::SetArchived { archived: self.archived });
         }
@@ -365,9 +396,7 @@ impl<'txn> Metadata<'txn> {
         }
         for (reviewer, files) in &before.review {
             let kept = |file: &RepoPath| self.review.get(reviewer).is_some_and(|files| files.contains_key(file));
-            for file in files.keys().filter(|file| !kept(file)) {
-                actions.push(LogAction::Forget { reviewer: reviewer.clone(), file: file.clone() });
-            }
+            assert!(files.keys().all(kept), "review is never taken back");
         }
         for (reviewer, files) in &self.review {
             let previous = |file: &RepoPath| before.review.get(reviewer).and_then(|files| files.get(file));
@@ -458,12 +487,7 @@ impl<'txn> Metadata<'txn> {
             Some(base) => description(repo, base)?,
             None => String::new(),
         };
-        // Diff3 shows what both sides changed from, which a reader resolving it needs.
-        let conflict = Conflict::Keep {
-            style: ConflictStyle::Diff3,
-            marker_size: Conflict::DEFAULT_MARKER_SIZE.try_into().expect("the default marker size is non-zero"),
-        };
-        let options = Options { conflict, ..Default::default() };
+        let options = Options { conflict: diff3(), ..Default::default() };
         let mut merged = Vec::new();
         let mut input = InternedInput::new(&[][..], &[][..]);
         builtin_driver::text(
@@ -484,20 +508,41 @@ impl<'txn> Metadata<'txn> {
     /// a commit of its own (see [`forge_commit`]) under one that takes no actions; `None` when it
     /// holds them all. The edit expects the commit this was read from, so a concurrent write
     /// fails rather than being overwritten.
+    ///
+    /// The description becomes what the latest of them set it to, as no write here had seen that.
+    /// One set to a text the log has held before is left alone: that is the forge saying back
+    /// what was sent to it, which a write since must not lose to.
+    // TODO-someday(joel): every log has held an empty description, so one cleared on the forge
+    // stays as it is here; telling that from the forge saying back takes a record of what was sent.
     pub fn import(&self, events: &[ForgeEvent]) -> Result<Option<RefEdit>> {
         let repo = &self.txn.repo;
-        let held: BTreeSet<ForgeEventId> = match self.commit {
-            Some(head) => commits(repo, head)?.into_values().filter_map(|commit| commit.forge_event).collect(),
-            None => BTreeSet::new(),
+        let log = match self.commit {
+            Some(head) => commits(repo, head)?,
+            None => BTreeMap::new(),
         };
+        let held: BTreeSet<&ForgeEventId> = log.values().filter_map(|commit| commit.forge_event.as_ref()).collect();
         let mut imported = BTreeSet::new();
+        let mut set = None;
         for event in events.iter().filter(|event| !held.contains(&event.id)) {
-            imported.insert(RevisionId(forge_commit(repo, event)?));
+            let commit = forge_commit(repo, event)?;
+            imported.insert(RevisionId(commit));
+            let description = event.actions.iter().rev().find_map(|action| match action {
+                LogAction::SetDescription { description } => Some(description.as_deref().unwrap_or("")),
+                _ => None,
+            });
+            set = set.max(description.map(|description| (event.time, commit, description)));
         }
         if imported.is_empty() {
             return Ok(None);
         }
-        let tree = write_tree(repo, "", self.description.as_deref().unwrap_or(""), None)?;
+        let mut description = self.description.as_deref().unwrap_or("");
+        if let Some((_, _, set)) = set {
+            let blob = repo.write_blob(set)?.detach();
+            if log.values().all(|commit| commit.description != Some(blob)) {
+                description = set;
+            }
+        }
+        let tree = write_tree(repo, "", description, None)?;
         let parents = self.commit.map(RevisionId).into_iter().chain(imported).collect();
         Ok(Some(self.edit(self.txn.commit(tree, parents, "import\n")?.0, "cabaret: import")))
     }
@@ -516,24 +561,5 @@ impl<'txn> Metadata<'txn> {
             name: self.id().log_ref(),
             deref: false,
         }
-    }
-}
-
-impl<'txn> Transaction<'txn> {
-    /// `changes` without any that is an ancestor of another of them.
-    pub fn maximal_changes(&'txn self, changes: &BTreeSet<ChangeId>) -> Result<BTreeSet<ChangeId>> {
-        let mut candidates = changes.clone();
-
-        for candidate_id in changes {
-            let candidate = self.metadata(candidate_id)?;
-            for other in &candidates {
-                if candidate_id != other && candidate.is_ancestor(other)? {
-                    candidates.remove(candidate_id);
-                    break;
-                }
-            }
-        }
-
-        Ok(candidates)
     }
 }

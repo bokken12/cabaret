@@ -1,11 +1,12 @@
 //! Importing a forge change's events into a change's log, and a pull request's history as them.
 
-use cabaret_forge::github::{PullRequest, Response};
+use cabaret_forge::github::{PullRequest, Response, Updated};
 use cabaret_lib::{
     Identity,
     log::{ForgeEvent, LogAction},
 };
 use expect_test::expect;
+use nonempty_collections::NEBTreeSet;
 
 use super::fixture::{Fixture, alice, id};
 
@@ -15,6 +16,15 @@ fn renamed(event: &str, time: i64, title: &str) -> ForgeEvent {
         author: Identity("github:carol".into()),
         time,
         actions: vec![LogAction::SetTitle { title: Some(title.into()) }],
+    }
+}
+
+fn described(event: &str, time: i64, description: Option<&str>) -> ForgeEvent {
+    ForgeEvent {
+        id: event.parse().unwrap(),
+        author: Identity("github:carol".into()),
+        time,
+        actions: vec![LogAction::SetDescription { description: description.map(str::to_owned) }],
     }
 }
 
@@ -35,6 +45,7 @@ fn joins_events_to_log_keeping_description() {
         message "import\n"
         actions.jsonl ""
         description.md "Described."
+        format "v3"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
@@ -43,6 +54,7 @@ fn joins_events_to_log_keeping_description() {
         actions.jsonl "{\"action\":\"set-title\",\"title\":\"Renamed on forge\"}\n"
         description.md ""
         forge-event "renamed-1"
+        format "v3"
     "#]]
     .assert_eq(&fixture.metadata_at(event));
     expect![[r#"Some("Renamed on forge")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").title));
@@ -117,11 +129,12 @@ fn branches() -> Fixture {
 #[test]
 fn pull_request_history_becomes_change_of_its_head_branch() {
     let fixture = branches();
-    fixture.cabaret.import_pull_request(&retargeted(), true).unwrap();
+    fixture.cabaret.import_pull_request(&retargeted(), None).unwrap();
     expect![[r#"
         rebase-outcome
           parents main
           owners github:carol
+          endorsers github:carol
           archived
           reviewing owners
           title Report a conflicted rebase as its outcome, not a failure
@@ -131,13 +144,19 @@ fn pull_request_history_becomes_change_of_its_head_branch() {
     .assert_eq(&fixture.describe("rebase-outcome"));
 }
 
+/// A pull request with head branch `head`, as listing finds it.
+fn listed(head: &str, open: bool, is_cross_repository: bool) -> Updated {
+    Updated { number: 1, open, head_ref_name: head.into(), is_cross_repository, at: 0 }
+}
+
 #[test]
 fn closed_pull_request_is_imported_only_into_log_already_there() {
     let fixture = branches();
-    fixture.cabaret.import_pull_request(&retargeted(), false).unwrap();
-    assert!(!fixture.has_log("rebase-outcome"));
+    let closed = listed("rebase-outcome", false, false);
+    assert!(!fixture.cabaret.imports(&closed).unwrap());
     fixture.cabaret.set_title(&id("rebase-outcome"), Some("Titled here".into())).unwrap();
-    fixture.cabaret.import_pull_request(&retargeted(), false).unwrap();
+    assert!(fixture.cabaret.imports(&closed).unwrap());
+    fixture.cabaret.import_pull_request(&retargeted(), None).unwrap();
     expect![[r#"Some("Report a conflicted rebase as its outcome, not a failure")"#]]
         .assert_eq(&format!("{:?}", fixture.snapshot("rebase-outcome").title));
 }
@@ -145,9 +164,124 @@ fn closed_pull_request_is_imported_only_into_log_already_there() {
 #[test]
 fn pull_request_from_fork_is_skipped() {
     let fixture = branches();
-    fixture.branch("highlight-next-step", "main");
-    let response = include_str!("../../../forge/tests/unit/github_responses/reviewed.json");
-    let forked = serde_json::from_str::<Response>(response).unwrap().pull_request().unwrap();
-    fixture.cabaret.import_pull_request(&forked, true).unwrap();
-    assert!(!fixture.has_log("highlight-next-step"));
+    assert!(!fixture.cabaret.imports(&listed("rebase-outcome", true, true)).unwrap());
+}
+
+#[test]
+fn description_set_on_forge_replaces_one_here() {
+    let fixture = child();
+    fixture
+        .cabaret
+        .import_forge_events(&id("child"), &[described("edited-1", 20, Some("Edited on forge.\n"))])
+        .unwrap();
+    expect![[r#"
+        message "import\n"
+        actions.jsonl ""
+        description.md "Edited on forge.\n"
+        format "v3"
+    "#]]
+    .assert_eq(&fixture.metadata("child"));
+    let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
+    expect![[r#"
+        message "{\"action\":\"set-description\",\"description\":\"Edited on forge.\\n\"}\n"
+        actions.jsonl "{\"action\":\"set-description\",\"description\":\"Edited on forge.\\n\"}\n"
+        description.md ""
+        forge-event "edited-1"
+        format "v3"
+    "#]]
+    .assert_eq(&fixture.metadata_at(event));
+}
+
+#[test]
+fn latest_description_set_on_forge_is_one_kept() {
+    let fixture = child();
+    let events = [described("edited-2", 30, Some("Later.")), described("edited-1", 20, Some("Earlier."))];
+    fixture.cabaret.import_forge_events(&id("child"), &events).unwrap();
+    expect![[r#"Some("Later.")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").description));
+}
+
+#[test]
+fn forge_saying_back_earlier_description_leaves_later_one() {
+    let fixture = child();
+    fixture.cabaret.set_description(&id("child"), Some("Rewritten since.".into())).unwrap();
+    fixture.cabaret.import_forge_events(&id("child"), &[described("edited-1", 20, Some("Described."))]).unwrap();
+    expect![[r#"Some("Rewritten since.")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").description));
+}
+
+#[test]
+fn description_pull_request_opened_with_describes_new_log() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.branch("child", "main");
+    let opened = ForgeEvent {
+        id: "opened-1".parse().unwrap(),
+        author: Identity("github:carol".into()),
+        time: 10,
+        actions: vec![
+            LogAction::AddParent { parent: id("main") },
+            LogAction::SetDescription { description: Some("Opened with this.\n".into()) },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[opened]).unwrap();
+    expect![[r#"Some("Opened with this.\n")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").description));
+}
+
+// TODO(joel): a description cleared on the forge should clear it here; see `Metadata::import`.
+#[test]
+fn description_cleared_on_forge_stays_here() {
+    let fixture = child();
+    fixture.cabaret.import_forge_events(&id("child"), &[described("edited-1", 20, None)]).unwrap();
+    expect![[r#"Some("Described.")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").description));
+}
+
+#[test]
+fn merge_on_forge_records_land_leaving_review_to_do() {
+    let fixture = child();
+    let base = fixture.tip("main");
+    let revision = fixture.commit("child", &[("child.txt", "child\n")]);
+    let commit = fixture.commit("main", &[("child.txt", "child\n")]);
+    let merged = ForgeEvent {
+        id: "merged-1".parse().unwrap(),
+        author: Identity("github:carol".into()),
+        time: 20,
+        actions: vec![
+            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit },
+            LogAction::SetArchived { archived: true },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[merged]).unwrap();
+    let snapshot = fixture.snapshot("child");
+    assert!(snapshot.archived);
+    assert_eq!(snapshot.landed, Some(commit));
+    let left = fixture.cabaret.review_files(&id("child"), &[]).unwrap();
+    expect![[r#"["child.txt"]"#]]
+        .assert_eq(&format!("{:?}", left.iter().map(|file| file.path().to_string()).collect::<Vec<_>>()));
+}
+
+/// Whether importing the pull request GitHub answered `response` with, into a repository holding
+/// its head branch, says it was squashed.
+fn says_squashed(fixture: &Fixture, response: &str) -> bool {
+    let pull_request = serde_json::from_str::<Response>(response).unwrap().pull_request().unwrap();
+    let merge_base = pull_request.merge().unwrap().map(|merge| merge.onto);
+    fixture.cabaret.import_pull_request(&pull_request, merge_base).unwrap()
+}
+
+#[test]
+fn squash_on_forge_is_said_once() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.branch("land-squash", "main");
+    let response = include_str!("../../../forge/tests/unit/github_responses/squashed.json");
+    assert!(says_squashed(&fixture, response));
+    assert!(fixture.snapshot("land-squash").archived);
+    assert!(!says_squashed(&fixture, response));
+}
+
+#[test]
+fn merge_commit_on_forge_is_not_squash() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.branch("land-merge", "main");
+    assert!(!says_squashed(&fixture, include_str!("../../../forge/tests/unit/github_responses/merged.json")));
+    assert!(fixture.snapshot("land-merge").archived);
 }

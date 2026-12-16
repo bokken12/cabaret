@@ -5,17 +5,17 @@ mod node;
 mod sync;
 mod workspace;
 
-pub use cabaret::{Cabaret, Rebase};
-pub use cabaret_config::{ForgeExporting, Hints, Prefix, Scope, Setting, SyncInterval};
+pub use cabaret::{Audience, Cabaret, Rebase};
+pub use cabaret_config::{ForgeSyncing, Hints, Prefix, Scope, Setting, SyncInterval};
 pub use cabaret_page::{
-    DiffView, FileTree, Fold, Home, HomeGraph, HomeNode, HomeSection, Line, NextStep, Page, Route, Segment, TabCounts,
-    Tag, Target, name,
+    DiffView, FileTree, Fold, Home, HomeGraph, HomeNode, HomeSection, Line, NextStep, Page, Route, Segment, Tab,
+    TabCounts, Tabs, Tag, Target, ago, name,
 };
 pub use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, FileVersion, ForgeEventId, Identity,
-    LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, TimestampMs, TreeId, ViewDiff, WorkspaceId,
-    WorkspaceIdRef, is_binary, line_diff, log, safeguard,
+    Actor, Asked, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, FileVersion, Hunk, Hunks,
+    Identity, LineChange, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, TreeId,
+    ViewDiff, WorkspaceId, WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
 pub use gix;
-pub use sync::ForgeExport;
+pub use sync::{ForgeExport, ForgeMerge, Synced};
 pub use workspace::Prune;

@@ -37,8 +37,7 @@ fn reviewed_change_endorses() {
 #[test]
 fn unreviewed_refuses_unless_allowed() {
     let fixture = feature();
-    expect!["refused: not all review obligations have been fulfilled (remaining: alice@example.com)"]
-        .assert_eq(&endorse(&fixture, &BTreeSet::new()));
+    expect!["refused: files left to review by: alice@example.com"].assert_eq(&endorse(&fixture, &BTreeSet::new()));
     let allow = BTreeSet::from([SafeguardKind::Unreviewed]);
     expect![[r#"endorsers: {Identity("alice@example.com")}"#]].assert_eq(&endorse(&fixture, &allow));
 }
@@ -77,6 +76,7 @@ fn log_records_endorsement() {
     .assert_eq(&fixture.message(fixture.log_head("feature")));
     expect![[r#"
         {"action":"endorse","endorser":"alice@example.com"}
+        {"action":"set-reviewing","reviewing":"owners"}
     "#]]
     .assert_eq(&fixture.message(fixture.parents(fixture.log_head("feature"))[0]));
 }

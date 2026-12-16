@@ -24,7 +24,7 @@ So for a field written from both sides, the value is the latest forge event's un
 
 ### Everyone Is the Bridge
 
-Any device with a forge credential imports during `cab sync`. Identical event commits make any number of importers safe, so a solo user, a small team, and a headless `cab sync` run by a bot are the same code. Actions the forge attributes to a person (an approval, a comment) can only be pushed by that person's own device.
+Any device whose repository sets `cabaret.forge.sync` to `import` or `import-export` (`cab config forge-sync set import`) and has a forge credential imports during `cab sync`. It is off by default, so that one device, such as a headless `cab sync` run by a bot, can import for everyone through the logs. Identical event commits make any number of importers safe, so a solo user, a small team, and a bot are the same code. Actions the forge attributes to a person (an approval, a comment) can only be pushed by that person's own device.
 
 ### Linkage
 
@@ -35,13 +35,18 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - Every open pull request whose head branch is on origin is imported. Pull requests from forks are skipped.
 - The change is the one named for the head branch.
 - Requested reviewers and reviewers become owners; there is no separate reviewer concept. An approval is an endorsement; "changes requested" and a dismissal remove it.
-- A draft is `reviewing: none`; ready is `reviewing: owners`.
+- A draft is `reviewing: none` and not endorsed by its author; ready is `reviewing: owners` and endorsed by its author, whom GitHub does not let approve it. So opening a pull request ready, or marking a draft ready, endorses as the author, and converting to draft unendorses. A log that imported an event before it carried its endorsement holds it without.
 - The base branch is the change's parent. A change with several parents gets no pull request.
-- Merged and closed both archive.
+- Merged and closed both archive. A merge also records the land, as landing here does: the head merged, the merge base of that head and what the base branch was at, and the commit the merge left. All three are the forge's, the merge base asked of it rather than computed here, so every device writes the same event.
 - A pull request is opened when review is requested, by a device of one of the change's owners, once the change adds something to its parent.
+- Landing a change that has a forge change asks GitHub to merge its pull request by a merge commit worded as a land here words one: the title over the description and the `Change:` trailer. GitHub drops the message's final newline, which is the one difference. Landing syncs first, so origin has what is being landed, names the head it expects, so a push that raced it is refused, and syncs after, which imports the merge.
+- A pull request opened by a sync is imported by that sync, so the change knows of its forge change before anything lands it.
+- A merge whose commit does not take the head as its second parent is a squash or a rebase. It is recorded as any land is, with that commit, and the sync that first learns of it says so (`Synced::squashed`). Changes built on it fix their parents and rebase as after any land, meeting its work again under the new commit.
 - Identities imported from GitHub are `github:<login>` and are never mapped to an email while importing, which would make devices write different commits.
 - The token is `GITHUB_TOKEN`, else `gh auth token`.
-- Descriptions do not sync in either direction.
+- A pull request's body is the change's description. Each edit of the body is an event that sets the description; opening carries the body it was opened with. GitHub gives every edit an id, a time and the whole body it left (`userContentEdits`), and keeps the opening body as the oldest edit once there is a later one.
+- Importing puts the latest newly imported body in the description, unless the log has held that text before: that is GitHub saying back what was exported, and must not undo a later edit made here. So a body cleared on GitHub is not cleared here, every log having held an empty description.
+- Exporting sets a pull request's body to the description whenever the two differ, conflict text included, and opens one with it.
 - The log stays strict: a device that meets an action it does not know must update.
 
 ## Built
@@ -50,21 +55,17 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - `Cabaret::import_forge_events`, which writes and joins event commits and skips events the log already holds.
 - `cabaret-forge`, whose `github` module holds the GraphQL query for a pull request's history, lenient response types, and the reading of that history as events. Opening is synthesized under the pull request's own id, since GitHub keeps no event for it.
 - `github::GitHub`, the client: it lists pull requests by last update over REST, and fetches one pull request's history over GraphQL a page at a time. It uses the `curl` crate gix already builds, so it adds no dependencies and nothing is async.
-- The import in `cab sync`, after origin's logs are merged and before anything is pushed: it lists the pull requests changed since the time kept in git config as `cabaret.forge.imported` (those open, the first time), and imports the history of each that is not from a fork and is either open or already has a log. Without a GitHub origin or a token it does nothing.
-- `Cabaret::forge_exports`, which says what exporting would do without doing it: for each open change you own with one parent, open its forge change once it is up for review, or bring that forge change's title and parent level with it. It compares the change with `Metadata::forge`, the fold of its forge events alone.
-- The export in `cab sync`, after pushing: it carries out `forge_exports` against GitHub, opening a pull request or editing its title and base. It is off unless the repository sets `cabaret.forge.export` (`cab config forge-export set true`), since it writes where people who do not use Cabaret will see.
+- The import in `cab sync`, after origin's logs are merged and before anything is pushed: it lists the pull requests changed since the time kept in git config as `cabaret.forge.imported` (those open, the first time), and imports the history of each that is not from a fork and is either open or already has a log. Unless `cabaret.forge.sync` asks for it, without a GitHub origin, or without a token it does nothing.
+- `Cabaret::forge_exports`, which says what exporting would do without doing it: for each open change you own with one parent, open its forge change once it is up for review, or bring that forge change's title, parent and description level with it. It compares the change with `Metadata::forge`, the fold of its forge events alone.
+- The export in `cab sync`, after pushing: it carries out `forge_exports` against GitHub, opening a pull request or editing its title, base and body. It is off unless the repository sets `cabaret.forge.sync` to `import-export` (`cab config forge-sync set import-export`), since it writes where people who do not use Cabaret will see.
 
 ## Remaining
 
 1. **Outbound approval.** Endorsing approves, with the endorser's own token.
-2. **Landing through the forge**, including recognising squash merges.
-
-Needed before the import runs against a real repository: `cab sync` reporting push results per ref, and following a branch another tool force-pushed.
 
 ## Open Questions
 
-- **Pull request authors never endorse.** GitHub does not let an author approve their own pull request, so every imported one has an owner who has not endorsed. Opening could count as endorsing.
-- **Owners need not review every line.** The intended end state is that an owner must endorse and is offered every file, but is not required to review each. Until then a GitHub approver who marks nothing blocks landing, and is overridden.
+- **Owners need not review every line.** The intended end state is that an owner must endorse and is offered every file, but is not required to review each. Forge accounts are already there: one is asked only to endorse, since it marks no files.
 - **Base changes do not strictly replace parents.** An event can only remove the old base and add the new one, so a parent added only in Cabaret survives.
 - **Cost of polling.** Listing is one REST request per sync and each imported pull request one GraphQL request, one after another; neither is conditional yet, though REST lists support `ETag`s.
 - **A sync fails when the forge does.** An error from GitHub, a rate limit included, fails the whole sync before it pushes.

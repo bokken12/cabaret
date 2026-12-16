@@ -1,18 +1,46 @@
-//! The home page: the changes awaiting the viewer's review, their open changes, then those
+//! The home page: the changes awaiting the viewer's review or endorsement, their open changes, then those
 //! checked out on this device, each with their ancestors, drawn as rail art with one row per
 //! change and x-position for depth in the stack.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroUsize,
+    path::PathBuf,
+    time::Duration,
+};
 
 use cabaret_types::{ChangeId, Identity, Result};
 
-use crate::page::{Fold, Line, Page, Segment, Tab, Tag, Target, name};
+use crate::page::{Fold, Line, NextStep, Page, Segment, Tab, Tag, Target, name};
+
+/// What a section says of a change it is about, in the column beside its title.
+pub enum HomeDetail {
+    /// The files the viewer has left to review.
+    Review { files: NonZeroUsize },
+    /// The viewer owns it and has reviewed every file, leaving it for them to endorse.
+    Endorse,
+    /// What its owners are to do next; nothing for a change that never lands.
+    Owned { next_step: Option<NextStep> },
+    /// Where its workspace is, and what is to be found there.
+    Workspace { path: PathBuf, state: WorkspaceState },
+}
+
+pub enum WorkspaceState {
+    Clean,
+    /// Holding changes not yet committed.
+    Uncommitted,
+    /// Its directory is gone, leaving it to be pruned.
+    Missing,
+}
 
 /// A change in a home graph: one the graph is about, or an open ancestor shown as context.
 pub struct HomeNode {
     pub title: Option<String>,
-    pub selected: bool,
+    /// `None` for an ancestor shown as context.
+    pub detail: Option<HomeDetail>,
     pub archived: bool,
+    /// Its next step is for its owners to fix its tip: that holds conflicts or broken obligations.
+    pub blocked: bool,
     /// Parents that are themselves nodes of the same graph.
     pub parents: BTreeSet<ChangeId>,
 }
@@ -22,20 +50,34 @@ pub struct HomeGraph {
     pub nodes: BTreeMap<ChangeId, HomeNode>,
 }
 
-/// What one viewer sees on this device: the changes with files left for them to review, the
-/// changes they own, and the changes checked out in its workspaces.
+/// How long ago this device last synced with origin.
+pub enum LastSync {
+    Never,
+    Ago(Duration),
+}
+
+/// What one viewer sees on this device: the changes left for them to review or endorse, the
+/// changes they own, the changes checked out in its workspaces, and how fresh its view of origin
+/// is.
 pub struct Home {
     pub viewer: Identity,
+    /// `None` without an origin to sync with.
+    pub last_sync: Option<LastSync>,
     pub review: HomeGraph,
     pub owned: HomeGraph,
     // TODO-someday(joel): just showing workspaces on this device is insufficient for many real workflows. Consider
     // adding remote workspaces, SSH'd devices, cloud agents, or other?
-    pub workspaces: HomeGraph,
+    /// `None` where the device's workspaces are not the viewer's to see: they reach it as a
+    /// server, not as their own.
+    pub workspaces: Option<HomeGraph>,
 }
 
 /// Labels sit a fixed gutter right of their node, leaving room for status glyphs and stepping
 /// with depth; rails wider than the gutter push them aside.
 const LABEL_GUTTER: usize = 4;
+
+/// Titles longer than this are cut short, so that the column beside them stays in view.
+const TITLE_WIDTH: usize = 48;
 
 /// A graph of a [`Home`], each shown in its own section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,8 +89,6 @@ pub enum HomeSection {
 }
 
 impl HomeSection {
-    const ALL: [Self; 3] = [Self::Review, Self::Owned, Self::Workspaces];
-
     fn heading(self) -> &'static str {
         match self {
             Self::Review => "Review",
@@ -59,27 +99,14 @@ impl HomeSection {
 }
 
 impl Home {
-    fn graph(&self, section: HomeSection) -> &HomeGraph {
-        match section {
-            HomeSection::Review => &self.review,
-            HomeSection::Owned => &self.owned,
-            HomeSection::Workspaces => &self.workspaces,
-        }
-    }
-
-    /// How many changes a section is about, leaving out the ancestors shown as context.
-    fn count(&self, section: HomeSection) -> usize {
-        self.graph(section).nodes.values().filter(|node| node.selected).count()
-    }
-
-    /// The first section with any changes in it, or review when all are empty.
-    pub fn first_section(&self) -> HomeSection {
-        HomeSection::ALL.into_iter().find(|&section| self.count(section) > 0).unwrap_or(HomeSection::Review)
+    /// The sections it has, each with its graph.
+    fn sections(&self) -> impl Iterator<Item = (HomeSection, &HomeGraph)> {
+        let workspaces = self.workspaces.as_ref().map(|graph| (HomeSection::Workspaces, graph));
+        [(HomeSection::Review, &self.review), (HomeSection::Owned, &self.owned)].into_iter().chain(workspaces)
     }
 
     /// A section's graph, or a muted line where it is empty.
-    fn body(&self, section: HomeSection) -> Result<Page> {
-        let graph = self.graph(section);
+    fn body(&self, section: HomeSection, graph: &HomeGraph) -> Result<Page> {
         if !graph.nodes.is_empty() {
             return Page::graph(graph);
         }
@@ -89,30 +116,56 @@ impl Home {
             HomeSection::Workspaces => "no changes checked out in a workspace".to_owned(),
         }))
     }
+
+    /// A muted line saying how stale the page may be, after a blank one.
+    fn footer(&self, page: &mut Page) {
+        let Some(last_sync) = &self.last_sync else { return };
+        let text = match last_sync {
+            LastSync::Never => "never synced with origin".to_owned(),
+            LastSync::Ago(age) => format!("synced with origin {}", ago(*age)),
+        };
+        page.lines.push(Line::default());
+        page.append(Page::message(text));
+    }
+}
+
+/// `age` in its largest whole unit, up to days.
+pub fn ago(age: Duration) -> String {
+    const UNITS: [(u64, &str); 3] = [(86400, "day"), (3600, "hour"), (60, "minute")];
+    let seconds = age.as_secs();
+    match UNITS.into_iter().find(|(unit, _)| seconds >= *unit) {
+        Some((unit, name)) => {
+            let count = seconds / unit;
+            format!("{count} {name}{} ago", if count == 1 { "" } else { "s" })
+        }
+        None => "just now".to_owned(),
+    }
 }
 
 impl Page {
     /// Each graph under a heading that folds it away, with a muted line where one is empty.
     pub fn home(home: &Home) -> Result<Self> {
         let mut page = Self::default();
-        for (i, section) in HomeSection::ALL.into_iter().enumerate() {
+        for (i, (section, graph)) in home.sections().enumerate() {
             if i > 0 {
                 page.lines.push(Line::default());
             }
-            let body = home.body(section)?;
+            let body = home.body(section, graph)?;
             let line = |n: usize| u32::try_from(n).expect("a home page is short");
             let start = line(page.lines.len());
             page.folds.push(Fold { start, end: start + line(body.lines.len()) });
             page.lines.push(Line::default().push(Segment::tagged(section.heading(), Tag::Heading)));
             page.append(body);
         }
+        home.footer(&mut page);
         Ok(page)
     }
 
     /// One graph of `home` under tabs leading to each section, counting the changes it is about.
     pub fn home_section(home: &Home, section: HomeSection) -> Result<Self> {
-        let mut page = Self::strip(HomeSection::ALL.map(|tab| {
-            let count = home.count(tab);
+        let mut page = Self::strip(home.sections().map(|(tab, graph)| {
+            // Leaving out the ancestors shown as context.
+            let count = graph.nodes.values().filter(|node| node.detail.is_some()).count();
             Tab {
                 text: format!("{} {count}", tab.heading().to_lowercase()),
                 showing: tab == section,
@@ -121,13 +174,19 @@ impl Page {
             }
         }));
         page.lines.push(Line::default());
-        page.append(home.body(section)?);
+        let (_, graph) = home
+            .sections()
+            .find(|(shown, _)| *shown == section)
+            .ok_or_else(|| format!("home has no {} here", section.heading().to_lowercase()))?;
+        page.append(home.body(section, graph)?);
+        home.footer(&mut page);
         Ok(page)
     }
 
-    /// `○` marks the selected changes, `◌` ancestors shown as context, and `»` a label that
-    /// plumbing pushed right of its depth position. Each change is labelled by its title, or its id
-    /// when untitled, and tagged apart when archived.
+    /// `○` marks the changes the graph is about, `◌` ancestors shown as context, and `»` a label
+    /// that plumbing pushed right of its depth position. Each change is labelled by its title, or
+    /// its id when untitled, and tagged apart when archived. What the graph says of the changes
+    /// it is about stands in a column two spaces past the widest label.
     /// Connected components render one after another, each starting with a root on the left
     /// margin; every row leads to its change, and a change whose stack sits directly below it
     /// folds that stack away.
@@ -138,24 +197,75 @@ impl Page {
             rows.extend(draw(graph, &component, &depths)?);
         }
 
+        let labels: Vec<String> = rows.iter().map(|row| label(row.id, graph.nodes[row.id].title.as_deref())).collect();
+        let width = |row: &Row, label: &str| row.art.chars().count() + usize::from(row.pushed) + label.chars().count();
+        let column = rows.iter().zip(&labels).map(|(row, label)| width(row, label)).max().unwrap_or(0) + 2;
+
         let lines = rows
             .iter()
-            .map(|row| {
+            .zip(labels)
+            .map(|(row, label)| {
                 let node = &graph.nodes[row.id];
                 let mut line = Line::default().push(Segment::plain(&row.art));
                 if row.pushed {
                     line = line.push(Segment::tagged("»", Tag::Muted));
                 }
-                let tag = match (node.archived, node.selected) {
+                let tag = match (node.archived, &node.detail) {
                     (true, _) => Tag::Archived,
-                    (false, true) => Tag::ChangeId,
-                    (false, false) => Tag::Muted,
+                    (false, Some(_)) if node.blocked => Tag::Blocked,
+                    (false, Some(_)) => Tag::ChangeId,
+                    (false, None) => Tag::Muted,
                 };
-                line = line.push(Segment::tagged(name(row.id, node.title.as_deref()), tag));
-                line.leading_to(Target::Change { change: row.id.clone(), context: !node.selected })
+                let gap = column - width(row, &label);
+                line = line.push(Segment::tagged(label, tag));
+                let detail = node.detail.as_ref().map_or_else(Vec::new, HomeDetail::segments);
+                if !detail.is_empty() {
+                    line = line.push(Segment::plain(" ".repeat(gap)));
+                    line.segments.extend(detail);
+                }
+                line.leading_to(Target::Change { change: row.id.clone(), context: node.detail.is_none() })
             })
             .collect();
         Ok(Self { lines, folds: folds(graph, &rows), ..Self::default() })
+    }
+}
+
+/// A change's name, cut to [`TITLE_WIDTH`] characters.
+fn label(id: &ChangeId, title: Option<&str>) -> String {
+    let name = name(id, title);
+    match name.chars().count() > TITLE_WIDTH {
+        true => name.chars().take(TITLE_WIDTH - 1).chain(['…']).collect(),
+        false => name,
+    }
+}
+
+impl HomeDetail {
+    fn segments(&self) -> Vec<Segment> {
+        match self {
+            Self::Review { files } => {
+                let noun = if files.get() == 1 { "file" } else { "files" };
+                vec![Segment::tagged(format!("{files} {noun}"), Tag::Muted)]
+            }
+            Self::Endorse => vec![Segment::tagged("endorse", Tag::Muted)],
+            Self::Owned { next_step: None } => Vec::new(),
+            Self::Owned { next_step: Some(step) } => {
+                let mut segments = step.segments();
+                if step.blocked() {
+                    segments[0].tag = Some(Tag::Blocked);
+                }
+                segments
+            }
+            Self::Workspace { path, state } => {
+                let mut segments = vec![Segment::tagged(path.display().to_string(), Tag::Muted)];
+                let mark = match state {
+                    WorkspaceState::Clean => None,
+                    WorkspaceState::Uncommitted => Some(Segment::tagged("uncommitted", Tag::Modified)),
+                    WorkspaceState::Missing => Some(Segment::tagged("missing", Tag::Blocked)),
+                };
+                segments.extend(mark.into_iter().flat_map(|mark| [Segment::plain(" "), mark]));
+                segments
+            }
+        }
     }
 }
 
@@ -315,7 +425,7 @@ fn draw<'a>(
 
     let mut drawer = Drawer::new(rows.len());
     for (r, &id) in rows.iter().enumerate() {
-        drawer.grid.set(r, cols[r], if graph.nodes[id].selected { '○' } else { '◌' });
+        drawer.grid.set(r, cols[r], if graph.nodes[id].detail.is_some() { '○' } else { '◌' });
     }
     let mut last_child_row: BTreeMap<usize, usize> = BTreeMap::new();
     for (r, &id) in rows.iter().enumerate() {

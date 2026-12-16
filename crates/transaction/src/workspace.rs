@@ -21,7 +21,7 @@ use gix::{
     bstr::{BString, ByteSlice},
     fs::SharedPermissions,
     index::entry::{Flags, Stage, Stat},
-    merge::{blob::builtin_driver::text::Labels, tree::TreatAsUnresolved},
+    merge::blob::builtin_driver::text::Labels,
     objs::tree::EntryKind,
     refs::{
         Target,
@@ -140,8 +140,25 @@ impl<'txn> Workspace<'txn> {
         };
         fs::write(admin.join("HEAD"), head)?;
         fs::write(self.path.join(".git"), format!("gitdir: {}\n", admin.display()))?;
+        self.populate(tip)
+    }
+
+    /// Fill the working directory, which holds no checked-out files, with `tip`'s.
+    pub fn populate(&self, tip: RevisionId) -> Result<()> {
         let repo = self.repo()?;
         self.write_files(&repo, &repo.empty_tree(), &repo.find_commit(tip)?.tree()?)
+    }
+
+    /// Fail if anything on disk sits where [`Self::populate`] would write `tip`'s files, judged
+    /// by the root of the tree alone so that a large one costs no more to check.
+    pub fn check_unoccupied(&self, tip: RevisionId) -> Result<()> {
+        for entry in self.txn.repo.find_commit(tip)?.tree()?.iter() {
+            let name = entry?.filename().to_owned();
+            if self.path.join(gix::path::from_bstr(name.as_bstr())?).symlink_metadata().is_ok() {
+                Err(format!("{name} is in the way in workspace {}", self.id))?;
+            }
+        }
+        Ok(())
     }
 
     /// Check out `to` in place of `from`, the revision the files are at, and point HEAD at the
@@ -222,13 +239,6 @@ impl<'txn> Workspace<'txn> {
         let merged = repo.find_tree(merge.tree.write()?.detach())?;
         let (written, _) = self.write_paths(&repo, &disk, &merged)?;
         write_index(&repo, &repo.find_commit(branch.tip)?.tree()?, &written)
-    }
-
-    /// Whether [`Self::fast_forward`] would leave conflict markers.
-    pub fn fast_forward_conflicts(&self, from: RevisionId, branch: &Branch<'_>) -> Result<bool> {
-        let repo = self.repo()?;
-        let (_, merge) = merge_local_changes(&repo, from, branch)?;
-        Ok(merge.has_unresolved_conflicts(TreatAsUnresolved::default()))
     }
 
     /// The files that differ between HEAD's tree and what is on disk at the paths `pathspecs`
@@ -389,13 +399,14 @@ impl Transaction<'_> {
         Ok(workspaces)
     }
 
-    /// The workspace this transaction's repository was opened in.
-    pub fn current_workspace(&self) -> Result<WorkspaceId> {
-        let worktree = self.repo.worktree().ok_or("not opened inside a workspace")?;
-        Ok(match worktree.id()? {
+    /// The workspace this transaction's repository was opened in, or `None` when opened outside
+    /// any, as at the root of a bare repository's project.
+    pub fn current_workspace(&self) -> Result<Option<WorkspaceId>> {
+        let Some(worktree) = self.repo.worktree() else { return Ok(None) };
+        Ok(Some(match worktree.id()? {
             None => WorkspaceId::Main,
             Some(id) => WorkspaceId::Linked(id.to_owned()),
-        })
+        }))
     }
 }
 

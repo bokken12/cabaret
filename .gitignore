@@ -1,3 +1,4 @@
+.envrc
 target/
 TODO.md
 node_modules/

@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, io::Write};
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeIdRef, DiffView, FileDiff, FileVersion, Identity, Pathspec, RepoPath, Result, Reviewing,
-    RevisionId, name, safeguard::SafeguardKind,
+    Cabaret, ChangeId, ChangeIdRef, DiffView, Identity, Pathspec, Result, Reviewing, RevisionId, Todo, TodoKind, name,
+    safeguard::SafeguardKind,
 };
 use clap::{Subcommand, ValueHint};
 use nonempty_collections::{IntoNonEmptyIterator, NEBTreeSet, NEVec, NonEmptyIterator};
@@ -128,6 +128,9 @@ pub enum ChangeCommand {
     Land {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
+        /// Say whether the change can land, and what refuses it if not, without landing it.
+        #[arg(long)]
+        dry_run: bool,
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
@@ -185,6 +188,7 @@ pub enum ChangeCommand {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
     },
+<<<<<<< change-title
     /// Set the change's title; omitted or blank clears it.
     Title {
         #[arg(long, add = change_completer())]
@@ -192,17 +196,50 @@ pub enum ChangeCommand {
         title: Option<String>,
     },
     /// Search a change's diff for TODOs to be resolved within it.
+||||||| base
+    /// Search a change's diff for TODOs to be resolved within it.
+=======
+    /// Put the change up for review by the next wider audience: owners from none, all from owners.
+    Widen {
+        #[arg(long, add = change_completer())]
+        change: Option<ChangeId>,
+        #[arg(long, hide = true, value_parser = safeguard_kind())]
+        allow: Vec<SafeguardKind>,
+    },
+    /// Set the change's title; blank or omitted clears it.
+    Title {
+        #[arg(long, add = change_completer())]
+        change: Option<ChangeId>,
+        title: Option<String>,
+    },
+    /// List the TODOs on the lines the change adds, each as `path:line: text`: those to resolve
+    /// within it. With `--soon` or `--someday`, list instead those put off, wherever in the
+    /// repository the change has them. Only those asking you are listed: a `TODO` or
+    /// `TODO(author)` asks the change's owners, a `TODO(author for you@example.com)` asks you,
+    /// and a `DONE(you@example.com)` asks you to confirm what was done about yours.
+>>>>>>> main
     Todo {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
+        /// List those asking anyone.
+        #[arg(long)]
+        all: bool,
+        /// List each `TODO-soon` in the repository.
+        #[arg(long)]
+        soon: bool,
+        /// List each `TODO-someday` in the repository.
+        #[arg(long)]
+        someday: bool,
     },
 }
 
 impl ChangeCommand {
     pub fn run(self, cabaret: &Cabaret) -> Result<()> {
-        let or_current = |change: Option<ChangeId>| match change {
-            Some(change) => Ok(change),
-            None => cabaret.current_change(),
+        let or_current = |change: Option<ChangeId>| -> Result<ChangeId> {
+            match change {
+                Some(change) => Ok(change),
+                None => Ok(cabaret.current_change()?.ok_or("no change is checked out here; pass --change")?),
+            }
         };
         match self {
             ChangeCommand::Archive { change, undo, allow } => {
@@ -236,7 +273,7 @@ impl ChangeCommand {
                         println!("created {id}");
                     }
                     (None, None) => {
-                        let parent = cabaret.current_change()?;
+                        let parent = cabaret.current_change()?.ok_or("no change is checked out here; pass --parent")?;
                         let id = cabaret.create(&name, &NEBTreeSet::new(parent.clone()), owner, allow)?;
                         println!("created {id} with parent {parent}");
                     }
@@ -266,7 +303,12 @@ impl ChangeCommand {
             ChangeCommand::Endorse { change, undo, allow } => {
                 endorse(cabaret, &or_current(change)?, undo, &BTreeSet::from_iter(allow))?;
             }
-            ChangeCommand::Land { change, allow } => {
+            ChangeCommand::Land { change, dry_run: true, allow } => {
+                let change = or_current(change)?;
+                let parent = cabaret.land_dry_run(&change, &BTreeSet::from_iter(allow))?;
+                println!("{change} can land into {parent}");
+            }
+            ChangeCommand::Land { change, dry_run: false, allow } => {
                 let change = or_current(change)?;
                 let parent = cabaret.land(&change, &BTreeSet::from_iter(allow))?;
                 println!("landed {change} into {parent}");
@@ -324,12 +366,28 @@ impl ChangeCommand {
                 cabaret.set_reviewing(&change, reviewing, &BTreeSet::from_iter(allow))?;
                 println!("{change} reviewing: {reviewing}");
             }
+            ChangeCommand::Widen { change, allow } => {
+                let change = or_current(change)?;
+                let reviewing = cabaret.widen_reviewing(&change, &BTreeSet::from_iter(allow))?;
+                println!("{change} reviewing: {reviewing}");
+            }
             ChangeCommand::Show { change } => print!("{}", cabaret.show_page(&or_current(change)?)?),
+<<<<<<< change-title
             ChangeCommand::Title { change, title } => {
                 cabaret.set_title(&or_current(change)?, title.filter(|title| !title.trim().is_empty()))?;
             }
             ChangeCommand::Todo { change: _ } => {
                 return Err("change todo is not implemented yet".into());
+||||||| base
+            ChangeCommand::Todo { change: _ } => {
+                return Err("change todo is not implemented yet".into());
+=======
+            ChangeCommand::Title { change, title } => {
+                cabaret.set_title(&or_current(change)?, title.filter(|title| !title.trim().is_empty()))?;
+            }
+            ChangeCommand::Todo { change, all, soon, someday } => {
+                todo(cabaret, &or_current(change)?, all, soon, someday)?;
+>>>>>>> main
             }
         }
 
@@ -350,13 +408,9 @@ fn diff(cabaret: &Cabaret, change: &ChangeIdRef, view: DiffView, pathspecs: &[Pa
             if diff.files.is_empty() {
                 writeln!(out, "no {kind} files")?;
             }
-            let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
-                let Some(revision) = revision else { return Ok(None) };
-                Ok(Some(cabaret.blob(revision, path)?.expect("a changed file is on the side it differs on")))
-            };
-            for FileDiff { file, before, after } in &diff.files {
-                let (before, after) = (version(*before, file.source())?, version(*after, file.path())?);
-                out.write_all(&unified(file, before.as_ref(), after.as_ref()))?;
+            for file in &diff.files {
+                let (before, after) = cabaret.sides(file)?;
+                out.write_all(&unified(&file.file, before.as_ref(), after.as_ref()))?;
             }
         }
     }
@@ -373,6 +427,34 @@ fn endorse(cabaret: &Cabaret, change: &ChangeIdRef, undo: bool, allow: &BTreeSet
             cabaret.unendorse(change)?;
             println!("withdrew endorsement of {change}");
         }
+    }
+    Ok(())
+}
+
+fn todo(cabaret: &Cabaret, change: &ChangeIdRef, all: bool, soon: bool, someday: bool) -> Result<()> {
+    // Those put off outlive the change that adds them, so they are looked for everywhere.
+    let mut todos = match soon || someday {
+        false => cabaret.added_todos(change)?,
+        true => cabaret.tree_todos(change)?,
+    };
+    todos.retain(|todo| match todo.kind {
+        TodoKind::Now => !(soon || someday),
+        TodoKind::Soon => soon,
+        TodoKind::Someday => someday,
+    });
+    if !all {
+        let you = cabaret.identity()?;
+        let owners = cabaret.snapshot(change)?.owners;
+        todos.retain(|todo| todo.asks(&you, &owners));
+    }
+    if todos.is_empty() {
+        match all {
+            true => println!("no TODOs in {change}"),
+            false => println!("no TODOs asking you in {change}"),
+        }
+    }
+    for Todo { path, line, text, kind: _, asked: _ } in todos {
+        println!("{path}:{line}: {text}");
     }
     Ok(())
 }

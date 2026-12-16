@@ -1,0 +1,62 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "id": "PR_kwDOWMSYA88AAAABV7KyZg",
+        "createdAt": "2026-12-11T01:12:16Z",
+        "title": "land-squash",
+        "isDraft": false,
+        "baseRefName": "main",
+        "headRefName": "land-squash",
+        "headRefOid": "3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2",
+        "isCrossRepository": false,
+        "author": {
+          "login": "alice"
+        },
+        "body": "Adds land-squash.txt.\n\nSecond paragraph.",
+        "includesCreatedEdit": false,
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": []
+        },
+        "timelineItems": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpPPAAABomKo5rABqzM4OTY0MDk0Njkw"
+          },
+          "nodes": [
+            {
+              "__typename": "MergedEvent",
+              "id": "ME_lADOWMSYA88AAAABnVD-j88AAAAJEnDmMQ",
+              "createdAt": "2026-12-11T01:12:46Z",
+              "actor": {
+                "login": "alice"
+              },
+              "commit": {
+                "oid": "8d68998d8b1a9942579f3ac3b9b14faf586494fd",
+                "parents": {
+                  "nodes": [
+                    {
+                      "oid": "5ae78b878b3994d76a4b723f5894aefbd9f7b833"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "id": "CE_lADOWMSYA88AAAABnVD-j88AAAAJEnDm4g",
+              "createdAt": "2026-12-11T01:12:46Z",
+              "actor": {
+                "login": "alice"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

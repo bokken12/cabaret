@@ -1,4 +1,4 @@
-use cabaret_lib::{Cabaret, ForgeExporting, Hints, Identity, Prefix, Result, Scope, Setting, SyncInterval};
+use cabaret_lib::{Cabaret, ForgeSyncing, Hints, Identity, Prefix, Result, Scope, Setting, SyncInterval};
 use clap::Subcommand;
 
 #[derive(Subcommand)]
@@ -19,11 +19,12 @@ pub enum ConfigCommand {
         #[command(subcommand)]
         command: SettingCommand<Hints>,
     },
-    /// Whether syncing opens and edits pull requests on origin's forge to match your changes;
-    /// false unless set true.
-    ForgeExport {
+    /// What syncing exchanges with origin's forge: off; import, reading its pull requests into
+    /// changes' logs; or import-export, also opening and editing pull requests to match your
+    /// changes. Off unless set: one device can import for everyone, through the logs.
+    ForgeSync {
         #[command(subcommand)]
-        command: SettingCommand<ForgeExporting>,
+        command: SettingCommand<ForgeSyncing>,
     },
     /// Seconds between editors' background syncs with origin, 0 for never; 60 unless set.
     SyncInterval {
@@ -65,7 +66,7 @@ impl ConfigCommand {
         match self {
             ConfigCommand::Identity { command } => command.run(cabaret),
             ConfigCommand::Prefix { command } => command.run(cabaret),
-            ConfigCommand::ForgeExport { command } => command.run(cabaret),
+            ConfigCommand::ForgeSync { command } => command.run(cabaret),
             ConfigCommand::Hints { command } => command.run(cabaret),
             ConfigCommand::SyncInterval { command } => command.run(cabaret),
         }

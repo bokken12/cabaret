@@ -180,6 +180,12 @@ impl Fixture {
         self.cabaret.set_reviewing(&id(change), Reviewing::Owners, &BTreeSet::new()).unwrap();
     }
 
+    /// Put `change` up for review by all, however few its owners.
+    pub fn review_by_all(&self, change: &str) {
+        let allow = BTreeSet::from([SafeguardKind::FewOwners]);
+        self.cabaret.set_reviewing(&id(change), Reviewing::All, &allow).unwrap();
+    }
+
     /// Mark every file the fixture's identity has left to review in `change` reviewed at its tip.
     pub fn mark_all(&self, change: &str) {
         let files = self.cabaret.review_files(&id(change), &[]).unwrap();
@@ -225,6 +231,15 @@ impl Fixture {
         let revision = self.commit_tree(write_tree(&self.repo, &all), &[tip, other_tip]);
         self.move_branch(change, revision);
         revision
+    }
+
+    /// Refuse pushes to `change`'s branch, as a forge protecting it would.
+    pub fn protect(&self, change: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = self.repo.git_dir().join("hooks/update");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, format!("#!/bin/sh\n[ \"$1\" != refs/heads/{change} ]\n")).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// Point HEAD at `change` and materialize its tip in the worktree and index.
@@ -301,6 +316,14 @@ impl Fixture {
         self.repo.find_commit(revision.0).unwrap().message_raw().unwrap().to_string()
     }
 
+    /// Who wrote the commit `revision`, as `name <email>`; its author and committer are one.
+    pub fn author(&self, revision: RevisionId) -> String {
+        let commit = self.repo.find_commit(revision.0).unwrap();
+        let (author, committer) = (commit.author().unwrap(), commit.committer().unwrap());
+        assert_eq!((author.name, author.email), (committer.name, committer.email));
+        format!("{} <{}>", author.name, author.email)
+    }
+
     /// Whether anything has been logged about `change`.
     pub fn has_log(&self, change: &str) -> bool {
         self.repo.try_find_reference(&id(change).log_ref()).unwrap().is_some()
@@ -328,7 +351,15 @@ impl Fixture {
         let files = BTreeMap::from([
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
+            ("format".into(), log::LATEST.name().unwrap().into()),
         ]);
+        self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
+    }
+
+    /// A log commit storing `actions` as given and naming no format, as the first Cabarets wrote.
+    pub fn first_format_commit(&self, parents: &[RevisionId], seconds: i64, actions: &str) -> RevisionId {
+        let files =
+            BTreeMap::from([("actions.jsonl".into(), actions.into()), ("description.md".into(), String::new())]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
@@ -339,7 +370,14 @@ impl Fixture {
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
             ("forge-event".into(), event.into()),
+            ("format".into(), log::LATEST.name().unwrap().into()),
         ]);
+        self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
+    }
+
+    /// A log commit naming `format` as how it is stored, as a later Cabaret might have written.
+    pub fn formatted_commit(&self, format: &str, parents: &[RevisionId], seconds: i64) -> RevisionId {
+        let files = BTreeMap::from([("format".into(), format.into())]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
@@ -691,7 +729,7 @@ fn scene_state() {
           parents fork-left fork-right
           owners carol@example.com
           title fork-join
-          base 5e1786ac
+          base 2ac4921b
           diff +fork-join.txt
         fork-left 3454c042
           parents fork-base
