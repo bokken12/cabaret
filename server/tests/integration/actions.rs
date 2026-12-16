@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{DiffView, Route, safeguard::SafeguardKind};
+use cabaret_lib::{DiffView, Reviewing, Route, safeguard::SafeguardKind};
 use cabaret_server::{
     action::{Action, Submission},
     app::{App, Provenance},
@@ -27,19 +27,26 @@ fn unescape(text: &str) -> String {
 /// The body a browser posts for the first form in `html` whose button says `label`, its fields
 /// as the page filled them in but for those in `typed`.
 fn form(html: &str, label: &str, typed: &[(&str, &str)]) -> String {
-    let button = format!(">{label}</button></form>");
-    let end = html.find(&button).unwrap_or_else(|| panic!("no form says {label:?} in:\n{html}"));
+    // A button says its label, or is named by it where it shows only a mark.
+    let (said, named) = (format!(">{label}</button></form>"), format!(" aria-label=\"{label}\">"));
+    let end =
+        html.find(&said).or_else(|| html.find(&named)).unwrap_or_else(|| panic!("no form says {label:?} in:\n{html}"));
     let form = &html[html[..end].rfind("<form").unwrap()..end];
     let mut body = form_urlencoded::Serializer::new(String::new());
-    for field in form.split('<').filter(|tag| tag.starts_with("input") || tag.starts_with("textarea")) {
+    let entries = ["input", "textarea", "select"];
+    for field in form.split('<').filter(|tag| entries.iter().any(|entry| tag.starts_with(entry))) {
         let attribute = |name: &str| {
             let (_, rest) = field.split_once(&format!("{name}=\""))?;
             Some(unescape(rest.split_once('"').unwrap().0))
         };
         let name = attribute("name").unwrap();
-        let value = match field.starts_with("textarea") {
-            true => unescape(field.split_once('>').unwrap().1),
-            false => attribute("value").unwrap(),
+        let value = if field.starts_with("textarea") {
+            unescape(field.split_once('>').unwrap().1)
+        } else if field.starts_with("select") {
+            let (_, chosen) = form.split_once("<option selected>").unwrap();
+            unescape(chosen.split_once('<').unwrap().0)
+        } else {
+            attribute("value").unwrap_or_default()
         };
         let value = typed.iter().find(|(field, _)| *field == name).map_or(value, |(_, typed)| (*typed).to_owned());
         body.append_pair(&name, &value);
@@ -168,21 +175,22 @@ fn change_page_offers_its_actions() {
     let body = get(&app(&fixture), "/change?id=feature").into_body();
     expect![[r#"
         <section class="actions">
-        <form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="back" value="/change?id=feature"><button data-key="!e">Endorse</button></form><form method="post" action="/act"><input type="hidden" name="action" value="widen-reviewing"><input type="hidden" name="change" value="feature"><input type="hidden" name="back" value="/change?id=feature"><button data-key="!v">Request review by owners</button></form>
+
         </section>
         </body>
         </html>
-    "#]].assert_eq(body.split_once("</main>\n").unwrap().1);
+    "#]]
+    .assert_eq(body.split_once("</main>\n").unwrap().1);
 }
 
 #[test]
 fn reviewing_widens_a_step_at_a_time() {
     let fixture = feature();
     let app = app(&fixture);
-    expect!["303 /change?id=feature"].assert_eq(&submit(&app, "/change?id=feature", "Request review by owners", &[]));
-    expect!["303 /change?id=feature"].assert_eq(&submit(&app, "/change?id=feature", "Request review by all", &[]));
+    expect!["303 /change?id=feature"].assert_eq(&submit(&app, "/change?id=feature", "owners", &[]));
+    expect!["303 /change?id=feature"].assert_eq(&submit(&app, "/change?id=feature", "all", &[]));
     expect!["all"].assert_eq(&fixture.snapshot("feature").reviewing.to_string());
-    assert!(!get(&app, "/change?id=feature").body().contains("Request review"));
+    assert!(get(&app, "/change?id=feature").body().contains("<b aria-current=\"true\">all</b>"));
 }
 
 /// The lines of the page at `url` that edit something or lead to editing it.
@@ -196,20 +204,88 @@ fn a_field_is_edited_where_it_is_shown() {
     let fixture = stack();
     let app = app(&fixture);
     expect![[r#"
-        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title">edit</a></div>
-        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com<a class="edit" data-key="!o" href="/edit?change=bottom&amp;field=owners">edit</a></div>
-        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description">edit</a></div>
+        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title#editing" title="Edit" aria-label="Edit">✎</a></div>
+        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description#editing" title="Edit" aria-label="Edit">✎</a></div>
     "#]].assert_eq(&editing(&app, "/change?id=bottom"));
     expect![[r#"
-        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title">edit</a></div>
-        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com<a class="edit" data-key="!o" href="/edit?change=bottom&amp;field=owners">edit</a></div>
-        <div class="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="bottom"><textarea name="description" rows="8" cols="100" autofocus>Says &lt;more&gt;.</textarea><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
+        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title#editing" title="Edit" aria-label="Edit">✎</a></div>
+        <div class="editing" id="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="bottom"><textarea name="description" rows="8" cols="100" autofocus>Says &lt;more&gt;.</textarea><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
     "#]].assert_eq(&editing(&app, "/edit?change=bottom&field=description"));
     expect![[r#"
-        <div class="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="bottom"><input name="title" value="bottom" size="80" autofocus><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
-        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com<a class="edit" data-key="!o" href="/edit?change=bottom&amp;field=owners">edit</a></div>
-        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description">edit</a></div>
+        <div class="editing" id="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="bottom"><input name="title" value="bottom" size="80" autofocus><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
+        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description#editing" title="Edit" aria-label="Edit">✎</a></div>
     "#]].assert_eq(&editing(&app, "/edit?change=bottom&field=title"));
+}
+
+/// The lines of the page at `url` that hold controls, a control to a line.
+fn controls(app: &App, url: &str) -> String {
+    let body = get(app, url).into_body();
+    let fields = body.lines().filter(|line| line.contains("class=\"line field\""));
+    let shown = fields.map(|line| {
+        let hidden =
+            line.split("<input type=\"hidden\"").map(|part| part.split_once('>').map_or(part, |(_, rest)| rest));
+        let line: String =
+            std::iter::once(line.split("<input type=\"hidden\"").next().unwrap()).chain(hidden.skip(1)).collect();
+        line.replace("<form method=\"post\" action=\"/act\">", "\n  ").replace("</form>", "") + "\n"
+    });
+    shown.collect()
+}
+
+#[test]
+fn what_a_change_page_shows_is_changed_where_it_stands() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let change = "/change?id=top";
+    expect![[r#"
+        <div class="line field"><span class="label">Status:</span> open 
+          <button>Archive</button>
+          <button>Make permanent</button></div>
+        <div class="line field"><span class="label">Owners:</span> <span class="chip">alice@example.com
+          <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span>
+          <input name="owner" data-key="!o" placeholder="add an owner" size="24" required><button>Add owner</button></div>
+        <div class="line field"><span class="label">Endorsed by:</span> 
+          <button data-key="!e">Endorse</button></div>
+        <div class="line field"><span class="label">Reviewing:</span> <span class="choice"><b aria-current="true">none</b>
+          <button data-key="!v">owners</button>
+          <button>all</button></span></div>
+        <div class="line field"><span class="label">Parents:</span> <span class="chip"><a href="/change?id=bottom">bottom</a>
+          <button title="Remove bottom" aria-label="Remove bottom">×</button></span>
+          <input name="parent" data-key="!p" placeholder="add a parent" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind"><option value="main"></datalist><button>Add parent</button></div>
+    "#]].assert_eq(&controls(&app, change));
+    // What a press comes to, pressed again past any safeguard that refuses it.
+    let done = |label: &str, typed: &[(&str, &str)]| {
+        let mut response = post(&app, &form(get(&app, change).body(), label, typed));
+        let refused = response.status() == 409;
+        if refused {
+            response = post(&app, &form(response.body(), "Proceed anyway", &[]));
+        }
+        let notice = response.headers()[SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+        format!("{}{} {notice}", if refused { "refused, then " } else { "" }, response.status().as_u16())
+    };
+    expect!["303 cabaret_notice=top+reviewing%3A+owners"].assert_eq(&done("owners", &[]));
+    expect!["refused, then 303 cabaret_notice=added+behind+as+a+parent+of+top"]
+        .assert_eq(&done("Add parent", &[("parent", "behind")]));
+    expect!["303 cabaret_notice=removed+bottom+as+a+parent+of+top"].assert_eq(&done("Remove bottom", &[]));
+    expect!["303 cabaret_notice=endorsed+top"].assert_eq(&done("Endorse", &[]));
+    expect!["303 cabaret_notice=withdrew+endorsement+of+top"].assert_eq(&done("Withdraw endorsement", &[]));
+    expect!["refused, then 303 cabaret_notice=top+is+now+permanent"].assert_eq(&done("Make permanent", &[]));
+    expect!["refused, then 303 cabaret_notice=archived+top"].assert_eq(&done("Archive", &[]));
+    expect![[r#"
+        <div class="line field"><span class="label">Status:</span> archived 
+          <button>Unarchive</button></div>
+        <div class="line field"><span class="label">Owners:</span> <span class="chip">alice@example.com
+          <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span>
+          <input name="owner" data-key="!o" placeholder="add an owner" size="24" required><button>Add owner</button></div>
+        <div class="line field"><span class="label">Endorsed by:</span> 
+          <button data-key="!e">Endorse</button></div>
+        <div class="line field"><span class="label">Reviewing:</span> <span class="choice">
+          <button>none</button><b aria-current="true">owners</b>
+          <button data-key="!v">all</button></span></div>
+        <div class="line field"><span class="label">Parents:</span> <span class="chip"><a href="/change?id=behind">behind</a>
+          <button title="Remove behind" aria-label="Remove behind">×</button></span>
+          <input name="parent" data-key="!p" placeholder="add a parent" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="bottom"><option value="main"></datalist><button>Add parent</button></div>
+    "#]].assert_eq(&controls(&app, change));
+    expect!["303 cabaret_notice=unarchived+top"].assert_eq(&done("Unarchive", &[]));
 }
 
 #[test]
@@ -237,28 +313,25 @@ fn owners_are_added_freely_and_removed_past_a_safeguard() {
     let fixture = feature();
     let app = app(&fixture);
     let owners = || fixture.snapshot("feature").owners.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ");
-    let typed = [("owners", "alice@example.com, bob@example.com github:carol")];
-    expect!["303 /change?id=feature"].assert_eq(&submit(&app, "/edit?change=feature&field=owners", "Save", &typed));
+    let change = "/change?id=feature";
+    expect!["303 /change?id=feature"].assert_eq(&submit(&app, change, "Add owner", &[("owner", " github:carol ")]));
     expect!["alice@example.com bob@example.com github:carol"].assert_eq(&owners());
-    let refused = post(
-        &app,
-        &form(get(&app, "/edit?change=feature&field=owners").body(), "Save", &[("owners", "alice@example.com")]),
-    );
+    let refused = post(&app, &form(get(&app, change).body(), "Remove github:carol", &[]));
     assert_eq!(refused.status(), 409);
-    assert!(refused.body().contains("bob@example.com, github:carol would no longer own it"), "{}", refused.body());
+    assert!(refused.body().contains("github:carol would no longer own it"), "{}", refused.body());
     assert_eq!(post(&app, &form(refused.body(), "Proceed anyway", &[])).status(), 303);
-    expect!["alice@example.com"].assert_eq(&owners());
+    expect!["alice@example.com bob@example.com"].assert_eq(&owners());
 }
 
 #[test]
 fn only_this_sites_own_forms_are_taken() {
     let fixture = feature();
     let app = app(&fixture);
-    let body = form(get(&app, "/change?id=feature").body(), "Request review by owners", &[]);
+    let body = form(get(&app, "/change?id=feature").body(), "owners", &[]);
     let status = |body: &str| post(&app, body).status();
     let elsewhere = request(Method::POST, "/act").header("Sec-Fetch-Site", "cross-site").body(body.clone()).unwrap();
     assert_eq!(app.respond(&elsewhere).status(), 403);
-    assert_eq!(status("action=archive&change=feature&back=%2F"), 400);
+    assert_eq!(status("action=destroy&change=feature&back=%2F"), 400);
     assert_eq!(status(&format!("{body}&extra=1")), 400);
     // A form may only lead back to one of this site's own pages.
     let away = body.replace("back=%2Fchange%3Fid%3Dfeature", "back=https%3A%2F%2Fexample.com%2F");
@@ -292,11 +365,16 @@ fn every_submission_parses_back_from_its_fields() {
         },
         Action::Endorse { change: change.clone() },
         Action::Unendorse { change: change.clone() },
-        Action::WidenReviewing { change: change.clone() },
         Action::Rebase { change: change.clone() },
         Action::Land { change: change.clone() },
-        Action::SetOwners { change: change.clone(), owners: BTreeSet::from([alice(), bob()]) },
-        Action::SetOwners { change: change.clone(), owners: BTreeSet::new() },
+        Action::SetReviewing { change: change.clone(), reviewing: Reviewing::All },
+        Action::Archive { change: change.clone() },
+        Action::Unarchive { change: change.clone() },
+        Action::SetPermanent { change: change.clone(), permanent: true },
+        Action::AddParent { change: change.clone(), parent: id("main") },
+        Action::RemoveParent { change: change.clone(), parent: id("main") },
+        Action::AddOwner { change: change.clone(), owner: bob() },
+        Action::RemoveOwner { change: change.clone(), owner: bob() },
         Action::SetTitle { change: change.clone(), title: Some("Title".into()) },
         Action::SetTitle { change: change.clone(), title: None },
         Action::SetDescription { change: change.clone(), description: Some("Described.\n".into()) },
@@ -385,6 +463,6 @@ fn an_action_asks_for_a_sync() {
     let (schedule, woken) = cabaret_server::sync::Schedule::new();
     let app = App { schedule: std::sync::Arc::new(schedule), ..app(&fixture) };
     assert!(woken.try_recv().is_err());
-    submit(&app, "/change?id=feature", "Request review by owners", &[]);
+    submit(&app, "/change?id=feature", "owners", &[]);
     assert!(woken.try_recv().is_ok());
 }

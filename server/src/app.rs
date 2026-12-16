@@ -3,8 +3,8 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc, time::Duration};
 
 use cabaret_lib::{
-    Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result, Route, Target,
-    safeguard::SafeguardKind,
+    Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result, Reviewing, Route,
+    Target, safeguard::SafeguardKind,
 };
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
@@ -15,7 +15,7 @@ use nonempty_collections::NEBTreeSet;
 use crate::{
     action::{self, Action, Submission},
     auth::{self, Auth, Sessions, Visitor},
-    html,
+    html::{self, Entry},
     sync::Schedule,
     view::{Field, View},
 };
@@ -303,7 +303,22 @@ impl Visit<'_> {
             View::Edit { change, field } => Some((*field, RefCell::new(Some(self.editor(change, *field)?)))),
             View::Page(_) | View::Diff { .. } => None,
         };
+        // What a change's page shows of it is changed where it stands.
+        let metadata = match view {
+            View::Page(Route::Show { change }) | View::Edit { change, .. } => {
+                let back = View::Page(Route::Show { change: change.clone() });
+                let mut lines = Vec::new();
+                for target in page.lines.iter().filter_map(|line| line.target.as_ref()) {
+                    lines.extend(self.controls(change, target, &back)?.map(|controls| (target.clone(), controls)));
+                }
+                lines
+            }
+            View::Page(_) | View::Diff { .. } => Vec::new(),
+        };
         let replacing = |target: &Target| -> Option<String> {
+            if let Some((_, controls)) = metadata.iter().find(|(changed, _)| changed == target) {
+                return Some(controls.clone());
+            }
             let (editing, form) = editor.as_ref()?;
             let (_, field) = Field::of(target)?;
             (field == *editing).then(|| form.borrow_mut().take().unwrap_or_default())
@@ -318,34 +333,107 @@ impl Visit<'_> {
 
     /// A form setting `field` of `change` from what it holds now, returning to the change's page.
     fn editor(&self, change: &ChangeIdRef, field: Field) -> Result<String> {
-        let ChangeSnapshot { title, description, owners, .. } = self.cabaret.snapshot(change)?;
+        let ChangeSnapshot { title, description, .. } = self.cabaret.snapshot(change)?;
         let change = change.to_owned();
-        let (action, multiline) = match field {
-            Field::Title => (Action::SetTitle { change: change.clone(), title }, false),
-            Field::Description => (Action::SetDescription { change: change.clone(), description }, true),
-            Field::Owners => (Action::SetOwners { change: change.clone(), owners }, false),
+        let (action, entry) = match field {
+            Field::Title => (Action::SetTitle { change: change.clone(), title }, Entry::Line),
+            Field::Description => (Action::SetDescription { change: change.clone(), description }, Entry::Text),
         };
         let back = View::Page(Route::Show { change });
-        Ok(html::editor(&Submission { action, allow: BTreeSet::new(), back }, field.name(), multiline))
+        Ok(html::editor(&Submission { action, allow: BTreeSet::new(), back }, field.name(), entry))
+    }
+
+    /// The line of `change`'s page that `target` leads from, as the controls that change what it
+    /// shows; each returns to `back`.
+    fn controls(&self, change: &ChangeIdRef, target: &Target, back: &View) -> Result<Option<String>> {
+        let ChangeSnapshot { owners, endorsers, reviewing, parents, archived, permanent, .. } =
+            self.cabaret.snapshot(change)?;
+        let viewer = self.viewer()?;
+        let change = || change.to_owned();
+        let submission = |action| Submission { action, allow: BTreeSet::new(), back: back.clone() };
+        let button = |action, label: &str, key| html::button(&submission(action), label, key);
+        Ok(Some(match target {
+            Target::Status { .. } if archived => {
+                let unarchive = button(Action::Unarchive { change: change() }, "Unarchive", None);
+                html::field("Status:", &format!("archived {unarchive}"))
+            }
+            Target::Status { .. } => {
+                let (status, lasting) = match permanent {
+                    true => ("permanent", "Make impermanent"),
+                    false => ("open", "Make permanent"),
+                };
+                let archive = button(Action::Archive { change: change() }, "Archive", None);
+                let last = button(Action::SetPermanent { change: change(), permanent: !permanent }, lasting, None);
+                html::field("Status:", &format!("{status} {archive}{last}"))
+            }
+            Target::Owners { .. } => {
+                let mut controls: String = owners
+                    .iter()
+                    .map(|owner| {
+                        let remove = submission(Action::RemoveOwner { change: change(), owner: owner.clone() });
+                        html::chip(&html::escape(owner.as_ref()), Some((&remove, &format!("Remove {owner}"))))
+                    })
+                    .collect();
+                // The form asks who; the viewer stands in until it is filled in.
+                let add = submission(Action::AddOwner { change: change(), owner: viewer });
+                let asked = Entry::Asked { prompt: "add an owner", suggestions: &[] };
+                controls.push_str(&html::asking(&add, "owner", asked, "Add owner", "!o"));
+                html::field("Owners:", &controls)
+            }
+            Target::Endorsers { .. } => {
+                let mut controls: String = endorsers
+                    .iter()
+                    .map(|endorser| {
+                        let withdraw = submission(Action::Unendorse { change: change() });
+                        let shown = html::escape(endorser.as_ref());
+                        html::chip(&shown, (*endorser == viewer).then_some((&withdraw, "Withdraw endorsement")))
+                    })
+                    .collect();
+                if !endorsers.contains(&viewer) {
+                    controls.push_str(&button(Action::Endorse { change: change() }, "Endorse", Some("!e")));
+                }
+                html::field("Endorsed by:", &controls)
+            }
+            Target::Reviewing { .. } => {
+                let options = [Reviewing::None, Reviewing::Owners, Reviewing::All].map(|each| {
+                    let set = submission(Action::SetReviewing { change: change(), reviewing: each });
+                    (each.to_string(), set, (reviewing.widened() == Some(each)).then_some("!v"))
+                });
+                html::field("Reviewing:", &html::choice(&reviewing.to_string(), &options))
+            }
+            Target::Parents { .. } => {
+                let mut controls: String = parents
+                    .iter()
+                    .map(|parent| {
+                        let remove = submission(Action::RemoveParent { change: change(), parent: parent.clone() });
+                        let shown =
+                            html::link(&View::Page(Route::Show { change: parent.clone() }), &parent.to_string());
+                        html::chip(&shown, Some((&remove, &format!("Remove {parent}"))))
+                    })
+                    .collect();
+                // Those a cycle rules out are left for the core to refuse, with its reason.
+                let mut candidates = Vec::new();
+                for candidate in self.cabaret.changes()? {
+                    let open = !self.cabaret.snapshot(&candidate)?.archived;
+                    if open && candidate != change() && !parents.contains(&candidate) {
+                        candidates.push(candidate.to_string());
+                    }
+                }
+                // The form asks which; the change stands in until it is filled in.
+                let add = submission(Action::AddParent { change: change(), parent: change() });
+                let asked = Entry::Asked { prompt: "add a parent", suggestions: &candidates };
+                controls.push_str(&html::asking(&add, "parent", asked, "Add parent", "!p"));
+                html::field("Parents:", &controls)
+            }
+            _ => return Ok(None),
+        }))
     }
 
     /// What can be done to `change` as a whole, each returning to `back`.
     fn change_actions(&self, change: &ChangeIdRef, back: &View) -> Result<String> {
-        let ChangeSnapshot { endorsers, reviewing, .. } = self.cabaret.snapshot(change)?;
-        let viewer = self.viewer()?;
         let submission = |action| Submission { action, allow: BTreeSet::new(), back: back.clone() };
         let change = || change.to_owned();
         let mut out = String::from("<section class=\"actions\">\n");
-        out.push_str(&match endorsers.contains(&viewer) {
-            true => {
-                html::button(&submission(Action::Unendorse { change: change() }), "Withdraw endorsement", Some("!e"))
-            }
-            false => html::button(&submission(Action::Endorse { change: change() }), "Endorse", Some("!e")),
-        });
-        if let Some(wider) = reviewing.widened() {
-            let widen = submission(Action::WidenReviewing { change: change() });
-            out.push_str(&html::button(&widen, &format!("Request review by {wider}"), Some("!v")));
-        }
         match self.cabaret.next_step(&change())? {
             Some(NextStep::Rebase { parents }) => {
                 let onto = parents.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
