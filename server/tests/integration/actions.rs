@@ -1,0 +1,269 @@
+//! Actions: the forms pages offer, posted as a browser posts them.
+
+use std::collections::BTreeSet;
+
+use cabaret_lib::{DiffView, Route, safeguard::SafeguardKind};
+use cabaret_server::{
+    action::{Action, Submission},
+    app::{App, Provenance},
+    view::View,
+};
+use expect_test::expect;
+use http::{
+    HeaderMap, HeaderName, Request, Response,
+    header::{HOST, LOCATION, ORIGIN},
+};
+use nonempty_collections::nebts;
+
+use super::{
+    fixture::{Fixture, alice, bob, id},
+    pages::{app, get},
+};
+
+fn unescape(text: &str) -> String {
+    text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+}
+
+/// The body a browser posts for the first form in `html` whose button says `label`, its fields
+/// as the page filled them in but for those in `typed`.
+fn form(html: &str, label: &str, typed: &[(&str, &str)]) -> String {
+    let button = format!("<button>{label}</button></form>");
+    let end = html.find(&button).unwrap_or_else(|| panic!("no form says {label:?} in:\n{html}"));
+    let form = &html[html[..end].rfind("<form").unwrap()..end];
+    let mut body = form_urlencoded::Serializer::new(String::new());
+    for field in form.split('<').filter(|tag| tag.starts_with("input") || tag.starts_with("textarea")) {
+        let attribute = |name: &str| {
+            let (_, rest) = field.split_once(&format!("{name}=\""))?;
+            Some(unescape(rest.split_once('"').unwrap().0))
+        };
+        let name = attribute("name").unwrap();
+        let value = match field.starts_with("textarea") {
+            true => unescape(field.split_once('>').unwrap().1),
+            false => attribute("value").unwrap(),
+        };
+        let value = typed.iter().find(|(field, _)| *field == name).map_or(value, |(_, typed)| (*typed).to_owned());
+        body.append_pair(&name, &value);
+    }
+    body.finish()
+}
+
+fn post(app: &App, body: &str) -> Response<String> {
+    app.respond(&Request::post("/act").body(body.to_owned()).unwrap())
+}
+
+/// Where `response` redirects to.
+fn location(response: &Response<String>) -> &str { response.headers()[LOCATION].to_str().unwrap() }
+
+/// Submit the form saying `label` on the page at `url`, returning the status and where it leads.
+fn submit(app: &App, url: &str, label: &str, typed: &[(&str, &str)]) -> String {
+    let response = post(app, &form(get(app, url).body(), label, typed));
+    format!("{} {}", response.status().as_u16(), location(&response))
+}
+
+/// `feature`, owned by alice and bob, adds two files on `main`.
+fn feature() -> Fixture {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("feature", "main", &alice());
+    fixture.cabaret.add_owner(&id("feature"), &bob()).unwrap();
+    fixture.commit("feature", &[("one.txt", "one\n"), ("src/two.txt", "two\n")]);
+    fixture
+}
+
+fn left_to_review(fixture: &Fixture) -> Vec<String> {
+    fixture.cabaret.review_files(&id("feature"), &[]).unwrap().iter().map(|file| file.path().to_string()).collect()
+}
+
+#[test]
+fn marking_a_file_from_the_review_list_returns_to_what_is_left() {
+    let fixture = feature();
+    let app = app(&fixture);
+    let files = get(&app, "/files?change=feature&view=review").into_body();
+    expect![[r#"action=mark&change=feature&tip=TIP&path=one.txt&back=%2Ffiles%3Fchange%3Dfeature%26view%3Dreview"#]]
+        .assert_eq(&form(&files, "mark reviewed", &[]).replace(&fixture.tip("feature").to_string(), "TIP"));
+    expect!["303 /files?change=feature&view=review"].assert_eq(&submit(
+        &app,
+        "/files?change=feature&view=review",
+        "mark reviewed",
+        &[],
+    ));
+    assert_eq!(left_to_review(&fixture), ["src/two.txt"]);
+    // The other views only read, so offer nothing to mark.
+    assert!(!get(&app, "/files?change=feature&view=diff").body().contains("<form"));
+}
+
+#[test]
+fn marking_reaches_only_what_the_reader_was_shown() {
+    let fixture = feature();
+    let app = app(&fixture);
+    let shown = get(&app, "/diff?change=feature&view=review&path=one.txt").into_body();
+    fixture.commit("feature", &[("one.txt", "one, again\n")]);
+    assert_eq!(post(&app, &form(&shown, "mark reviewed", &[])).status(), 303);
+    assert_eq!(left_to_review(&fixture), ["one.txt", "src/two.txt"]);
+    expect![[r#"
+        <summary class="line"><a href="/diff?change=feature&amp;view=review&amp;path=one.txt"><span class="modified">one.txt</span><span class="added"> +1</span><span class="deleted"> -1</span></a>FORM</summary>
+    "#]]
+    .assert_eq(&{
+        let again = get(&app, "/diff?change=feature&view=review&path=one.txt").into_body();
+        let row = again.lines().find(|line| line.starts_with("<summary")).unwrap();
+        format!("{}FORM{}\n", row.split_once("<form").unwrap().0, row.rsplit_once("</form>").unwrap().1)
+    });
+}
+
+#[test]
+fn refused_action_shows_why_and_offers_to_proceed() {
+    let fixture = feature();
+    let app = app(&fixture);
+    let refused = post(&app, &form(get(&app, "/change?id=feature").body(), "Endorse", &[]));
+    assert_eq!(refused.status(), 409);
+    let (_, shown) = refused.body().split_once("<main class=\"page\">\n").unwrap();
+    expect![[r#"
+        <div class="line"><span class="muted">Refused:</span></div>
+        <div class="line">  files left to review by: alice@example.com</div>
+        </main>
+        <section class="actions"><form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="allow" value="unreviewed"><input type="hidden" name="back" value="/change?id=feature"><button>Proceed anyway</button></form><a href="/change?id=feature">Cancel</a></section>
+        </body>
+        </html>
+    "#]]
+    .assert_eq(shown);
+    assert!(fixture.snapshot("feature").endorsers.is_empty());
+    let proceeded = post(&app, &form(refused.body(), "Proceed anyway", &[]));
+    assert_eq!((proceeded.status().as_u16(), location(&proceeded)), (303, "/change?id=feature"));
+    assert_eq!(fixture.snapshot("feature").endorsers, BTreeSet::from([alice()]));
+    expect!["303 /change?id=feature"].assert_eq(&submit(&app, "/change?id=feature", "Withdraw endorsement", &[]));
+    assert!(fixture.snapshot("feature").endorsers.is_empty());
+}
+
+#[test]
+fn change_page_offers_its_actions() {
+    let fixture = feature();
+    let body = get(&app(&fixture), "/change?id=feature").into_body();
+    expect![[r#"
+        <section class="actions">
+        <form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="back" value="/change?id=feature"><button>Endorse</button></form><form method="post" action="/act"><input type="hidden" name="action" value="widen-reviewing"><input type="hidden" name="change" value="feature"><input type="hidden" name="back" value="/change?id=feature"><button>Request review by owners</button></form>
+        <details><summary>Edit</summary>
+        <form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="feature"><input name="title" value="feature" size="60"><input type="hidden" name="back" value="/change?id=feature"><button>Set title</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="feature"><textarea name="description" rows="8" cols="80"></textarea><input type="hidden" name="back" value="/change?id=feature"><button>Set description</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-owners"><input type="hidden" name="change" value="feature"><input name="owners" value="alice@example.com, bob@example.com" size="60"><input type="hidden" name="back" value="/change?id=feature"><button>Set owners</button></form>
+        </details>
+        </section>
+        </body>
+        </html>
+    "#]].assert_eq(body.split_once("</main>\n").unwrap().1);
+}
+
+#[test]
+fn reviewing_widens_a_step_at_a_time() {
+    let fixture = feature();
+    let app = app(&fixture);
+    expect!["303 /change?id=feature"].assert_eq(&submit(&app, "/change?id=feature", "Request review by owners", &[]));
+    expect!["303 /change?id=feature"].assert_eq(&submit(&app, "/change?id=feature", "Request review by all", &[]));
+    expect!["all"].assert_eq(&fixture.snapshot("feature").reviewing.to_string());
+    assert!(!get(&app, "/change?id=feature").body().contains("Request review"));
+}
+
+#[test]
+fn title_and_description_are_set_and_cleared() {
+    let fixture = feature();
+    let app = app(&fixture);
+    let change = "/change?id=feature";
+    submit(&app, change, "Set title", &[("title", "A <better> title")]);
+    submit(&app, change, "Set description", &[("description", "Two\r\nlines & more.")]);
+    let snapshot = fixture.snapshot("feature");
+    expect![[r#"(Some("A <better> title"), Some("Two\nlines & more."))"#]]
+        .assert_eq(&format!("{:?}", (snapshot.title, snapshot.description)));
+    // What was set is what the forms then hold, so saving one untouched changes nothing.
+    let head = fixture.log_head("feature");
+    submit(&app, change, "Set title", &[]);
+    submit(&app, change, "Set description", &[]);
+    assert_eq!(fixture.log_head("feature"), head);
+    submit(&app, change, "Set title", &[("title", " ")]);
+    submit(&app, change, "Set description", &[("description", "")]);
+    let snapshot = fixture.snapshot("feature");
+    assert_eq!((snapshot.title, snapshot.description), (None, None));
+}
+
+#[test]
+fn owners_are_added_freely_and_removed_past_a_safeguard() {
+    let fixture = feature();
+    let app = app(&fixture);
+    let change = "/change?id=feature";
+    let owners = || fixture.snapshot("feature").owners.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ");
+    let typed = [("owners", "alice@example.com, bob@example.com github:carol")];
+    expect!["303 /change?id=feature"].assert_eq(&submit(&app, change, "Set owners", &typed));
+    expect!["alice@example.com bob@example.com github:carol"].assert_eq(&owners());
+    let refused = post(&app, &form(get(&app, change).body(), "Set owners", &[("owners", "alice@example.com")]));
+    assert_eq!(refused.status(), 409);
+    assert!(refused.body().contains("bob@example.com, github:carol would no longer own it"), "{}", refused.body());
+    assert_eq!(post(&app, &form(refused.body(), "Proceed anyway", &[])).status(), 303);
+    expect!["alice@example.com"].assert_eq(&owners());
+}
+
+#[test]
+fn only_this_sites_own_forms_are_taken() {
+    let fixture = feature();
+    let app = app(&fixture);
+    let body = form(get(&app, "/change?id=feature").body(), "Request review by owners", &[]);
+    let status = |body: &str| post(&app, body).status();
+    let elsewhere = Request::post("/act").header("Sec-Fetch-Site", "cross-site").body(body.clone()).unwrap();
+    assert_eq!(app.respond(&elsewhere).status(), 403);
+    assert_eq!(status("action=land&change=feature&back=%2F"), 400);
+    assert_eq!(status(&format!("{body}&extra=1")), 400);
+    // A form may only lead back to one of this site's own pages.
+    let away = body.replace("back=%2Fchange%3Fid%3Dfeature", "back=https%3A%2F%2Fexample.com%2F");
+    assert_eq!(status(&away), 400);
+    expect!["none"].assert_eq(&fixture.snapshot("feature").reviewing.to_string());
+
+    let here = |fetch_site: Option<&'static str>, origin: Option<&'static str>| {
+        let mut headers = HeaderMap::new();
+        headers.insert(HOST, "cabaret.example:8137".parse().unwrap());
+        headers.extend(fetch_site.map(|site| (HeaderName::from_static("sec-fetch-site"), site.parse().unwrap())));
+        headers.extend(origin.map(|origin| (ORIGIN, origin.parse().unwrap())));
+        Provenance::of(&headers)
+    };
+    assert_eq!(here(Some("same-origin"), None), Provenance::Here);
+    assert_eq!(here(Some("cross-site"), Some("http://cabaret.example:8137")), Provenance::Elsewhere);
+    assert_eq!(here(Some("same-site"), None), Provenance::Elsewhere);
+    assert_eq!(here(None, Some("http://cabaret.example:8137")), Provenance::Here);
+    assert_eq!(here(None, Some("https://example.com")), Provenance::Elsewhere);
+    assert_eq!(here(None, None), Provenance::Here);
+}
+
+#[test]
+fn every_submission_parses_back_from_its_fields() {
+    let (change, back) = (id("team/feature"), View::Page(Route::Files { view: DiffView::Review, change: id("x") }));
+    let tip = "1234567890123456789012345678901234567890".parse().unwrap();
+    let actions = [
+        Action::Mark {
+            change: change.clone(),
+            tip,
+            paths: nebts!["a b.rs".parse().unwrap(), "c&d.rs".parse().unwrap()],
+        },
+        Action::Endorse { change: change.clone() },
+        Action::Unendorse { change: change.clone() },
+        Action::WidenReviewing { change: change.clone() },
+        Action::SetOwners { change: change.clone(), owners: BTreeSet::from([alice(), bob()]) },
+        Action::SetOwners { change: change.clone(), owners: BTreeSet::new() },
+        Action::SetTitle { change: change.clone(), title: Some("Title".into()) },
+        Action::SetTitle { change: change.clone(), title: None },
+        Action::SetDescription { change: change.clone(), description: Some("Described.\n".into()) },
+        Action::SetDescription { change, description: None },
+    ];
+    for action in actions {
+        let allow = BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::RemovesOthers]);
+        let submission = Submission { action, allow, back: back.clone() };
+        let mut body = form_urlencoded::Serializer::new(String::new());
+        body.extend_pairs(submission.fields());
+        let body = body.finish();
+        assert_eq!(Submission::parse(&body), Some(submission), "{body}");
+    }
+}
+
+/// So that what was written reaches others without waiting out the interval.
+#[test]
+fn an_action_asks_for_a_sync() {
+    let fixture = feature();
+    let (schedule, woken) = cabaret_server::sync::Schedule::new();
+    let app = App { schedule: std::sync::Arc::new(schedule), ..app(&fixture) };
+    assert!(woken.try_recv().is_err());
+    submit(&app, "/change?id=feature", "Request review by owners", &[]);
+    assert!(woken.try_recv().is_ok());
+}

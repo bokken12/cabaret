@@ -1,0 +1,165 @@
+//! What the web UI can do: each a form posted to [`PATH`], parsed into a [`Submission`], which
+//! writes back the fields it parses from so that a form and its reading cannot drift apart.
+
+use std::collections::BTreeSet;
+
+use cabaret_lib::{Cabaret, ChangeId, Identity, Pathspec, RepoPath, Result, RevisionId, safeguard::SafeguardKind};
+use nonempty_collections::NEBTreeSet;
+
+use crate::view::View;
+
+/// Where actions are posted.
+pub const PATH: &str = "/act";
+
+/// One call into the core, as whoever submitted it. What frontends share is the core's methods;
+/// this names those a form may post, only so that one can be written into a page and read back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Mark `paths` reviewed up to `tip`, the tip the reader was shown, so that commits arriving
+    /// since are left to review.
+    Mark {
+        change: ChangeId,
+        tip: RevisionId,
+        paths: NEBTreeSet<RepoPath>,
+    },
+    Endorse {
+        change: ChangeId,
+    },
+    Unendorse {
+        change: ChangeId,
+    },
+    WidenReviewing {
+        change: ChangeId,
+    },
+    /// Adding and removing owners at once, by saying who they are to be.
+    SetOwners {
+        change: ChangeId,
+        owners: BTreeSet<Identity>,
+    },
+    SetTitle {
+        change: ChangeId,
+        title: Option<String>,
+    },
+    SetDescription {
+        change: ChangeId,
+        description: Option<String>,
+    },
+}
+
+/// An action as posted: with the safeguards it may pass, and the view to return to once done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Submission {
+    pub action: Action,
+    pub allow: BTreeSet<SafeguardKind>,
+    pub back: View,
+}
+
+impl Action {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Mark { .. } => "mark",
+            Self::Endorse { .. } => "endorse",
+            Self::Unendorse { .. } => "unendorse",
+            Self::WidenReviewing { .. } => "widen-reviewing",
+            Self::SetOwners { .. } => "set-owners",
+            Self::SetTitle { .. } => "set-title",
+            Self::SetDescription { .. } => "set-description",
+        }
+    }
+
+    fn change(&self) -> &ChangeId {
+        match self {
+            Self::Mark { change, .. }
+            | Self::Endorse { change }
+            | Self::Unendorse { change }
+            | Self::WidenReviewing { change }
+            | Self::SetOwners { change, .. }
+            | Self::SetTitle { change, .. }
+            | Self::SetDescription { change, .. } => change,
+        }
+    }
+
+    pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
+        match self {
+            Self::Mark { change, tip, paths } => {
+                let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
+                cabaret.mark(change, &pathspecs, Some(*tip)).map(drop)
+            }
+            Self::Endorse { change } => cabaret.endorse(change, allow),
+            Self::Unendorse { change } => cabaret.unendorse(change),
+            Self::WidenReviewing { change } => cabaret.widen_reviewing(change, allow).map(drop),
+            Self::SetOwners { change, owners } => cabaret.set_owners(change, owners, allow),
+            Self::SetTitle { change, title } => cabaret.set_title(change, title.clone()),
+            Self::SetDescription { change, description } => cabaret.set_description(change, description.clone()),
+        }
+    }
+}
+
+impl Submission {
+    /// The form's fields, in the order [`Self::parse`] may read them back.
+    pub fn fields(&self) -> Vec<(&'static str, String)> {
+        let Self { action, allow, back } = self;
+        let mut fields = vec![("action", action.name().to_owned()), ("change", action.change().to_string())];
+        match action {
+            Action::Mark { tip, paths, .. } => {
+                fields.push(("tip", tip.to_string()));
+                fields.extend(paths.iter().map(|path| ("path", path.to_string())));
+            }
+            Action::SetOwners { owners, .. } => {
+                fields.push(("owners", owners.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
+            }
+            Action::SetTitle { title, .. } => fields.push(("title", title.clone().unwrap_or_default())),
+            Action::SetDescription { description, .. } => {
+                fields.push(("description", description.clone().unwrap_or_default()));
+            }
+            Action::Endorse { .. } | Action::Unendorse { .. } | Action::WidenReviewing { .. } => {}
+        }
+        fields.extend(allow.iter().map(|kind| ("allow", kind.to_string())));
+        fields.push(("back", back.href()));
+        fields
+    }
+
+    /// The submission a posted form's `body` makes; `None` for one no form here would post.
+    pub fn parse(body: &str) -> Option<Self> {
+        let mut fields: Vec<(String, String)> = form_urlencoded::parse(body.as_bytes()).into_owned().collect();
+        // The values of a field, taken so that what is left over is what the action does not know.
+        let mut take = |name: &str| -> Vec<String> {
+            let (taken, rest) = std::mem::take(&mut fields).into_iter().partition(|(field, _)| field == name);
+            fields = rest;
+            taken.into_iter().map(|(_, value)| value).collect()
+        };
+        let one = |values: Vec<String>| -> Option<String> { <[String; 1]>::try_from(values).ok().map(|[value]| value) };
+        // A text field left blank clears what it sets.
+        let text = |values: Vec<String>| one(values).map(|text| Some(text).filter(|text| !text.trim().is_empty()));
+        let name = one(take("action"))?;
+        let change: ChangeId = one(take("change"))?.parse().ok()?;
+        let action = match name.as_str() {
+            "mark" => Action::Mark {
+                change,
+                tip: one(take("tip"))?.parse().ok()?,
+                paths: NEBTreeSet::try_from_set(
+                    take("path").iter().map(|path| path.parse().ok()).collect::<Option<BTreeSet<RepoPath>>>()?,
+                )?,
+            },
+            "endorse" => Action::Endorse { change },
+            "unendorse" => Action::Unendorse { change },
+            "widen-reviewing" => Action::WidenReviewing { change },
+            "set-owners" => Action::SetOwners {
+                change,
+                owners: one(take("owners"))?
+                    .split([',', ' '])
+                    .filter(|owner| !owner.is_empty())
+                    .map(|owner| owner.parse().ok())
+                    .collect::<Option<_>>()?,
+            },
+            "set-title" => Action::SetTitle { change, title: text(take("title"))? },
+            "set-description" => Action::SetDescription { change, description: text(take("description"))? },
+            _ => return None,
+        };
+        let allow = take("allow").iter().map(|kind| kind.parse().ok()).collect::<Option<_>>()?;
+        let back = one(take("back"))?;
+        let (path, query) = back.split_once('?').unwrap_or((&back, ""));
+        let back = View::parse(path, query)?;
+        fields.is_empty().then_some(Self { action, allow, back })
+    }
+}

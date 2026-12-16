@@ -4,7 +4,11 @@ use std::{fmt::Write as _, iter::Peekable, ops::Range, slice};
 
 use cabaret_lib::{Fold, Identity, Line, Page, Segment, Tag, Target, ago};
 
-use crate::{sync::Status, view::View};
+use crate::{
+    action::{self, Submission},
+    sync::Status,
+    view::View,
+};
 
 /// `text` with what HTML would read as markup, in an element or a quoted attribute, written out.
 pub fn escape(text: &str) -> String {
@@ -52,9 +56,12 @@ fn segment(out: &mut String, Segment { text, tag, target }: &Segment, fallback: 
     .expect("writing to a string cannot fail");
 }
 
+/// What a line that leads to `target` offers to do there, as HTML placed after it.
+pub type Controls<'a> = &'a dyn Fn(&Target) -> String;
+
 /// A line that leads somewhere is one link. Links do not nest, so where some of its segments
 /// lead elsewhere, each of the others leads where the line does instead.
-fn line(out: &mut String, element: &str, Line { segments, target }: &Line) {
+fn line(out: &mut String, element: &str, Line { segments, target }: &Line, controls: Controls<'_>) {
     let whole = !segments.iter().any(|segment| segment.target.is_some());
     let link = target.as_ref().filter(|_| whole).and_then(View::of);
     write!(out, "<{element} class=\"line\">").expect("writing to a string cannot fail");
@@ -67,11 +74,20 @@ fn line(out: &mut String, element: &str, Line { segments, target }: &Line) {
     if link.is_some() {
         out.push_str("</a>");
     }
+    if let Some(target) = target {
+        out.push_str(&controls(target));
+    }
     writeln!(out, "</{element}>").expect("writing to a string cannot fail");
 }
 
 /// The lines in `rows`, each fold among them as a `<details>` summarized by the line it folds under.
-fn lines(out: &mut String, page: &Page, rows: Range<usize>, folds: &mut Peekable<slice::Iter<'_, Fold>>) {
+fn lines(
+    out: &mut String,
+    page: &Page,
+    rows: Range<usize>,
+    folds: &mut Peekable<slice::Iter<'_, Fold>>,
+    controls: Controls<'_>,
+) {
     let row = |fold: u32| usize::try_from(fold).expect("a row fits in memory");
     let mut at = rows.start;
     while at < rows.end {
@@ -83,24 +99,24 @@ fn lines(out: &mut String, page: &Page, rows: Range<usize>, folds: &mut Peekable
         match end {
             Some(end) => {
                 out.push_str("<details open>\n");
-                line(out, "summary", &page.lines[at]);
-                lines(out, page, at + 1..end + 1, folds);
+                line(out, "summary", &page.lines[at], controls);
+                lines(out, page, at + 1..end + 1, folds, controls);
                 out.push_str("</details>\n");
                 at = end + 1;
             }
             None => {
-                line(out, "div", &page.lines[at]);
+                line(out, "div", &page.lines[at], controls);
                 at += 1;
             }
         }
     }
 }
 
-/// `page` as an element of its own.
-pub fn page(page: &Page) -> String {
+/// `page` as an element of its own, each line that leads somewhere followed by its `controls`.
+pub fn page(page: &Page, controls: Controls<'_>) -> String {
     let mut out = String::from("<main class=\"page\">\n");
     let mut folds = page.folds.iter().peekable();
-    lines(&mut out, page, 0..page.lines.len(), &mut folds);
+    lines(&mut out, page, 0..page.lines.len(), &mut folds, controls);
     assert!(folds.next().is_none(), "folds are sorted, and nest or stay disjoint");
     out.push_str("</main>\n");
     out
@@ -137,4 +153,28 @@ pub fn document(title: &str, viewer: &Identity, syncing: &Status, body: &str) ->
         viewer = escape(viewer.as_ref()),
         warning = warning(syncing),
     )
+}
+
+/// A form posting `submission`, as a button saying `label`.
+pub fn button(submission: &Submission, label: &str) -> String { form(submission, None, label) }
+
+/// A form posting `submission` with its `field` open to edit, in one line or `multiline`, under
+/// a button saying `label`.
+pub fn editor(submission: &Submission, field: &'static str, multiline: bool, label: &str) -> String {
+    form(submission, Some((field, multiline)), label)
+}
+
+fn form(submission: &Submission, editing: Option<(&'static str, bool)>, label: &str) -> String {
+    let mut out = format!("<form method=\"post\" action=\"{}\">", action::PATH);
+    for (name, value) in submission.fields() {
+        let value = escape(&value);
+        match editing.filter(|(field, _)| *field == name) {
+            Some((_, true)) => write!(out, "<textarea name=\"{name}\" rows=\"8\" cols=\"80\">{value}</textarea>"),
+            Some((_, false)) => write!(out, "<input name=\"{name}\" value=\"{value}\" size=\"60\">"),
+            None => write!(out, "<input type=\"hidden\" name=\"{name}\" value=\"{value}\">"),
+        }
+        .expect("writing to a string cannot fail");
+    }
+    write!(out, "<button>{}</button></form>", escape(label)).expect("writing to a string cannot fail");
+    out
 }

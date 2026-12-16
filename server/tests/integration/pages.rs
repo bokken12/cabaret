@@ -10,12 +10,15 @@ use http::{Request, Response, header::CONTENT_TYPE};
 
 use super::fixture::{Fixture, alice, bob, id, open_cabaret};
 
-/// A server on `fixture`'s repository that has yet to sync.
+/// A server on `fixture`'s repository that has yet to sync, and never will.
 pub fn app(fixture: &Fixture) -> App {
-    App { cabaret: open_cabaret(fixture.path("main")), schedule: Arc::new(Schedule::new().0) }
+    let (schedule, woken) = Schedule::new();
+    // Kept open, as the sync loop keeps it.
+    std::mem::forget(woken);
+    App { cabaret: open_cabaret(fixture.path("main")), schedule: Arc::new(schedule) }
 }
 
-pub fn get(app: &App, url: &str) -> Response<String> { app.respond(&Request::get(url).body(()).unwrap()) }
+pub fn get(app: &App, url: &str) -> Response<String> { app.respond(&Request::get(url).body(String::new()).unwrap()) }
 
 /// The page element of the document at `url`, without the frame every page shares.
 pub fn page(app: &App, url: &str) -> String {
@@ -121,8 +124,8 @@ fn files_fold_under_their_folders() {
         <div class="line"><span class="muted"> │</span><a href="/change?id=bottom"> overview </a><span class="muted">│</span><a href="/files?change=bottom&amp;view=diff"> [d] diff 2 </a><span class="muted">│</span><a class="heading" href="/files?change=bottom&amp;view=review"> [r] review 2 </a><span class="muted">│</span><a class="muted" href="/files?change=bottom&amp;view=workspace"> [w] workspace </a><span class="muted">│</span></div>
         <div class="line"><span class="muted">─┴──────────┴────────────┘              └───────────────┴─</span></div>
         <div class="line"></div>
-        <div class="line"><a href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">○ <span class="modified">greeting.txt</span><span class="added"> +1</span></a></div>
-        <div class="line"><a href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">○ <span class="added">src/new.txt</span><span class="added"> +1</span></a></div>
+        <div class="line"><a href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">○ <span class="modified">greeting.txt</span><span class="added"> +1</span></a><form method="post" action="/act"><input type="hidden" name="action" value="mark"><input type="hidden" name="change" value="bottom"><input type="hidden" name="tip" value="5ba0304fbde0984969fdab5fabe37e4f365f1ff9"><input type="hidden" name="path" value="greeting.txt"><input type="hidden" name="back" value="/files?change=bottom&amp;view=review"><button>mark reviewed</button></form></div>
+        <div class="line"><a href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">○ <span class="added">src/new.txt</span><span class="added"> +1</span></a><form method="post" action="/act"><input type="hidden" name="action" value="mark"><input type="hidden" name="change" value="bottom"><input type="hidden" name="tip" value="5ba0304fbde0984969fdab5fabe37e4f365f1ff9"><input type="hidden" name="path" value="src/new.txt"><input type="hidden" name="back" value="/files?change=bottom&amp;view=review"><button>mark reviewed</button></form></div>
     "#]].assert_eq(&page(&app(&stack()), "/files?change=bottom&view=review"));
 }
 
@@ -169,7 +172,7 @@ fn unknown_pages_and_failures_say_so() {
     expect![[r#"404 <div class="line"><span class="muted">no such page</span></div>"#]]
         .assert_eq(&shown("/files?change=bottom&view=sideways"));
     expect![[r#"500 <div class="line"><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
-    assert_eq!(app.respond(&Request::post("/").body(()).unwrap()).status(), 405);
+    assert_eq!(app.respond(&Request::post("/").body(String::new()).unwrap()).status(), 405);
 }
 
 #[test]
