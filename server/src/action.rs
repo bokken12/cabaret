@@ -1,9 +1,11 @@
 //! What the web UI can do: each a form posted to [`PATH`], parsed into a [`Submission`], which
 //! writes back the fields it parses from so that a form and its reading cannot drift apart.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt::Write as _};
 
-use cabaret_lib::{Cabaret, ChangeId, Identity, Pathspec, RepoPath, Result, RevisionId, safeguard::SafeguardKind};
+use cabaret_lib::{
+    Cabaret, ChangeId, Identity, Pathspec, Rebase, RepoPath, Result, RevisionId, safeguard::SafeguardKind,
+};
 use nonempty_collections::NEBTreeSet;
 
 use crate::view::View;
@@ -29,6 +31,10 @@ pub enum Action {
         change: ChangeId,
     },
     WidenReviewing {
+        change: ChangeId,
+    },
+    /// Merge in every parent it lags behind.
+    Rebase {
         change: ChangeId,
     },
     /// Adding and removing owners at once, by saying who they are to be.
@@ -61,6 +67,7 @@ impl Action {
             Self::Endorse { .. } => "endorse",
             Self::Unendorse { .. } => "unendorse",
             Self::WidenReviewing { .. } => "widen-reviewing",
+            Self::Rebase { .. } => "rebase",
             Self::SetOwners { .. } => "set-owners",
             Self::SetTitle { .. } => "set-title",
             Self::SetDescription { .. } => "set-description",
@@ -73,6 +80,7 @@ impl Action {
             | Self::Endorse { change }
             | Self::Unendorse { change }
             | Self::WidenReviewing { change }
+            | Self::Rebase { change }
             | Self::SetOwners { change, .. }
             | Self::SetTitle { change, .. }
             | Self::SetDescription { change, .. } => change,
@@ -98,6 +106,24 @@ impl Action {
             }
             Self::WidenReviewing { change } => {
                 format!("{change} reviewing: {}", cabaret.widen_reviewing(change, allow)?)
+            }
+            Self::Rebase { change } => {
+                let Rebase { merged, conflicts, remaining } = cabaret.rebase(change, None, allow)?;
+                let ids = |ids: BTreeSet<ChangeId>| words(ids.iter().map(ToString::to_string).collect());
+                let mut done = match merged.is_empty() {
+                    true => format!("{change} is already up to date"),
+                    false => format!("rebased {change} onto {}", ids(merged)),
+                };
+                if !conflicts.is_empty() {
+                    let files = words(conflicts.iter().map(ToString::to_string).collect());
+                    write!(done, "; conflicts in {files}, to resolve in a workspace")
+                        .expect("writing to a string cannot fail");
+                }
+                if !remaining.is_empty() {
+                    write!(done, " before rebasing again onto {}", ids(remaining))
+                        .expect("writing to a string cannot fail");
+                }
+                done
             }
             Self::SetOwners { change, owners } => {
                 cabaret.set_owners(change, owners, allow)?;
@@ -132,7 +158,10 @@ impl Submission {
             Action::SetDescription { description, .. } => {
                 fields.push(("description", description.clone().unwrap_or_default()));
             }
-            Action::Endorse { .. } | Action::Unendorse { .. } | Action::WidenReviewing { .. } => {}
+            Action::Endorse { .. }
+            | Action::Unendorse { .. }
+            | Action::WidenReviewing { .. }
+            | Action::Rebase { .. } => {}
         }
         fields.extend(allow.iter().map(|kind| ("allow", kind.to_string())));
         fields.push(("back", back.href()));
@@ -164,6 +193,7 @@ impl Submission {
             "endorse" => Action::Endorse { change },
             "unendorse" => Action::Unendorse { change },
             "widen-reviewing" => Action::WidenReviewing { change },
+            "rebase" => Action::Rebase { change },
             "set-owners" => Action::SetOwners {
                 change,
                 owners: one(take("owners"))?
