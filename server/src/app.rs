@@ -92,34 +92,18 @@ pub struct App {
 }
 
 impl App {
-<<<<<<< server-keys
-    pub fn respond(&self, request: &Request<'_>) -> Response {
-        let asset = |content_type, body: &str| Response { content_type, ..Response::html(200, body.to_owned()) };
-        match (request.method, request.path) {
-            (Method::Get, "/style.css") => return asset("text/css; charset=utf-8", STYLE),
-            (Method::Get, "/keys.js") => return asset("text/javascript; charset=utf-8", KEYS),
-            _ => {}
-||||||| base
-    pub fn respond(&self, request: &Request<'_>) -> Response {
-        if (request.method, request.path) == (Method::Get, "/style.css") {
-            return Response { content_type: "text/css; charset=utf-8", ..Response::html(200, STYLE.to_owned()) };
-=======
     /// Answer `request`, whose body is a posted form, still encoded.
     pub fn respond(&self, request: &Request<String>) -> Response<String> {
         let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
-        if (request.method(), path) == (&Method::GET, "/style.css") {
-            return response(StatusCode::OK, "text/css; charset=utf-8", STYLE.to_owned());
->>>>>>> server-auth
+        let asset = |content_type, body: &str| response(StatusCode::OK, content_type, body.to_owned());
+        match (request.method(), path) {
+            (&Method::GET, "/style.css") => return asset("text/css; charset=utf-8", STYLE),
+            (&Method::GET, "/keys.js") => return asset("text/javascript; charset=utf-8", KEYS),
+            _ => {}
         }
         let stranger = |status: StatusCode, text: &str| {
             let body = html::page(&Page::message(text), &|_| String::new());
-<<<<<<< server-keys
-            Response::html(status, html::document(&status.to_string(), None, None, &self.schedule.status(), &body))
-||||||| base
-            Response::html(status, html::document(&status.to_string(), None, &self.schedule.status(), &body))
-=======
-            response(status, HTML, html::document(status.as_str(), None, &self.schedule.status(), &body))
->>>>>>> server-auth
+            response(status, HTML, html::document(status.as_str(), None, None, &self.schedule.status(), &body))
         };
         let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
         match (self.auth.visitor(host, cookies(request)), request.method(), path) {
@@ -222,16 +206,8 @@ impl Visit<'_> {
                     html::button(&again, "Proceed anyway", None),
                     html::escape(&back.href()),
                 );
-<<<<<<< server-keys
                 let body = self.document("Refused", Some(back), &body).unwrap_or(body);
-                Response::html(409, body)
-||||||| base
-                let body = self.document("Refused", &body).unwrap_or(body);
-                Response::html(409, body)
-=======
-                let body = self.document("Refused", &body).unwrap_or(body);
                 response(StatusCode::CONFLICT, HTML, body)
->>>>>>> server-auth
             }
             Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
         }
@@ -313,15 +289,7 @@ impl Visit<'_> {
     /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
     fn message(&self, status: StatusCode, text: &str) -> Response<String> {
         let body = html::page(&Page::message(text), &|_| String::new());
-<<<<<<< server-keys
-        let body = self.document(&status.to_string(), None, &body).unwrap_or(body);
-        Response::html(status, body)
-||||||| base
-        let body = self.document(&status.to_string(), &body).unwrap_or(body);
-        Response::html(status, body)
-=======
-        let body = self.document(status.as_str(), &body).unwrap_or(body);
+        let body = self.document(status.as_str(), None, &body).unwrap_or(body);
         response(status, HTML, body)
->>>>>>> server-auth
     }
 }

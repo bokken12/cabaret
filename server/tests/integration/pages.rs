@@ -174,19 +174,9 @@ fn unknown_pages_and_failures_say_so() {
     let fixture = stack();
     let app = app(&fixture);
     let shown = |url: &str| {
-<<<<<<< server-keys
-        let Response { status, body, .. } = get(&app, url);
-        let line = body.lines().find(|line| line.starts_with("<div class=\"line\"")).unwrap().to_owned();
-        format!("{status} {line}")
-||||||| base
-        let Response { status, body, .. } = get(&app, url);
-        let line = body.lines().find(|line| line.starts_with("<div class=\"line\">")).unwrap().to_owned();
-        format!("{status} {line}")
-=======
         let response = get(&app, url);
-        let line = response.body().lines().find(|line| line.starts_with("<div class=\"line\">")).unwrap();
+        let line = response.body().lines().find(|line| line.starts_with("<div class=\"line\"")).unwrap();
         format!("{} {line}", response.status().as_u16())
->>>>>>> server-auth
     };
     expect![[r#"404 <div class="line" data-cursor><span class="muted">no such page</span></div>"#]]
         .assert_eq(&shown("/nowhere"));
@@ -194,34 +184,8 @@ fn unknown_pages_and_failures_say_so() {
         .assert_eq(&shown("/change?id=bottom&extra=1"));
     expect![[r#"404 <div class="line" data-cursor><span class="muted">no such page</span></div>"#]]
         .assert_eq(&shown("/files?change=bottom&view=sideways"));
-<<<<<<< server-keys
     expect![[r#"500 <div class="line" data-cursor><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
-    let post = app.respond(&Request {
-        method: Method::Post,
-        path: "/",
-        query: "",
-        body: "",
-        from: Provenance::Here,
-        host: "localhost",
-        cookies: "",
-    });
-    assert_eq!(post.status, 405);
-||||||| base
-    expect![[r#"500 <div class="line"><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
-    let post = app.respond(&Request {
-        method: Method::Post,
-        path: "/",
-        query: "",
-        body: "",
-        from: Provenance::Here,
-        host: "localhost",
-        cookies: "",
-    });
-    assert_eq!(post.status, 405);
-=======
-    expect![[r#"500 <div class="line"><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
     assert_eq!(app.respond(&request(Method::POST, "/").body(String::new()).unwrap()).status(), 405);
->>>>>>> server-auth
 }
 
 #[test]
@@ -239,15 +203,15 @@ fn foot_warns_while_syncing_fails() {
 }
 
 #[test]
-<<<<<<< server-keys
 fn assets() {
     let app = app(&stack());
-    let served = |url: &str| {
-        let Response { status, content_type, .. } = get(&app, url);
-        (status, content_type)
+    let content_type = |url: &str| {
+        let response = get(&app, url);
+        assert_eq!(response.status(), 200);
+        response.headers()[CONTENT_TYPE].clone()
     };
-    assert_eq!(served("/style.css"), (200, "text/css; charset=utf-8"));
-    assert_eq!(served("/keys.js"), (200, "text/javascript; charset=utf-8"));
+    assert_eq!(content_type("/style.css"), "text/css; charset=utf-8");
+    assert_eq!(content_type("/keys.js"), "text/javascript; charset=utf-8");
 }
 
 /// The keys act on what the server marks for them: where the cursor starts, the page stepping
@@ -257,8 +221,9 @@ fn pages_mark_what_keys_act_on() {
     let fixture = stack();
     let app = app(&fixture);
     let marked = |url: &str| {
-        let Response { status, body, .. } = get(&app, url);
-        assert_eq!(status, 200, "{body}");
+        let response = get(&app, url);
+        let body = response.body();
+        assert_eq!(response.status(), 200, "{body}");
         let mut marks = Vec::new();
         for line in body.lines() {
             marks.extend(line.strip_prefix("<link rel=\"up\" ").map(str::to_owned));
@@ -301,16 +266,6 @@ fn pages_mark_what_keys_act_on() {
         cursor: <summary class="line" data-cursor
         data-key="!m""#]]
     .assert_eq(&marked("/diff?change=bottom&view=review&path=greeting.txt"));
-||||||| base
-fn stylesheet() {
-    let Response { status, content_type, .. } = get(&app(&stack()), "/style.css");
-    assert_eq!((status, content_type), (200, "text/css; charset=utf-8"));
-=======
-fn stylesheet() {
-    let response = get(&app(&stack()), "/style.css");
-    assert_eq!(response.status(), 200);
-    assert_eq!(response.headers()[CONTENT_TYPE], "text/css; charset=utf-8");
->>>>>>> server-auth
 }
 
 /// A change's id may hold anything a branch name does, so it travels in the query.
