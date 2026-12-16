@@ -4,21 +4,7 @@
 use std::sync::Arc;
 
 use cabaret_lib::{ChangedFile, DiffView, HomeSection, Route, Target};
-<<<<<<< server-actions
-use cabaret_server::{
-    app::{App, Method, Provenance, Request, Response},
-    sync::Schedule,
-    view::View,
-};
-||||||| base
-use cabaret_server::{
-    app::{App, Method, Request, Response},
-    sync::Schedule,
-    view::View,
-};
-=======
 use cabaret_server::{app::App, sync::Schedule, view::View};
->>>>>>> server-pages
 use expect_test::expect;
 use http::{Request, Response, header::CONTENT_TYPE};
 
@@ -32,19 +18,7 @@ pub fn app(fixture: &Fixture) -> App {
     App { cabaret: open_cabaret(fixture.path("main")), schedule: Arc::new(schedule) }
 }
 
-<<<<<<< server-actions
-pub fn get(app: &App, url: &str) -> Response {
-    let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    app.respond(&Request { method: Method::Get, path, query, body: "", from: Provenance::Here })
-}
-||||||| base
-pub fn get(app: &App, url: &str) -> Response {
-    let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    app.respond(&Request { method: Method::Get, path, query })
-}
-=======
-pub fn get(app: &App, url: &str) -> Response<String> { app.respond(&Request::get(url).body(()).unwrap()) }
->>>>>>> server-pages
+pub fn get(app: &App, url: &str) -> Response<String> { app.respond(&Request::get(url).body(String::new()).unwrap()) }
 
 /// The page element of the document at `url`, without the frame every page shares.
 pub fn page(app: &App, url: &str) -> String {
@@ -198,15 +172,7 @@ fn unknown_pages_and_failures_say_so() {
     expect![[r#"404 <div class="line"><span class="muted">no such page</span></div>"#]]
         .assert_eq(&shown("/files?change=bottom&view=sideways"));
     expect![[r#"500 <div class="line"><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
-<<<<<<< server-actions
-    let post = app.respond(&Request { method: Method::Post, path: "/", query: "", body: "", from: Provenance::Here });
-    assert_eq!(post.status, 405);
-||||||| base
-    let post = app.respond(&Request { method: Method::Post, path: "/", query: "" });
-    assert_eq!(post.status, 405);
-=======
-    assert_eq!(app.respond(&Request::post("/").body(()).unwrap()).status(), 405);
->>>>>>> server-pages
+    assert_eq!(app.respond(&Request::post("/").body(String::new()).unwrap()).status(), 405);
 }
 
 #[test]
