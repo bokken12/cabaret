@@ -11,7 +11,8 @@ use crate::view::View;
 /// Where actions are posted.
 pub const PATH: &str = "/act";
 
-/// One call into the core, as whoever submitted it.
+/// One call into the core, as whoever submitted it. What frontends share is the core's methods;
+/// this names those a form may post, only so that one can be written into a page and read back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Mark `paths` reviewed up to `tip`, the tip the reader was shown, so that commits arriving

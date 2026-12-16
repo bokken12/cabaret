@@ -6,6 +6,10 @@ use cabaret_lib::{
     Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, Page, Result, Route, Target,
     safeguard::SafeguardKind,
 };
+use http::{
+    HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
+    header::{CONTENT_TYPE, HOST, LOCATION, ORIGIN},
+};
 use nonempty_collections::NEBTreeSet;
 
 use crate::{
@@ -18,12 +22,9 @@ use crate::{
 
 const STYLE: &str = include_str!("style.css");
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Method {
-    Get,
-    Post,
-}
+const HTML: &str = "text/html; charset=utf-8";
 
+<<<<<<< server-auth
 pub struct Request<'a> {
     pub method: Method,
     pub path: &'a str,
@@ -36,6 +37,19 @@ pub struct Request<'a> {
     pub host: &'a str,
     pub cookies: &'a str,
 }
+||||||| base
+pub struct Request<'a> {
+    pub method: Method,
+    pub path: &'a str,
+    /// What follows the `?`, still encoded.
+    pub query: &'a str,
+    /// A posted form, still encoded.
+    pub body: &'a str,
+    pub from: Provenance,
+}
+=======
+const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+>>>>>>> server-actions
 
 /// Where a request was made from, as the browser says. A form posted from another site would
 /// act as whoever it tricked into posting it, so only this site's own are taken.
@@ -49,16 +63,19 @@ pub enum Provenance {
 impl Provenance {
     /// From the `Sec-Fetch-Site`, `Origin` and `Host` headers. Browsers send the first with every
     /// request, and those too old to send the second with any form posted across sites.
-    pub fn new(fetch_site: Option<&str>, origin: Option<&str>, host: Option<&str>) -> Self {
-        let here = match (fetch_site, origin) {
+    pub fn of(headers: &HeaderMap) -> Self {
+        // One that is not text reads as empty, which is nowhere here.
+        let header = |name: HeaderName| headers.get(name).map(|value| value.to_str().unwrap_or_default());
+        let here = match (header(SEC_FETCH_SITE), header(ORIGIN)) {
             (Some(site), _) => site == "same-origin",
-            (None, Some(origin)) => origin.split_once("://").map(|(_, authority)| authority) == host,
+            (None, Some(origin)) => origin.split_once("://").map(|(_, authority)| authority) == header(HOST),
             (None, None) => true,
         };
         if here { Self::Here } else { Self::Elsewhere }
     }
 }
 
+<<<<<<< server-auth
 #[derive(Debug, PartialEq, Eq)]
 pub struct Response {
     pub status: u16,
@@ -68,8 +85,24 @@ pub struct Response {
     /// `Set-Cookie` headers.
     pub cookies: Vec<String>,
     pub body: String,
+||||||| base
+#[derive(Debug, PartialEq, Eq)]
+pub struct Response {
+    pub status: u16,
+    pub content_type: &'static str,
+    /// Where a redirect leads.
+    pub location: Option<String>,
+    pub body: String,
+=======
+pub fn response(status: StatusCode, content_type: &'static str, body: String) -> Response<String> {
+    let mut response = Response::new(body);
+    *response.status_mut() = status;
+    response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response
+>>>>>>> server-actions
 }
 
+<<<<<<< server-auth
 impl Response {
     fn html(status: u16, body: String) -> Self {
         Self { status, content_type: "text/html; charset=utf-8", location: None, cookies: Vec::new(), body }
@@ -90,6 +123,17 @@ const SIGN_OUT: &str = "/sign-out";
 
 /// How long someone may take to sign in with GitHub.
 const SIGNING_IN: Duration = Duration::from_mins(10);
+||||||| base
+const HTML: &str = "text/html; charset=utf-8";
+=======
+/// To `location`, fetched with a GET whatever was asked.
+fn redirect(location: &str) -> Response<String> {
+    let mut response = response(StatusCode::SEE_OTHER, HTML, String::new());
+    let location = HeaderValue::try_from(location).expect("URLs written here are ASCII");
+    response.headers_mut().insert(LOCATION, location);
+    response
+}
+>>>>>>> server-actions
 
 pub struct App {
     pub cabaret: Cabaret,
@@ -98,6 +142,7 @@ pub struct App {
 }
 
 impl App {
+<<<<<<< server-auth
     pub fn respond(&self, request: &Request<'_>) -> Response {
         if (request.method, request.path) == (Method::Get, "/style.css") {
             return Response { content_type: "text/css; charset=utf-8", ..Response::html(200, STYLE.to_owned()) };
@@ -167,29 +212,65 @@ impl Visit<'_> {
     fn respond(&self, request: &Request<'_>) -> Response {
         match (request.method, request.path) {
             (Method::Get, path) => match View::parse(path, request.query) {
+||||||| base
+    pub fn respond(&self, request: &Request<'_>) -> Response {
+        match (request.method, request.path) {
+            (Method::Get, "/style.css") => Response {
+                status: 200,
+                content_type: "text/css; charset=utf-8",
+                location: None,
+                body: STYLE.to_owned(),
+            },
+            (Method::Get, path) => match View::parse(path, request.query) {
+=======
+    /// Answer `request`, whose body is a posted form, still encoded.
+    pub fn respond(&self, request: &Request<String>) -> Response<String> {
+        let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
+        match (request.method(), path) {
+            (&Method::GET, "/style.css") => response(StatusCode::OK, "text/css; charset=utf-8", STYLE.to_owned()),
+            (&Method::GET, _) => match View::parse(path, query) {
+>>>>>>> server-actions
                 Some(view) => match self.view(&view) {
+<<<<<<< server-auth
                     Ok(body) => Response::html(200, body),
                     Err(error) => self.message(500, &format!("{error:?}")),
+||||||| base
+                    Ok(body) => Response { status: 200, content_type: HTML, location: None, body },
+                    Err(error) => self.message(500, &format!("{error:?}")),
+=======
+                    Ok(body) => response(StatusCode::OK, HTML, body),
+                    Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
+>>>>>>> server-actions
                 },
-                None => self.message(404, "no such page"),
+                None => self.message(StatusCode::NOT_FOUND, "no such page"),
             },
-            (Method::Post, action::PATH) => match (request.from, Submission::parse(request.body)) {
-                (Provenance::Elsewhere, _) => self.message(403, "that form was posted from another site"),
-                (Provenance::Here, None) => self.message(400, "no form here posts that"),
-                (Provenance::Here, Some(submission)) => self.act(&submission),
-            },
-            (Method::Post, _) => self.message(405, "nothing here takes a POST"),
+            (&Method::POST, action::PATH) => {
+                match (Provenance::of(request.headers()), Submission::parse(request.body())) {
+                    (Provenance::Elsewhere, _) => {
+                        self.message(StatusCode::FORBIDDEN, "that form was posted from another site")
+                    }
+                    (Provenance::Here, None) => self.message(StatusCode::BAD_REQUEST, "no form here posts that"),
+                    (Provenance::Here, Some(submission)) => self.act(&submission),
+                }
+            }
+            (method, _) => self.message(StatusCode::METHOD_NOT_ALLOWED, &format!("nothing here takes a {method}")),
         }
     }
 
     /// Carry out `submission` and return to where it came from, having asked for a sync so that
     /// others soon see what it wrote. Refused, it is offered again with what refused it allowed.
-    fn act(&self, submission: &Submission) -> Response {
+    fn act(&self, submission: &Submission) -> Response<String> {
         let Submission { action, allow, back } = submission;
         match action.perform(&self.cabaret, allow) {
             Ok(()) => {
                 self.schedule.hasten();
+<<<<<<< server-auth
                 Response::redirect(back.href())
+||||||| base
+                Response { status: 303, content_type: HTML, location: Some(back.href()), body: String::new() }
+=======
+                redirect(&back.href())
+>>>>>>> server-actions
             }
             Err(Error::Refused(refused)) => {
                 let mut page = Page::message("Refused:");
@@ -203,9 +284,15 @@ impl Visit<'_> {
                     html::escape(&back.href()),
                 );
                 let body = self.document("Refused", &body).unwrap_or(body);
+<<<<<<< server-auth
                 Response::html(409, body)
+||||||| base
+                Response { status: 409, content_type: HTML, location: None, body }
+=======
+                response(StatusCode::CONFLICT, HTML, body)
+>>>>>>> server-actions
             }
-            Err(error) => self.message(500, &format!("{error:?}")),
+            Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
         }
     }
 
@@ -280,9 +367,17 @@ impl Visit<'_> {
     }
 
     /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
-    fn message(&self, status: u16, text: &str) -> Response {
+    fn message(&self, status: StatusCode, text: &str) -> Response<String> {
         let body = html::page(&Page::message(text), &|_| String::new());
+<<<<<<< server-auth
         let body = self.document(&status.to_string(), &body).unwrap_or(body);
         Response::html(status, body)
+||||||| base
+        let body = self.document(&status.to_string(), &body).unwrap_or(body);
+        Response { status, content_type: HTML, location: None, body }
+=======
+        let body = self.document(status.as_str(), &body).unwrap_or(body);
+        response(status, HTML, body)
+>>>>>>> server-actions
     }
 }
