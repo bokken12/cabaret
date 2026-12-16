@@ -131,11 +131,32 @@ form {
   margin-left: 2ch;
 }
 
+/* What an action did, said in passing from a corner as an editor does: it leaves by itself,
+   and waits while pointed at. */
 .notice {
-  margin: 1em 0;
-  padding: 0.25em 1ch;
-  border-left: 3px solid var(--added);
+  position: fixed;
+  right: 2ch;
+  bottom: 1lh;
+  z-index: 1;
+  max-width: min(60ch, calc(100vw - 4ch));
+  margin: 0;
+  padding: 0.5em 1.5ch;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
   background: light-dark(#eaeef2, #21262d);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+  animation: leave 0.5s 5s forwards;
+}
+
+.notice:hover {
+  animation-play-state: paused;
+}
+
+@keyframes leave {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
 }
 
 .actions {
