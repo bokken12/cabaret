@@ -11,6 +11,9 @@ use crate::view::View;
 /// Where actions are posted.
 pub const PATH: &str = "/act";
 
+// TODO(joel for claude): it strikes me as a little funky for the web UI actions to be totally distinct from the VSCode
+// extension actions to be distinct from the CLI actions. Should we be thinking about some sort of shared/merged
+// representation, or would that only add complexity?
 /// One call into the core, as whoever submitted it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
