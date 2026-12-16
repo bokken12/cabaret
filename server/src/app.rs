@@ -294,9 +294,26 @@ impl Visit<'_> {
             offered.borrow_mut().push(field);
             Some(html::edit(&View::Edit { change: change.clone(), field }))
         };
-        let controls = |target: &Target| match mark(target) {
-            Some(mark) => html::button(&mark, "mark reviewed", Some("!m")),
-            None => edit(target).unwrap_or_default(),
+        // A change behind its parents is brought up to date from where its bases say so.
+        let rebase = |target: &Target| -> Result<Option<String>> {
+            let Target::Bases { change } = target else { return Ok(None) };
+            let behind = self.cabaret.behind(change)?;
+            if behind.is_empty() {
+                return Ok(None);
+            }
+            let onto = behind.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+            let back = View::Page(Route::Show { change: change.clone() });
+            let rebase = Submission { action: Action::Rebase { change: change.clone() }, allow: BTreeSet::new(), back };
+            Ok(Some(html::button(&rebase, &format!("Rebase onto {onto}"), Some("!r"))))
+        };
+        let mut rebases = Vec::new();
+        for target in page.lines.iter().filter_map(|line| line.target.as_ref()) {
+            rebases.extend(rebase(target)?.map(|button| (target.clone(), button)));
+        }
+        let controls = |target: &Target| match (mark(target), rebases.iter().find(|(behind, _)| behind == target)) {
+            (Some(mark), _) => html::button(&mark, "mark reviewed", Some("!m")),
+            (None, Some((_, rebase))) => rebase.clone(),
+            (None, None) => edit(target).unwrap_or_default(),
         };
         // The field being edited is a form where its lines stood: the first of them, the rest gone.
         let editor = match view {
@@ -435,11 +452,6 @@ impl Visit<'_> {
         let change = || change.to_owned();
         let mut out = String::from("<section class=\"actions\">\n");
         match self.cabaret.next_step(&change())? {
-            Some(NextStep::Rebase { parents }) => {
-                let onto = parents.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-                let rebase = submission(Action::Rebase { change: change() });
-                out.push_str(&html::button(&rebase, &format!("Rebase onto {onto}"), Some("!r")));
-            }
             Some(NextStep::Land { into }) => {
                 let land = submission(Action::Land { change: change() });
                 out.push_str(&html::button(&land, &format!("Land into {into}"), Some("!l")));

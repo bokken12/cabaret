@@ -145,6 +145,8 @@ pub enum Target {
     Owners { change: ChangeId },
     /// Who endorses `change`, for joining or leaving them.
     Endorsers { change: ChangeId },
+    /// What `change` is measured against, for bringing up to date.
+    Bases { change: ChangeId },
     /// Whether `change` is open, permanent or archived, for changing.
     Status { change: ChangeId },
     /// Who `change` is up for review by, for changing.
@@ -262,6 +264,7 @@ impl Page {
         next_step: Option<&NextStep>,
         viewer: &Identity,
         hints: Hints,
+        behind: &BTreeSet<ChangeId>,
     ) -> Self {
         let heading = Line::default().push(Segment::tagged(name(id, change.title.as_deref()), Tag::Heading));
         let mut lines = vec![heading.leading_to(Target::Title { change: id.to_owned() }), Line::default()];
@@ -299,7 +302,12 @@ impl Page {
         );
         let revision = |revision: &RevisionId| Segment::tagged(revision.to_string(), Tag::Revision);
         lines.push(list("Tip:", std::iter::once(revision(&change.tip))));
-        lines.push(list("Bases:", change.bases.iter().map(revision)));
+        let mut bases = list("Bases:", change.bases.iter().map(revision));
+        if !behind.is_empty() {
+            let parents = behind.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+            bases = bases.push(Segment::plain("  ")).push(Segment::tagged(format!("behind {parents}"), Tag::Blocked));
+        }
+        lines.push(bases.leading_to(Target::Bases { change: id.to_owned() }));
         lines.extend(change.landed.iter().map(|landed| list("Landed at:", std::iter::once(revision(landed)))));
         let path = |path: &Path| Segment::plain(path.display().to_string());
         match workspace {

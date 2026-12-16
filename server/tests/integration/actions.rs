@@ -395,6 +395,13 @@ fn a_change_behind_its_parent_offers_to_rebase() {
     let fixture = stack();
     let app = app(&fixture);
     assert!(!get(&app, "/change?id=bottom").body().contains("Rebase"));
+    let behind = get(&app, "/change?id=behind").into_body();
+    let bases = behind.lines().find(|line| line.contains("Bases:")).unwrap();
+    expect![[r#"
+        <span class="blocked">behind bottom</span><form method="post" action="/act">
+        <input type="hidden" name="action" value="rebase">
+        <input type="hidden" name="change" value="behind">
+        <input type="hidden" name="back" value="/change?id=behind"><button data-key="!r">Rebase onto bottom</button></form></div>"#]].assert_eq(&bases.split_once("</span>  ").unwrap().1.replace("<input", "\n<input"));
     let rebased = post(&app, &form(get(&app, "/change?id=behind").body(), "Rebase onto bottom", &[]));
     expect![[r#"
         (
