@@ -147,6 +147,20 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+// A fold opens and closes from its arrow alone: its line reaches across the page, and a click
+// on the rest of it is not one on the fold.
+document.addEventListener("click", (event) => {
+  const summary = event.target.closest("summary.line");
+  if (summary === null || event.target.closest("a, button, input, textarea") !== null) {
+    return;
+  }
+  const contents = document.createRange();
+  contents.selectNodeContents(summary);
+  if (event.clientX >= contents.getBoundingClientRect().left) {
+    event.preventDefault();
+  }
+});
+
 // A fold closed by the mouse may hide the cursor, which then rests on what closed over it.
 document.addEventListener(
   "toggle",
