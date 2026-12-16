@@ -1,10 +1,14 @@
 // Keyboard navigation over a page the server rendered. The server says what each key does, as
 // `data-key` on the element it acts on; this only moves a cursor over the lines and presses them.
 
-const lines = () => [...document.querySelectorAll(".page .line")].filter((line) => line.offsetParent !== null);
+const lines = () => [...document.querySelectorAll(".page .line")].filter((line) => line.checkVisibility());
 
 let cursor = document.querySelector(".page .line[data-cursor]") ?? lines()[0];
 let pending = "";
+let pendingSince = 0;
+
+// How long a chord waits for its next key, in milliseconds.
+const CHORD = 2000;
 
 function moveTo(line) {
   if (line === undefined) {
@@ -101,12 +105,21 @@ document.addEventListener("keydown", (event) => {
     }
     return;
   }
-  if (event.key === "Tab" && cursor?.matches("summary")) {
-    cursor.parentElement.open = !cursor.parentElement.open;
-    event.preventDefault();
+  // A control under focus takes its own keys: enter submits the form the reader tabbed through.
+  if (["Enter", " "].includes(event.key) && event.target.matches("button, a, summary:not(.line)")) {
     return;
   }
   if (event.key === "Shift") {
+    return;
+  }
+  if (event.timeStamp - pendingSince > CHORD) {
+    pending = "";
+  }
+  pendingSince = event.timeStamp;
+  if (event.key === "Tab" && !event.shiftKey && cursor?.matches("summary")) {
+    pending = "";
+    cursor.parentElement.open = !cursor.parentElement.open;
+    event.preventDefault();
     return;
   }
   pending += event.key;
@@ -123,7 +136,6 @@ document.addEventListener("keydown", (event) => {
   }
   const key = pending;
   pending = "";
-  // A button under focus would otherwise be pressed by enter as well.
   event.preventDefault();
   const element = bound(key);
   if (element !== undefined) {
@@ -132,5 +144,16 @@ document.addEventListener("keydown", (event) => {
     fixed[key]?.();
   }
 });
+
+// A fold closed by the mouse may hide the cursor, which then rests on what closed over it.
+document.addEventListener(
+  "toggle",
+  (event) => {
+    if (cursor?.checkVisibility() === false) {
+      moveTo(event.target.querySelector("summary.line"));
+    }
+  },
+  true,
+);
 
 moveTo(cursor);
