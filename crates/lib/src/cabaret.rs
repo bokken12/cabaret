@@ -152,6 +152,12 @@ impl Cabaret {
 
     /// The first thing standing between `change_id` and landing, as this repository's identity
     /// is to take it; `None` for a change that cannot land.
+    /// The parents of `change_id` that have moved on since it last took them in, none once it is
+    /// archived.
+    pub fn behind(&self, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
+        self.store.query(|txn| behind(txn, change_id))
+    }
+
     pub fn next_step(&self, change_id: &ChangeIdRef) -> Result<Option<NextStep>> {
         self.store.query(|txn| next_step(txn, change_id, &txn.identity()?))
     }
@@ -212,6 +218,7 @@ impl Cabaret {
                 next_step(txn, change_id, &txn.identity()?)?.as_ref(),
                 &txn.identity()?,
                 hints,
+                &behind(txn, change_id)?,
             ))
         })
     }
@@ -1116,18 +1123,36 @@ fn next_step<'txn>(
     }))
 }
 
-/// The step that brings a change up to date with `parents` that have moved on, if any have.
-fn catching_up<'txn>(
+fn behind<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
+    let metadata = txn.metadata(change_id)?;
+    if metadata.archived {
+        return Ok(BTreeSet::new());
+    }
+    stale(txn, &metadata.parents, txn.branch(change_id)?)
+}
+
+/// Those of `parents` whose tip `branch` has yet to take in.
+fn stale<'txn>(
     txn: &'txn Transaction<'txn>,
-    parents: &NEBTreeSet<ChangeId>,
+    parents: &BTreeSet<ChangeId>,
     branch: &Branch<'txn>,
-) -> Result<Option<NextStep>> {
+) -> Result<BTreeSet<ChangeId>> {
     let mut stale = BTreeSet::new();
     for parent in parents {
         if !txn.is_predecessor(txn.branch(parent)?.tip, branch.tip)? {
             stale.insert(parent.clone());
         }
     }
+    Ok(stale)
+}
+
+/// The step that brings a change up to date with `parents` that have moved on, if any have.
+fn catching_up<'txn>(
+    txn: &'txn Transaction<'txn>,
+    parents: &NEBTreeSet<ChangeId>,
+    branch: &Branch<'txn>,
+) -> Result<Option<NextStep>> {
+    let stale = stale(txn, parents.as_ref(), branch)?;
     let mut conflicted = BTreeSet::new();
     for parent in &stale {
         if !txn.branch(parent)?.conflicted_files(&txn.metadata(parent)?.parents)?.is_empty() {
