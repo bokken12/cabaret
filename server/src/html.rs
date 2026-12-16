@@ -86,7 +86,12 @@ fn line(out: &mut String, element: &str, Line { segments, target }: &Line, curso
     let whole = !segments.iter().any(|segment| segment.target.is_some());
     let link = target.as_ref().filter(|_| whole).and_then(View::of);
     let cursor = if cursor { " data-cursor" } else { "" };
-    write!(out, "<{element} class=\"line\"{cursor}>").expect("writing to a string cannot fail");
+    // Prose, which wraps where the rest of a page is laid out by column.
+    let class = match target {
+        Some(Target::Description { .. }) => "line prose",
+        _ => "line",
+    };
+    write!(out, "<{element} class=\"{class}\"{cursor}>").expect("writing to a string cannot fail");
     if let Some(view) = &link {
         write!(out, "<a href=\"{}\">", escape(&view.href())).expect("writing to a string cannot fail");
     }

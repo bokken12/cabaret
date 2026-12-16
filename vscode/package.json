@@ -52,7 +52,8 @@
     ],
     "configurationDefaults": {
       "[cabaret]": {
-        "editor.lineHeight": 1.2
+        "editor.lineHeight": 1.2,
+        "editor.wordWrap": "on"
       },
       "diffEditor.hideUnchangedRegions.enabled": true
     },

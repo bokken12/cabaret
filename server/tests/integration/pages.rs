@@ -108,7 +108,7 @@ fn change_page() {
         <div class="line" data-cursor><span class="heading">bottom</span></div>
         <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
         <div class="line"></div>
-        <div class="line">Says &lt;more&gt;.</div>
+        <div class="line prose">Says &lt;more&gt;.</div>
         <div class="line"></div>
         <div class="line"><span class="label">Id:</span> <span class="change-id">bottom</span></div>
         <div class="line"><span class="label">Status:</span> open</div>
