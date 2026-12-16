@@ -273,15 +273,29 @@ impl Cabaret {
         })
     }
 
-    /// The `TODO`s of every kind on the lines `change_id` adds from its base to its tip, in file then line
-    /// order. They are searched for anew each time, so there is nothing kept to fall out of date.
-    pub fn todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
+    /// The `TODO`s of every kind on the lines `change_id` adds from its base to its tip, in file
+    /// then line order. They are searched for anew each time, so there is nothing kept to fall
+    /// out of date.
+    pub fn added_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
         let mut todos = Vec::new();
         for diff in self.view_diff(change_id, DiffView::Diff, &[])?.files {
             let (before, after) = self.sides(&diff)?;
             todos.extend(Todo::added(diff.file.path(), before.as_ref(), after.as_ref()));
         }
         Ok(todos)
+    }
+
+    /// The `TODO`s of every kind anywhere in the files `change_id` has at its tip, searched for
+    /// anew as [`Self::added_todos`] are.
+    pub fn tree_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
+        self.store.query(|txn| {
+            let mut todos = Vec::new();
+            txn.each_file(txn.branch(change_id)?.tip, |path, file| {
+                todos.extend(Todo::added(&path, None, Some(&file)));
+                Ok(())
+            })?;
+            Ok(todos)
+        })
     }
 
     /// The tabs over `change_id`'s pages, with `view`'s showing (`None` for its show page).

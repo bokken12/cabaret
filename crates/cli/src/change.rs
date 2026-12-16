@@ -201,14 +201,16 @@ pub enum ChangeCommand {
         change: Option<ChangeId>,
         title: Option<String>,
     },
-    /// List the TODOs on the lines the change adds, each as `path:line: text`.
+    /// List the TODOs on the lines the change adds, each as `path:line: text`: those to resolve
+    /// within it. With `--soon` or `--someday`, list instead those put off, wherever in the
+    /// repository the change has them.
     Todo {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
-        /// Also list each `TODO-soon`.
+        /// List each `TODO-soon` in the repository.
         #[arg(long)]
         soon: bool,
-        /// Also list each `TODO-someday`.
+        /// List each `TODO-someday` in the repository.
         #[arg(long)]
         someday: bool,
     },
@@ -400,9 +402,13 @@ fn endorse(cabaret: &Cabaret, change: &ChangeIdRef, undo: bool, allow: &BTreeSet
 }
 
 fn todo(cabaret: &Cabaret, change: &ChangeIdRef, soon: bool, someday: bool) -> Result<()> {
-    let mut todos = cabaret.todos(change)?;
+    // Those put off outlive the change that adds them, so they are looked for everywhere.
+    let mut todos = match soon || someday {
+        false => cabaret.added_todos(change)?,
+        true => cabaret.tree_todos(change)?,
+    };
     todos.retain(|todo| match todo.kind {
-        TodoKind::Now => true,
+        TodoKind::Now => !(soon || someday),
         TodoKind::Soon => soon,
         TodoKind::Someday => someday,
     });
