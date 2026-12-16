@@ -233,7 +233,7 @@ fn only_this_sites_own_forms_are_taken() {
     let status = |body: &str| post(&app, body).status();
     let elsewhere = request(Method::POST, "/act").header("Sec-Fetch-Site", "cross-site").body(body.clone()).unwrap();
     assert_eq!(app.respond(&elsewhere).status(), 403);
-    assert_eq!(status("action=land&change=feature&back=%2F"), 400);
+    assert_eq!(status("action=archive&change=feature&back=%2F"), 400);
     assert_eq!(status(&format!("{body}&extra=1")), 400);
     // A form may only lead back to one of this site's own pages.
     let away = body.replace("back=%2Fchange%3Fid%3Dfeature", "back=https%3A%2F%2Fexample.com%2F");
@@ -269,6 +269,7 @@ fn every_submission_parses_back_from_its_fields() {
         Action::Unendorse { change: change.clone() },
         Action::WidenReviewing { change: change.clone() },
         Action::Rebase { change: change.clone() },
+        Action::Land { change: change.clone() },
         Action::SetOwners { change: change.clone(), owners: BTreeSet::from([alice(), bob()]) },
         Action::SetOwners { change: change.clone(), owners: BTreeSet::new() },
         Action::SetTitle { change: change.clone(), title: Some("Title".into()) },
@@ -302,6 +303,31 @@ fn a_change_behind_its_parent_offers_to_rebase() {
     .assert_debug_eq(&(rebased.status().as_u16(), location(&rebased), &rebased.headers()[SET_COOKIE]));
     assert_eq!(fixture.snapshot("behind").bases, [fixture.tip("bottom")].into());
     assert!(!get(&app, "/change?id=behind").body().contains("Rebase"));
+}
+
+#[test]
+fn a_change_ready_to_land_offers_to() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("solo", "main", &alice());
+    fixture.commit("solo", &[("one.txt", "one\n")]);
+    fixture.mark_all("solo");
+    fixture.endorse("solo");
+    fixture.review_by_all("solo");
+    let app = app(&fixture);
+    let change = get(&app, "/change?id=solo").into_body();
+    let landed = post(&app, &form(&change, "Land into main", &[]));
+    expect![[r#"
+        (
+            303,
+            Some(
+                "cabaret_notice=landed+solo+into+main; Path=/; Max-Age=60; HttpOnly; SameSite=Lax",
+            ),
+        )
+    "#]]
+    .assert_debug_eq(&(landed.status().as_u16(), &landed.headers().get(SET_COOKIE)));
+    assert!(fixture.snapshot("solo").archived);
+    assert!(!get(&app, "/change?id=solo").body().contains("Land into"));
 }
 
 /// The page an action returns to says what it did, once.
