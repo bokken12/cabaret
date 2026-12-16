@@ -21,6 +21,7 @@ use crate::{
 };
 
 const STYLE: &str = include_str!("style.css");
+const KEYS: &str = include_str!("keys.js");
 
 const HTML: &str = "text/html; charset=utf-8";
 
@@ -94,12 +95,15 @@ impl App {
     /// Answer `request`, whose body is a posted form, still encoded.
     pub fn respond(&self, request: &Request<String>) -> Response<String> {
         let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
-        if (request.method(), path) == (&Method::GET, "/style.css") {
-            return response(StatusCode::OK, "text/css; charset=utf-8", STYLE.to_owned());
+        let asset = |content_type, body: &str| response(StatusCode::OK, content_type, body.to_owned());
+        match (request.method(), path) {
+            (&Method::GET, "/style.css") => return asset("text/css; charset=utf-8", STYLE),
+            (&Method::GET, "/keys.js") => return asset("text/javascript; charset=utf-8", KEYS),
+            _ => {}
         }
         let stranger = |status: StatusCode, text: &str| {
             let body = html::page(&Page::message(text), &|_| String::new());
-            response(status, HTML, html::document(status.as_str(), None, &self.schedule.status(), &body))
+            response(status, HTML, html::document(status.as_str(), None, None, &self.schedule.status(), &body))
         };
         let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
         match (self.auth.visitor(host, cookies(request)), request.method(), path) {
@@ -199,10 +203,10 @@ impl Visit<'_> {
                 let body = format!(
                     "{}<section class=\"actions\">{}<a href=\"{}\">Cancel</a></section>\n",
                     html::page(&page, &|_| String::new()),
-                    html::button(&again, "Proceed anyway"),
+                    html::button(&again, "Proceed anyway", None),
                     html::escape(&back.href()),
                 );
-                let body = self.document("Refused", &body).unwrap_or(body);
+                let body = self.document("Refused", Some(back), &body).unwrap_or(body);
                 response(StatusCode::CONFLICT, HTML, body)
             }
             Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
@@ -234,12 +238,13 @@ impl Visit<'_> {
                 back: View::Page(Route::Files { view: DiffView::Review, change: change.clone() }),
             })
         };
-        let controls = |target: &Target| mark(target).map_or_default(|mark| html::button(&mark, "mark reviewed"));
+        let controls =
+            |target: &Target| mark(target).map_or_default(|mark| html::button(&mark, "mark reviewed", Some("!m")));
         let mut body = html::page(&page, &controls);
         if let View::Page(Route::Show { change }) = view {
             body.push_str(&self.change_actions(change, view)?);
         }
-        self.document(&view.title(), &body)
+        self.document(&view.title(), view.up().as_ref(), &body)
     }
 
     /// What can be done to `change` as a whole, each returning to `back`.
@@ -250,39 +255,41 @@ impl Visit<'_> {
         let change = || change.to_owned();
         let mut out = String::from("<section class=\"actions\">\n");
         out.push_str(&match endorsers.contains(&viewer) {
-            true => html::button(&submission(Action::Unendorse { change: change() }), "Withdraw endorsement"),
-            false => html::button(&submission(Action::Endorse { change: change() }), "Endorse"),
+            true => {
+                html::button(&submission(Action::Unendorse { change: change() }), "Withdraw endorsement", Some("!e"))
+            }
+            false => html::button(&submission(Action::Endorse { change: change() }), "Endorse", Some("!e")),
         });
         if let Some(wider) = reviewing.widened() {
             let widen = submission(Action::WidenReviewing { change: change() });
-            out.push_str(&html::button(&widen, &format!("Request review by {wider}")));
+            out.push_str(&html::button(&widen, &format!("Request review by {wider}"), Some("!v")));
         }
         out.push_str("\n<details><summary>Edit</summary>\n");
         let title = submission(Action::SetTitle { change: change(), title });
-        out.push_str(&html::editor(&title, "title", false, "Set title"));
+        out.push_str(&html::editor(&title, "title", false, "Set title", "!t"));
         let description = submission(Action::SetDescription { change: change(), description });
-        out.push_str(&html::editor(&description, "description", true, "Set description"));
+        out.push_str(&html::editor(&description, "description", true, "Set description", "!d"));
         let owners = submission(Action::SetOwners { change: change(), owners });
-        out.push_str(&html::editor(&owners, "owners", false, "Set owners"));
+        out.push_str(&html::editor(&owners, "owners", false, "Set owners", "!o"));
         out.push_str("\n</details>\n</section>\n");
         Ok(out)
     }
 
     fn viewer(&self) -> Result<Identity> { self.cabaret.identity() }
 
-    fn document(&self, title: &str, body: &str) -> Result<String> {
+    fn document(&self, title: &str, up: Option<&View>, body: &str) -> Result<String> {
         let viewer = self.viewer()?;
         let sign_out = match self.signs_out {
             true => format!(" <form method=\"post\" action=\"{SIGN_OUT}\"><button>Sign out</button></form>"),
             false => String::new(),
         };
-        Ok(html::document(title, Some((&viewer, &sign_out)), &self.schedule.status(), body))
+        Ok(html::document(title, Some((&viewer, &sign_out)), up, &self.schedule.status(), body))
     }
 
     /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
     fn message(&self, status: StatusCode, text: &str) -> Response<String> {
         let body = html::page(&Page::message(text), &|_| String::new());
-        let body = self.document(status.as_str(), &body).unwrap_or(body);
+        let body = self.document(status.as_str(), None, &body).unwrap_or(body);
         response(status, HTML, body)
     }
 }

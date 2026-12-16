@@ -49,7 +49,10 @@ fn segment(out: &mut String, Segment { text, tag, target }: &Segment, fallback: 
     let class = tag.map_or_default(|tag| format!(" class=\"{}\"", class(tag)));
     let text = escape(text);
     match target.as_ref().or(fallback).and_then(View::of) {
-        Some(view) => write!(out, "<a{class} href=\"{}\">{text}</a>", escape(&view.href())),
+        Some(view) => {
+            let key = view.key().map_or_default(|key| format!(" data-key=\"{key}\""));
+            write!(out, "<a{class}{key} href=\"{}\">{text}</a>", escape(&view.href()))
+        }
         None if class.is_empty() => write!(out, "{text}"),
         None => write!(out, "<span{class}>{text}</span>"),
     }
@@ -61,10 +64,11 @@ pub type Controls<'a> = &'a dyn Fn(&Target) -> String;
 
 /// A line that leads somewhere is one link. Links do not nest, so where some of its segments
 /// lead elsewhere, each of the others leads where the line does instead.
-fn line(out: &mut String, element: &str, Line { segments, target }: &Line, controls: Controls<'_>) {
+fn line(out: &mut String, element: &str, Line { segments, target }: &Line, cursor: bool, controls: Controls<'_>) {
     let whole = !segments.iter().any(|segment| segment.target.is_some());
     let link = target.as_ref().filter(|_| whole).and_then(View::of);
-    write!(out, "<{element} class=\"line\">").expect("writing to a string cannot fail");
+    let cursor = if cursor { " data-cursor" } else { "" };
+    write!(out, "<{element} class=\"line\"{cursor}>").expect("writing to a string cannot fail");
     if let Some(view) = &link {
         write!(out, "<a href=\"{}\">", escape(&view.href())).expect("writing to a string cannot fail");
     }
@@ -89,6 +93,7 @@ fn lines(
     controls: Controls<'_>,
 ) {
     let row = |fold: u32| usize::try_from(fold).expect("a row fits in memory");
+    let cursor = row(page.cursor);
     let mut at = rows.start;
     while at < rows.end {
         // Folds starting on one line fold as the widest of them.
@@ -99,20 +104,21 @@ fn lines(
         match end {
             Some(end) => {
                 out.push_str("<details open>\n");
-                line(out, "summary", &page.lines[at], controls);
+                line(out, "summary", &page.lines[at], cursor == at, controls);
                 lines(out, page, at + 1..end + 1, folds, controls);
                 out.push_str("</details>\n");
                 at = end + 1;
             }
             None => {
-                line(out, "div", &page.lines[at], controls);
+                line(out, "div", &page.lines[at], cursor == at, controls);
                 at += 1;
             }
         }
     }
 }
 
-/// `page` as an element of its own, each line that leads somewhere followed by its `controls`.
+/// `page` as an element of its own, each line that leads somewhere followed by its `controls`,
+/// and the line its cursor starts on marked for the keys to find.
 pub fn page(page: &Page, controls: Controls<'_>) -> String {
     let mut out = String::from("<main class=\"page\">\n");
     let mut folds = page.folds.iter().peekable();
@@ -134,8 +140,16 @@ fn warning(Status { synced, failing }: &Status) -> String {
 }
 
 /// A whole document holding `body`, which is HTML already. Its head names the `viewer` it is for,
-/// if there is one yet, followed by HTML of what they can do about being them.
-pub fn document(title: &str, viewer: Option<(&Identity, &str)>, syncing: &Status, body: &str) -> String {
+/// if there is one yet, followed by HTML of what they can do about being them, and the view
+/// stepping out of it leads `up` to.
+pub fn document(
+    title: &str,
+    viewer: Option<(&Identity, &str)>,
+    up: Option<&View>,
+    syncing: &Status,
+    body: &str,
+) -> String {
+    let up = up.map_or_default(|up| format!("<link rel=\"up\" href=\"{}\">\n", escape(&up.href())));
     let viewer = viewer.map_or_default(|(viewer, controls)| {
         format!(" <span class=\"muted\">{}</span>{controls}", escape(viewer.as_ref()))
     });
@@ -147,7 +161,8 @@ pub fn document(title: &str, viewer: Option<(&Identity, &str)>, syncing: &Status
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
 <title>{title} · Cabaret</title>
 <link rel=\"stylesheet\" href=\"/style.css\">
-</head>
+<script src=\"/keys.js\" defer></script>
+{up}</head>
 <body>
 <header><a href=\"/\">Cabaret</a>{viewer}</header>
 {body}{warning}</body>
@@ -158,26 +173,30 @@ pub fn document(title: &str, viewer: Option<(&Identity, &str)>, syncing: &Status
     )
 }
 
-/// A form posting `submission`, as a button saying `label`.
-pub fn button(submission: &Submission, label: &str) -> String { form(submission, None, label) }
+/// A form posting `submission`, as a button saying `label` that `key` presses.
+pub fn button(submission: &Submission, label: &str, key: Option<&str>) -> String { form(submission, None, label, key) }
 
 /// A form posting `submission` with its `field` open to edit, in one line or `multiline`, under
-/// a button saying `label`.
-pub fn editor(submission: &Submission, field: &'static str, multiline: bool, label: &str) -> String {
-    form(submission, Some((field, multiline)), label)
+/// a button saying `label`; `key` goes to the field.
+pub fn editor(submission: &Submission, field: &'static str, multiline: bool, label: &str, key: &str) -> String {
+    form(submission, Some((field, multiline)), label, Some(key))
 }
 
-fn form(submission: &Submission, editing: Option<(&'static str, bool)>, label: &str) -> String {
+fn form(submission: &Submission, editing: Option<(&'static str, bool)>, label: &str, key: Option<&str>) -> String {
+    let key = key.map_or_default(|key| format!(" data-key=\"{key}\""));
+    let (field_key, button_key) = if editing.is_some() { (key.as_str(), "") } else { ("", key.as_str()) };
     let mut out = format!("<form method=\"post\" action=\"{}\">", action::PATH);
     for (name, value) in submission.fields() {
         let value = escape(&value);
         match editing.filter(|(field, _)| *field == name) {
-            Some((_, true)) => write!(out, "<textarea name=\"{name}\" rows=\"8\" cols=\"80\">{value}</textarea>"),
-            Some((_, false)) => write!(out, "<input name=\"{name}\" value=\"{value}\" size=\"60\">"),
+            Some((_, true)) => {
+                write!(out, "<textarea name=\"{name}\"{field_key} rows=\"8\" cols=\"80\">{value}</textarea>")
+            }
+            Some((_, false)) => write!(out, "<input name=\"{name}\"{field_key} value=\"{value}\" size=\"60\">"),
             None => write!(out, "<input type=\"hidden\" name=\"{name}\" value=\"{value}\">"),
         }
         .expect("writing to a string cannot fail");
     }
-    write!(out, "<button>{}</button></form>", escape(label)).expect("writing to a string cannot fail");
+    write!(out, "<button{button_key}>{}</button></form>", escape(label)).expect("writing to a string cannot fail");
     out
 }

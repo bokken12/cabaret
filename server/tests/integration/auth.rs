@@ -176,18 +176,16 @@ fn sign_in_must_end_in_the_browser_that_started_it() {
     let app = signing_in(&fixture);
     let mut browser = Browser::default();
     let failure = |response: Response<String>| {
-        let line = response.body().lines().find(|line| line.starts_with("<div class=\"line\">")).unwrap();
+        let line = response.body().lines().find(|line| line.starts_with("<div class=\"line\"")).unwrap();
         format!("{} {line}", response.status().as_u16())
     };
-    expect![[r#"400 <div class="line"><span class="muted">that sign-in did not start in this browser; open Cabaret again to start one</span></div>"#]]
+    expect![[r#"400 <div class="line" data-cursor><span class="muted">that sign-in did not start in this browser; open Cabaret again to start one</span></div>"#]]
         .assert_eq(&failure(browser.get(&app, "/sign-in?code=code-of-dana&state=guessed")));
     let sent = browser.get(&app, "/");
     let (_, state) = location(&sent).unwrap().split_once("&state=").unwrap();
-    expect![[r#"400 <div class="line"><span class="muted">that sign-in did not start in this browser; open Cabaret again to start one</span></div>"#]]
+    expect![[r#"400 <div class="line" data-cursor><span class="muted">that sign-in did not start in this browser; open Cabaret again to start one</span></div>"#]]
         .assert_eq(&failure(Browser::default().get(&app, &format!("/sign-in?code=code-of-dana&state={state}"))));
-    expect![[
-        r#"400 <div class="line"><span class="muted">GitHub refused the sign-in: The code is wrong.</span></div>"#
-    ]]
+    expect![[r#"400 <div class="line" data-cursor><span class="muted">GitHub refused the sign-in: The code is wrong.</span></div>"#]]
     .assert_eq(&failure(browser.get(&app, &format!("/sign-in?code=wrong&state={state}"))));
     assert_eq!(browser.get(&app, "/sign-in?code=code-of-dana").status(), 400);
     assert_eq!(browser.get(&app, "/favicon.ico").status(), 404);

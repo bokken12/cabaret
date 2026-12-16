@@ -111,3 +111,13 @@ form {
 .actions textarea {
   display: block;
 }
+
+.line.cursor {
+  background: light-dark(#eaeef2, #21262d);
+}
+
+dialog.keys kbd {
+  display: inline-block;
+  min-width: 8ch;
+  color: var(--accent);
+}
