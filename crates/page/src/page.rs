@@ -436,9 +436,10 @@ impl Page {
         Self::strip([overview, diff])
     }
 
-    /// The changes landed in a change, each leading to itself as that land left it, under a blank
-    /// line that sets them off from the change's page above; empty when none have. A land is
-    /// named by the title it landed under unless that is only its id.
+    /// The changes landed in a change, each leading to itself as that land left it, or as it now
+    /// is where its log does not record the land, under a blank line that sets them off from the
+    /// change's page above; empty when none have. A land is named by the title it landed under
+    /// unless that is only its id.
     pub fn landed(landed: &Lands) -> Self {
         let mut lines = Vec::new();
         if !landed.latest.is_empty() {
@@ -449,7 +450,11 @@ impl Page {
             if land.title != land.change.to_string() {
                 line = line.push(Segment::plain(format!(" {}", land.title)));
             }
-            lines.push(line.leading_to(Target::Land { change: land.change.clone(), commit: land.commit }));
+            let change = land.change.clone();
+            lines.push(line.leading_to(match land.recorded {
+                true => Target::Land { change, commit: land.commit },
+                false => Target::Change { change, context: false },
+            }));
         }
         if landed.earlier {
             lines.push(Line::default().push(Segment::tagged("(earlier ones not shown)", Tag::Muted)));
