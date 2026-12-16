@@ -27,7 +27,7 @@ What syncing exchanges with the forge is the clone's own setting: `cab config fo
 
 ## Who Is Asking
 
-- **`local`**: nobody is asked. Whoever reaches the server acts as the clone's git identity. This is for running it on your own device, bound to localhost.
+- **`local`**: nobody is asked. Whoever reaches the server acts as the clone's git identity. This is for running it on your own device, bound to localhost. It answers only when reached as `localhost` or by address, so that another site's page cannot point a name of its own at it.
 - **`github`**: people sign in with GitHub and act as `github:<login>`, the identity forge import writes. The OAuth app's callback URL is the server's `/sign-in`. GitHub never calls the server; the browser carries the answer back. No scope is asked for.
 
 Sessions are kept in memory, so a restart signs everyone out, and last a week. Anyone with a GitHub account who can reach the server can sign in: the network is what keeps strangers out.

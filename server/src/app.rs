@@ -33,7 +33,8 @@ pub struct Request<'a> {
     /// A posted form, still encoded.
     pub body: &'a str,
     pub from: Provenance,
-    /// The `Cookie` header, empty without one.
+    /// The `Host` and `Cookie` headers, each empty without one.
+    pub host: &'a str,
     pub cookies: &'a str,
 }
 
@@ -88,9 +89,6 @@ impl Response {
 pub const SIGN_IN: &str = "/sign-in";
 const SIGN_OUT: &str = "/sign-out";
 
-/// The cookie holding where a browser on its way to sign in was headed.
-const BACK: &str = "cabaret_back";
-
 /// How long someone may take to sign in with GitHub.
 const SIGNING_IN: Duration = Duration::from_mins(10);
 
@@ -112,7 +110,10 @@ impl App {
             let body = html::page(&Page::message(text), &|_| String::new());
             Response::html(status, html::document(&status.to_string(), None, None, &self.schedule.status(), &body))
         };
-        match (self.auth.visitor(request.cookies), request.method, request.path) {
+        match (self.auth.visitor(request.host, request.cookies), request.method, request.path) {
+            (Visitor::Impostor, ..) => {
+                stranger(403, "without sign-in, Cabaret answers only to localhost or an address")
+            }
             (Visitor::Stranger(sessions) | Visitor::SignedIn(sessions, _), Method::Get, SIGN_IN) => {
                 Self::sign_in(sessions, request).unwrap_or_else(|error| stranger(400, &format!("{error:?}")))
             }
@@ -120,13 +121,17 @@ impl App {
                 Provenance::Here => Response::redirect("/".to_owned()).with_cookie(sessions.sign_out(request.cookies)),
                 Provenance::Elsewhere => stranger(403, "that form was posted from another site"),
             },
-            (Visitor::Stranger(sessions), Method::Get, path) => {
-                let back = View::parse(path, request.query).map_or_else(|| "/".to_owned(), |view| view.href());
-                let state = auth::secret();
-                Response::redirect(sessions.app.authorize_url(&state))
-                    .with_cookie(auth::set_cookie(auth::STATE, &state, SIGNING_IN))
-                    .with_cookie(auth::set_cookie(BACK, &back, SIGNING_IN))
-            }
+            (Visitor::Stranger(sessions), Method::Get, path) => match View::parse(path, request.query) {
+                Some(view) => {
+                    let state = auth::secret();
+                    Response::redirect(sessions.app.authorize_url(&state)).with_cookie(auth::set_cookie(
+                        &auth::signing_in(&state),
+                        &view.href(),
+                        SIGNING_IN,
+                    ))
+                }
+                None => stranger(404, "no such page"),
+            },
             (Visitor::Stranger(_), Method::Post, _) => stranger(401, "sign in first"),
             (Visitor::Local, ..) => self.visit(Actor::Committer, false).respond(request),
             (Visitor::SignedIn(_, identity), ..) => self.visit(Actor::Authenticated(identity), true).respond(request),
@@ -142,18 +147,14 @@ impl App {
     fn sign_in(sessions: &Sessions, request: &Request<'_>) -> Result<Response> {
         let params: Vec<(String, String)> = form_urlencoded::parse(request.query.as_bytes()).into_owned().collect();
         let param = |name: &str| params.iter().find(|(param, _)| param == name).map(|(_, value)| value.as_str());
-        let told = auth::cookie(request.cookies, auth::STATE);
-        if told.is_none() || told != param("state") {
-            Err("that sign-in did not start in this browser; open Cabaret again to start one")?;
-        }
+        let signing_in = auth::signing_in(param("state").unwrap_or_default());
+        let Some(back) = auth::cookie(request.cookies, &signing_in) else {
+            Err("that sign-in did not start in this browser; open Cabaret again to start one")?
+        };
         let session = sessions.sign_in(param("code").ok_or("GitHub sent back no code")?)?;
-        let back = auth::cookie(request.cookies, BACK).unwrap_or("/");
         let (path, query) = back.split_once('?').unwrap_or((back, ""));
         let back = View::parse(path, query).map_or_else(|| "/".to_owned(), |view| view.href());
-        Ok(Response::redirect(back)
-            .with_cookie(session)
-            .with_cookie(auth::set_cookie(auth::STATE, "", Duration::ZERO))
-            .with_cookie(auth::set_cookie(BACK, "", Duration::ZERO)))
+        Ok(Response::redirect(back).with_cookie(session).with_cookie(auth::set_cookie(&signing_in, "", Duration::ZERO)))
     }
 }
 

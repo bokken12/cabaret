@@ -662,18 +662,24 @@ impl GitHub {
 
     /// What GitHub answers to `method` at `url`, sent with `body` if given.
     fn request<T: DeserializeOwned>(&self, method: &str, url: &str, body: Option<&[u8]>) -> Result<T> {
-        request(Some(&self.token), method, url, body)
+        request(Some(&self.token), "application/vnd.github+json", method, url, body)
     }
 }
 
 /// What GitHub answers to `method` at `url`, sent with `body` if given, as whoever `token`
-/// authenticates.
-fn request<T: DeserializeOwned>(token: Option<&str>, method: &str, url: &str, body: Option<&[u8]>) -> Result<T> {
+/// authenticates and in the media type asked for by `accept`.
+fn request<T: DeserializeOwned>(
+    token: Option<&str>,
+    accept: &str,
+    method: &str,
+    url: &str,
+    body: Option<&[u8]>,
+) -> Result<T> {
     let mut headers = List::new();
     if let Some(token) = token {
         headers.append(&format!("Authorization: Bearer {token}"))?;
     }
-    headers.append("Accept: application/vnd.github+json")?;
+    headers.append(&format!("Accept: {accept}"))?;
     if body.is_some() {
         headers.append("Content-Type: application/json")?;
     }
@@ -746,11 +752,13 @@ impl OAuthApp {
     pub fn identity(&self, code: &str) -> Result<Identity> {
         let fields = json!({ "client_id": self.client_id, "client_secret": self.client_secret, "code": code });
         let url = format!("{}/login/oauth/access_token", self.site);
-        let granted: Granted = request(None, "POST", &url, Some(&serde_json::to_vec(&fields)?))?;
+        // Asked for anything else, this endpoint answers as a form.
+        let granted: Granted = request(None, "application/json", "POST", &url, Some(&serde_json::to_vec(&fields)?))?;
         let Some(token) = granted.access_token else {
             Err(format!("GitHub refused the sign-in: {}", granted.error_description.unwrap_or_default()))?
         };
-        let user: User = request(Some(&token), "GET", &format!("{}/user", self.api), None)?;
+        let user: User =
+            request(Some(&token), "application/vnd.github+json", "GET", &format!("{}/user", self.api), None)?;
         Ok(account(&user.login))
     }
 }
