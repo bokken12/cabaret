@@ -253,16 +253,14 @@ pub struct Tab {
 }
 
 impl Page {
-    /// Headed by the change's title, then its metadata and next step, with its description below
-    /// since it may run long, and the changes `landed` in it last, which may run longer. Parents
-    /// are listed by id, as pointers out should be unique.
+    /// Headed by the change's title, then its metadata and next step, with its description last
+    /// since it may run long. Parents are listed by id, as pointers out should be unique.
     /// `workspace` is the working directory of the workspace holding the change, if any. When `hints` are shown, the
     /// next step names the key frontends bind to taking it, where there is one and it is `viewer`'s to take:
     /// reviewing for its reviewers, acting on the change itself for owners, and stepping up to parents for anyone.
     pub fn show(
         id: &ChangeIdRef,
         change: &ChangeSnapshot,
-        landed: &Lands,
         workspace: CheckedOut<&Path>,
         next_step: Option<&NextStep>,
         viewer: &Identity,
@@ -334,6 +332,14 @@ impl Page {
             None => lines
                 .push(Line::default().push(Segment::tagged("(no description)", Tag::Muted)).leading_to(description())),
         }
+        Self { lines, ..Self::default() }
+    }
+
+    /// The changes landed in a change, each leading to its own page, under a blank line that sets
+    /// them off from the change's page above; empty when none have. A land is named by the title
+    /// it landed under unless that is only its id.
+    pub fn landed(landed: &Lands) -> Self {
+        let mut lines = Vec::new();
         if !landed.latest.is_empty() {
             lines.extend([Line::default(), Line::default().push(Segment::tagged("Landed:", Tag::Label))]);
         }

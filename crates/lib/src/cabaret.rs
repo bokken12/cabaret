@@ -210,16 +210,17 @@ impl Cabaret {
                 (Audience::Here, Some(workspace)) => CheckedOut::In(txn.workspace(workspace.to_ref())?.path()),
                 (Audience::Here, None) => CheckedOut::Nowhere,
             };
-            Ok(Page::show(
+            let mut page = Page::show(
                 change_id,
                 &change,
-                &txn.branch(change_id)?.landed(txn.metadata(change_id)?)?,
                 workspace,
                 next_step(txn, change_id, &txn.identity()?)?.as_ref(),
                 &txn.identity()?,
                 hints,
                 &behind(txn, change_id)?,
-            ))
+            );
+            page.append(Page::landed(&txn.branch(change_id)?.landed(txn.metadata(change_id)?)?));
+            Ok(page)
         })
     }
 

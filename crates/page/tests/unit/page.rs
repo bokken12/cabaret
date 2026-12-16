@@ -103,7 +103,6 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
     let page = Page::show(
         &"add-parser".parse::<ChangeId>().unwrap(),
         &change,
-        &Lands::default(),
         CheckedOut::In(Path::new("/repo/add-parser")),
         None,
         &viewer(),
@@ -169,7 +168,6 @@ fn a_bare_show_page_marks_what_is_missing() {
     let page = Page::show(
         &"bare".parse::<ChangeId>().unwrap(),
         &snapshot(None, None, &[], &[]),
-        &Lands::default(),
         CheckedOut::Nowhere,
         None,
         &viewer(),
@@ -204,7 +202,6 @@ fn show_page_status_is_archived_else_permanent_else_open() {
         let page = Page::show(
             &"trunk".parse::<ChangeId>().unwrap(),
             &change,
-            &Lands::default(),
             CheckedOut::Nowhere,
             None,
             &viewer(),
@@ -220,28 +217,19 @@ fn show_page_status_is_archived_else_permanent_else_open() {
 }
 
 #[test]
-fn a_show_page_ends_with_the_changes_landed_in_it() {
+fn landed_changes_are_listed_by_id_and_title() {
     let land = |change: &str, title: &str| Land { change: change.parse().unwrap(), title: title.to_owned() };
     let landed = Lands { latest: vec![land("lexer", "Add the lexer"), land("untitled", "untitled")], earlier: true };
-    let page = Page::show(
-        &"trunk".parse::<ChangeId>().unwrap(),
-        &snapshot(None, None, &[], &[]),
-        &landed,
-        CheckedOut::Hidden,
-        None,
-        &viewer(),
-        Hints::Shown,
-    );
-    let shown = markup(&page);
+    let page = Page::landed(&landed);
     expect![[r#"
-        [Muted|(no description)] => description:trunk
 
         [Label|Landed:]
         [ChangeId|lexer] Add the lexer => change:lexer
         [ChangeId|untitled] => change:untitled
         [Muted|(earlier ones not shown)]
     "#]]
-    .assert_eq(&shown[shown.find("[Muted|(no description)]").unwrap()..]);
+    .assert_eq(&markup(&page));
+    expect![""].assert_eq(&markup(&Page::landed(&Lands::default())));
 }
 
 #[test]
@@ -251,7 +239,6 @@ fn show_page_of_landed_change_shows_commit_that_landed_it() {
     let page = Page::show(
         &"feature".parse::<ChangeId>().unwrap(),
         &change,
-        &Lands::default(),
         CheckedOut::Nowhere,
         None,
         &viewer(),
@@ -524,19 +511,6 @@ fn hidden_workspaces_are_left_off_a_changes_pages() {
         ─┘          └────────────┴──────────────┴─
     "#]]
     .assert_eq(&Page::change_tabs(&change, None, counts, Hints::Shown).to_string());
-<<<<<<< landed-list
-    let shown = Page::show(
-        &change,
-        &snapshot(None, None, &[], &[]),
-        &Lands::default(),
-        CheckedOut::Hidden,
-        None,
-        &viewer(),
-        Hints::Shown,
-    );
-||||||| base
-    let shown = Page::show(&change, &snapshot(None, None, &[], &[]), CheckedOut::Hidden, None, &viewer(), Hints::Shown);
-=======
     let shown = Page::show(
         &change,
         &snapshot(None, None, &[], &[]),
@@ -546,7 +520,6 @@ fn hidden_workspaces_are_left_off_a_changes_pages() {
         Hints::Shown,
         &BTreeSet::new(),
     );
->>>>>>> main
     assert!(!shown.to_string().contains("Workspace"), "{shown}");
 }
 
@@ -589,7 +562,6 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
             let page = Page::show(
                 &"parser".parse::<ChangeId>().unwrap(),
                 &change,
-                &Lands::default(),
                 CheckedOut::Nowhere,
                 Some(step),
                 &viewer(),
@@ -633,7 +605,6 @@ fn hidden_next_step_hint_keeps_the_action_and_parent_link() {
     let page = Page::show(
         &"parser".parse::<ChangeId>().unwrap(),
         &snapshot(None, None, &["alice@example.com"], &["main"]),
-        &Lands::default(),
         CheckedOut::In(Path::new("/repo/parser")),
         Some(&NextStep::Rebase { parents: nebts!["main".parse().unwrap()] }),
         &viewer(),
