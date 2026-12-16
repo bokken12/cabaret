@@ -97,7 +97,7 @@ fn reviewed_change_carries_files_unreviewed_parent_had_not_left() {
 }
 
 #[test]
-fn change_is_left_to_parent_reviewer_who_did_not_review_it() {
+fn change_is_not_left_to_parent_reviewer_who_did_not_review_it() {
     let mut fixture = stack();
     fixture.cabaret.set_owners(&id("mid"), &[alice(), bob()].into(), &BTreeSet::new()).unwrap();
     review(&fixture, "mid");
@@ -108,7 +108,39 @@ fn change_is_left_to_parent_reviewer_who_did_not_review_it() {
     expect!["landed into mid"].assert_eq(&land(&fixture, "child", &[]));
     expect!["[]"].assert_eq(&left(&fixture, "mid"));
     act_as(&mut fixture, &bob());
-    expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "mid"));
+    expect!["[]"].assert_eq(&left(&fixture, "mid"));
+}
+
+#[test]
+fn parent_reviewer_who_did_not_review_change_keeps_what_they_had_left() {
+    let mut fixture = stack();
+    fixture.cabaret.set_owners(&id("mid"), &[alice(), bob()].into(), &BTreeSet::new()).unwrap();
+    review(&fixture, "child");
+    expect!["landed into mid"].assert_eq(&land(&fixture, "child", &[SafeguardKind::ParentUnreviewed]));
+    act_as(&mut fixture, &bob());
+    expect![[r#"["mid.txt"]"#]].assert_eq(&left(&fixture, "mid"));
+}
+
+#[test]
+fn review_by_obligation_parent_asks_only_once_change_lands_is_carried() {
+    let mut fixture = Fixture::new();
+    let obligations = "[[rule]]\nfiles = [\"child.txt\"]\nblock = \"bob@example.com\"\n";
+    fixture.root("main", &[(".cabaret/obligations.toml", obligations)]);
+    fixture.create("mid", "main", &alice());
+    fixture.commit("mid", &[("mid.txt", "mid\n")]);
+    fixture.create("child", "mid", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    for change in ["mid", "child"] {
+        review(&fixture, change);
+        fixture.review_by_all(change);
+    }
+    act_as(&mut fixture, &bob());
+    expect!["[]"].assert_eq(&left(&fixture, "mid"));
+    fixture.mark_all("child");
+    act_as(&mut fixture, &alice());
+    expect!["landed into mid"].assert_eq(&land(&fixture, "child", &[]));
+    act_as(&mut fixture, &bob());
+    expect!["[]"].assert_eq(&left(&fixture, "mid"));
 }
 
 #[test]
