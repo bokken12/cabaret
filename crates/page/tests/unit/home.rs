@@ -222,7 +222,7 @@ fn home_heads_each_graph_and_says_when_one_is_empty() {
         last_sync: None,
         review: graph(&[]),
         owned: graph(&[("feat", true, "")]),
-        workspaces: graph(&[]),
+        workspaces: Some(graph(&[])),
     };
     let page = Page::home(&home).unwrap();
     expect![[r#"
@@ -248,7 +248,7 @@ fn home_ends_saying_how_long_ago_it_synced_in_the_largest_whole_unit() {
             last_sync: Some(last_sync),
             review: graph(&[]),
             owned: graph(&[]),
-            workspaces: graph(&[]),
+            workspaces: Some(graph(&[])),
         };
         let full = Page::home(&home).unwrap().to_string();
         let section = Page::home_section(&home, HomeSection::Review).unwrap().to_string();
@@ -282,7 +282,7 @@ fn home_headings_fold_their_sections_around_the_graph_folds() {
         last_sync: None,
         review: stack(),
         owned: stack(),
-        workspaces: stack(),
+        workspaces: Some(stack()),
     };
     let page = Page::home(&home).unwrap();
     expect![[r#"
@@ -583,7 +583,7 @@ fn home_section_tabs_count_selected_changes_and_mute_empty_sections() {
         last_sync: None,
         review: graph(&[]),
         owned: graph(&[("base", false, ""), ("top", true, "base"), ("side", true, "")]),
-        workspaces: graph(&[("top", true, "")]),
+        workspaces: Some(graph(&[("top", true, "")])),
     };
     let page = Page::home_section(&home, HomeSection::Owned).unwrap();
     expect![[r#"
@@ -597,6 +597,32 @@ fn home_section_tabs_count_selected_changes_and_mute_empty_sections() {
     "#]]
     .assert_eq(&super::page::markup(&page));
     expect!["[Fold { start: 4, end: 5 }]"].assert_eq(&format!("{:?}", page.folds));
+}
+
+#[test]
+fn home_without_workspaces_has_no_section_for_them() {
+    let home = Home {
+        viewer: Identity("alice@example.com".into()),
+        last_sync: None,
+        review: graph(&[]),
+        owned: graph(&[("top", true, "")]),
+        workspaces: None,
+    };
+    expect![[r#"
+        Review
+        nothing awaiting review by alice@example.com
+
+        Owned
+        ○   top
+    "#]].assert_eq(&Page::home(&home).unwrap().to_string());
+    expect![[r#"
+         ╭──────────┬─────────╮
+         │ review 0 │ owned 1 │
+        ─┴──────────┘         └─
+
+        ○   top
+    "#]].assert_eq(&Page::home_section(&home, HomeSection::Owned).unwrap().to_string());
+    expect!["Err(home has no workspaces here)"].assert_eq(&format!("{:?}", Page::home_section(&home, HomeSection::Workspaces).map(drop)));
 }
 
 #[test]
