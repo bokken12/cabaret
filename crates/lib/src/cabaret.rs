@@ -14,8 +14,8 @@ use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
 use cabaret_types::{
-    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
-    RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
+    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity, LineCounts,
+    Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -237,6 +237,24 @@ impl Cabaret {
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Page::files(change_id, self.title(change_id)?.as_deref(), view, &files))
+    }
+
+    /// The diffs of the files `change_id`'s `view` diffs, restricted to `pathspecs` (all when
+    /// empty), under the change's tabs; see [`Page::diff`].
+    // TODO-someday(joel): a huge diff makes a huge page; cut it short as `COUNTED_FILES` does counting.
+    pub fn diff_page(&self, change_id: &ChangeIdRef, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
+        let files = self
+            .view_diff(change_id, view, pathspecs)?
+            .files
+            .into_iter()
+            .map(|diff| {
+                let (before, after) = self.sides(&diff)?;
+                Ok((diff.file, Hunks::new(before.as_ref(), after.as_ref())))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut page = Page::diff(change_id, self.title(change_id)?.as_deref(), view, &files);
+        page.insert(1, self.change_tabs(change_id, Some(view))?);
+        Ok(page)
     }
 
     /// The files `change_id`'s `view` diffs, restricted to `pathspecs` (all when empty), with the

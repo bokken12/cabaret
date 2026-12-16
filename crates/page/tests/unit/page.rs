@@ -6,8 +6,11 @@ use std::{
 
 use cabaret_config::Hints;
 use cabaret_page::{DiffView, Fold, Line, NextStep, Page, Segment, TabCounts, Tag, Target};
-use cabaret_types::{ChangeId, ChangeSnapshot, ChangedFile, Identity, LineCounts, Reviewing, RevisionId};
+use cabaret_types::{
+    ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, LineCounts, Reviewing, RevisionId,
+};
 use expect_test::expect;
+use gix::objs::tree::EntryKind;
 use nonempty_collections::nebts;
 
 fn revision(digit: char) -> RevisionId { RevisionId(String::from(digit).repeat(40).parse().unwrap()) }
@@ -522,4 +525,62 @@ fn inserted_page_moves_later_folds_and_cursor_down() {
         cursor 4
     "#]]
     .assert_eq(&format!("{}cursor {}\n", super::with_folds(&outer, &outer.to_string()), outer.cursor));
+}
+
+#[test]
+fn diff_folds_each_file_and_each_hunk() {
+    let version = |text: &str| FileVersion { mode: EntryKind::Blob.into(), data: text.into() };
+    let hunks = |before: Option<&str>, after: Option<&str>| {
+        Hunks::new(before.map(version).as_ref(), after.map(version).as_ref())
+    };
+    let path = |p: &str| p.parse().unwrap();
+    let numbered = (1..=20).map(|n| n.to_string() + "\n").collect::<String>();
+    let files = [
+        (
+            ChangedFile::Modified { path: path("src/numbers.txt") },
+            hunks(Some(&numbered), Some(&numbered.replace("\n2\n", "\ntwo\n").replace("20\n", "twenty"))),
+        ),
+        (ChangedFile::Added { path: path("new.txt") }, hunks(None, Some("new\n"))),
+        (ChangedFile::Renamed { from: path("old.rs"), path: path("moved.rs") }, hunks(Some("same\n"), Some("same\n"))),
+        (ChangedFile::Modified { path: path("image.png") }, hunks(Some("\0old"), Some("\0new"))),
+    ];
+    let page = Page::diff(&"change".parse::<ChangeId>().unwrap(), Some("Title"), DiffView::Review, &files);
+    // Blank rows keep no margin, which formatting would strip from the snapshot.
+    let folded: String =
+        super::with_folds(&page, &markup(&page)).lines().flat_map(|line| [line.trim_end(), "\n"]).collect();
+    expect![[r#"
+            [Heading|Title][Muted| · unreviewed lines]
+    
+        ╭   [Modified|src/numbers.txt][Added| +2][Deleted| -2] => review:change:src/numbers.txt <cursor>
+        │╭  [Muted|@@ -1,5 +1,5 @@]
+        ││   1
+        ││  [Deleted|-2]
+        ││  [Added|+two]
+        ││   3
+        ││   4
+        │╰   5
+        │╭  [Muted|@@ -17,4 +17,4 @@]
+        ││   17
+        ││   18
+        ││   19
+        ││  [Deleted|-20]
+        ││  [Added|+twenty]
+        ╰╰  [Muted|\ No newline at end of file]
+    
+        ╭   [Added|new.txt][Added| +1] => review:change:new.txt
+        │╭  [Muted|@@ -1,0 +1,1 @@]
+        ╰╰  [Added|+new]
+    
+            [Renamed|moved.rs][Muted| ← moved from old.rs] => review:change:moved.rs
+    
+            [Modified|image.png][Muted| binary] => review:change:image.png
+    "#]]
+    .assert_eq(&folded);
+    let empty = Page::diff(&"change".parse::<ChangeId>().unwrap(), None, DiffView::Diff, &[]);
+    expect![[r#"
+        [Heading|change][Muted| · changed lines]
+
+        [Muted|no changed files] <cursor>
+    "#]]
+    .assert_eq(&markup(&empty));
 }
