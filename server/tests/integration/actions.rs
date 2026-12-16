@@ -11,7 +11,7 @@ use cabaret_server::{
 use expect_test::expect;
 use http::{
     HeaderMap, HeaderName, Method, Response,
-    header::{HOST, LOCATION, ORIGIN},
+    header::{COOKIE, HOST, LOCATION, ORIGIN, SET_COOKIE},
 };
 use nonempty_collections::nebts;
 
@@ -283,6 +283,29 @@ fn every_submission_parses_back_from_its_fields() {
         let body = body.finish();
         assert_eq!(Submission::parse(&body), Some(submission), "{body}");
     }
+}
+
+/// The page an action returns to says what it did, once.
+#[test]
+fn the_page_after_an_action_says_what_it_did() {
+    let fixture = feature();
+    let app = app(&fixture);
+    let done = post(&app, &form(get(&app, "/files?change=feature&view=review").body(), "mark reviewed", &[]));
+    let left = done.headers()[SET_COOKIE].to_str().unwrap().split_once(';').unwrap().0.to_owned();
+    expect!["cabaret_notice=marked+one.txt+of+feature+reviewed"].assert_eq(&left);
+    let back = app.respond(&request(Method::GET, location(&done)).header(COOKIE, &left).body(String::new()).unwrap());
+    let said: Vec<&str> = back.body().lines().filter(|line| line.contains("class=\"notice\"")).collect();
+    expect![[r#"
+        [
+            "<p class=\"notice\" role=\"status\">marked one.txt of feature reviewed</p>",
+        ]
+    "#]]
+    .assert_debug_eq(&said);
+    expect![[r#"
+        "cabaret_notice=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+    "#]]
+        .assert_debug_eq(&back.headers()[SET_COOKIE]);
+    assert!(!get(&app, "/files?change=feature&view=review").body().contains("class=\"notice\""));
 }
 
 /// So that what was written reaches others without waiting out the interval.

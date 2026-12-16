@@ -79,19 +79,39 @@ impl Action {
         }
     }
 
-    pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
-        match self {
+    /// Carry it out, returning what was done in a line for whoever asked.
+    pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<String> {
+        let words = |words: Vec<String>| words.join(", ");
+        Ok(match self {
             Self::Mark { change, tip, paths } => {
                 let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
-                cabaret.mark(change, &pathspecs, Some(*tip)).map(drop)
+                let marked = cabaret.mark(change, &pathspecs, Some(*tip))?;
+                format!("marked {} of {change} reviewed", words(marked.iter().map(ToString::to_string).collect()))
             }
-            Self::Endorse { change } => cabaret.endorse(change, allow),
-            Self::Unendorse { change } => cabaret.unendorse(change),
-            Self::WidenReviewing { change } => cabaret.widen_reviewing(change, allow).map(drop),
-            Self::SetOwners { change, owners } => cabaret.set_owners(change, owners, allow),
-            Self::SetTitle { change, title } => cabaret.set_title(change, title.clone()),
-            Self::SetDescription { change, description } => cabaret.set_description(change, description.clone()),
-        }
+            Self::Endorse { change } => {
+                cabaret.endorse(change, allow)?;
+                format!("endorsed {change}")
+            }
+            Self::Unendorse { change } => {
+                cabaret.unendorse(change)?;
+                format!("withdrew endorsement of {change}")
+            }
+            Self::WidenReviewing { change } => {
+                format!("{change} reviewing: {}", cabaret.widen_reviewing(change, allow)?)
+            }
+            Self::SetOwners { change, owners } => {
+                cabaret.set_owners(change, owners, allow)?;
+                format!("{change} owners: {}", words(owners.iter().map(ToString::to_string).collect()))
+            }
+            Self::SetTitle { change, title } => {
+                cabaret.set_title(change, title.clone())?;
+                format!("set the title of {change}")
+            }
+            Self::SetDescription { change, description } => {
+                cabaret.set_description(change, description.clone())?;
+                format!("set the description of {change}")
+            }
+        })
     }
 }
 

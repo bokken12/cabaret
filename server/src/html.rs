@@ -196,6 +196,9 @@ pub fn document(
     )
 }
 
+/// What the action that led to a page did, said above it.
+pub fn notice(text: &str) -> String { format!("<p class=\"notice\" role=\"status\">{}</p>\n", escape(text)) }
+
 /// A form posting `submission`, as a button saying `label` that `key` presses.
 pub fn button(submission: &Submission, label: &str, key: Option<&str>) -> String { form(submission, None, label, key) }
 
