@@ -238,6 +238,41 @@ form {
   margin-bottom: 0.25em;
 }
 
+/* A page is mostly read: where a pointer can hover, what changes a line waits until the line is
+   pointed at, focused, or under the cursor. It keeps its place meanwhile, so nothing shifts. */
+@media (hover: hover) {
+  .edit,
+  .field form {
+    transition: opacity 0.1s;
+  }
+
+  .line:not(:hover, :focus-within, .cursor) :is(.edit, .field form) {
+    opacity: 0;
+  }
+
+  .page:has(.prose:hover) .prose .edit {
+    opacity: 1;
+  }
+
+  .line:not(:hover, :focus-within, .cursor) :is(.chip, .choice) {
+    border-color: transparent;
+  }
+
+  .line:not(:hover, :focus-within, .cursor) .choice form {
+    display: none;
+  }
+
+  .line:not(:hover, :focus-within, .cursor) .choice b {
+    padding: 0;
+    background: none;
+    color: inherit;
+  }
+
+  .line:not(:hover, :focus-within, .cursor) .chip {
+    padding-left: 0;
+  }
+}
+
 .line.cursor {
   background: light-dark(#eaeef2, #21262d);
 }
