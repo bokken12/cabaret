@@ -4,7 +4,7 @@
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
-    Cabaret, ChangeId, Identity, Pathspec, Rebase, RepoPath, Result, RevisionId, safeguard::SafeguardKind,
+    Cabaret, ChangeId, Identity, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, safeguard::SafeguardKind,
 };
 use nonempty_collections::NEBTreeSet;
 
@@ -30,9 +30,6 @@ pub enum Action {
     Unendorse {
         change: ChangeId,
     },
-    WidenReviewing {
-        change: ChangeId,
-    },
     /// Merge in every parent it lags behind.
     Rebase {
         change: ChangeId,
@@ -41,10 +38,35 @@ pub enum Action {
     Land {
         change: ChangeId,
     },
-    /// Adding and removing owners at once, by saying who they are to be.
-    SetOwners {
+    SetReviewing {
         change: ChangeId,
-        owners: BTreeSet<Identity>,
+        reviewing: Reviewing,
+    },
+    Archive {
+        change: ChangeId,
+    },
+    Unarchive {
+        change: ChangeId,
+    },
+    SetPermanent {
+        change: ChangeId,
+        permanent: bool,
+    },
+    AddParent {
+        change: ChangeId,
+        parent: ChangeId,
+    },
+    RemoveParent {
+        change: ChangeId,
+        parent: ChangeId,
+    },
+    AddOwner {
+        change: ChangeId,
+        owner: Identity,
+    },
+    RemoveOwner {
+        change: ChangeId,
+        owner: Identity,
     },
     SetTitle {
         change: ChangeId,
@@ -70,10 +92,16 @@ impl Action {
             Self::Mark { .. } => "mark",
             Self::Endorse { .. } => "endorse",
             Self::Unendorse { .. } => "unendorse",
-            Self::WidenReviewing { .. } => "widen-reviewing",
             Self::Rebase { .. } => "rebase",
             Self::Land { .. } => "land",
-            Self::SetOwners { .. } => "set-owners",
+            Self::SetReviewing { .. } => "set-reviewing",
+            Self::Archive { .. } => "archive",
+            Self::Unarchive { .. } => "unarchive",
+            Self::SetPermanent { .. } => "set-permanent",
+            Self::AddParent { .. } => "add-parent",
+            Self::RemoveParent { .. } => "remove-parent",
+            Self::AddOwner { .. } => "add-owner",
+            Self::RemoveOwner { .. } => "remove-owner",
             Self::SetTitle { .. } => "set-title",
             Self::SetDescription { .. } => "set-description",
         }
@@ -84,10 +112,16 @@ impl Action {
             Self::Mark { change, .. }
             | Self::Endorse { change }
             | Self::Unendorse { change }
-            | Self::WidenReviewing { change }
             | Self::Rebase { change }
             | Self::Land { change }
-            | Self::SetOwners { change, .. }
+            | Self::SetReviewing { change, .. }
+            | Self::Archive { change }
+            | Self::Unarchive { change }
+            | Self::SetPermanent { change, .. }
+            | Self::AddParent { change, .. }
+            | Self::RemoveParent { change, .. }
+            | Self::AddOwner { change, .. }
+            | Self::RemoveOwner { change, .. }
             | Self::SetTitle { change, .. }
             | Self::SetDescription { change, .. } => change,
         }
@@ -110,9 +144,6 @@ impl Action {
                 cabaret.unendorse(change)?;
                 format!("withdrew endorsement of {change}")
             }
-            Self::WidenReviewing { change } => {
-                format!("{change} reviewing: {}", cabaret.widen_reviewing(change, allow)?)
-            }
             Self::Land { change } => format!("landed {change} into {}", cabaret.land(change, allow)?),
             Self::Rebase { change } => {
                 let Rebase { merged, conflicts, remaining } = cabaret.rebase(change, None, allow)?;
@@ -132,9 +163,37 @@ impl Action {
                 }
                 done
             }
-            Self::SetOwners { change, owners } => {
-                cabaret.set_owners(change, owners, allow)?;
-                format!("{change} owners: {}", words(owners.iter().map(ToString::to_string).collect()))
+            Self::SetReviewing { change, reviewing } => {
+                cabaret.set_reviewing(change, *reviewing, allow)?;
+                format!("{change} reviewing: {reviewing}")
+            }
+            Self::Archive { change } => {
+                cabaret.archive(change, allow)?;
+                format!("archived {change}")
+            }
+            Self::Unarchive { change } => {
+                cabaret.unarchive(change, allow)?;
+                format!("unarchived {change}")
+            }
+            Self::SetPermanent { change, permanent } => {
+                cabaret.set_permanent(change, *permanent, allow)?;
+                format!("{change} is {} permanent", if *permanent { "now" } else { "no longer" })
+            }
+            Self::AddParent { change, parent } => {
+                cabaret.add_parent(change, parent, allow)?;
+                format!("added {parent} as a parent of {change}")
+            }
+            Self::RemoveParent { change, parent } => {
+                cabaret.remove_parent(change, parent, allow)?;
+                format!("removed {parent} as a parent of {change}")
+            }
+            Self::AddOwner { change, owner } => {
+                cabaret.add_owner(change, owner)?;
+                format!("added {owner} as an owner of {change}")
+            }
+            Self::RemoveOwner { change, owner } => {
+                cabaret.remove_owner(change, owner, allow)?;
+                format!("removed {owner} as an owner of {change}")
             }
             Self::SetTitle { change, title } => {
                 cabaret.set_title(change, title.clone())?;
@@ -158,8 +217,13 @@ impl Submission {
                 fields.push(("tip", tip.to_string()));
                 fields.extend(paths.iter().map(|path| ("path", path.to_string())));
             }
-            Action::SetOwners { owners, .. } => {
-                fields.push(("owners", owners.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
+            Action::AddOwner { owner, .. } | Action::RemoveOwner { owner, .. } => {
+                fields.push(("owner", owner.to_string()));
+            }
+            Action::SetReviewing { reviewing, .. } => fields.push(("reviewing", reviewing.to_string())),
+            Action::SetPermanent { permanent, .. } => fields.push(("permanent", permanent.to_string())),
+            Action::AddParent { parent, .. } | Action::RemoveParent { parent, .. } => {
+                fields.push(("parent", parent.to_string()));
             }
             Action::SetTitle { title, .. } => fields.push(("title", title.clone().unwrap_or_default())),
             Action::SetDescription { description, .. } => {
@@ -167,9 +231,10 @@ impl Submission {
             }
             Action::Endorse { .. }
             | Action::Unendorse { .. }
-            | Action::WidenReviewing { .. }
             | Action::Rebase { .. }
-            | Action::Land { .. } => {}
+            | Action::Land { .. }
+            | Action::Archive { .. }
+            | Action::Unarchive { .. } => {}
         }
         fields.extend(allow.iter().map(|kind| ("allow", kind.to_string())));
         fields.push(("back", back.href()));
@@ -200,17 +265,16 @@ impl Submission {
             },
             "endorse" => Action::Endorse { change },
             "unendorse" => Action::Unendorse { change },
-            "widen-reviewing" => Action::WidenReviewing { change },
             "rebase" => Action::Rebase { change },
             "land" => Action::Land { change },
-            "set-owners" => Action::SetOwners {
-                change,
-                owners: one(take("owners"))?
-                    .split([',', ' '])
-                    .filter(|owner| !owner.is_empty())
-                    .map(|owner| owner.parse().ok())
-                    .collect::<Option<_>>()?,
-            },
+            "set-reviewing" => Action::SetReviewing { change, reviewing: one(take("reviewing"))?.parse().ok()? },
+            "archive" => Action::Archive { change },
+            "unarchive" => Action::Unarchive { change },
+            "set-permanent" => Action::SetPermanent { change, permanent: one(take("permanent"))?.parse().ok()? },
+            "add-parent" => Action::AddParent { change, parent: one(take("parent"))?.trim().parse().ok()? },
+            "remove-parent" => Action::RemoveParent { change, parent: one(take("parent"))?.parse().ok()? },
+            "add-owner" => Action::AddOwner { change, owner: one(take("owner"))?.trim().parse().ok()? },
+            "remove-owner" => Action::RemoveOwner { change, owner: one(take("owner"))?.parse().ok()? },
             "set-title" => Action::SetTitle { change, title: text(take("title"))? },
             "set-description" => Action::SetDescription { change, description: text(take("description"))? },
             _ => return None,

@@ -147,8 +147,83 @@ form {
 }
 
 .edit {
-  margin-left: 2ch;
+  margin-left: 1ch;
   color: var(--muted);
+  text-decoration: none;
+}
+
+.edit:hover,
+.edit:focus-visible {
+  color: var(--accent);
+}
+
+/* Controls sit in a line of text without making it taller. */
+.line button,
+.line input {
+  padding: 0 1ch;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  line-height: inherit;
+}
+
+.line button {
+  cursor: pointer;
+}
+
+.line button:hover,
+.line button:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.field form {
+  margin-left: 1ch;
+}
+
+.chip {
+  margin-right: 1ch;
+  padding-left: 1ch;
+  border: 1px solid var(--muted);
+  border-radius: 1lh;
+}
+
+.chip:not(:has(form)) {
+  padding-right: 1ch;
+}
+
+.chip form {
+  margin-left: 0;
+}
+
+.chip button {
+  border: none;
+  border-radius: 1lh;
+  color: var(--muted);
+}
+
+.choice {
+  display: inline-flex;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+}
+
+.choice form {
+  margin-left: 0;
+}
+
+.choice button,
+.choice b {
+  padding: 0 1ch;
+  border: none;
+  border-radius: 3px;
+  font-weight: normal;
+}
+
+.choice b {
+  background: var(--accent);
+  color: Canvas;
 }
 
 .editing {
@@ -161,6 +236,56 @@ form {
   box-sizing: border-box;
   max-width: 100%;
   margin-bottom: 0.25em;
+}
+
+/* A page is mostly read: where a pointer can hover, what changes a line waits until the pointer
+   has rested on the line a moment, or the line is focused or under the cursor. It keeps its place
+   meanwhile, so nothing shifts. */
+@media (hover: hover) {
+  .edit,
+  .field form,
+  .chip,
+  .choice,
+  .choice b {
+    transition: all 0.15s 0.6s;
+  }
+
+  .choice form {
+    display: inline-block;
+    max-width: 12ch;
+    overflow: hidden;
+  }
+
+  /* Leaving is at once, as is arriving by the keyboard. */
+  .line:not(:hover) :is(.edit, .field form, .chip, .choice, .choice b) {
+    transition-delay: 0s;
+  }
+
+  .line:not(:hover, :focus-within, .cursor) :is(.edit, .field form) {
+    opacity: 0;
+  }
+
+  .page:has(.prose:hover) .prose .edit {
+    opacity: 1;
+  }
+
+  .line:not(:hover, :focus-within, .cursor) :is(.chip, .choice) {
+    border-color: transparent;
+  }
+
+  .line:not(:hover, :focus-within, .cursor) .choice form {
+    max-width: 0;
+  }
+
+  .line:not(:hover, :focus-within, .cursor) .choice b {
+    padding: 0;
+    background: none;
+    color: inherit;
+  }
+
+  .line:not(:hover, :focus-within, .cursor) .chip {
+    padding-left: 0;
+  }
 }
 
 .line.cursor {

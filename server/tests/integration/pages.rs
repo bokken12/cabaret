@@ -110,22 +110,22 @@ fn home_links_each_change() {
 #[test]
 fn change_page() {
     expect![[r#"
-        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title">edit</a></div>
+        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title#editing" title="Edit" aria-label="Edit">✎</a></div>
         <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
         <div class="line"></div>
         <div class="line"><span class="label">Id:</span> <span class="change-id">bottom</span></div>
-        <div class="line"><span class="label">Status:</span> open</div>
-        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com<a class="edit" data-key="!o" href="/edit?change=bottom&amp;field=owners">edit</a></div>
-        <div class="line"><span class="label">Endorsed by:</span> <span class="muted">(none)</span></div>
-        <div class="line"><span class="label">Reviewing:</span> owners</div>
-        <div class="line"><span class="label">Parents:</span> <a class="change-id" href="/change?id=main">main</a></div>
+        <div class="line field"><span class="label">Status:</span> open <form method="post" action="/act"><input type="hidden" name="action" value="archive"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button>Archive</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-permanent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="permanent" value="true"><input type="hidden" name="back" value="/change?id=bottom"><button>Make permanent</button></form></div>
+        <div class="line field"><span class="label">Owners:</span> <span class="chip">alice@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="alice@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></form></span><span class="chip">bob@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="bob@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove bob@example.com" aria-label="Remove bob@example.com">×</button></form></span><form method="post" action="/act"><input type="hidden" name="action" value="add-owner"><input type="hidden" name="change" value="bottom"><input name="owner" data-key="!o" placeholder="add an owner" size="24" required><input type="hidden" name="back" value="/change?id=bottom"><button>Add owner</button></form></div>
+        <div class="line field"><span class="label">Endorsed by:</span> <form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button data-key="!e">Endorse</button></form></div>
+        <div class="line field"><span class="label">Reviewing:</span> <span class="choice"><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="none"><input type="hidden" name="back" value="/change?id=bottom"><button>none</button></form><b aria-current="true">owners</b><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="all"><input type="hidden" name="back" value="/change?id=bottom"><button data-key="!v">all</button></form></span></div>
+        <div class="line field"><span class="label">Parents:</span> <span class="chip"><a href="/change?id=main">main</a><form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="parent" value="main"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove main" aria-label="Remove main">×</button></form></span><form method="post" action="/act"><input type="hidden" name="action" value="add-parent"><input type="hidden" name="change" value="bottom"><input name="parent" data-key="!p" placeholder="add a parent" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind"><option value="top"></datalist><input type="hidden" name="back" value="/change?id=bottom"><button>Add parent</button></form></div>
         <div class="line"><span class="label">Tip:</span> <span class="revision">5ba0304fbde0984969fdab5fabe37e4f365f1ff9</span></div>
         <div class="line"><span class="label">Bases:</span> <span class="revision">d66108685f609eb5a44d04bc0a84bf1c490ed197</span></div>
         <div class="line"></div>
         <div class="line"></div>
         <div class="line"><span class="accent">Next step:</span> <span class="shortcut">[r]</span> <span class="accent">review by alice@example.com, bob@example.com</span></div>
         <div class="line"></div>
-        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description">edit</a></div>
+        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description#editing" title="Edit" aria-label="Edit">✎</a></div>
     "#]].assert_eq(&page(&app(&stack()), "/change?id=bottom"));
 }
 
@@ -243,13 +243,14 @@ fn pages_mark_what_keys_act_on() {
     expect![[r#"
         href="/">
         cursor: <div class="line" data-cursor
-        data-key="!t" href="/edit?change=bottom&amp;field=title"
+        data-key="!t" href="/edit?change=bottom&amp;field=title#editing" title="Edit" aria-label="Edit"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review"
-        data-key="!o" href="/edit?change=bottom&amp;field=owners"
-        data-key="!d" href="/edit?change=bottom&amp;field=description"
+        data-key="!o" placeholder="add an owner" size="24" required
         data-key="!e"
-        data-key="!v""#]]
+        data-key="!v"
+        data-key="!p" placeholder="add a parent" size="24" required list="parent-suggestions"
+        data-key="!d" href="/edit?change=bottom&amp;field=description#editing" title="Edit" aria-label="Edit""#]]
     .assert_eq(&marked("/change?id=bottom"));
     expect![[r#"
         href="/change?id=bottom">

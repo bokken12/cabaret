@@ -162,7 +162,7 @@ fn each_viewer_sees_their_own_home_and_writes_as_themselves() {
         let request = Request::post("/act").header(HOST, "cabaret.example").header(COOKIE, &cookies);
         app.respond(&request.body(body.to_owned()).unwrap())
     };
-    let refused = post("action=widen-reviewing&change=danas&back=%2F");
+    let refused = post("action=set-reviewing&change=danas&reviewing=owners&back=%2F");
     assert_eq!(refused.status(), 409);
     assert!(refused.body().contains("you (github:erin) are not an owner (owners: github:dana)"), "{}", refused.body());
     assert_eq!(post("action=set-title&change=danas&title=Erin%27s+now&back=%2F").status(), 303);
