@@ -23,10 +23,6 @@ footer {
   min-height: 1lh;
 }
 
-summary.line {
-  cursor: pointer;
-}
-
 details:not([open]) > summary.line::after {
   content: " …";
   color: var(--muted);
