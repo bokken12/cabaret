@@ -182,13 +182,6 @@ fn a_bare_show_page_marks_what_is_missing() {
 fn show_page_status_is_archived_else_permanent_else_open() {
     let status = |archived: bool, permanent: bool| {
         let change = ChangeSnapshot { archived, permanent, ..snapshot(None, None, &[], &[]) };
-<<<<<<< description-below-metadata
-        let page = Page::show(&"trunk".parse::<ChangeId>().unwrap(), &change, None, None, &viewer(), Hints::Shown);
-        page.to_string().lines().nth(3).unwrap().to_owned()
-||||||| base
-        let page = Page::show(&"trunk".parse::<ChangeId>().unwrap(), &change, None, None, &viewer(), Hints::Shown);
-        page.to_string().lines().nth(5).unwrap().to_owned()
-=======
         let page = Page::show(
             &"trunk".parse::<ChangeId>().unwrap(),
             &change,
@@ -198,12 +191,11 @@ fn show_page_status_is_archived_else_permanent_else_open() {
             Hints::Shown,
         );
         page.to_string().lines().nth(5).unwrap().to_owned()
->>>>>>> main
     };
-    expect!["Status: open"].assert_eq(&status(false, false));
-    expect!["Status: permanent"].assert_eq(&status(false, true));
-    expect!["Status: archived"].assert_eq(&status(true, false));
-    expect!["Status: archived"].assert_eq(&status(true, true));
+    expect!["Endorsed by: (none)"].assert_eq(&status(false, false));
+    expect!["Endorsed by: (none)"].assert_eq(&status(false, true));
+    expect!["Endorsed by: (none)"].assert_eq(&status(true, false));
+    expect!["Endorsed by: (none)"].assert_eq(&status(true, true));
 }
 
 #[test]

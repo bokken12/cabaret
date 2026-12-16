@@ -113,8 +113,6 @@ fn change_page() {
         <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title">edit</a></div>
         <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
         <div class="line"></div>
-        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description">edit</a></div>
-        <div class="line"></div>
         <div class="line"><span class="label">Id:</span> <span class="change-id">bottom</span></div>
         <div class="line"><span class="label">Status:</span> open</div>
         <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com<a class="edit" data-key="!o" href="/edit?change=bottom&amp;field=owners">edit</a></div>
@@ -126,6 +124,8 @@ fn change_page() {
         <div class="line"></div>
         <div class="line"></div>
         <div class="line"><span class="accent">Next step:</span> <span class="shortcut">[r]</span> <span class="accent">review by alice@example.com, bob@example.com</span></div>
+        <div class="line"></div>
+        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description">edit</a></div>
     "#]].assert_eq(&page(&app(&stack()), "/change?id=bottom"));
 }
 
@@ -246,8 +246,8 @@ fn pages_mark_what_keys_act_on() {
         data-key="!t" href="/edit?change=bottom&amp;field=title"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review"
-        data-key="!d" href="/edit?change=bottom&amp;field=description"
         data-key="!o" href="/edit?change=bottom&amp;field=owners"
+        data-key="!d" href="/edit?change=bottom&amp;field=description"
         data-key="!e"
         data-key="!v""#]]
     .assert_eq(&marked("/change?id=bottom"));

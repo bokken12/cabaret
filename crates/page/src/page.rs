@@ -242,11 +242,11 @@ pub struct Tab {
 }
 
 impl Page {
-    /// Headed by the change's title, then its metadata and next step, with its description last.
-    /// Parents are listed by id, as pointers out should be unique. `workspace` is the working directory of the workspace
-    /// holding the change, if any. When `hints` are shown, the next step names the key frontends
-    /// bind to taking it, where there is one and it is `viewer`'s to take: reviewing for its
-    /// reviewers, acting on the change itself for owners, and stepping up to parents for anyone.
+    /// Headed by the change's title, then its metadata and next step, with its description last
+    /// since it may run long. Parents are listed by id, as pointers out should be unique.
+    /// `workspace` is the working directory of the workspace holding the change, if any. When `hints` are shown, the
+    /// next step names the key frontends bind to taking it, where there is one and it is `viewer`'s to take:
+    /// reviewing for its reviewers, acting on the change itself for owners, and stepping up to parents for anyone.
     pub fn show(
         id: &ChangeIdRef,
         change: &ChangeSnapshot,
