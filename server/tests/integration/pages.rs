@@ -45,7 +45,7 @@ pub fn page(app: &App, url: &str) -> String {
 
 /// `bottom`, owned by alice and up for review by bob too, edits a file and adds another under
 /// `main`; on it `top` is empty, and `behind` has yet to take its latest commit.
-fn stack() -> Fixture {
+pub fn stack() -> Fixture {
     let fixture = Fixture::new();
     fixture.root("main", &[("greeting.txt", "hello\n")]);
     fixture.create("bottom", "main", &alice());

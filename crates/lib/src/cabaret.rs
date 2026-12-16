@@ -150,6 +150,12 @@ impl Cabaret {
         self.store.query(|txn| txn.snapshot(change_id))
     }
 
+    /// The first thing standing between `change_id` and landing, as this repository's identity
+    /// is to take it; `None` for a change that cannot land.
+    pub fn next_step(&self, change_id: &ChangeIdRef) -> Result<Option<NextStep>> {
+        self.store.query(|txn| next_step(txn, change_id, &txn.identity()?))
+    }
+
     /// The open changes with `change_id` as a parent, the inverse of `ChangeSnapshot::parents`.
     /// Archived changes are left out: every landed change keeps what it landed into forever.
     pub fn children(&self, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {

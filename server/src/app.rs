@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use cabaret_lib::{
-    Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, Page, Result, Route, Target,
+    Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result, Route, Target,
     safeguard::SafeguardKind,
 };
 use http::{
@@ -309,6 +309,11 @@ impl Visit<'_> {
         if let Some(wider) = reviewing.widened() {
             let widen = submission(Action::WidenReviewing { change: change() });
             out.push_str(&html::button(&widen, &format!("Request review by {wider}"), Some("!v")));
+        }
+        if let Some(NextStep::Rebase { parents }) = self.cabaret.next_step(&change())? {
+            let onto = parents.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+            let rebase = submission(Action::Rebase { change: change() });
+            out.push_str(&html::button(&rebase, &format!("Rebase onto {onto}"), Some("!r")));
         }
         out.push_str("\n<details><summary>Edit</summary>\n");
         let title = submission(Action::SetTitle { change: change(), title });

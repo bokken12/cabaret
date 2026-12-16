@@ -17,7 +17,7 @@ use nonempty_collections::nebts;
 
 use super::{
     fixture::{Fixture, alice, bob, id},
-    pages::{app, get, request},
+    pages::{app, get, request, stack},
 };
 
 fn unescape(text: &str) -> String {
@@ -268,6 +268,7 @@ fn every_submission_parses_back_from_its_fields() {
         Action::Endorse { change: change.clone() },
         Action::Unendorse { change: change.clone() },
         Action::WidenReviewing { change: change.clone() },
+        Action::Rebase { change: change.clone() },
         Action::SetOwners { change: change.clone(), owners: BTreeSet::from([alice(), bob()]) },
         Action::SetOwners { change: change.clone(), owners: BTreeSet::new() },
         Action::SetTitle { change: change.clone(), title: Some("Title".into()) },
@@ -283,6 +284,24 @@ fn every_submission_parses_back_from_its_fields() {
         let body = body.finish();
         assert_eq!(Submission::parse(&body), Some(submission), "{body}");
     }
+}
+
+#[test]
+fn a_change_behind_its_parent_offers_to_rebase() {
+    let fixture = stack();
+    let app = app(&fixture);
+    assert!(!get(&app, "/change?id=bottom").body().contains("Rebase"));
+    let rebased = post(&app, &form(get(&app, "/change?id=behind").body(), "Rebase onto bottom", &[]));
+    expect![[r#"
+        (
+            303,
+            "/change?id=behind",
+            "cabaret_notice=rebased+behind+onto+bottom; Path=/; Max-Age=60; HttpOnly; SameSite=Lax",
+        )
+    "#]]
+    .assert_debug_eq(&(rebased.status().as_u16(), location(&rebased), &rebased.headers()[SET_COOKIE]));
+    assert_eq!(fixture.snapshot("behind").bases, [fixture.tip("bottom")].into());
+    assert!(!get(&app, "/change?id=behind").body().contains("Rebase"));
 }
 
 /// The page an action returns to says what it did, once.
@@ -304,7 +323,7 @@ fn the_page_after_an_action_says_what_it_did() {
     expect![[r#"
         "cabaret_notice=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
     "#]]
-        .assert_debug_eq(&back.headers()[SET_COOKIE]);
+    .assert_debug_eq(&back.headers()[SET_COOKIE]);
     assert!(!get(&app, "/files?change=feature&view=review").body().contains("class=\"notice\""));
 }
 
