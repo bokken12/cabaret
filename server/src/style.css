@@ -238,12 +238,27 @@ form {
   margin-bottom: 0.25em;
 }
 
-/* A page is mostly read: where a pointer can hover, what changes a line waits until the line is
-   pointed at, focused, or under the cursor. It keeps its place meanwhile, so nothing shifts. */
+/* A page is mostly read: where a pointer can hover, what changes a line waits until the pointer
+   has rested on the line a moment, or the line is focused or under the cursor. It keeps its place
+   meanwhile, so nothing shifts. */
 @media (hover: hover) {
   .edit,
-  .field form {
-    transition: opacity 0.1s;
+  .field form,
+  .chip,
+  .choice,
+  .choice b {
+    transition: all 0.15s 0.6s;
+  }
+
+  .choice form {
+    display: inline-block;
+    max-width: 12ch;
+    overflow: hidden;
+  }
+
+  /* Leaving is at once, as is arriving by the keyboard. */
+  .line:not(:hover) :is(.edit, .field form, .chip, .choice, .choice b) {
+    transition-delay: 0s;
   }
 
   .line:not(:hover, :focus-within, .cursor) :is(.edit, .field form) {
@@ -259,7 +274,7 @@ form {
   }
 
   .line:not(:hover, :focus-within, .cursor) .choice form {
-    display: none;
+    max-width: 0;
   }
 
   .line:not(:hover, :focus-within, .cursor) .choice b {
