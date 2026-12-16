@@ -147,6 +147,31 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
 }
 
 #[test]
+fn a_description_wraps_between_words_keeping_each_lines_indent() {
+    let description = [
+        "A paragraph written as a single line, which is how a text box in a browser or a forge hands one over, wraps.",
+        "",
+        "  - An indented item that runs on past the width wraps to the same indent, so that a list still reads as one.",
+        "https://example.com/a/link/far/too/long/to/fit/within/the/width/of/a/description/stays/whole/on/its/line",
+    ]
+    .join("\n");
+    let change = snapshot(None, Some(&description), &[], &[]);
+    let page =
+        Page::show(&"wordy".parse::<ChangeId>().unwrap(), &change, CheckedOut::Hidden, None, &viewer(), Hints::Shown);
+    let shown = page.to_string();
+    let (_, rest) = shown.split_once("wordy\n\n").unwrap();
+    expect![[r#"
+        A paragraph written as a single line, which is how a text box in a browser or a
+        forge hands one over, wraps.
+
+          - An indented item that runs on past the width wraps to the same indent, so
+          that a list still reads as one.
+        https://example.com/a/link/far/too/long/to/fit/within/the/width/of/a/description/stays/whole/on/its/line
+    "#]]
+    .assert_eq(rest.split_once("\nId:").unwrap().0);
+}
+
+#[test]
 fn a_bare_show_page_marks_what_is_missing() {
     let page = Page::show(
         &"bare".parse::<ChangeId>().unwrap(),
