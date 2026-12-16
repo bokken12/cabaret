@@ -1,0 +1,346 @@
+//! What the server answers a request with, apart from how requests reach it.
+
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
+
+use cabaret_lib::{
+    Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result, Route, Target,
+    safeguard::SafeguardKind,
+};
+use http::{
+    HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
+    header::{CONTENT_TYPE, COOKIE, HOST, LOCATION, ORIGIN, SET_COOKIE},
+};
+use nonempty_collections::NEBTreeSet;
+
+use crate::{
+    action::{self, Action, Submission},
+    auth::{self, Auth, Sessions, Visitor},
+    html,
+    sync::Schedule,
+    view::View,
+};
+
+const STYLE: &str = include_str!("style.css");
+const KEYS: &str = include_str!("keys.js");
+
+const HTML: &str = "text/html; charset=utf-8";
+
+const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+
+/// Where a request was made from, as the browser says. A form posted from another site would
+/// act as whoever it tricked into posting it, so only this site's own are taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provenance {
+    /// This site's own pages, or something that is no browser.
+    Here,
+    Elsewhere,
+}
+
+impl Provenance {
+    /// From the `Sec-Fetch-Site`, `Origin` and `Host` headers. Browsers send the first with every
+    /// request, and those too old to send the second with any form posted across sites.
+    pub fn of(headers: &HeaderMap) -> Self {
+        // One that is not text reads as empty, which is nowhere here.
+        let header = |name: HeaderName| headers.get(name).map(|value| value.to_str().unwrap_or_default());
+        let here = match (header(SEC_FETCH_SITE), header(ORIGIN)) {
+            (Some(site), _) => site == "same-origin",
+            (None, Some(origin)) => origin.split_once("://").map(|(_, authority)| authority) == header(HOST),
+            (None, None) => true,
+        };
+        if here { Self::Here } else { Self::Elsewhere }
+    }
+}
+
+pub fn response(status: StatusCode, content_type: &'static str, body: String) -> Response<String> {
+    let mut response = Response::new(body);
+    *response.status_mut() = status;
+    response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response
+}
+
+fn header(value: &str) -> HeaderValue { HeaderValue::try_from(value).expect("headers written here are ASCII") }
+
+/// To `location`, fetched with a GET whatever was asked.
+fn redirect(location: &str) -> Response<String> {
+    let mut response = response(StatusCode::SEE_OTHER, HTML, String::new());
+    response.headers_mut().insert(LOCATION, header(location));
+    response
+}
+
+/// `response`, also giving the browser the `Set-Cookie` header `cookie`.
+fn with_cookie(mut response: Response<String>, cookie: &str) -> Response<String> {
+    response.headers_mut().append(SET_COOKIE, header(cookie));
+    response
+}
+
+/// The `Cookie` header of `request`, empty without one.
+fn cookies(request: &Request<String>) -> &str {
+    request.headers().get(COOKIE).and_then(|cookies| cookies.to_str().ok()).unwrap_or_default()
+}
+
+/// The cookie telling the next page what the action that led to it did.
+const NOTICE: &str = "cabaret_notice";
+
+/// How long a notice waits for the page it is to show on.
+const NOTICE_LIFETIME: Duration = Duration::from_mins(1);
+
+/// A `Set-Cookie` header leaving `text` for the next page to show.
+fn leave_notice(text: &str) -> String {
+    let value: String = form_urlencoded::byte_serialize(text.as_bytes()).collect();
+    auth::set_cookie(NOTICE, &value, NOTICE_LIFETIME)
+}
+
+/// The notice left for the page `request` asks for.
+fn notice(request: &Request<String>) -> Option<String> {
+    let value = auth::cookie(cookies(request), NOTICE)?;
+    let (text, _) = form_urlencoded::parse(value.as_bytes()).next()?;
+    Some(text.into_owned())
+}
+
+/// Where GitHub sends back whoever signed in there: the callback URL its OAuth app is given.
+pub const SIGN_IN: &str = "/sign-in";
+const SIGN_OUT: &str = "/sign-out";
+
+/// How long someone may take to sign in with GitHub.
+const SIGNING_IN: Duration = Duration::from_mins(10);
+
+pub struct App {
+    pub cabaret: Cabaret,
+    pub schedule: Arc<Schedule>,
+    pub auth: Auth,
+}
+
+impl App {
+    /// Answer `request`, whose body is a posted form, still encoded.
+    pub fn respond(&self, request: &Request<String>) -> Response<String> {
+        let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
+        let asset = |content_type, body: &str| response(StatusCode::OK, content_type, body.to_owned());
+        match (request.method(), path) {
+            (&Method::GET, "/style.css") => return asset("text/css; charset=utf-8", STYLE),
+            (&Method::GET, "/keys.js") => return asset("text/javascript; charset=utf-8", KEYS),
+            _ => {}
+        }
+        let stranger = |status: StatusCode, text: &str| {
+            let body = html::page(&Page::message(text), &|_| String::new());
+            response(status, HTML, html::document(status.as_str(), None, None, &self.schedule.status(), &body))
+        };
+        let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
+        match (self.auth.visitor(host, cookies(request)), request.method(), path) {
+            (Visitor::Impostor, ..) => {
+                stranger(StatusCode::FORBIDDEN, "without sign-in, Cabaret answers only to localhost or an address")
+            }
+            (Visitor::Stranger(sessions) | Visitor::SignedIn(sessions, _), &Method::GET, SIGN_IN) => {
+                Self::sign_in(sessions, request)
+                    .unwrap_or_else(|error| stranger(StatusCode::BAD_REQUEST, &format!("{error:?}")))
+            }
+            (Visitor::SignedIn(sessions, _), &Method::POST, SIGN_OUT) => match Provenance::of(request.headers()) {
+                Provenance::Here => with_cookie(redirect("/"), &sessions.sign_out(cookies(request))),
+                Provenance::Elsewhere => stranger(StatusCode::FORBIDDEN, "that form was posted from another site"),
+            },
+            (Visitor::Stranger(sessions), &Method::GET, _) => match View::parse(path, query) {
+                Some(view) => {
+                    let state = auth::secret();
+                    let signing_in = auth::set_cookie(&auth::signing_in(&state), &view.href(), SIGNING_IN);
+                    with_cookie(redirect(&sessions.app.authorize_url(&state)), &signing_in)
+                }
+                None => stranger(StatusCode::NOT_FOUND, "no such page"),
+            },
+            (Visitor::Stranger(_), ..) => stranger(StatusCode::UNAUTHORIZED, "sign in first"),
+            (Visitor::Local, ..) => self.visit(Actor::Committer, false).respond(request),
+            (Visitor::SignedIn(_, identity), ..) => self.visit(Actor::Authenticated(identity), true).respond(request),
+        }
+    }
+
+    fn visit(&self, actor: Actor, signs_out: bool) -> Visit<'_> {
+        Visit { cabaret: self.cabaret.acting_as(actor), schedule: &self.schedule, signs_out }
+    }
+
+    /// GitHub sending someone back signed in: `state` must be what their browser was told to
+    /// bring, or else the sign-in is one somebody else started and sent them the end of.
+    fn sign_in(sessions: &Sessions, request: &Request<String>) -> Result<Response<String>> {
+        let query = request.uri().query().unwrap_or_default();
+        let params: Vec<(String, String)> = form_urlencoded::parse(query.as_bytes()).into_owned().collect();
+        let param = |name: &str| params.iter().find(|(param, _)| param == name).map(|(_, value)| value.as_str());
+        let signing_in = auth::signing_in(param("state").unwrap_or_default());
+        let Some(back) = auth::cookie(cookies(request), &signing_in) else {
+            Err("that sign-in did not start in this browser; open Cabaret again to start one")?
+        };
+        let session = sessions.sign_in(param("code").ok_or("GitHub sent back no code")?)?;
+        let (path, query) = back.split_once('?').unwrap_or((back, ""));
+        let back = View::parse(path, query).map_or_else(|| "/".to_owned(), |view| view.href());
+        Ok(with_cookie(with_cookie(redirect(&back), &session), &auth::set_cookie(&signing_in, "", Duration::ZERO)))
+    }
+}
+
+/// One request, as whoever made it.
+struct Visit<'a> {
+    /// Acting as them.
+    cabaret: Cabaret,
+    schedule: &'a Schedule,
+    /// Whether they signed in, and so can sign out.
+    signs_out: bool,
+}
+
+impl Visit<'_> {
+    fn respond(&self, request: &Request<String>) -> Response<String> {
+        let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
+        match (request.method(), path) {
+            (&Method::GET, _) => match View::parse(path, query) {
+                Some(view) => {
+                    let notice = notice(request);
+                    match (self.view(&view, notice.as_deref()), notice) {
+                        // Shown once: the page having it, the browser is told to forget it.
+                        (Ok(body), Some(_)) => with_cookie(
+                            response(StatusCode::OK, HTML, body),
+                            &auth::set_cookie(NOTICE, "", Duration::ZERO),
+                        ),
+                        (Ok(body), None) => response(StatusCode::OK, HTML, body),
+                        (Err(error), _) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
+                    }
+                }
+                None => self.message(StatusCode::NOT_FOUND, "no such page"),
+            },
+            (&Method::POST, action::PATH) => {
+                match (Provenance::of(request.headers()), Submission::parse(request.body())) {
+                    (Provenance::Elsewhere, _) => {
+                        self.message(StatusCode::FORBIDDEN, "that form was posted from another site")
+                    }
+                    (Provenance::Here, None) => self.message(StatusCode::BAD_REQUEST, "no form here posts that"),
+                    (Provenance::Here, Some(submission)) => self.act(&submission),
+                }
+            }
+            (method, _) => self.message(StatusCode::METHOD_NOT_ALLOWED, &format!("nothing here takes a {method}")),
+        }
+    }
+
+    /// Carry out `submission` and return to where it came from to say what was done, having
+    /// asked for a sync so that others soon see what it wrote. Refused, it is offered again with what refused it
+    /// allowed.
+    fn act(&self, submission: &Submission) -> Response<String> {
+        let Submission { action, allow, back } = submission;
+        match action.perform(&self.cabaret, allow) {
+            Ok(done) => {
+                self.schedule.hasten();
+                with_cookie(redirect(&back.href()), &leave_notice(&done))
+            }
+            Err(Error::Refused(refused)) => {
+                let mut page = Page::message("Refused:");
+                page.lines.extend(refused.iter().map(|safeguard| cabaret_lib::Line::plain(format!("  {safeguard}"))));
+                let allow = allow.iter().copied().chain(refused.iter().map(SafeguardKind::from)).collect();
+                let again = Submission { action: action.clone(), allow, back: back.clone() };
+                let body = format!(
+                    "{}<section class=\"actions\">{}<a href=\"{}\">Cancel</a></section>\n",
+                    html::page(&page, &|_| String::new()),
+                    html::button(&again, "Proceed anyway", None),
+                    html::escape(&back.href()),
+                );
+                let body = self.document("Refused", Some(back), &body).unwrap_or(body);
+                response(StatusCode::CONFLICT, HTML, body)
+            }
+            Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
+        }
+    }
+
+    /// The document of `view`, under `notice` of what led to it.
+    fn view(&self, view: &View, notice: Option<&str>) -> Result<String> {
+        // Read before the page, so that what a form marks reviewed is no newer than what was shown.
+        let tip = match view {
+            View::Page(Route::Home { .. }) => None,
+            View::Page(Route::Show { change } | Route::Files { change, .. }) | View::Diff { change, .. } => {
+                Some(self.cabaret.snapshot(change)?.tip)
+            }
+        };
+        let page = match view {
+            View::Page(route) => self.cabaret.page(route)?,
+            View::Diff { change, view, paths } => {
+                let pathspecs: Vec<_> = paths.iter().map(cabaret_lib::Pathspec::literal).collect();
+                self.cabaret.diff_page(change, *view, &pathspecs)?
+            }
+        };
+        // Marking one file's diff leads on to the next left to review, as the editor does, and
+        // any other marking to the list of what is left.
+        let review = match view {
+            View::Diff { change, view: DiffView::Review, paths } if !paths.is_empty() => {
+                self.cabaret.view_files(change, DiffView::Review, &[])?
+            }
+            View::Page(_) | View::Diff { .. } => Vec::new(),
+        };
+        let mark = |target: &Target| -> Option<Submission> {
+            let Target::Diff { view: DiffView::Review, change, files } = target else { return None };
+            let paths = NEBTreeSet::try_from_set(files.iter().map(|file| file.path().clone()).collect())?;
+            let after = review.iter().rposition(|file| files.contains(file)).and_then(|at| review.get(at + 1));
+            let next = after.or_else(|| review.iter().find(|file| !files.contains(file)));
+            Some(Submission {
+                action: Action::Mark { change: change.clone(), tip: tip?, paths },
+                allow: BTreeSet::new(),
+                back: match next {
+                    Some(next) => View::of(&Target::Diff {
+                        view: DiffView::Review,
+                        change: change.clone(),
+                        files: vec![next.clone()],
+                    })?,
+                    None => View::Page(Route::Files { view: DiffView::Review, change: change.clone() }),
+                },
+            })
+        };
+        let controls =
+            |target: &Target| mark(target).map_or_default(|mark| html::button(&mark, "mark reviewed", Some("!m")));
+        let mut body = notice.map_or_default(html::notice);
+        body.push_str(&html::page(&page, &controls));
+        if let View::Page(Route::Show { change }) = view {
+            body.push_str(&self.change_actions(change, view)?);
+        }
+        self.document(&view.title(), view.up().as_ref(), &body)
+    }
+
+    /// What can be done to `change` as a whole, each returning to `back`.
+    fn change_actions(&self, change: &ChangeIdRef, back: &View) -> Result<String> {
+        let ChangeSnapshot { title, description, owners, endorsers, reviewing, .. } = self.cabaret.snapshot(change)?;
+        let viewer = self.viewer()?;
+        let submission = |action| Submission { action, allow: BTreeSet::new(), back: back.clone() };
+        let change = || change.to_owned();
+        let mut out = String::from("<section class=\"actions\">\n");
+        out.push_str(&match endorsers.contains(&viewer) {
+            true => {
+                html::button(&submission(Action::Unendorse { change: change() }), "Withdraw endorsement", Some("!e"))
+            }
+            false => html::button(&submission(Action::Endorse { change: change() }), "Endorse", Some("!e")),
+        });
+        if let Some(wider) = reviewing.widened() {
+            let widen = submission(Action::WidenReviewing { change: change() });
+            out.push_str(&html::button(&widen, &format!("Request review by {wider}"), Some("!v")));
+        }
+        if let Some(NextStep::Rebase { parents }) = self.cabaret.next_step(&change())? {
+            let onto = parents.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+            let rebase = submission(Action::Rebase { change: change() });
+            out.push_str(&html::button(&rebase, &format!("Rebase onto {onto}"), Some("!r")));
+        }
+        out.push_str("\n<details><summary>Edit</summary>\n");
+        let title = submission(Action::SetTitle { change: change(), title });
+        out.push_str(&html::editor(&title, "title", false, "Set title", "!t"));
+        let description = submission(Action::SetDescription { change: change(), description });
+        out.push_str(&html::editor(&description, "description", true, "Set description", "!d"));
+        let owners = submission(Action::SetOwners { change: change(), owners });
+        out.push_str(&html::editor(&owners, "owners", false, "Set owners", "!o"));
+        out.push_str("\n</details>\n</section>\n");
+        Ok(out)
+    }
+
+    fn viewer(&self) -> Result<Identity> { self.cabaret.identity() }
+
+    fn document(&self, title: &str, up: Option<&View>, body: &str) -> Result<String> {
+        let viewer = self.viewer()?;
+        let sign_out = match self.signs_out {
+            true => format!(" <form method=\"post\" action=\"{SIGN_OUT}\"><button>Sign out</button></form>"),
+            false => String::new(),
+        };
+        Ok(html::document(title, Some((&viewer, &sign_out)), up, &self.schedule.status(), body))
+    }
+
+    /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
+    fn message(&self, status: StatusCode, text: &str) -> Response<String> {
+        let body = html::page(&Page::message(text), &|_| String::new());
+        let body = self.document(status.as_str(), None, &body).unwrap_or(body);
+        response(status, HTML, body)
+    }
+}

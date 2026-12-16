@@ -8,14 +8,15 @@ use std::{
 
 use cabaret_config::{Hints, Prefix, SyncedAt};
 use cabaret_page::{
-    DiffView, Home, HomeDetail, HomeGraph, HomeNode, LastSync, NextStep, Page, Route, TabCounts, WorkspaceState,
+    CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeNode, LastSync, NextStep, Page, Route, TabCounts,
+    WorkspaceState,
 };
 use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
 use cabaret_types::{
-    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
-    RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
+    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity, LineCounts,
+    Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -43,10 +44,21 @@ pub struct Rebase {
 /// Cabaret provides the external-facing interface, with actions at the level a porcelain performs.
 pub struct Cabaret {
     pub(crate) store: Store,
+    audience: Audience,
+}
+
+/// Where the people a repository's pages are rendered for are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Audience {
+    /// At the device holding it, whose workspaces are theirs.
+    #[default]
+    Here,
+    /// Elsewhere, reaching it as a server: what its device has checked out is not theirs to see.
+    Elsewhere,
 }
 
 impl From<gix::ThreadSafeRepository> for Cabaret {
-    fn from(repo: gix::ThreadSafeRepository) -> Self { Self { store: repo.into() } }
+    fn from(repo: gix::ThreadSafeRepository) -> Self { Self { store: repo.into(), audience: Audience::default() } }
 }
 
 // TODO-someday(joel): it's a bit awkward to me how this file often mixes together metadata-level and file-level
@@ -57,12 +69,20 @@ impl From<gix::ThreadSafeRepository> for Cabaret {
 // 3. Other cleaning that allows this file to be more readable/skimmable?
 impl Cabaret {
     /// The repository holding `dir`, acting as git's committer.
-    pub fn open(dir: impl AsRef<Path>) -> Result<Self> { Ok(Self { store: Store::open(dir)? }) }
+    pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
+        Ok(Self { store: Store::open(dir)?, audience: Audience::default() })
+    }
 
     /// The same repository acting as `actor`, who its writes are then attributed to and authored
     /// by, and whom its pages are rendered for.
     pub fn acting_as(&self, actor: Actor) -> Self {
-        Self { store: Store { repo: self.store.repo.clone(), locks: self.store.locks.clone(), actor } }
+        let store = Store { repo: self.store.repo.clone(), locks: self.store.locks.clone(), actor };
+        Self { store, audience: self.audience }
+    }
+
+    /// The same repository with its pages rendered for `audience`.
+    pub fn rendering_for(&self, audience: Audience) -> Self {
+        Self { audience, ..self.acting_as(self.store.actor.clone()) }
     }
 
     /// A new repository at `dir`, made if need be, empty or cloned from `from`. An empty
@@ -130,6 +150,12 @@ impl Cabaret {
         self.store.query(|txn| txn.snapshot(change_id))
     }
 
+    /// The first thing standing between `change_id` and landing, as this repository's identity
+    /// is to take it; `None` for a change that cannot land.
+    pub fn next_step(&self, change_id: &ChangeIdRef) -> Result<Option<NextStep>> {
+        self.store.query(|txn| next_step(txn, change_id, &txn.identity()?))
+    }
+
     /// The open changes with `change_id` as a parent, the inverse of `ChangeSnapshot::parents`.
     /// Archived changes are left out: every landed change keeps what it landed into forever.
     pub fn children(&self, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
@@ -173,9 +199,10 @@ impl Cabaret {
         let hints = self.config::<Hints>()?.unwrap_or_default();
         self.store.query(|txn| {
             let change = txn.snapshot(change_id)?;
-            let workspace = match &change.workspace {
-                Some(workspace) => Some(txn.workspace(workspace.to_ref())?.path()),
-                None => None,
+            let workspace = match (self.audience, &change.workspace) {
+                (Audience::Elsewhere, _) => CheckedOut::Hidden,
+                (Audience::Here, Some(workspace)) => CheckedOut::In(txn.workspace(workspace.to_ref())?.path()),
+                (Audience::Here, None) => CheckedOut::Nowhere,
             };
             Ok(Page::show(
                 change_id,
@@ -239,12 +266,31 @@ impl Cabaret {
         Ok(Page::files(change_id, self.title(change_id)?.as_deref(), view, &files))
     }
 
+    /// The diffs of the files `change_id`'s `view` diffs, restricted to `pathspecs` (all when
+    /// empty), under the change's tabs; see [`Page::diff`].
+    // TODO-someday(joel): a huge diff makes a huge page; cut it short as `COUNTED_FILES` does counting.
+    pub fn diff_page(&self, change_id: &ChangeIdRef, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
+        let files = self
+            .view_diff(change_id, view, pathspecs)?
+            .files
+            .into_iter()
+            .map(|diff| {
+                let (before, after) = self.sides(&diff)?;
+                Ok((diff.file, Hunks::new(before.as_ref(), after.as_ref())))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut page = Page::diff(change_id, self.title(change_id)?.as_deref(), view, &files);
+        page.insert(1, self.change_tabs(change_id, Some(view))?);
+        Ok(page)
+    }
+
     /// The files `change_id`'s `view` diffs, restricted to `pathspecs` (all when empty), with the
     /// revisions holding both sides of each, all read at once. The workspace view's after side is
     /// what the workspace has saved, as a commit on the tip that no branch holds, so that it stays
     /// as it was read.
     pub fn view_diff(&self, change_id: &ChangeIdRef, view: DiffView, pathspecs: &[Pathspec]) -> Result<ViewDiff> {
         let workspace_id = match view {
+            DiffView::Workspace if self.audience == Audience::Elsewhere => Err("workspaces are not shown here")?,
             DiffView::Workspace => Some(self.workspace_of(change_id)?),
             DiffView::Diff | DiffView::Review => None,
         };
@@ -301,9 +347,12 @@ impl Cabaret {
     /// The tabs over `change_id`'s pages, with `view`'s showing (`None` for its show page).
     fn change_tabs(&self, change_id: &ChangeIdRef, view: Option<DiffView>) -> Result<Page> {
         let count = |view| -> Result<usize> { Ok(self.view_files(change_id, view, &[])?.len()) };
-        let workspace = match self.workspace_holding(change_id)? {
-            Some(_) => Some(count(DiffView::Workspace)?),
-            None => None,
+        let workspace = match self.audience {
+            Audience::Elsewhere => CheckedOut::Hidden,
+            Audience::Here => match self.workspace_holding(change_id)? {
+                Some(_) => CheckedOut::In(count(DiffView::Workspace)?),
+                None => CheckedOut::Nowhere,
+            },
         };
         let counts = TabCounts { diff: count(DiffView::Diff)?, review: count(DiffView::Review)?, workspace };
         Ok(Page::change_tabs(change_id, view, counts, self.config::<Hints>()?.unwrap_or_default()))
@@ -932,34 +981,46 @@ impl Cabaret {
                 };
                 to_review.insert(id.clone(), detail);
             }
-            let project = project_directory(&txn.repo)?;
-            let mut checked_out = BTreeMap::new();
-            for workspace in txn.workspaces()? {
-                let workspace = txn.workspace(workspace.to_ref())?;
-                if let Some(id) = workspace.change().filter(|id| changes.contains_key(*id)) {
-                    let (path, state) = match fs::canonicalize(workspace.path()) {
-                        Ok(path) if workspace.status()? == Status::Clean => (path, WorkspaceState::Clean),
-                        Ok(path) => (path, WorkspaceState::Uncommitted),
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                            (workspace.path().to_owned(), WorkspaceState::Missing)
-                        }
-                        Err(error) => return Err(error.into()),
-                    };
-                    let path = path.strip_prefix(&project).map(Path::to_owned).unwrap_or(path);
-                    checked_out.insert(id.clone(), HomeDetail::Workspace { path, state });
-                }
-            }
+            let checked_out = match self.audience {
+                Audience::Elsewhere => None,
+                Audience::Here => Some(checked_out(txn, &changes)?),
+            };
             Ok(Home {
                 viewer: viewer.clone(),
                 last_sync,
                 review: home_graph(&changes, to_review, &blocked, &trunk),
                 owned: home_graph(&changes, owned, &blocked, &trunk),
-                workspaces: home_graph(&changes, checked_out, &blocked, &trunk),
+                workspaces: checked_out.map(|checked_out| home_graph(&changes, checked_out, &blocked, &trunk)),
             })
         })
     }
 
     pub fn home_page(&self, viewer: &Identity) -> Result<Page> { Page::home(&self.home(viewer)?) }
+}
+
+/// What each of `changes` checked out in one of this device's workspaces is to be found as there.
+fn checked_out<'txn, V>(
+    txn: &'txn Transaction<'txn>,
+    changes: &BTreeMap<ChangeId, V>,
+) -> Result<BTreeMap<ChangeId, HomeDetail>> {
+    let project = project_directory(&txn.repo)?;
+    let mut checked_out = BTreeMap::new();
+    for workspace in txn.workspaces()? {
+        let workspace = txn.workspace(workspace.to_ref())?;
+        if let Some(id) = workspace.change().filter(|id| changes.contains_key(*id)) {
+            let (path, state) = match fs::canonicalize(workspace.path()) {
+                Ok(path) if workspace.status()? == Status::Clean => (path, WorkspaceState::Clean),
+                Ok(path) => (path, WorkspaceState::Uncommitted),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    (workspace.path().to_owned(), WorkspaceState::Missing)
+                }
+                Err(error) => return Err(error.into()),
+            };
+            let path = path.strip_prefix(&project).map(Path::to_owned).unwrap_or(path);
+            checked_out.insert(id.clone(), HomeDetail::Workspace { path, state });
+        }
+    }
+    Ok(checked_out)
 }
 
 /// Record origin's default branch as `origin/HEAD` and check it out as a local branch, as a

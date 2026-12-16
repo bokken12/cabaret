@@ -240,3 +240,55 @@ fn files_page_skips_counting_lines_of_many_files() {
         ○ 001.txt"#]]
     .assert_eq(&page.lines().take(4).collect::<Vec<_>>().join("\n"));
 }
+
+#[test]
+fn diff_page_shows_the_lines_of_the_files_asked_for() {
+    let fixture = edited(&[("file.txt", "before\n"), ("other.txt", "other\n")], &[("file.txt", "after\n")]);
+    fixture.commit("change", &[("other.txt", "another\n")]);
+    let page = |view, pathspecs: &[&str]| {
+        let pathspecs: Vec<Pathspec> = pathspecs.iter().map(|spec| spec.parse().unwrap()).collect();
+        fixture.cabaret.diff_page(&id("change"), view, &pathspecs).unwrap().to_string()
+    };
+    expect![[r#"
+        change · changed lines
+         ╭──────────┬────────────┬──────────────┬───────────────╮
+         │ overview │ [d] diff 2 │ [r] review 2 │ [w] workspace │
+        ─┴──────────┘            └──────────────┴───────────────┴─
+
+        file.txt +1 -1
+        @@ -1,1 +1,1 @@
+        -before
+        +after
+
+        other.txt +1 -1
+        @@ -1,1 +1,1 @@
+        -other
+        +another
+    "#]]
+    .assert_eq(&page(DiffView::Diff, &[]));
+    fixture.cabaret.mark(&id("change"), &["file.txt".parse().unwrap()], None).unwrap();
+    expect![[r#"
+        change · unreviewed lines
+         ╭──────────┬────────────┬──────────────┬───────────────╮
+         │ overview │ [d] diff 2 │ [r] review 1 │ [w] workspace │
+        ─┴──────────┴────────────┘              └───────────────┴─
+
+        other.txt +1 -1
+        @@ -1,1 +1,1 @@
+        -other
+        +another
+    "#]]
+    .assert_eq(&page(DiffView::Review, &[]));
+    expect![[r#"
+        change · changed lines
+         ╭──────────┬────────────┬──────────────┬───────────────╮
+         │ overview │ [d] diff 2 │ [r] review 1 │ [w] workspace │
+        ─┴──────────┘            └──────────────┴───────────────┴─
+
+        file.txt +1 -1
+        @@ -1,1 +1,1 @@
+        -before
+        +after
+    "#]]
+    .assert_eq(&page(DiffView::Diff, &["file.txt"]));
+}
