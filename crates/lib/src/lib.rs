@@ -13,8 +13,8 @@ pub use cabaret_page::{
 };
 pub use cabaret_types::{
     Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, FileVersion, Hunk, Hunks, Identity,
-    LineChange, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, TreeId, ViewDiff, WorkspaceId,
-    WorkspaceIdRef, is_binary, line_diff, log, safeguard,
+    LineChange, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, TreeId, ViewDiff,
+    WorkspaceId, WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
 pub use gix;
 pub use sync::{ForgeExport, ForgeMerge, Synced};
