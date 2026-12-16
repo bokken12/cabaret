@@ -41,6 +41,32 @@ a {
   text-decoration: none;
 }
 
+.tabs {
+  display: flex;
+  margin: 0.5em 0;
+  border-bottom: 1px solid var(--muted);
+}
+
+.tabs a {
+  padding: 0.25em 1.5ch;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  /* Over the strip's rule, which the tab showing then breaks. */
+  margin-bottom: -1px;
+}
+
+.tabs a:hover {
+  text-decoration: none;
+  background: light-dark(#eaeef2, #21262d);
+}
+
+.tabs a.showing {
+  font-weight: bold;
+  border-color: var(--muted);
+  background: Canvas;
+}
+
 a:hover,
 header a {
   text-decoration: underline;
