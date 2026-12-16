@@ -9,6 +9,7 @@ The server in `server/` is the host `monorepo-deployment.md` describes: it keeps
 - **Pages** are the core's `Page`s: tags become CSS classes, targets become links, folds become `<details>`. A URL parses into a `View`, and links are written from the same type. A change is named in the query, since its id may hold slashes.
 - **Actions** are forms posted to `/act`, each parsed into an `Action` that is one call into the core. One refused by safeguards shows them and offers to proceed with them allowed. Marking carries the tip the reader was shown. Only forms posted from the server's own pages are taken.
 - **Who is asking** is an `Actor` chosen per request, which the core then attributes and authors writes by and renders pages for.
+- **No workspaces.** Whoever a server answers is not at its device, so its pages are rendered for an `Audience` elsewhere: home has no workspaces section, and a change shows neither its workspace nor what is uncommitted there. An app serving the same pages on someone's own device would render them for an audience here and keep all three.
 
 ## Configuration
 

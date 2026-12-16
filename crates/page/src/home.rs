@@ -65,7 +65,9 @@ pub struct Home {
     pub owned: HomeGraph,
     // TODO-someday(joel): just showing workspaces on this device is insufficient for many real workflows. Consider
     // adding remote workspaces, SSH'd devices, cloud agents, or other?
-    pub workspaces: HomeGraph,
+    /// `None` where the device's workspaces are not the viewer's to see: they reach it as a
+    /// server, not as their own.
+    pub workspaces: Option<HomeGraph>,
 }
 
 /// Labels sit a fixed gutter right of their node, leaving room for status glyphs and stepping
@@ -85,8 +87,6 @@ pub enum HomeSection {
 }
 
 impl HomeSection {
-    const ALL: [Self; 3] = [Self::Review, Self::Owned, Self::Workspaces];
-
     fn heading(self) -> &'static str {
         match self {
             Self::Review => "Review",
@@ -97,22 +97,14 @@ impl HomeSection {
 }
 
 impl Home {
-    fn graph(&self, section: HomeSection) -> &HomeGraph {
-        match section {
-            HomeSection::Review => &self.review,
-            HomeSection::Owned => &self.owned,
-            HomeSection::Workspaces => &self.workspaces,
-        }
-    }
-
-    /// How many changes a section is about, leaving out the ancestors shown as context.
-    fn count(&self, section: HomeSection) -> usize {
-        self.graph(section).nodes.values().filter(|node| node.detail.is_some()).count()
+    /// The sections it has, each with its graph.
+    fn sections(&self) -> impl Iterator<Item = (HomeSection, &HomeGraph)> {
+        let workspaces = self.workspaces.as_ref().map(|graph| (HomeSection::Workspaces, graph));
+        [(HomeSection::Review, &self.review), (HomeSection::Owned, &self.owned)].into_iter().chain(workspaces)
     }
 
     /// A section's graph, or a muted line where it is empty.
-    fn body(&self, section: HomeSection) -> Result<Page> {
-        let graph = self.graph(section);
+    fn body(&self, section: HomeSection, graph: &HomeGraph) -> Result<Page> {
         if !graph.nodes.is_empty() {
             return Page::graph(graph);
         }
@@ -152,11 +144,11 @@ impl Page {
     /// Each graph under a heading that folds it away, with a muted line where one is empty.
     pub fn home(home: &Home) -> Result<Self> {
         let mut page = Self::default();
-        for (i, section) in HomeSection::ALL.into_iter().enumerate() {
+        for (i, (section, graph)) in home.sections().enumerate() {
             if i > 0 {
                 page.lines.push(Line::default());
             }
-            let body = home.body(section)?;
+            let body = home.body(section, graph)?;
             let line = |n: usize| u32::try_from(n).expect("a home page is short");
             let start = line(page.lines.len());
             page.folds.push(Fold { start, end: start + line(body.lines.len()) });
@@ -169,8 +161,9 @@ impl Page {
 
     /// One graph of `home` under tabs leading to each section, counting the changes it is about.
     pub fn home_section(home: &Home, section: HomeSection) -> Result<Self> {
-        let mut page = Self::strip(HomeSection::ALL.map(|tab| {
-            let count = home.count(tab);
+        let mut page = Self::strip(home.sections().map(|(tab, graph)| {
+            // Leaving out the ancestors shown as context.
+            let count = graph.nodes.values().filter(|node| node.detail.is_some()).count();
             Tab {
                 text: format!("{} {count}", tab.heading().to_lowercase()),
                 showing: tab == section,
@@ -179,7 +172,11 @@ impl Page {
             }
         }));
         page.lines.push(Line::default());
-        page.append(home.body(section)?);
+        let (_, graph) = home
+            .sections()
+            .find(|(shown, _)| *shown == section)
+            .ok_or_else(|| format!("home has no {} here", section.heading().to_lowercase()))?;
+        page.append(home.body(section, graph)?);
         home.footer(&mut page);
         Ok(page)
     }

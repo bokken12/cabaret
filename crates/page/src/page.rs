@@ -196,13 +196,21 @@ pub struct Page {
     pub cursor: u32,
 }
 
-/// How many files each view of a change diffs; `workspace` is `None` when the change is checked
-/// out nowhere.
+/// Something of the workspace holding a change, on the device rendering its pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckedOut<T> {
+    /// Not the reader's to see: they reach the device as a server, not as their own.
+    Hidden,
+    Nowhere,
+    In(T),
+}
+
+/// How many files each view of a change diffs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TabCounts {
     pub diff: usize,
     pub review: usize,
-    pub workspace: Option<usize>,
+    pub workspace: CheckedOut<usize>,
 }
 
 /// One tab of a [`Page::strip`]: `showing` for the page it heads, `muted` when it leads to
@@ -223,7 +231,7 @@ impl Page {
     pub fn show(
         id: &ChangeIdRef,
         change: &ChangeSnapshot,
-        workspace: Option<&Path>,
+        workspace: CheckedOut<&Path>,
         next_step: Option<&NextStep>,
         viewer: &Identity,
         hints: Hints,
@@ -258,7 +266,12 @@ impl Page {
         lines.push(list("Tip:", std::iter::once(revision(&change.tip))));
         lines.push(list("Bases:", change.bases.iter().map(revision)));
         lines.extend(change.landed.iter().map(|landed| list("Landed at:", std::iter::once(revision(landed)))));
-        lines.push(list("Workspace:", workspace.map(|path| Segment::plain(path.display().to_string())).into_iter()));
+        let path = |path: &Path| Segment::plain(path.display().to_string());
+        match workspace {
+            CheckedOut::Hidden => {}
+            CheckedOut::Nowhere => lines.push(list("Workspace:", std::iter::empty())),
+            CheckedOut::In(workspace) => lines.push(list("Workspace:", std::iter::once(path(workspace)))),
+        }
         lines.extend([Line::default(), Line::default()]);
         lines.push(self::next_step(next_step, change.owners.contains(viewer), viewer, hints));
         if let Some(NextStep::FixObligations { broken }) = next_step {
@@ -369,17 +382,23 @@ impl Page {
                 target: Target::Files { view: tab, change: change.to_owned() },
             }
         };
-        Self::strip([
-            Tab {
-                text: "overview".to_owned(),
-                showing: view.is_none(),
-                muted: false,
-                target: Target::Change { change: change.to_owned(), context: false },
-            },
+        let overview = Tab {
+            text: "overview".to_owned(),
+            showing: view.is_none(),
+            muted: false,
+            target: Target::Change { change: change.to_owned(), context: false },
+        };
+        let workspace = |count| files(DiffView::Workspace, 'w', "workspace", count);
+        let workspace = match counts.workspace {
+            CheckedOut::Hidden => None,
+            CheckedOut::Nowhere => Some(workspace(None)),
+            CheckedOut::In(count) => Some(workspace(Some(count))),
+        };
+        let views = [
             files(DiffView::Diff, 'd', "diff", Some(counts.diff)),
             files(DiffView::Review, 'r', "review", Some(counts.review)),
-            files(DiffView::Workspace, 'w', "workspace", counts.workspace),
-        ])
+        ];
+        Self::strip(std::iter::once(overview).chain(views).chain(workspace))
     }
 
     /// Tabs drawn as boxes sharing their borders, over a baseline left open under the one showing.
