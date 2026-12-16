@@ -327,8 +327,7 @@ impl<'txn> Metadata<'txn> {
     }
 
     /// Whether the log records a land of this change that `commit` made, so that
-    /// [`Self::at_land`] can read it. Lands from before logs recorded them are not, nor those of
-    /// a change whose log was never fetched.
+    /// [`Self::at_land`] can read it.
     pub fn records_land(&self, commit: RevisionId) -> Result<bool> {
         let folded = self.commit.map(|head| folded(&self.txn.repo, head)).transpose()?.unwrap_or_default();
         let mut actions = folded.iter().flat_map(|log_commit| &log_commit.actions);
