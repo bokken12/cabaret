@@ -26,6 +26,7 @@ mod review;
 mod review_files;
 mod reviewing;
 mod sync;
+mod todos;
 mod view_diff;
 mod workspace;
 mod workspace_files;
