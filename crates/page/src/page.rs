@@ -6,7 +6,8 @@ use std::{collections::BTreeSet, fmt, path::Path};
 
 use cabaret_config::Hints;
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Hunks, Identity, LineChange, LineCounts, RepoPath, RevisionId,
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Hunks, Identity, Lands, LineChange, LineCounts, RepoPath,
+    RevisionId,
 };
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
@@ -250,14 +251,16 @@ pub struct Tab {
 }
 
 impl Page {
-    /// Headed by the change's title, then its metadata and next step, with its description last
-    /// since it may run long. Parents are listed by id, as pointers out should be unique.
+    /// Headed by the change's title, then its metadata and next step, with its description below
+    /// since it may run long, and the changes `landed` in it last, which may run longer. Parents
+    /// are listed by id, as pointers out should be unique.
     /// `workspace` is the working directory of the workspace holding the change, if any. When `hints` are shown, the
     /// next step names the key frontends bind to taking it, where there is one and it is `viewer`'s to take:
     /// reviewing for its reviewers, acting on the change itself for owners, and stepping up to parents for anyone.
     pub fn show(
         id: &ChangeIdRef,
         change: &ChangeSnapshot,
+        landed: &Lands,
         workspace: CheckedOut<&Path>,
         next_step: Option<&NextStep>,
         viewer: &Identity,
@@ -322,6 +325,19 @@ impl Page {
             Some(text) => lines.extend(text.lines().map(|line| Line::plain(line).leading_to(description()))),
             None => lines
                 .push(Line::default().push(Segment::tagged("(no description)", Tag::Muted)).leading_to(description())),
+        }
+        if !landed.latest.is_empty() {
+            lines.extend([Line::default(), Line::default().push(Segment::tagged("Landed:", Tag::Label))]);
+        }
+        for land in &landed.latest {
+            let mut line = Line::default().push(Segment::tagged(land.change.to_string(), Tag::ChangeId));
+            if land.title != land.change.to_string() {
+                line = line.push(Segment::plain(format!(" {}", land.title)));
+            }
+            lines.push(line.leading_to(Target::Change { change: land.change.clone(), context: false }));
+        }
+        if landed.earlier {
+            lines.push(Line::default().push(Segment::tagged("(earlier ones not shown)", Tag::Muted)));
         }
         Self { lines, ..Self::default() }
     }

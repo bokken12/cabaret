@@ -424,3 +424,87 @@ fn errors_come_before_safeguards() {
     fixture.archive("child");
     expect!["error: child is archived"].assert_eq(&land(&fixture, "child"));
 }
+
+/// The foot of `change`'s page, from where it lists what landed in it.
+fn landed(fixture: &Fixture, change: &str) -> String {
+    let page = fixture.cabaret.show_page(&id(change)).unwrap().to_string();
+    page.find("Landed:").map_or_else(String::new, |start| page[start..].to_owned())
+}
+
+/// Create `change` under `parent` with a file of its own, and land it once alice has approved it.
+fn land_new(fixture: &Fixture, change: &str, parent: &str) {
+    fixture.create(change, parent, &alice());
+    fixture.commit(change, &[(&format!("{change}.txt"), "new\n")]);
+    fixture.mark_all(change);
+    fixture.endorse(change);
+    expect![[""]].assert_eq(&land(fixture, change).replace(&format!("landed into {parent}"), ""));
+}
+
+#[test]
+fn page_lists_changes_landed_since_bases_latest_first() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("shared.txt", "shared\n")]);
+    land_new(&fixture, "early", "main");
+    fixture.create("feature", "main", &alice());
+    fixture.commit("feature", &[("feature.txt", "feature\n")]);
+    fixture.mark_all("feature");
+    expect![""].assert_eq(&landed(&fixture, "feature"));
+
+    fixture.create("first", "feature", &alice());
+    fixture.cabaret.set_title(&id("first"), Some("Add the first part".into())).unwrap();
+    land_new(&fixture, "second", "feature");
+    fixture.commit("first", &[("first.txt", "first\n")]);
+    fixture.mark_all("first");
+    fixture.endorse("first");
+    expect!["landed into feature"].assert_eq(&land(&fixture, "first"));
+    land_new(&fixture, "late", "main");
+    fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
+    expect![[r#"
+        Landed:
+        first Add the first part
+        second
+    "#]]
+    .assert_eq(&landed(&fixture, "feature"));
+    expect![[r#"
+        Landed:
+        late
+        early
+    "#]]
+    .assert_eq(&landed(&fixture, "main"));
+
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    expect!["landed into main"].assert_eq(&land(&fixture, "feature"));
+    expect![[r#"
+        Landed:
+        feature
+        late
+        early
+    "#]]
+    .assert_eq(&landed(&fixture, "main"));
+    expect![[r#"
+        Landed:
+        first Add the first part
+        second
+    "#]]
+    .assert_eq(&landed(&fixture, "feature"));
+}
+
+#[test]
+fn root_lists_only_its_latest_lands() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("shared.txt", "shared\n")]);
+    for i in 0..51 {
+        land_new(&fixture, &format!("change-{i}"), "main");
+    }
+    let landed = landed(&fixture, "main");
+    let lines: Vec<&str> = landed.lines().collect();
+    expect![[r#"
+        [
+            "change-50",
+            "change-1",
+            "(earlier ones not shown)",
+        ]
+    "#]]
+    .assert_debug_eq(&[lines[1], lines[50], lines[51]]);
+}

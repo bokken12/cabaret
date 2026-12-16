@@ -207,6 +207,7 @@ impl Cabaret {
             Ok(Page::show(
                 change_id,
                 &change,
+                &txn.branch(change_id)?.landed(txn.metadata(change_id)?)?,
                 workspace,
                 next_step(txn, change_id, &txn.identity()?)?.as_ref(),
                 &txn.identity()?,
