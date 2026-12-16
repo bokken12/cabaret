@@ -1,0 +1,114 @@
+//! What the web UI shows, and the URL of each: a URL is parsed into a [`View`] and a view links
+//! by its [`View::href`], so the two cannot drift apart.
+
+use cabaret_lib::{ChangeId, ChangedFile, DiffView, HomeSection, RepoPath, Route, Target};
+use form_urlencoded::Serializer;
+
+const SECTIONS: [(HomeSection, &str); 3] =
+    [(HomeSection::Review, "review"), (HomeSection::Owned, "owned"), (HomeSection::Workspaces, "workspaces")];
+
+const DIFF_VIEWS: [(DiffView, &str); 3] =
+    [(DiffView::Diff, "diff"), (DiffView::Review, "review"), (DiffView::Workspace, "workspace")];
+
+fn named<T: Copy + PartialEq>(names: &[(T, &'static str)], value: T) -> &'static str {
+    names.iter().find(|(named, _)| *named == value).expect("every value is named").1
+}
+
+fn parsed<T: Copy>(names: &[(T, &'static str)], name: &str) -> Option<T> {
+    names.iter().find(|(_, named)| *named == name).map(|(value, _)| *value)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum View {
+    Page(Route),
+    /// The diffs of `paths` among the files `change`'s `view` diffs, all of them when empty.
+    Diff {
+        change: ChangeId,
+        view: DiffView,
+        paths: Vec<RepoPath>,
+    },
+}
+
+impl View {
+    /// The view `path` and `query` name, if any. A change is named in the query, since its id
+    /// may hold slashes.
+    pub fn parse(path: &str, query: &str) -> Option<Self> {
+        let mut params: Vec<(String, String)> = form_urlencoded::parse(query.as_bytes()).into_owned().collect();
+        // The values of a parameter, taken so that what is left over is what the view does not know.
+        let mut take = |name: &str| -> Vec<String> {
+            let (taken, rest) = std::mem::take(&mut params).into_iter().partition(|(param, _)| param == name);
+            params = rest;
+            taken.into_iter().map(|(_, value)| value).collect()
+        };
+        let one = |values: Vec<String>| -> Option<String> { <[String; 1]>::try_from(values).ok().map(|[value]| value) };
+        let view = match path {
+            "/" => Self::Page(Route::Home { section: HomeSection::Review }),
+            "/home" => Self::Page(Route::Home { section: parsed(&SECTIONS, &one(take("section"))?)? }),
+            "/change" => Self::Page(Route::Show { change: one(take("id"))?.parse().ok()? }),
+            "/files" => Self::Page(Route::Files {
+                change: one(take("change"))?.parse().ok()?,
+                view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
+            }),
+            "/diff" => Self::Diff {
+                change: one(take("change"))?.parse().ok()?,
+                view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
+                paths: take("path").iter().map(|path| path.parse().ok()).collect::<Option<_>>()?,
+            },
+            _ => return None,
+        };
+        params.is_empty().then_some(view)
+    }
+
+    pub fn href(&self) -> String {
+        let mut query = Serializer::new(String::new());
+        let path = match self {
+            Self::Page(Route::Home { section: HomeSection::Review }) => return "/".to_owned(),
+            Self::Page(Route::Home { section }) => {
+                query.append_pair("section", named(&SECTIONS, *section));
+                "/home"
+            }
+            Self::Page(Route::Show { change }) => {
+                query.append_pair("id", &change.to_string());
+                "/change"
+            }
+            Self::Page(Route::Files { view, change }) => {
+                query.append_pair("change", &change.to_string()).append_pair("view", named(&DIFF_VIEWS, *view));
+                "/files"
+            }
+            Self::Diff { change, view, paths } => {
+                query.append_pair("change", &change.to_string()).append_pair("view", named(&DIFF_VIEWS, *view));
+                for path in paths {
+                    query.append_pair("path", path.as_ref());
+                }
+                "/diff"
+            }
+        };
+        format!("{path}?{}", query.finish())
+    }
+
+    /// The view `target` leads to; `None` for one that leads nowhere on the web.
+    pub fn of(target: &Target) -> Option<Self> {
+        Some(match target {
+            Target::Change { change, .. } => Self::Page(Route::Show { change: change.clone() }),
+            Target::Home { section } => Self::Page(Route::Home { section: *section }),
+            Target::Files { view, change } => Self::Page(Route::Files { view: *view, change: change.clone() }),
+            Target::Diff { view, change, files } => Self::Diff {
+                change: change.clone(),
+                view: *view,
+                // Both ends of a rename, which is only seen as one with its source in view.
+                paths: files.iter().flat_map(ChangedFile::paths).cloned().collect(),
+            },
+            Target::Title { .. } | Target::Description { .. } => return None,
+        })
+    }
+
+    /// What the browser's tab says of it.
+    pub fn title(&self) -> String {
+        match self {
+            Self::Page(Route::Home { .. }) => "Home".to_owned(),
+            Self::Page(Route::Show { change } | Route::Files { change, .. }) | Self::Diff { change, .. } => {
+                change.to_string()
+            }
+        }
+    }
+}
