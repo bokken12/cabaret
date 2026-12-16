@@ -1230,7 +1230,8 @@ fn left_to_review(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeM
 
 /// Carry review across the land of `child` into `parent`, whose branch the land moved from
 /// `before` to `landed`, so that nobody reads the child's work twice. It is carried for whoever
-/// reviews both changes, by what they had left of each before the land:
+/// reviews either change, by what they had left of each before the land, one who does not review a
+/// change having nothing left of it:
 ///
 /// - Nothing left of the child, or nothing left of the parent: what the land brought them to review in the parent is
 ///   marked reviewed at the landed tip. Files they already had left of the parent stay left, and with them what the
@@ -1244,19 +1245,21 @@ pub fn carry_review<'txn>(
     before: &Branch<'txn>,
     landed: &Branch<'txn>,
 ) -> Result<()> {
+    let left_of_child = left_to_review(child, child_branch)?;
     let left_before = left_to_review(parent, before)?;
-    let mut left_landed = left_to_review(parent, landed)?;
-    for (reviewer, left_of_child) in left_to_review(child, child_branch)? {
-        let Some(left_before) = left_before.get(&reviewer) else { continue };
+    let left_landed = left_to_review(parent, landed)?;
+    let none = BTreeSet::new();
+    let reviewers: BTreeSet<&Identity> =
+        left_of_child.keys().chain(left_before.keys()).chain(left_landed.keys()).collect();
+    for reviewer in reviewers {
+        let [left_of_child, left_before, left_landed] =
+            [&left_of_child, &left_before, &left_landed].map(|left| left.get(reviewer).unwrap_or(&none));
         let (metadata, files, revision) = match left_of_child.is_empty() || left_before.is_empty() {
-            true => {
-                let brought = left_landed.remove(&reviewer).unwrap_or_default();
-                (&mut *parent, &brought - left_before, landed.tip)
-            }
-            false => (&mut *child, left_of_child, child_branch.tip),
+            true => (&mut *parent, left_landed - left_before, landed.tip),
+            false => (&mut *child, left_of_child.clone(), child_branch.tip),
         };
         if !files.is_empty() {
-            metadata.review.entry(reviewer).or_default().extend(files.into_iter().map(|file| (file, revision)));
+            metadata.review.entry(reviewer.clone()).or_default().extend(files.into_iter().map(|file| (file, revision)));
         }
     }
     Ok(())

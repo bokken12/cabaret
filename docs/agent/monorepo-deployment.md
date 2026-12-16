@@ -49,11 +49,7 @@ Its owners owe review only of commits made on it directly, such as fixing a conf
 
 ### Landing Rules Computed When Reading
 
-Review marks are per change, so after a land the parent's tip has moved past every mark on it, and the landed work looks new to everyone in the parent unless something says otherwise. Today `carry_review` says so by writing marks on the parent at the landed tip, and it falls short three ways:
-
-- It runs only when the land runs through `cab`. A merge GitHub performs, by its button or its queue, is imported as a land with no marks, since an import is written from the event alone and these marks depend on the log's review state. In this deployment nearly every land is GitHub's, so a code owner who reviewed a feature would owe it again in the integration branch.
-- It visits only the child's reviewers, so an owner of the parent alone is never fast-forwarded (`bugs.md`).
-- It skips anyone with no review state in the parent before the land, such as a code owner the parent's obligations ask only once the child's files arrive.
+Review marks are per change, so after a land the parent's tip has moved past every mark on it, and the landed work looks new to everyone in the parent unless something says otherwise. Today `carry_review` says so by writing marks on the parent at the landed tip, but it runs only when the land runs through `cab`. A merge GitHub performs, by its button or its queue, is imported as a land with no marks, since an import is written from the event alone and these marks depend on the log's review state. In this deployment nearly every land is GitHub's, so a code owner who reviewed a feature would owe it again in the integration branch.
 
 Instead, the landing rules are applied when review state is read. Each land is recorded in the log with the revision that landed, its bases and the commit it made, whoever performed it. Working out what someone owes on the parent, a recorded land they had finished on both sides, counting having no review there as finished, is reviewed. Local and forge lands then behave alike, imports stay written from events alone, and `carry_review`'s writes go away. The rare case of combining unreviewed work in both follows from the same reading.
 

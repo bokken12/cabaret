@@ -253,7 +253,6 @@ Review is carried across a land into a parent with parents of its own (`carry_re
 
 - Review left on a landed change is measured against what its land recorded, so it stays to be read and marked there. A land performed by the forge records nothing yet, so a change merged there still presents no diff.
 - Home looks through every landed change for review left, a cost that grows with the repository's history.
-- Review is carried only for whoever reviews both changes. An owner of the child alone has nothing carried. An owner of the parent alone who had finished reviewing it should be fast-forwarded in the parent, as `review.md` says, and owe nothing of the child's work; the code instead leaves them the child's work to review in the parent.
 
 ### 6. Obligations that a change edits
 
