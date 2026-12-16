@@ -8,6 +8,8 @@ pub struct Land {
     pub commit: RevisionId,
     /// The first line of that commit's message: the change's title then, or its id without one.
     pub title: String,
+    /// Whether the change's log records the land, so that the change can be read as it left it.
+    pub recorded: bool,
 }
 
 /// The lands a change's history holds, latest first.

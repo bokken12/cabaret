@@ -106,13 +106,17 @@ impl<'txn> Branch<'txn> {
             let message = commit.decode()?;
             let named = message.message_trailers().find(|trailer| trailer.token == "Change");
             // Other tools write trailers too, so one that names no change is not a land.
-            let Some(change) = named.and_then(|trailer| trailer.value.to_str().ok()?.parse().ok()) else { continue };
+            let Some(change) = named.and_then(|trailer| trailer.value.to_str().ok()?.parse::<ChangeId>().ok()) else {
+                continue;
+            };
             if lands.latest.len() == limit {
                 lands.earlier = true;
                 break;
             }
             let title = message.message().summary().to_string();
-            lands.latest.push(Land { change, commit: RevisionId(commit.id), title });
+            let commit = RevisionId(commit.id);
+            let recorded = self.txn.metadata(&change)?.records_land(commit)?;
+            lands.latest.push(Land { change, commit, title, recorded });
         }
         Ok(lands)
     }

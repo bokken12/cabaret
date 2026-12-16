@@ -223,18 +223,27 @@ fn show_page_status_is_archived_else_permanent_else_open() {
 
 #[test]
 fn landed_changes_are_listed_by_id_and_title() {
-    let land = |change: &str, title: &str| Land {
+    let land = |change: &str, title: &str, recorded: bool| Land {
         change: change.parse().unwrap(),
         commit: revision('c'),
         title: title.to_owned(),
+        recorded,
     };
-    let landed = Lands { latest: vec![land("lexer", "Add the lexer"), land("untitled", "untitled")], earlier: true };
+    let landed = Lands {
+        latest: vec![
+            land("lexer", "Add the lexer", true),
+            land("untitled", "untitled", true),
+            land("ancient", "Landed before logs said so", false),
+        ],
+        earlier: true,
+    };
     let page = Page::landed(&landed);
     expect![[r#"
 
         [Label|Landed:]
         [ChangeId|lexer] Add the lexer => land:lexer@cccc
         [ChangeId|untitled] => land:untitled@cccc
+        [ChangeId|ancient] Landed before logs said so => change:ancient
         [Muted|(earlier ones not shown)]
     "#]]
     .assert_eq(&markup(&page));
