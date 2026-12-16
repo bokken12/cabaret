@@ -3,6 +3,7 @@
 use std::{
     collections::HashMap,
     fmt::Write as _,
+    net::IpAddr,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -24,8 +25,11 @@ const LIFETIME: Duration = Duration::from_hours(7 * 24);
 
 /// The cookie holding a signed-in browser's key.
 pub const SESSION: &str = "cabaret_session";
-/// The cookie holding what a browser on its way to sign in was told to bring back.
-pub const STATE: &str = "cabaret_state";
+
+/// The cookie a browser on its way to sign in holds, named for the `state` it was told to bring
+/// back and holding where it was headed. One per sign-in, so that several tabs can each finish
+/// theirs.
+pub fn signing_in(state: &str) -> String { format!("cabaret_signing_in_{state}") }
 
 /// Those signed in, each by a key only their browser holds. Kept in memory alone: a restart
 /// signs everyone out.
@@ -95,16 +99,29 @@ impl Sessions {
 pub enum Visitor<'a> {
     /// Nobody in particular; see [`Auth::Local`].
     Local,
+    /// A page that reached a server without sign-in by a name of its own, and so may be another
+    /// site's, pointed at this device to act as whoever opened it.
+    Impostor,
     SignedIn(&'a Sessions, Identity),
     /// Someone yet to sign in.
     Stranger(&'a Sessions),
 }
 
+/// Whether the `Host` header `host` names the server by address or as `localhost`, as opposed
+/// to by a name someone else could point at it.
+fn is_address(host: &str) -> bool {
+    let name = host.rsplit_once(':').filter(|(_, port)| port.bytes().all(|byte| byte.is_ascii_digit()));
+    let name = name.map_or(host, |(name, _)| name).trim_start_matches('[').trim_end_matches(']');
+    name == "localhost" || name.parse::<IpAddr>().is_ok()
+}
+
 impl Auth {
-    /// Who a request sending the `Cookie` header `cookies` comes from.
-    pub fn visitor(&self, cookies: &str) -> Visitor<'_> {
+    /// Who a request sending the `Host` header `host` and the `Cookie` header `cookies` comes
+    /// from.
+    pub fn visitor(&self, host: &str, cookies: &str) -> Visitor<'_> {
         match self {
-            Self::Local => Visitor::Local,
+            Self::Local if is_address(host) => Visitor::Local,
+            Self::Local => Visitor::Impostor,
             Self::GitHub(sessions) => match sessions.identity(cookies) {
                 Some(identity) => Visitor::SignedIn(sessions, identity),
                 None => Visitor::Stranger(sessions),

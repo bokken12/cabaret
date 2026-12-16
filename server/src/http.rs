@@ -40,8 +40,8 @@ fn respond(app: &App, request: &mut tiny_http::Request) -> Response {
     };
     let from = Provenance::new(header("Sec-Fetch-Site"), header("Origin"), header("Host"));
     let (path, query) = request.url().split_once('?').unwrap_or((request.url(), ""));
-    let cookies = header("Cookie").unwrap_or("");
-    let respond = || app.respond(&Request { method, path, query, body: &body, from, cookies });
+    let (host, cookies) = (header("Host").unwrap_or(""), header("Cookie").unwrap_or(""));
+    let respond = || app.respond(&Request { method, path, query, body: &body, from, host, cookies });
     // A bug met while answering one request is that request's alone; the hook has already logged it.
     catch_unwind(AssertUnwindSafe(respond)).unwrap_or_else(|_| plain(500, "internal error\n"))
 }
@@ -60,7 +60,9 @@ pub fn serve(server: &Server, app: &App) -> ! {
         let header = |name: &str, value: &str| Header::from_bytes(name, value).expect("headers written here are ASCII");
         let mut response = tiny_http::Response::from_string(body)
             .with_status_code(status)
-            .with_header(header("Content-Type", content_type));
+            .with_header(header("Content-Type", content_type))
+            // Framed by another site's page, a button here could be clicked unseen.
+            .with_header(header("Content-Security-Policy", "frame-ancestors 'none'"));
         if let Some(location) = location {
             response.add_header(header("Location", &location));
         }

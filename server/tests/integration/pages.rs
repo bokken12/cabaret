@@ -24,7 +24,15 @@ pub fn app(fixture: &Fixture) -> App {
 
 pub fn get(app: &App, url: &str) -> Response {
     let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    app.respond(&Request { method: Method::Get, path, query, body: "", from: Provenance::Here, cookies: "" })
+    app.respond(&Request {
+        method: Method::Get,
+        path,
+        query,
+        body: "",
+        from: Provenance::Here,
+        host: "localhost",
+        cookies: "",
+    })
 }
 
 /// The page element of the document at `url`, without the frame every page shares.
@@ -184,6 +192,7 @@ fn unknown_pages_and_failures_say_so() {
         query: "",
         body: "",
         from: Provenance::Here,
+        host: "localhost",
         cookies: "",
     });
     assert_eq!(post.status, 405);

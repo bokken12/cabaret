@@ -63,14 +63,22 @@ impl Browser {
     fn request(&mut self, app: &App, method: Method, url: &str) -> Response {
         let (path, query) = url.split_once('?').unwrap_or((url, ""));
         let cookies = self.0.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join("; ");
-        let response =
-            app.respond(&Request { method, path, query, body: "", from: Provenance::Here, cookies: &cookies });
+        let response = app.respond(&Request {
+            method,
+            path,
+            query,
+            body: "",
+            from: Provenance::Here,
+            host: "localhost",
+            cookies: &cookies,
+        });
         for cookie in &response.cookies {
             let (pair, attributes) = cookie.split_once("; ").unwrap();
             assert!(attributes.contains("HttpOnly") && attributes.contains("SameSite=Lax"), "{cookie}");
             let (name, value) = pair.split_once('=').unwrap();
             self.0.retain(|(held, _)| held != name);
             if !attributes.contains("Max-Age=0;") {
+                assert!(!value.is_empty(), "{cookie}");
                 self.0.push((name.to_owned(), value.to_owned()));
             }
         }
@@ -117,8 +125,7 @@ fn stranger_is_sent_to_github_and_back_to_where_they_were_headed() {
     assert_eq!(state.len(), 64);
     expect![[r#"
         [
-            "cabaret_state=STATE; Path=/; Max-Age=600; HttpOnly; SameSite=Lax",
-            "cabaret_back=/change?id=danas; Path=/; Max-Age=600; HttpOnly; SameSite=Lax",
+            "cabaret_signing_in_STATE=/change?id=danas; Path=/; Max-Age=600; HttpOnly; SameSite=Lax",
         ]
     "#]]
     .assert_debug_eq(&sent.cookies.iter().map(|cookie| cookie.replace(state, "STATE")).collect::<Vec<_>>());
@@ -145,8 +152,15 @@ fn each_viewer_sees_their_own_home_and_writes_as_themselves() {
 
     let cookies = format!("cabaret_session={}", erin.0[0].1);
     let body = "action=widen-reviewing&change=danas&back=%2F";
-    let request =
-        Request { method: Method::Post, path: "/act", query: "", body, from: Provenance::Here, cookies: &cookies };
+    let request = Request {
+        method: Method::Post,
+        path: "/act",
+        query: "",
+        body,
+        from: Provenance::Here,
+        host: "cabaret.example",
+        cookies: &cookies,
+    };
     let refused = app.respond(&request);
     assert_eq!(refused.status, 409);
     assert!(refused.body.contains("you (github:erin) are not an owner (owners: github:dana)"), "{}", refused.body);
@@ -175,6 +189,8 @@ fn sign_in_must_end_in_the_browser_that_started_it() {
         r#"400 <div class="line"><span class="muted">GitHub refused the sign-in: The code is wrong.</span></div>"#
     ]]
     .assert_eq(&failure(browser.get(&app, &format!("/sign-in?code=wrong&state={state}"))));
+    assert_eq!(browser.get(&app, "/sign-in?code=code-of-dana").status, 400);
+    assert_eq!(browser.get(&app, "/favicon.ico").status, 404);
     // Still a stranger, to pages and to actions.
     assert_eq!(browser.get(&app, "/").status, 303);
     assert_eq!(browser.request(&app, Method::Post, "/act").status, 401);
@@ -185,11 +201,24 @@ fn sign_in_must_end_in_the_browser_that_started_it() {
             query: "",
             body: "",
             from: Provenance::Here,
-            cookies: "cabaret_session=guessed"
+            host: "cabaret.example",
+            cookies: "cabaret_session=guessed",
         })
         .location
         .is_some()
     );
+}
+
+#[test]
+fn sign_ins_started_side_by_side_each_end_where_they_were_headed() {
+    let fixture = two_owners();
+    let app = signing_in(&fixture);
+    let mut browser = Browser::default();
+    let state = |sent: Response| sent.location.unwrap().split_once("&state=").unwrap().1.to_owned();
+    let (home, change) = (state(browser.get(&app, "/")), state(browser.get(&app, "/change?id=danas")));
+    let mut back = |state: &str| browser.get(&app, &format!("/sign-in?code=code-of-dana&state={state}")).location;
+    assert_eq!(back(&home).as_deref(), Some("/"));
+    assert_eq!(back(&change).as_deref(), Some("/change?id=danas"));
 }
 
 #[test]
@@ -214,4 +243,22 @@ fn local_mode_needs_no_sign_in_and_offers_no_sign_out() {
     expect![[r#"<header><a href="/">Cabaret</a> <span class="muted">alice@example.com</span></header>"#]]
         .assert_eq(&Browser::default().viewer(&app, "/"));
     assert_eq!(Browser::default().get(&app, "/sign-in?code=x&state=y").status, 404);
+    let named = |host| {
+        let request =
+            Request { method: Method::Get, path: "/", query: "", body: "", from: Provenance::Here, host, cookies: "" };
+        app.respond(&request).status
+    };
+    expect![[r#"
+        [
+            200,
+            200,
+            200,
+            200,
+            403,
+            403,
+        ]
+    "#]]
+    .assert_debug_eq(
+        &["localhost:8137", "127.0.0.1:8137", "[::1]:8137", "10.0.0.7", "evil.example:8137", ""].map(named),
+    );
 }
