@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, io::Write};
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeIdRef, DiffView, Identity, Pathspec, Result, Reviewing, RevisionId, Todo, name,
+    Cabaret, ChangeId, ChangeIdRef, DiffView, Identity, Pathspec, Result, Reviewing, RevisionId, Todo, TodoKind, name,
     safeguard::SafeguardKind,
 };
 use clap::{Subcommand, ValueHint};
@@ -201,11 +201,16 @@ pub enum ChangeCommand {
         change: Option<ChangeId>,
         title: Option<String>,
     },
-    /// List the TODOs on the lines the change adds, each as `path:line: text`. One put off, as
-    /// `TODO-someday` is, is left out.
+    /// List the TODOs on the lines the change adds, each as `path:line: text`.
     Todo {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
+        /// Also list each `TODO-soon`.
+        #[arg(long)]
+        soon: bool,
+        /// Also list each `TODO-someday`.
+        #[arg(long)]
+        someday: bool,
     },
 }
 
@@ -351,7 +356,7 @@ impl ChangeCommand {
             ChangeCommand::Title { change, title } => {
                 cabaret.set_title(&or_current(change)?, title.filter(|title| !title.trim().is_empty()))?;
             }
-            ChangeCommand::Todo { change } => todo(cabaret, &or_current(change)?)?,
+            ChangeCommand::Todo { change, soon, someday } => todo(cabaret, &or_current(change)?, soon, someday)?,
         }
 
         Ok(())
@@ -394,12 +399,17 @@ fn endorse(cabaret: &Cabaret, change: &ChangeIdRef, undo: bool, allow: &BTreeSet
     Ok(())
 }
 
-fn todo(cabaret: &Cabaret, change: &ChangeIdRef) -> Result<()> {
-    let todos = cabaret.todos(change)?;
+fn todo(cabaret: &Cabaret, change: &ChangeIdRef, soon: bool, someday: bool) -> Result<()> {
+    let mut todos = cabaret.todos(change)?;
+    todos.retain(|todo| match todo.kind {
+        TodoKind::Now => true,
+        TodoKind::Soon => soon,
+        TodoKind::Someday => someday,
+    });
     if todos.is_empty() {
         println!("no TODOs in {change}");
     }
-    for Todo { path, line, text } in todos {
+    for Todo { path, line, text, kind: _ } in todos {
         println!("{path}:{line}: {text}");
     }
     Ok(())

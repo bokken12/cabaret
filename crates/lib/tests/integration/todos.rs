@@ -14,8 +14,8 @@ fn todos(files: &[(&str, &str)], edits: &[(&str, &str)]) -> String {
     fixture.create("change", "main", &alice());
     fixture.commit("change", edits);
     let mut out = String::new();
-    for Todo { path, line, text } in fixture.cabaret.todos(&id("change")).unwrap() {
-        writeln!(out, "{path}:{line}: {text}").unwrap();
+    for Todo { path, line, kind, text } in fixture.cabaret.todos(&id("change")).unwrap() {
+        writeln!(out, "{path}:{line}: {kind:?}: {text}").unwrap();
     }
     out
 }
@@ -23,8 +23,8 @@ fn todos(files: &[(&str, &str)], edits: &[(&str, &str)]) -> String {
 #[test]
 fn only_those_on_added_lines() {
     expect![[r#"
-        file.rs:3: // TODO: new
-        new.rs:2: // TODO(alice): in a new file
+        file.rs:3: Now: // TODO: new
+        new.rs:2: Now: // TODO(alice): in a new file
     "#]]
     .assert_eq(&todos(
         &[("file.rs", "// TODO: old\nfn f() {}\n"), ("untouched.rs", "// TODO: elsewhere\n")],
@@ -36,17 +36,19 @@ fn only_those_on_added_lines() {
 }
 
 #[test]
-fn only_as_a_word_of_its_own() {
+fn kind_from_a_word_of_its_own() {
     expect![[r#"
-        file.md:1: TODO
-        file.md:2: a `TODO` in prose
-        file.md:3: TODO(alice): named
+        file.md:1: Now: TODO
+        file.md:2: Now: a `TODO` in prose
+        file.md:3: Now: TODO(alice): named
+        file.md:4: Someday: TODO-someday(alice): put off
+        file.md:5: Soon: // TODO-soon: next
     "#]]
     .assert_eq(&todos(
         &[],
         &[(
             "file.md",
-            "TODO\na `TODO` in prose\nTODO(alice): named\nTODO-someday(alice): put off\nTODOs\nMASTODON\ntodo!()\n",
+            "TODO\na `TODO` in prose\nTODO(alice): named\nTODO-someday(alice): put off\n// TODO-soon: next\nTODO-later\nTODO-somedays\nTODOs\nMASTODON\ntodo!()\n",
         )],
     ));
 }

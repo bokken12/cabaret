@@ -44,7 +44,7 @@ pub use revision::RevisionId;
 pub use roles::{Member, Role, RoleName, Roles};
 pub use shared_config::SharedConfig;
 pub use timestamp::TimestampS;
-pub use todo::Todo;
+pub use todo::{Todo, TodoKind};
 pub use tree_id::TreeId;
 pub use view_diff::ViewDiff;
 pub use workspace_id::{WorkspaceId, WorkspaceIdRef};

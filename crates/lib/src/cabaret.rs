@@ -273,7 +273,7 @@ impl Cabaret {
         })
     }
 
-    /// The `TODO`s on the lines `change_id` adds from its base to its tip, in file then line
+    /// The `TODO`s of every kind on the lines `change_id` adds from its base to its tip, in file then line
     /// order. They are searched for anew each time, so there is nothing kept to fall out of date.
     pub fn todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
         let mut todos = Vec::new();

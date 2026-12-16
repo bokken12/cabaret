@@ -6,12 +6,44 @@ use crate::{
     repo_path::RepoPath,
 };
 
+/// How soon a `TODO` asks to be done, as what follows the word says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TodoKind {
+    /// A bare `TODO`: within the change that adds it.
+    Now,
+    /// `TODO-soon`
+    Soon,
+    /// `TODO-someday`
+    Someday,
+}
+
+impl TodoKind {
+    /// Of the first `TODO` in `line` standing as a word of its own, if any does.
+    fn of(line: &[u8]) -> Option<Self> {
+        const WORD: &[u8] = b"TODO";
+        const SUFFIXES: [(&[u8], TodoKind); 3] =
+            [(b"-someday", TodoKind::Someday), (b"-soon", TodoKind::Soon), (b"", TodoKind::Now)];
+        let in_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+        line.find_iter(WORD).find_map(|start| {
+            if start.checked_sub(1).is_some_and(|index| in_word(&line[index])) {
+                return None;
+            }
+            let rest = &line[start + WORD.len()..];
+            SUFFIXES.into_iter().find_map(|(suffix, kind)| {
+                let after = rest.strip_prefix(suffix)?.first();
+                (!after.is_some_and(|byte| in_word(byte) || *byte == b'-')).then_some(kind)
+            })
+        })
+    }
+}
+
 /// A line of a file asking, with a `TODO`, for something to be done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Todo {
     pub path: RepoPath,
     /// Counted from one.
     pub line: u32,
+    pub kind: TodoKind,
     /// The line, without the whitespace around it.
     pub text: String,
 }
@@ -31,24 +63,9 @@ impl Todo {
             .flat_map(|hunk| hunk.after)
             .filter_map(|index| {
                 let line = input.interner[input.after[index as usize]];
-                is_todo(line).then(|| Self {
-                    path: path.clone(),
-                    line: index + 1,
-                    text: line.trim().to_str_lossy().into_owned(),
-                })
+                let kind = TodoKind::of(line)?;
+                Some(Self { path: path.clone(), line: index + 1, kind, text: line.trim().to_str_lossy().into_owned() })
             })
             .collect()
     }
-}
-
-/// Whether `line` holds `TODO` as a word of its own. One put off, as `TODO-someday` is, asks
-/// nothing yet.
-fn is_todo(line: &[u8]) -> bool {
-    const WORD: &[u8] = b"TODO";
-    let in_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
-    line.find_iter(WORD).any(|start| {
-        let before = start.checked_sub(1).map(|index| &line[index]);
-        let after = line.get(start + WORD.len());
-        !before.is_some_and(in_word) && !after.is_some_and(|byte| in_word(byte) || *byte == b'-')
-    })
 }
