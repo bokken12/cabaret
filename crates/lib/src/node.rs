@@ -180,6 +180,19 @@ impl CabaretJs {
         self.blocking(move |cabaret| cabaret.view_diff(&change, view, &pathspecs)).await
     }
 
+    /// The files the land of `change` that `commit` made brought among `paths`, with the revisions
+    /// holding both sides of each.
+    #[napi]
+    pub async fn land_diff(
+        &self,
+        change: ChangeId,
+        commit: RevisionId,
+        paths: Vec<RepoPath>,
+    ) -> napi::Result<ViewDiff> {
+        let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
+        self.blocking(move |cabaret| cabaret.land_diff(&change, commit, &pathspecs)).await
+    }
+
     /// Create a workspace holding `change` at the default location, returning its path.
     #[napi]
     pub async fn workspace_add(&self, change: ChangeId) -> napi::Result<String> {

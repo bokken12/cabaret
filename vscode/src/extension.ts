@@ -64,7 +64,7 @@ function isHomeSection(text: string | undefined): text is HomeSection {
 const HOME: Route = { kind: "Home", section: "review" };
 
 /** What kind of page `route` opens, as its URI and the `cabaret.page` context name it. */
-function pageKind(route: Route): "home" | "show" | DiffView {
+function pageKind(route: Route): "home" | "show" | DiffView | "land" | "landed" {
   switch (route.kind) {
     case "Home":
       return "home";
@@ -72,12 +72,22 @@ function pageKind(route: Route): "home" | "show" | DiffView {
       return "show";
     case "Files":
       return route.view;
+    case "Land":
+      return "land";
+    case "LandFiles":
+      return "landed";
   }
 }
 
+/** A land's pages name its commit before its change, which ends the path as every change's does. */
 function routeUri(route: Route): vscode.Uri {
-  const path = `/${pageKind(route)}/${route.kind === "Home" ? route.section : route.change}`;
-  return vscode.Uri.from({ scheme: SCHEME, path });
+  const rest =
+    route.kind === "Home"
+      ? route.section
+      : route.kind === "Land" || route.kind === "LandFiles"
+        ? `${route.commit}/${route.change}`
+        : route.change;
+  return vscode.Uri.from({ scheme: SCHEME, path: `/${pageKind(route)}/${rest}` });
 }
 
 function parseRoute(uri: vscode.Uri): Route {
@@ -90,6 +100,10 @@ function parseRoute(uri: vscode.Uri): Route {
   }
   if (isDiffView(kind) && rest !== undefined) {
     return { kind: "Files", view: kind, change: rest };
+  }
+  const [, commit, change] = /^([^/]+)\/(.+)$/.exec(rest ?? "") ?? [];
+  if ((kind === "land" || kind === "landed") && commit !== undefined && change !== undefined) {
+    return { kind: kind === "land" ? "Land" : "LandFiles", change, commit };
   }
   throw new Error(`unknown page ${uri.toString()}`);
 }
@@ -524,19 +538,40 @@ class PageProvider
   }
 }
 
+/** A diff of a change: one of its views as it now is, or what the land that `land` made brought. */
+type Diffed = { view: DiffView } | { view: "landed"; land: RevisionId };
+
+function sameDiffed(one: Diffed, other: Diffed): boolean {
+  return one.view === other.view && (one.view !== "landed" || (other.view === "landed" && one.land === other.land));
+}
+
+/** The page listing the files `diffed` of `change`. */
+function filesRoute(diffed: Diffed, change: ChangeId): Route {
+  return diffed.view === "landed"
+    ? { kind: "LandFiles", change, commit: diffed.land }
+    : { kind: "Files", view: diffed.view, change };
+}
+
+/** The files `diffed` of `change`, in the order its page lists them. */
+async function diffedFiles(cabaret: Cabaret, diffed: Diffed, change: ChangeId): Promise<ChangedFile[]> {
+  return diffed.view === "landed"
+    ? (await cabaret.landDiff(change, diffed.land, [])).files.map(({ file }) => file)
+    : cabaret.viewFiles(change, diffed.view);
+}
+
 /**
  * One file of a change's `view`, as a two-sided diff shows it. The `tip` is the change's when the
  * diff was opened, so an action on the diff acts on what it shows even once the change moves on.
  */
-type FileDiff = { view: DiffView; change: ChangeId; path: RepoPath; tip: RevisionId };
+type FileDiff = Diffed & { change: ChangeId; path: RepoPath; tip: RevisionId };
 
 /** The files of a diff tab: one for a two-sided diff, several for a multi-file diff. */
-type FilesDiff = Omit<FileDiff, "path"> & { paths: [RepoPath, ...RepoPath[]] };
+type FilesDiff = Diffed & { change: ChangeId; tip: RevisionId; paths: [RepoPath, ...RepoPath[]] };
 
 /**
- * `cabaret-blob:/<blob path>?view=<view>&change=<id>&path=<path>&tip=<rev>[&revision=<rev>]`: the
- * text at `blobPath` in that revision, or empty with no revision, as one side of the file diff the
- * query names. The blob's own path differs from the diff's for the before side of a rename.
+ * `cabaret-blob:/<blob path>?view=<view>[&land=<rev>]&change=<id>&path=<path>&tip=<rev>[&revision=<rev>]`:
+ * the text at `blobPath` in that revision, or empty with no revision, as one side of the file diff
+ * the query names. The blob's own path differs from the diff's for the before side of a rename.
  */
 function blobUri(diff: FileDiff, revision: RevisionId | undefined, blobPath: RepoPath): vscode.Uri {
   const query = new URLSearchParams(diff);
@@ -550,10 +585,13 @@ function blobUri(diff: FileDiff, revision: RevisionId | undefined, blobPath: Rep
 function blobFileDiff(uri: vscode.Uri): FileDiff {
   const query = new URLSearchParams(uri.query);
   const [view, change, path, tip] = [query.get("view"), query.get("change"), query.get("path"), query.get("tip")];
-  if (!isDiffView(view) || change === null || path === null || tip === null) {
+  const land = query.get("land");
+  const diffed: Diffed | undefined =
+    view === "landed" && land !== null ? { view, land } : isDiffView(view) ? { view } : undefined;
+  if (diffed === undefined || change === null || path === null || tip === null) {
     throw new Error(`${uri.toString()} names no file diff`);
   }
-  return { view, change, path, tip };
+  return { ...diffed, change, path, tip };
 }
 
 class BlobProvider implements vscode.TextDocumentContentProvider {
@@ -621,62 +659,65 @@ class DescriptionProvider implements vscode.FileSystemProvider {
 }
 
 /**
- * `files` of `change`'s `view` as two-sided diffs, every side read at one tip; files no longer in
- * the view are left out.
+ * `files` as `diffed` of `change`, as two-sided diffs, every side read at one tip; files no longer
+ * in the diff are left out.
  */
 async function fileDiffSides(
   cabaret: Cabaret,
-  view: DiffView,
+  diffed: Diffed,
   change: ChangeId,
   files: ChangedFile[],
 ): Promise<{ before: vscode.Uri; after: vscode.Uri }[]> {
-  const { tip, files: diffs } = await cabaret.viewDiff(
-    change,
-    view,
-    files.map((file) => file.path),
-  );
+  const paths = files.map((file) => file.path);
+  const { tip, files: diffs } = await (diffed.view === "landed"
+    ? cabaret.landDiff(change, diffed.land, paths)
+    : cabaret.viewDiff(change, diffed.view, paths));
   return diffs.map(({ file, before, after }) => {
-    const diff: FileDiff = { view, change, path: file.path, tip };
+    const diff: FileDiff = { ...diffed, change, path: file.path, tip };
     const from = "from" in file ? file.from : file.path;
     return { before: blobUri(diff, before, from), after: blobUri(diff, after, file.path) };
   });
 }
 
-function diffTitle(subject: string, view: DiffView, change: ChangeId): string {
-  const note = { diff: "", review: ", unreviewed", workspace: ", uncommitted" }[view];
+function diffTitle(subject: string, { view }: Diffed, change: ChangeId): string {
+  const note = { diff: "", review: ", unreviewed", workspace: ", uncommitted", landed: ", as landed" }[view];
   return `${subject} (${change}${note})`;
 }
 
-async function openFileDiff(cabaret: Cabaret, view: DiffView, change: ChangeId, file: ChangedFile): Promise<void> {
-  const [sides] = await fileDiffSides(cabaret, view, change, [file]);
+async function openFileDiff(cabaret: Cabaret, diffed: Diffed, change: ChangeId, file: ChangedFile): Promise<void> {
+  const [sides] = await fileDiffSides(cabaret, diffed, change, [file]);
   if (sides === undefined) {
-    throw new Error(`${file.path} is no longer in ${change}'s ${view}`);
+    throw new Error(`${file.path} is no longer in ${change}'s ${diffed.view}`);
   }
   const { before, after } = sides;
   // Pinned: a preview would take over the tab about to be closed.
   const options = { preview: false } satisfies vscode.TextDocumentShowOptions;
   await replacingActive(async () => {
-    await vscode.commands.executeCommand("vscode.diff", before, after, diffTitle(file.path, view, change), options);
+    await vscode.commands.executeCommand("vscode.diff", before, after, diffTitle(file.path, diffed, change), options);
   });
 }
 
-/** Several files of a change's `view` in one multi-file diff; a lone file in a plain file diff. */
-async function openFileDiffs(cabaret: Cabaret, view: DiffView, change: ChangeId, files: ChangedFile[]): Promise<void> {
+/** Several files `diffed` of a change in one multi-file diff; a lone file in a plain file diff. */
+async function openFileDiffs(cabaret: Cabaret, diffed: Diffed, change: ChangeId, files: ChangedFile[]): Promise<void> {
   const [only, ...rest] = files;
   if (only === undefined) {
     throw new Error(`no files of ${change} to diff`);
   }
   if (rest.length === 0) {
-    await openFileDiff(cabaret, view, change, only);
+    await openFileDiff(cabaret, diffed, change, only);
     return;
   }
-  const sides = await fileDiffSides(cabaret, view, change, files);
+  const sides = await fileDiffSides(cabaret, diffed, change, files);
   if (sides.length === 0) {
-    throw new Error(`${words(files.map((file) => file.path))} is no longer in ${change}'s ${view}`);
+    throw new Error(`${words(files.map((file) => file.path))} is no longer in ${change}'s ${diffed.view}`);
   }
   const resources = sides.map(({ before, after }) => [after, before, after]);
   await replacingActive(async () => {
-    await vscode.commands.executeCommand("vscode.changes", diffTitle(`${sides.length} files`, view, change), resources);
+    await vscode.commands.executeCommand(
+      "vscode.changes",
+      diffTitle(`${sides.length} files`, diffed, change),
+      resources,
+    );
     // Pinned, as `vscode.changes` offers no option to open it so.
     await vscode.commands.executeCommand("workbench.action.keepEditor");
   });
@@ -698,6 +739,8 @@ function targetRoute(target: Target | undefined): Route | undefined {
       return { kind: "Show", change: target.change };
     case "Files":
     case "Home":
+    case "Land":
+    case "LandFiles":
       return target;
     default:
       return undefined;
@@ -711,10 +754,15 @@ async function follow(cabaret: Cabaret, provider: PageProvider, target: Target):
       break;
     case "Files":
     case "Home":
+    case "Land":
+    case "LandFiles":
       await provider.open(target);
       break;
     case "Diff":
-      await openFileDiffs(cabaret, target.view, target.change, target.files);
+      await openFileDiffs(cabaret, { view: target.view }, target.change, target.files);
+      break;
+    case "LandDiff":
+      await openFileDiffs(cabaret, { view: "landed", land: target.commit }, target.change, target.files);
       break;
     case "Title":
       await editTitle(cabaret, provider, target.change);
@@ -771,12 +819,13 @@ function activeFilesDiff(): FilesDiff | undefined {
   if (first === undefined) {
     return undefined;
   }
-  const { view, change, tip } = first;
-  const stray = rest.find((diff) => diff.view !== view || diff.change !== change || diff.tip !== tip);
+  const { change, tip } = first;
+  const stray = rest.find((diff) => !sameDiffed(diff, first) || diff.change !== change || diff.tip !== tip);
   if (stray !== undefined) {
-    throw new Error(`${stray.path} is not in the ${view} of ${change} at ${tip} like the rest of its tab`);
+    throw new Error(`${stray.path} is not in the ${first.view} of ${change} at ${tip} like the rest of its tab`);
   }
-  return { view, change, tip, paths: [first.path, ...rest.map((diff) => diff.path)] };
+  const { path, ...diffed } = first;
+  return { ...diffed, paths: [path, ...rest.map((diff) => diff.path)] };
 }
 
 /** The file diff holding the cursor on the active tab: in a multi-file diff, the focused file's. */
@@ -811,7 +860,10 @@ function updatePageContext(): void {
   vscode.commands.executeCommand("setContext", "cabaret.actsOnChange", actsOnChange);
 }
 
-/** The scope enclosing a page: a change's diffs sit in its show page, which sits in home. */
+/**
+ * The scope enclosing a page: a change's diffs sit in its show page, which sits in home; what a
+ * land brought sits in the land, which sits in the change as it now is.
+ */
 function enclosing(route: Route): Route | undefined {
   switch (route.kind) {
     case "Home":
@@ -819,7 +871,10 @@ function enclosing(route: Route): Route | undefined {
     case "Show":
       return HOME;
     case "Files":
+    case "Land":
       return { kind: "Show", change: route.change };
+    case "LandFiles":
+      return { kind: "Land", change: route.change, commit: route.commit };
   }
 }
 
@@ -884,8 +939,15 @@ type Direction = "up" | "down";
  * left it falls back to the page.
  */
 async function switchView(cabaret: Cabaret, provider: PageProvider, view: CommittedView): Promise<void> {
+  const page = activePage();
+  const route = page === undefined ? undefined : parseRoute(page.document.uri);
+  // A land has the one diff: what it brought.
+  if (route?.kind === "Land" && view === "diff") {
+    await provider.open({ ...route, kind: "LandFiles" });
+    return;
+  }
   const filesDiff = activeFilesDiff();
-  if (filesDiff !== undefined && filesDiff.view !== "workspace") {
+  if (filesDiff !== undefined && (filesDiff.view === "diff" || filesDiff.view === "review")) {
     const { change, paths } = filesDiff;
     const files = (await cabaret.viewFiles(change, view)).filter((file) => paths.includes(file.path));
     const missing = paths.filter((path) => !files.some((file) => file.path === path));
@@ -897,7 +959,7 @@ async function switchView(cabaret: Cabaret, provider: PageProvider, view: Commit
     }
     await (files.length === 0
       ? provider.open({ kind: "Files", view, change })
-      : openFileDiffs(cabaret, view, change, files));
+      : openFileDiffs(cabaret, { view }, change, files));
     return;
   }
   const change = await activeChange(cabaret, provider);
@@ -906,9 +968,10 @@ async function switchView(cabaret: Cabaret, provider: PageProvider, view: Commit
   }
 }
 
-/** On a file diff, `^`/`$` go to the file above or below its files in the same view of the change. */
-async function stepFile(cabaret: Cabaret, { view, change, paths }: FilesDiff, direction: Direction): Promise<void> {
-  const files = await cabaret.viewFiles(change, view);
+/** On a file diff, `^`/`$` go to the file above or below its files in the same diff of the change. */
+async function stepFile(cabaret: Cabaret, filesDiff: FilesDiff, direction: Direction): Promise<void> {
+  const { change, paths } = filesDiff;
+  const files = await diffedFiles(cabaret, filesDiff, change);
   const shown = (file: ChangedFile) => paths.includes(file.path);
   const index = direction === "up" ? files.findIndex(shown) : files.findLastIndex(shown);
   const edge = files[index];
@@ -921,7 +984,7 @@ async function stepFile(cabaret: Cabaret, { view, change, paths }: FilesDiff, di
     vscode.window.setStatusBarMessage(`Cabaret: ${edge.path} is the ${end} file in ${change}`, 3000);
     return;
   }
-  await openFileDiff(cabaret, view, change, file);
+  await openFileDiff(cabaret, filesDiff, change, file);
 }
 
 /**
@@ -961,6 +1024,11 @@ async function step(cabaret: Cabaret, provider: PageProvider, direction: Directi
     return;
   }
   const route = parseRoute(editor.document.uri);
+  // A land is of its own change alone, so stepping off it leads to the other as it now is.
+  if (route.kind === "Land" || route.kind === "LandFiles") {
+    await provider.open({ kind: "Show", change: to });
+    return;
+  }
   if (route.kind !== "Home") {
     await provider.open({ ...route, change: to });
     return;
@@ -1122,6 +1190,9 @@ async function workspaceFor(
 
 /** Enter on a file diff opens the file at the cursor's line in the change's workspace. */
 async function enterFile(context: vscode.ExtensionContext, cabaret: Cabaret, fileDiff: FileDiff): Promise<void> {
+  if (fileDiff.view === "landed") {
+    throw new Error(`${fileDiff.path} is shown as ${fileDiff.change} landed it, which no workspace holds`);
+  }
   const location = cursorLocation(fileDiff);
   const workspace = await workspaceFor(cabaret, fileDiff.change);
   if (workspace === undefined) {
@@ -1140,13 +1211,13 @@ async function enterFile(context: vscode.ExtensionContext, cabaret: Cabaret, fil
  * unreviewed, or back to the view's page once none is. A workspace diff shows nothing committed
  * to review.
  */
-async function markFiles(
-  cabaret: Cabaret,
-  provider: PageProvider,
-  { view, change, paths, tip }: FilesDiff,
-): Promise<void> {
+async function markFiles(cabaret: Cabaret, provider: PageProvider, filesDiff: FilesDiff): Promise<void> {
+  const { view, change, paths, tip } = filesDiff;
   if (view === "workspace") {
     throw new Error(`${words(paths)} is uncommitted in ${change}; commit it to review it`);
+  }
+  if (view === "landed") {
+    throw new Error(`${words(paths)} is shown as ${change} landed it; review the change as it now is`);
   }
   // Found before marking, which takes the files out of the review view.
   const files = await cabaret.viewFiles(change, view);
@@ -1162,7 +1233,7 @@ async function markFiles(
   const next = files[index + 1] ?? files.find((file) => unreviewed.has(file.path));
   await (next === undefined
     ? provider.open({ kind: "Files", view, change })
-    : openFileDiff(cabaret, view, change, next));
+    : openFileDiff(cabaret, { view }, change, next));
 }
 
 /** `! m` on a diff or review page: record the selected files as reviewed up to the change's tip. */
@@ -1172,7 +1243,7 @@ async function markSelected(cabaret: Cabaret, provider: PageProvider, editor: vs
     throw new Error(`the ${pageKind(route)} page lists nothing to review`);
   }
   const page = provider.page(editor.document.uri);
-  const files = page === undefined ? [] : selectedFiles(page, editor.selections, route.view);
+  const files = page === undefined ? [] : selectedFiles(page, editor.selections, { view: route.view });
   if (files.length === 0) {
     throw new Error("no file is selected");
   }
@@ -1185,15 +1256,16 @@ async function markSelected(cabaret: Cabaret, provider: PageProvider, editor: vs
 /** Enter over a selection on a view's page: the selected files side by side in a multi-file diff. */
 async function diffSelected(cabaret: Cabaret, provider: PageProvider, editor: vscode.TextEditor): Promise<void> {
   const route = parseRoute(editor.document.uri);
-  if (route.kind !== "Files") {
+  if (route.kind !== "Files" && route.kind !== "LandFiles") {
     throw new Error(`the ${pageKind(route)} page lists no files to diff`);
   }
+  const diffed: Diffed = route.kind === "Files" ? { view: route.view } : { view: "landed", land: route.commit };
   const page = provider.page(editor.document.uri);
-  const files = page === undefined ? [] : selectedFiles(page, editor.selections, route.view);
+  const files = page === undefined ? [] : selectedFiles(page, editor.selections, diffed);
   if (files.length === 0) {
     throw new Error("no file is selected");
   }
-  await openFileDiffs(cabaret, route.view, route.change, files);
+  await openFileDiffs(cabaret, diffed, route.change, files);
 }
 
 /**
@@ -1708,11 +1780,19 @@ function selectedRows(selections: readonly vscode.Selection[]): number[] {
   return [...rows].sort((a, b) => a - b);
 }
 
-/** The files of `view` on the selected rows. */
-function selectedFiles(page: Page, selections: readonly vscode.Selection[], view: DiffView): ChangedFile[] {
+/** The files `diffed` on the selected rows. */
+function selectedFiles(page: Page, selections: readonly vscode.Selection[], diffed: Diffed): ChangedFile[] {
   const files = selectedRows(selections).flatMap((row) => {
     const target = page.lines[row]?.target;
-    return target?.kind === "Diff" && target.view === view ? target.files : [];
+    const of: Diffed | undefined =
+      target?.kind === "Diff"
+        ? { view: target.view }
+        : target?.kind === "LandDiff"
+          ? { view: "landed", land: target.commit }
+          : undefined;
+    return (target?.kind === "Diff" || target?.kind === "LandDiff") && of !== undefined && sameDiffed(of, diffed)
+      ? target.files
+      : [];
   });
   // A folder's row repeats the files on the rows under it.
   return [...new Map(files.map((file) => [file.path, file])).values()];
@@ -1722,7 +1802,8 @@ function selectedFiles(page: Page, selections: readonly vscode.Selection[], view
 function selectedWorkspaceFiles(provider: PageProvider): ChangedFile[] {
   const editor = activePage();
   const page = editor === undefined ? undefined : provider.page(editor.document.uri);
-  const files = editor === undefined || page === undefined ? [] : selectedFiles(page, editor.selections, "workspace");
+  const files =
+    editor === undefined || page === undefined ? [] : selectedFiles(page, editor.selections, { view: "workspace" });
   if (files.length === 0) {
     throw new Error("no file is selected");
   }
@@ -1838,7 +1919,7 @@ export function activate(context: vscode.ExtensionContext) {
     command("cabaret.stepOut", async () => {
       const filesDiff = activeFilesDiff();
       if (filesDiff !== undefined) {
-        await provider.open({ kind: "Files", view: filesDiff.view, change: filesDiff.change });
+        await provider.open(filesRoute(filesDiff, filesDiff.change));
         return;
       }
       const editor = activePage();

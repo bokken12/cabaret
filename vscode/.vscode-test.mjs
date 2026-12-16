@@ -33,7 +33,7 @@ function write(files) {
   }
 }
 
-/** A trunk `main`, and `feature` on it adding two files, checked out. */
+/** A trunk `main` that `early` has landed in, and `feature` on it adding two files, checked out. */
 async function fixture() {
   mkdirSync(workspace);
   git("init", "--initial-branch=main");
@@ -43,6 +43,15 @@ async function fixture() {
   git("add", ".");
   git("commit", "--message=initial");
   const cabaret = new Cabaret(workspace);
+  await cabaret.create("early", "main", []);
+  await cabaret.workspaceSwitch("early", []);
+  write({ "early.txt": "early\n", "notes/early.md": "early\n" });
+  await cabaret.commit("early", [], []);
+  await cabaret.workspaceSwitch("main", []);
+  // Reviewed and endorsed, so that the land leaves nothing of it on the home page.
+  await cabaret.mark("early", ["early.txt", "notes/early.md"]);
+  await cabaret.endorse("early", []);
+  await cabaret.land("early", []);
   await cabaret.create("feature", "main", []);
   await cabaret.workspaceSwitch("feature", []);
   write({ "src/a.txt": "a\n", "src/b.txt": "b\n" });

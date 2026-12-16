@@ -273,6 +273,60 @@ feature · changed files
     }
   });
 
+  test("a landed change opens as it landed, down to the files that land brought", async () => {
+    const actual = await transcript([
+      ["cabaret.home"],
+      ["cabaret.stepIn", "owned"],
+      ["cabaret.stepIn", "feature"],
+      ["cabaret.stepUp"],
+      ["cabaret.stepIn", "early"],
+      ["cabaret.diff"],
+      ["cabaret.stepIn", "early.txt"],
+      ["cabaret.stepDown"],
+      ["cabaret.stepOut"],
+      ["cabaret.stepOut"],
+      ["cabaret.stepOut"],
+    ]);
+    // The land's commit is made when the fixture is.
+    assert.equal(
+      actual.replace(/[0-9a-f]{40}/g, "COMMIT"),
+      `cabaret.home
+  > review
+  cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
+cabaret.stepIn at "owned"
+  > owned
+  cabaret:/home/owned:4: ○   feature  endorsement by test@example.com
+cabaret.stepIn at "feature"
+  > feature
+  cabaret:/show/feature:0: feature
+cabaret.stepUp
+  > main
+  cabaret:/show/main:0: main
+cabaret.stepIn at "early"
+  > early
+  cabaret:/land/COMMIT/early:0: early · as landed
+cabaret.diff
+  > early
+  cabaret:/landed/COMMIT/early:5: ○ early.txt +1
+cabaret.stepIn at "early.txt"
+  > early.txt (early, as landed)
+  cabaret-blob:/early.txt:0: early
+cabaret.stepDown
+  > notes/early.md (early, as landed)
+  cabaret-blob:/notes/early.md:0: early
+cabaret.stepOut
+  > early
+  cabaret:/landed/COMMIT/early:5: ○ early.txt +1
+cabaret.stepOut
+  > early
+  cabaret:/land/COMMIT/early:0: early · as landed
+cabaret.stepOut
+  > early
+  cabaret:/show/early:0: early
+`,
+    );
+  });
+
   test("saving an unchanged description succeeds", async () => {
     const description = vscode.Uri.from({ scheme: "cabaret-description", path: "/feature.md" });
     const save = (text: string) => vscode.workspace.fs.writeFile(description, Buffer.from(text));
