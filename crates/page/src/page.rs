@@ -5,10 +5,15 @@
 use std::{collections::BTreeSet, fmt, path::Path};
 
 use cabaret_config::Hints;
-use cabaret_types::{ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Identity, LineCounts, RepoPath, RevisionId};
+use cabaret_types::{
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Hunks, Identity, LineChange, LineCounts, RepoPath, RevisionId,
+};
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
-use crate::{file_tree::FileTree, home::HomeSection};
+use crate::{
+    file_tree::{FileTree, file_row},
+    home::HomeSection,
+};
 
 /// The first thing standing between a change and landing, in the order they must be resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,6 +141,8 @@ pub enum Target {
     Title { change: ChangeId },
     /// The description of `change`, for editing.
     Description { change: ChangeId },
+    /// The owners of `change`, for editing.
+    Owners { change: ChangeId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,19 +196,44 @@ pub struct Page {
     pub folds: Vec<Fold>,
     /// The line to start the cursor on when there is no position to return to.
     pub cursor: u32,
+    pub tabs: Option<Tabs>,
 }
 
-/// How many files each view of a change diffs; `workspace` is `None` when the change is checked
-/// out nowhere.
+/// Lines `start..=end` draw `tabs` as text, for a frontend with tabs of its own to show in
+/// their place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
+pub struct Tabs {
+    pub start: u32,
+    pub end: u32,
+    pub tabs: Vec<Tab>,
+}
+
+impl Tabs {
+    fn moved(self, by: u32) -> Self { Self { start: self.start + by, end: self.end + by, ..self } }
+}
+
+/// Something of the workspace holding a change, on the device rendering its pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckedOut<T> {
+    /// Not the reader's to see: they reach the device as a server, not as their own.
+    Hidden,
+    Nowhere,
+    In(T),
+}
+
+/// How many files each view of a change diffs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TabCounts {
     pub diff: usize,
     pub review: usize,
-    pub workspace: Option<usize>,
+    pub workspace: CheckedOut<usize>,
 }
 
 /// One tab of a [`Page::strip`]: `showing` for the page it heads, `muted` when it leads to
 /// nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Tab {
     pub text: String,
     pub showing: bool,
@@ -218,7 +250,7 @@ impl Page {
     pub fn show(
         id: &ChangeIdRef,
         change: &ChangeSnapshot,
-        workspace: Option<&Path>,
+        workspace: CheckedOut<&Path>,
         next_step: Option<&NextStep>,
         viewer: &Identity,
         hints: Hints,
@@ -232,7 +264,10 @@ impl Page {
         };
         lines.push(list("Id:", std::iter::once(Segment::tagged(id.to_string(), Tag::ChangeId))));
         lines.push(list("Status:", std::iter::once(Segment::plain(status))));
-        lines.push(list("Owners:", change.owners.iter().map(|owner| Segment::plain(owner.to_string()))));
+        lines.push(
+            list("Owners:", change.owners.iter().map(|owner| Segment::plain(owner.to_string())))
+                .leading_to(Target::Owners { change: id.to_owned() }),
+        );
         lines.push(list("Endorsed by:", change.endorsers.iter().map(|endorser| Segment::plain(endorser.to_string()))));
         lines.push(list("Reviewing:", std::iter::once(Segment::plain(change.reviewing.to_string()))));
         lines.push(list(
@@ -246,7 +281,12 @@ impl Page {
         lines.push(list("Tip:", std::iter::once(revision(&change.tip))));
         lines.push(list("Bases:", change.bases.iter().map(revision)));
         lines.extend(change.landed.iter().map(|landed| list("Landed at:", std::iter::once(revision(landed)))));
-        lines.push(list("Workspace:", workspace.map(|path| Segment::plain(path.display().to_string())).into_iter()));
+        let path = |path: &Path| Segment::plain(path.display().to_string());
+        match workspace {
+            CheckedOut::Hidden => {}
+            CheckedOut::Nowhere => lines.push(list("Workspace:", std::iter::empty())),
+            CheckedOut::In(workspace) => lines.push(list("Workspace:", std::iter::once(path(workspace)))),
+        }
         lines.extend([Line::default(), Line::default()]);
         lines.push(self::next_step(next_step, change.owners.contains(viewer), viewer, hints));
         if let Some(NextStep::FixObligations { broken }) = next_step {
@@ -299,6 +339,51 @@ impl Page {
         page
     }
 
+    /// The diffs of the `files` that `change`'s `view` diffs, headed by the change's name. Each
+    /// file's row leads to its diff alone and folds its hunks away, and each hunk's header folds
+    /// its lines. Lines read as a unified diff's, and are tagged by which side they are on.
+    pub fn diff(change: &ChangeIdRef, title: Option<&str>, view: DiffView, files: &[(ChangedFile, Hunks)]) -> Self {
+        let kind = view.kind();
+        let heading = Line::default()
+            .push(Segment::tagged(name(change, title), Tag::Heading))
+            .push(Segment::tagged(format!(" · {kind} lines"), Tag::Muted));
+        let mut page = Self { lines: vec![heading], cursor: 2, ..Self::default() };
+        if files.is_empty() {
+            page.lines.push(Line::default());
+            page.append(Self::message(format!("no {kind} files")));
+        }
+        let row = |page: &Self| u32::try_from(page.lines.len()).expect("pages are short");
+        for (file, hunks) in files {
+            page.lines.push(Line::default());
+            let start = row(&page);
+            let target = Target::Diff { view, change: change.to_owned(), files: vec![file.clone()] };
+            page.lines.push(file_row(file, Some(hunks.counts()), file.path().as_ref()).leading_to(target));
+            let Hunks::Text(hunks) = hunks else { continue };
+            for hunk in hunks {
+                let header = row(&page);
+                page.lines.push(Line::default().push(Segment::tagged(&hunk.header, Tag::Muted)));
+                for (change, line) in &hunk.lines {
+                    let text = String::from_utf8_lossy(line);
+                    let text = format!("{}{}", change.prefix(), text.strip_suffix('\n').unwrap_or(&text));
+                    page.lines.push(Line::default().push(match change {
+                        LineChange::Context => Segment::plain(text),
+                        LineChange::Added => Segment::tagged(text, Tag::Added),
+                        LineChange::Removed => Segment::tagged(text, Tag::Deleted),
+                    }));
+                    if !line.ends_with(b"\n") {
+                        page.append(Self::message("\\ No newline at end of file"));
+                    }
+                }
+                page.folds.push(Fold { start: header, end: row(&page) - 1 });
+            }
+            if !hunks.is_empty() {
+                page.folds.push(Fold { start, end: row(&page) - 1 });
+            }
+        }
+        page.folds.sort_by_key(|fold| fold.start);
+        page
+    }
+
     /// A strip of tabs over a change's pages, its show page first, then one per view naming how
     /// many files it lists and, when `hints` are shown, the key frontends bind to it. The tab of
     /// `view`, the page showing (`None` for the show page), is underlined; a view with nothing to
@@ -319,17 +404,23 @@ impl Page {
                 target: Target::Files { view: tab, change: change.to_owned() },
             }
         };
-        Self::strip([
-            Tab {
-                text: "overview".to_owned(),
-                showing: view.is_none(),
-                muted: false,
-                target: Target::Change { change: change.to_owned(), context: false },
-            },
+        let overview = Tab {
+            text: "overview".to_owned(),
+            showing: view.is_none(),
+            muted: false,
+            target: Target::Change { change: change.to_owned(), context: false },
+        };
+        let workspace = |count| files(DiffView::Workspace, 'w', "workspace", count);
+        let workspace = match counts.workspace {
+            CheckedOut::Hidden => None,
+            CheckedOut::Nowhere => Some(workspace(None)),
+            CheckedOut::In(count) => Some(workspace(Some(count))),
+        };
+        let views = [
             files(DiffView::Diff, 'd', "diff", Some(counts.diff)),
             files(DiffView::Review, 'r', "review", Some(counts.review)),
-            files(DiffView::Workspace, 'w', "workspace", counts.workspace),
-        ])
+        ];
+        Self::strip(std::iter::once(overview).chain(views).chain(workspace))
     }
 
     /// Tabs drawn as boxes sharing their borders, over a baseline left open under the one showing.
@@ -355,7 +446,7 @@ impl Page {
         bottom.push('─');
         let border = |text: &str| Segment::tagged(text, Tag::Muted);
         let mut labels = Line::default().push(border(" │"));
-        for Tab { text, showing, muted, target } in tabs {
+        for Tab { text, showing, muted, target } in tabs.clone() {
             let tag = match (showing, muted) {
                 (true, _) => Some(Tag::Heading),
                 (false, true) => Some(Tag::Muted),
@@ -366,7 +457,11 @@ impl Page {
                 .push(border("│"));
         }
         let rule = |text: String| Line::default().push(Segment::tagged(text, Tag::Muted));
-        Self { lines: vec![rule(top), labels, rule(bottom)], ..Self::default() }
+        Self {
+            lines: vec![rule(top), labels, rule(bottom)],
+            tabs: Some(Tabs { start: 0, end: 2, tabs }),
+            ..Self::default()
+        }
     }
 
     /// A page of one muted line, for when there is nothing to show.
@@ -374,16 +469,24 @@ impl Page {
         Self { lines: vec![Line::default().push(Segment::tagged(text, Tag::Muted))], ..Self::default() }
     }
 
-    /// Continue with `other`'s lines, its folds moved down to them.
+    /// Take `other`'s tabs, which lie `offset` lines down this page; a page has one strip of them.
+    fn take_tabs(&mut self, other: Option<Tabs>, offset: u32) {
+        let Some(tabs) = other else { return };
+        assert!(self.tabs.is_none(), "a page has one strip of tabs");
+        self.tabs = Some(tabs.moved(offset));
+    }
+
+    /// Continue with `other`'s lines, its folds and tabs moved down to them.
     pub fn append(&mut self, other: Self) {
         let offset = u32::try_from(self.lines.len()).expect("pages are short");
+        self.take_tabs(other.tabs, offset);
         self.lines.extend(other.lines);
         self.folds
             .extend(other.folds.into_iter().map(|fold| Fold { start: fold.start + offset, end: fold.end + offset }));
     }
 
-    /// Put `other`'s lines before line `at`, moving the folds and cursor from there on down past
-    /// them.
+    /// Put `other`'s lines before line `at`, moving the folds, tabs and cursor from there on down
+    /// past them.
     pub fn insert(&mut self, at: usize, other: Self) {
         let start = u32::try_from(at).expect("pages are short");
         let offset = u32::try_from(other.lines.len()).expect("pages are short");
@@ -397,6 +500,12 @@ impl Page {
         if self.cursor >= start {
             self.cursor += offset;
         }
+        assert!(
+            !self.tabs.as_ref().is_some_and(|tabs| tabs.start < start && start <= tabs.end),
+            "line {at} is inside the tabs"
+        );
+        self.tabs = self.tabs.take().map(|tabs| if tabs.start >= start { tabs.moved(offset) } else { tabs });
+        self.take_tabs(other.tabs, start);
         self.lines.splice(at..at, other.lines);
     }
 }

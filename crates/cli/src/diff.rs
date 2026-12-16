@@ -1,15 +1,8 @@
 //! Diffs as `git diff` shows them, so that people, agents and git tools alike can read them.
 
 use cabaret_lib::{
-    ChangedFile, FileVersion,
-    gix::{
-        bstr::{BString, ByteVec},
-        diff::blob::{
-            InternedInput, UnifiedDiff,
-            unified_diff::{ConsumeHunk, ContextSize, DiffLineKind, HunkHeader},
-        },
-    },
-    is_binary, line_diff,
+    ChangedFile, FileVersion, Hunk, Hunks,
+    gix::bstr::{BString, ByteVec},
 };
 
 /// `file`'s diff from `before` to `after`, with fixed options so that every clone renders it alike.
@@ -38,36 +31,24 @@ pub fn unified(file: &ChangedFile, before: Option<&FileVersion>, after: Option<&
     if old == new {
         return diff;
     }
-    if is_binary(old) || is_binary(new) {
-        diff.push_str(format!("Binary files {a} and {b} differ\n"));
-        return diff;
-    }
+    let hunks = match Hunks::new(before, after) {
+        Hunks::Binary => {
+            diff.push_str(format!("Binary files {a} and {b} differ\n"));
+            return diff;
+        }
+        Hunks::Text(hunks) => hunks,
+    };
     diff.push_str(format!("--- {a}\n+++ {b}\n"));
-    let input = InternedInput::new(old.as_slice(), new.as_slice());
-    let lines = line_diff(&input);
-    let hunks = UnifiedDiff::new(&lines, &input, Hunks::default(), ContextSize::symmetrical(3));
-    diff.extend_from_slice(&hunks.consume().expect("rendering hunks to memory cannot fail"));
-    diff
-}
-
-/// Hunks as unified diff text, marking lines that end without a newline as git does.
-#[derive(Default)]
-struct Hunks(BString);
-
-impl ConsumeHunk for Hunks {
-    type Out = BString;
-
-    fn consume_hunk(&mut self, header: HunkHeader, lines: &[(DiffLineKind, &[u8])]) -> std::io::Result<()> {
-        self.0.push_str(format!("{header}\n"));
-        for &(kind, line) in lines {
-            self.0.push_char(kind.to_prefix());
-            self.0.extend_from_slice(line);
+    for Hunk { header, lines } in hunks {
+        diff.push_str(format!("{header}\n"));
+        for (change, line) in lines {
+            diff.push_char(change.prefix());
+            diff.extend_from_slice(&line);
+            // As git marks a line its file ends without ending.
             if !line.ends_with(b"\n") {
-                self.0.push_str("\n\\ No newline at end of file\n");
+                diff.push_str("\n\\ No newline at end of file\n");
             }
         }
-        Ok(())
     }
-
-    fn finish(self) -> BString { self.0 }
+    diff
 }

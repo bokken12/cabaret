@@ -223,6 +223,22 @@ impl<'txn> Transaction<'txn> {
         Ok(Some(FileVersion { mode: entry.mode(), data: entry.object()?.try_into_blob()?.take_data().into() }))
     }
 
+    /// Calls `visit` with every file `revision` has, links and submodules aside, one at a time so
+    /// that no more than one is held.
+    pub fn each_file(
+        &self,
+        revision: RevisionId,
+        mut visit: impl FnMut(RepoPath, FileVersion) -> Result<()>,
+    ) -> Result<()> {
+        let mut entries = gix::traverse::tree::Recorder::default();
+        self.repo.find_commit(revision.0)?.tree()?.traverse().depthfirst(&mut entries)?;
+        for entry in entries.records.into_iter().filter(|entry| entry.mode.is_blob()) {
+            let data = self.repo.find_blob(entry.oid)?.take_data().into();
+            visit(RepoPath::from_bytes(entry.filepath.as_ref())?, FileVersion { mode: entry.mode, data })?;
+        }
+        Ok(())
+    }
+
     pub fn snapshot(&'txn self, change_id: &ChangeIdRef) -> Result<ChangeSnapshot> {
         let (metadata, branch) = (self.metadata(change_id)?, self.branch(change_id)?);
         Ok(ChangeSnapshot {

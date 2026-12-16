@@ -5,9 +5,12 @@ use std::{
 };
 
 use cabaret_config::Hints;
-use cabaret_page::{DiffView, Fold, Line, NextStep, Page, Segment, TabCounts, Tag, Target};
-use cabaret_types::{ChangeId, ChangeSnapshot, ChangedFile, Identity, LineCounts, Reviewing, RevisionId};
+use cabaret_page::{CheckedOut, DiffView, Fold, Line, NextStep, Page, Segment, TabCounts, Tag, Target};
+use cabaret_types::{
+    ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, LineCounts, Reviewing, RevisionId,
+};
 use expect_test::expect;
+use gix::objs::tree::EntryKind;
 use nonempty_collections::nebts;
 
 fn revision(digit: char) -> RevisionId { RevisionId(String::from(digit).repeat(40).parse().unwrap()) }
@@ -49,6 +52,7 @@ fn describe(target: &Target) -> String {
         }
         Target::Title { change } => format!("title:{change}"),
         Target::Description { change } => format!("description:{change}"),
+        Target::Owners { change } => format!("owners:{change}"),
     }
 }
 
@@ -94,7 +98,7 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
     let page = Page::show(
         &"add-parser".parse::<ChangeId>().unwrap(),
         &change,
-        Some(Path::new("/repo/add-parser")),
+        CheckedOut::In(Path::new("/repo/add-parser")),
         None,
         &viewer(),
         Hints::Shown,
@@ -104,7 +108,7 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
 
         [Label|Id:] [ChangeId|add-parser]
         [Label|Status:] open
-        [Label|Owners:] alice@example.com, bob@example.com
+        [Label|Owners:] alice@example.com, bob@example.com => owners:add-parser
         [Label|Endorsed by:] [Muted|(none)]
         [Label|Reviewing:] none
         [Label|Parents:] [ChangeId>change:lexer|lexer], [ChangeId>change:tokens|tokens]
@@ -148,7 +152,7 @@ fn a_bare_show_page_marks_what_is_missing() {
     let page = Page::show(
         &"bare".parse::<ChangeId>().unwrap(),
         &snapshot(None, None, &[], &[]),
-        None,
+        CheckedOut::Nowhere,
         None,
         &viewer(),
         Hints::Shown,
@@ -158,7 +162,7 @@ fn a_bare_show_page_marks_what_is_missing() {
 
         [Label|Id:] [ChangeId|bare]
         [Label|Status:] open
-        [Label|Owners:] [Muted|(none)]
+        [Label|Owners:] [Muted|(none)] => owners:bare
         [Label|Endorsed by:] [Muted|(none)]
         [Label|Reviewing:] none
         [Label|Parents:] [Muted|(none)]
@@ -178,8 +182,23 @@ fn a_bare_show_page_marks_what_is_missing() {
 fn show_page_status_is_archived_else_permanent_else_open() {
     let status = |archived: bool, permanent: bool| {
         let change = ChangeSnapshot { archived, permanent, ..snapshot(None, None, &[], &[]) };
+<<<<<<< description-below-metadata
         let page = Page::show(&"trunk".parse::<ChangeId>().unwrap(), &change, None, None, &viewer(), Hints::Shown);
         page.to_string().lines().nth(3).unwrap().to_owned()
+||||||| base
+        let page = Page::show(&"trunk".parse::<ChangeId>().unwrap(), &change, None, None, &viewer(), Hints::Shown);
+        page.to_string().lines().nth(5).unwrap().to_owned()
+=======
+        let page = Page::show(
+            &"trunk".parse::<ChangeId>().unwrap(),
+            &change,
+            CheckedOut::Nowhere,
+            None,
+            &viewer(),
+            Hints::Shown,
+        );
+        page.to_string().lines().nth(5).unwrap().to_owned()
+>>>>>>> main
     };
     expect!["Status: open"].assert_eq(&status(false, false));
     expect!["Status: permanent"].assert_eq(&status(false, true));
@@ -191,13 +210,20 @@ fn show_page_status_is_archived_else_permanent_else_open() {
 fn show_page_of_landed_change_shows_commit_that_landed_it() {
     let change =
         ChangeSnapshot { archived: true, landed: Some(revision('b')), ..snapshot(None, None, &[], &["trunk"]) };
-    let page = Page::show(&"feature".parse::<ChangeId>().unwrap(), &change, None, None, &viewer(), Hints::Shown);
+    let page = Page::show(
+        &"feature".parse::<ChangeId>().unwrap(),
+        &change,
+        CheckedOut::Nowhere,
+        None,
+        &viewer(),
+        Hints::Shown,
+    );
     expect![[r#"
         [Heading|feature] => title:feature
 
         [Label|Id:] [ChangeId|feature]
         [Label|Status:] archived
-        [Label|Owners:] [Muted|(none)]
+        [Label|Owners:] [Muted|(none)] => owners:feature
         [Label|Endorsed by:] [Muted|(none)]
         [Label|Reviewing:] none
         [Label|Parents:] [ChangeId>change:trunk|trunk]
@@ -395,7 +421,7 @@ fn file_tree_preserves_a_deleted_file_replaced_by_a_directory() {
 #[test]
 fn tabs_underline_showing_page_and_mute_empty_views() {
     let change = "change".parse::<ChangeId>().unwrap();
-    let counts = TabCounts { diff: 12, review: 0, workspace: None };
+    let counts = TabCounts { diff: 12, review: 0, workspace: CheckedOut::Nowhere };
     let page = Page::change_tabs(&change, Some(DiffView::Diff), counts, Hints::Shown);
     expect![[r#"
         [Muted| ╭──────────┬─────────────┬──────────────┬───────────────╮]
@@ -411,9 +437,35 @@ fn tabs_underline_showing_page_and_mute_empty_views() {
 }
 
 #[test]
+fn tabs_are_named_with_the_lines_drawing_them() {
+    let change = "change".parse::<ChangeId>().unwrap();
+    let counts = TabCounts { diff: 1, review: 0, workspace: CheckedOut::Hidden };
+    let mut page = Page::message("heading");
+    page.append(Page::message("body"));
+    page.insert(1, Page::change_tabs(&change, Some(DiffView::Diff), counts, Hints::Hidden));
+    page.insert(0, Page::message("above"));
+    let tabs = page.tabs.unwrap();
+    expect!["2..=4: overview, diff 1 (showing), review 0 (muted)"].assert_eq(&format!(
+        "{}..={}: {}",
+        tabs.start,
+        tabs.end,
+        tabs.tabs
+            .iter()
+            .map(|tab| match (tab.showing, tab.muted) {
+                (true, _) => format!("{} (showing)", tab.text),
+                (false, true) => format!("{} (muted)", tab.text),
+                (false, false) => tab.text.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+}
+
+#[test]
 fn show_page_tab_is_overview() {
     let change = "change".parse::<ChangeId>().unwrap();
-    let page = Page::change_tabs(&change, None, TabCounts { diff: 1, review: 1, workspace: Some(2) }, Hints::Shown);
+    let page =
+        Page::change_tabs(&change, None, TabCounts { diff: 1, review: 1, workspace: CheckedOut::In(2) }, Hints::Shown);
     expect![[r#"
          ╭──────────┬────────────┬──────────────┬─────────────────╮
          │ overview │ [d] diff 1 │ [r] review 1 │ [w] workspace 2 │
@@ -423,9 +475,28 @@ fn show_page_tab_is_overview() {
 }
 
 #[test]
+fn hidden_workspaces_are_left_off_a_changes_pages() {
+    let change = "change".parse::<ChangeId>().unwrap();
+    let counts = TabCounts { diff: 1, review: 1, workspace: CheckedOut::Hidden };
+    expect![[r#"
+         ╭──────────┬────────────┬──────────────╮
+         │ overview │ [d] diff 1 │ [r] review 1 │
+        ─┘          └────────────┴──────────────┴─
+    "#]]
+    .assert_eq(&Page::change_tabs(&change, None, counts, Hints::Shown).to_string());
+    let shown = Page::show(&change, &snapshot(None, None, &[], &[]), CheckedOut::Hidden, None, &viewer(), Hints::Shown);
+    assert!(!shown.to_string().contains("Workspace"), "{shown}");
+}
+
+#[test]
 fn hidden_hints_leave_keys_off_tabs() {
     let change = "change".parse::<ChangeId>().unwrap();
-    let page = Page::change_tabs(&change, None, TabCounts { diff: 1, review: 1, workspace: None }, Hints::Hidden);
+    let page = Page::change_tabs(
+        &change,
+        None,
+        TabCounts { diff: 1, review: 1, workspace: CheckedOut::Nowhere },
+        Hints::Hidden,
+    );
     expect![[r#"
          ╭──────────┬────────┬──────────┬───────────╮
          │ overview │ diff 1 │ review 1 │ workspace │
@@ -453,8 +524,14 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
         writeln!(out, "{heading}:").unwrap();
         let change = snapshot(None, None, &[owners], &[]);
         for step in &steps {
-            let page =
-                Page::show(&"parser".parse::<ChangeId>().unwrap(), &change, None, Some(step), &viewer(), Hints::Shown);
+            let page = Page::show(
+                &"parser".parse::<ChangeId>().unwrap(),
+                &change,
+                CheckedOut::Nowhere,
+                Some(step),
+                &viewer(),
+                Hints::Shown,
+            );
             let line = page
                 .lines
                 .into_iter()
@@ -492,7 +569,7 @@ fn hidden_next_step_hint_keeps_the_action_and_parent_link() {
     let page = Page::show(
         &"parser".parse::<ChangeId>().unwrap(),
         &snapshot(None, None, &["alice@example.com"], &["main"]),
-        Some(Path::new("/repo/parser")),
+        CheckedOut::In(Path::new("/repo/parser")),
         Some(&NextStep::Rebase { parents: nebts!["main".parse().unwrap()] }),
         &viewer(),
         Hints::Hidden,
@@ -508,8 +585,12 @@ fn hidden_next_step_hint_keeps_the_action_and_parent_link() {
 #[test]
 fn inserted_page_moves_later_folds_and_cursor_down() {
     let fold = |start, end| Fold { start, end };
-    let page =
-        |lines: &[&str], folds, cursor| Page { lines: lines.iter().copied().map(Line::plain).collect(), folds, cursor };
+    let page = |lines: &[&str], folds, cursor| Page {
+        lines: lines.iter().copied().map(Line::plain).collect(),
+        folds,
+        cursor,
+        tabs: None,
+    };
     let mut outer = page(&["heading", "files", "  a", "  b"], vec![fold(1, 3)], 2);
     outer.insert(1, page(&["tabs", "  hint"], vec![fold(0, 1)], 0));
     expect![[r#"
@@ -522,4 +603,62 @@ fn inserted_page_moves_later_folds_and_cursor_down() {
         cursor 4
     "#]]
     .assert_eq(&format!("{}cursor {}\n", super::with_folds(&outer, &outer.to_string()), outer.cursor));
+}
+
+#[test]
+fn diff_folds_each_file_and_each_hunk() {
+    let version = |text: &str| FileVersion { mode: EntryKind::Blob.into(), data: text.into() };
+    let hunks = |before: Option<&str>, after: Option<&str>| {
+        Hunks::new(before.map(version).as_ref(), after.map(version).as_ref())
+    };
+    let path = |p: &str| p.parse().unwrap();
+    let numbered = (1..=20).map(|n| n.to_string() + "\n").collect::<String>();
+    let files = [
+        (
+            ChangedFile::Modified { path: path("src/numbers.txt") },
+            hunks(Some(&numbered), Some(&numbered.replace("\n2\n", "\ntwo\n").replace("20\n", "twenty"))),
+        ),
+        (ChangedFile::Added { path: path("new.txt") }, hunks(None, Some("new\n"))),
+        (ChangedFile::Renamed { from: path("old.rs"), path: path("moved.rs") }, hunks(Some("same\n"), Some("same\n"))),
+        (ChangedFile::Modified { path: path("image.png") }, hunks(Some("\0old"), Some("\0new"))),
+    ];
+    let page = Page::diff(&"change".parse::<ChangeId>().unwrap(), Some("Title"), DiffView::Review, &files);
+    // Blank rows keep no margin, which formatting would strip from the snapshot.
+    let folded: String =
+        super::with_folds(&page, &markup(&page)).lines().flat_map(|line| [line.trim_end(), "\n"]).collect();
+    expect![[r#"
+            [Heading|Title][Muted| · unreviewed lines]
+    
+        ╭   [Modified|src/numbers.txt][Added| +2][Deleted| -2] => review:change:src/numbers.txt <cursor>
+        │╭  [Muted|@@ -1,5 +1,5 @@]
+        ││   1
+        ││  [Deleted|-2]
+        ││  [Added|+two]
+        ││   3
+        ││   4
+        │╰   5
+        │╭  [Muted|@@ -17,4 +17,4 @@]
+        ││   17
+        ││   18
+        ││   19
+        ││  [Deleted|-20]
+        ││  [Added|+twenty]
+        ╰╰  [Muted|\ No newline at end of file]
+    
+        ╭   [Added|new.txt][Added| +1] => review:change:new.txt
+        │╭  [Muted|@@ -1,0 +1,1 @@]
+        ╰╰  [Added|+new]
+    
+            [Renamed|moved.rs][Muted| ← moved from old.rs] => review:change:moved.rs
+    
+            [Modified|image.png][Muted| binary] => review:change:image.png
+    "#]]
+    .assert_eq(&folded);
+    let empty = Page::diff(&"change".parse::<ChangeId>().unwrap(), None, DiffView::Diff, &[]);
+    expect![[r#"
+        [Heading|change][Muted| · changed lines]
+
+        [Muted|no changed files] <cursor>
+    "#]]
+    .assert_eq(&markup(&empty));
 }

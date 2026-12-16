@@ -1,0 +1,174 @@
+:root {
+  color-scheme: light dark;
+  --muted: light-dark(#6e7781, #8b949e);
+  --accent: light-dark(#8250df, #d2a8ff);
+  --link: light-dark(#0969da, #58a6ff);
+  --added: light-dark(#1a7f37, #3fb950);
+  --deleted: light-dark(#cf222e, #f85149);
+  --modified: light-dark(#9a6700, #d29922);
+}
+
+body {
+  font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  margin: 1.5em 2em;
+}
+
+header,
+footer {
+  margin: 1em 0;
+}
+
+.line {
+  white-space: pre;
+  min-height: 1lh;
+}
+
+.line.prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100ch;
+}
+
+/* A page's outermost folds keep their line in view while what they fold scrolls by, so that
+   what the line offers, as a file's does marking it reviewed, stays in reach. */
+:where(.page > details) > summary.line {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+}
+
+details:not([open]) > summary.line::after {
+  content: " …";
+  color: var(--muted);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.tabs {
+  display: flex;
+  margin: 0.5em 0;
+  border-bottom: 1px solid var(--muted);
+}
+
+.tabs a {
+  padding: 0.25em 1.5ch;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  /* Over the strip's rule, which the tab showing then breaks. */
+  margin-bottom: -1px;
+}
+
+.tabs a:hover {
+  text-decoration: none;
+  background: light-dark(#eaeef2, #21262d);
+}
+
+.tabs a.showing {
+  font-weight: bold;
+  border-color: var(--muted);
+  background: Canvas;
+}
+
+a:hover,
+header a {
+  text-decoration: underline;
+}
+
+.heading {
+  font-weight: bold;
+}
+
+.change-id,
+.revision {
+  color: var(--link);
+}
+
+.label,
+.muted {
+  color: var(--muted);
+}
+
+.accent,
+.shortcut {
+  color: var(--accent);
+}
+
+.archived {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.blocked,
+.deleted {
+  color: var(--deleted);
+}
+
+.added {
+  color: var(--added);
+}
+
+.modified,
+.renamed,
+.copied {
+  color: var(--modified);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+form {
+  display: inline;
+}
+
+.line form {
+  margin-left: 2ch;
+}
+
+.notice {
+  margin: 1em 0;
+  padding: 0.25em 1ch;
+  border-left: 3px solid var(--added);
+  background: light-dark(#eaeef2, #21262d);
+}
+
+.actions {
+  margin: 1em 0;
+}
+
+.actions > form {
+  margin-right: 1ch;
+}
+
+.edit {
+  margin-left: 2ch;
+  color: var(--muted);
+}
+
+.editing {
+  margin: 0.25em 0;
+}
+
+.editing input,
+.editing textarea {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-bottom: 0.25em;
+}
+
+.line.cursor {
+  background: light-dark(#eaeef2, #21262d);
+}
+
+dialog.keys kbd {
+  display: inline-block;
+  min-width: 8ch;
+  color: var(--accent);
+}

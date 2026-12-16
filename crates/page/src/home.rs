@@ -1,4 +1,4 @@
-//! The home page: the changes awaiting the viewer's review, their open changes, then those
+//! The home page: the changes awaiting the viewer's review or endorsement, their open changes, then those
 //! checked out on this device, each with their ancestors, drawn as rail art with one row per
 //! change and x-position for depth in the stack.
 
@@ -17,6 +17,8 @@ use crate::page::{Fold, Line, NextStep, Page, Segment, Tab, Tag, Target, name};
 pub enum HomeDetail {
     /// The files the viewer has left to review.
     Review { files: NonZeroUsize },
+    /// The viewer owns it and has reviewed every file, leaving it for them to endorse.
+    Endorse,
     /// What its owners are to do next; nothing for a change that never lands.
     Owned { next_step: Option<NextStep> },
     /// Where its workspace is, and what is to be found there.
@@ -54,7 +56,7 @@ pub enum LastSync {
     Ago(Duration),
 }
 
-/// What one viewer sees on this device: the changes with files left for them to review, the
+/// What one viewer sees on this device: the changes left for them to review or endorse, the
 /// changes they own, the changes checked out in its workspaces, and how fresh its view of origin
 /// is.
 pub struct Home {
@@ -65,7 +67,9 @@ pub struct Home {
     pub owned: HomeGraph,
     // TODO-someday(joel): just showing workspaces on this device is insufficient for many real workflows. Consider
     // adding remote workspaces, SSH'd devices, cloud agents, or other?
-    pub workspaces: HomeGraph,
+    /// `None` where the device's workspaces are not the viewer's to see: they reach it as a
+    /// server, not as their own.
+    pub workspaces: Option<HomeGraph>,
 }
 
 /// Labels sit a fixed gutter right of their node, leaving room for status glyphs and stepping
@@ -85,8 +89,6 @@ pub enum HomeSection {
 }
 
 impl HomeSection {
-    const ALL: [Self; 3] = [Self::Review, Self::Owned, Self::Workspaces];
-
     fn heading(self) -> &'static str {
         match self {
             Self::Review => "Review",
@@ -97,22 +99,14 @@ impl HomeSection {
 }
 
 impl Home {
-    fn graph(&self, section: HomeSection) -> &HomeGraph {
-        match section {
-            HomeSection::Review => &self.review,
-            HomeSection::Owned => &self.owned,
-            HomeSection::Workspaces => &self.workspaces,
-        }
-    }
-
-    /// How many changes a section is about, leaving out the ancestors shown as context.
-    fn count(&self, section: HomeSection) -> usize {
-        self.graph(section).nodes.values().filter(|node| node.detail.is_some()).count()
+    /// The sections it has, each with its graph.
+    fn sections(&self) -> impl Iterator<Item = (HomeSection, &HomeGraph)> {
+        let workspaces = self.workspaces.as_ref().map(|graph| (HomeSection::Workspaces, graph));
+        [(HomeSection::Review, &self.review), (HomeSection::Owned, &self.owned)].into_iter().chain(workspaces)
     }
 
     /// A section's graph, or a muted line where it is empty.
-    fn body(&self, section: HomeSection) -> Result<Page> {
-        let graph = self.graph(section);
+    fn body(&self, section: HomeSection, graph: &HomeGraph) -> Result<Page> {
         if !graph.nodes.is_empty() {
             return Page::graph(graph);
         }
@@ -136,7 +130,7 @@ impl Home {
 }
 
 /// `age` in its largest whole unit, up to days.
-fn ago(age: Duration) -> String {
+pub fn ago(age: Duration) -> String {
     const UNITS: [(u64, &str); 3] = [(86400, "day"), (3600, "hour"), (60, "minute")];
     let seconds = age.as_secs();
     match UNITS.into_iter().find(|(unit, _)| seconds >= *unit) {
@@ -152,11 +146,11 @@ impl Page {
     /// Each graph under a heading that folds it away, with a muted line where one is empty.
     pub fn home(home: &Home) -> Result<Self> {
         let mut page = Self::default();
-        for (i, section) in HomeSection::ALL.into_iter().enumerate() {
+        for (i, (section, graph)) in home.sections().enumerate() {
             if i > 0 {
                 page.lines.push(Line::default());
             }
-            let body = home.body(section)?;
+            let body = home.body(section, graph)?;
             let line = |n: usize| u32::try_from(n).expect("a home page is short");
             let start = line(page.lines.len());
             page.folds.push(Fold { start, end: start + line(body.lines.len()) });
@@ -169,8 +163,9 @@ impl Page {
 
     /// One graph of `home` under tabs leading to each section, counting the changes it is about.
     pub fn home_section(home: &Home, section: HomeSection) -> Result<Self> {
-        let mut page = Self::strip(HomeSection::ALL.map(|tab| {
-            let count = home.count(tab);
+        let mut page = Self::strip(home.sections().map(|(tab, graph)| {
+            // Leaving out the ancestors shown as context.
+            let count = graph.nodes.values().filter(|node| node.detail.is_some()).count();
             Tab {
                 text: format!("{} {count}", tab.heading().to_lowercase()),
                 showing: tab == section,
@@ -179,7 +174,11 @@ impl Page {
             }
         }));
         page.lines.push(Line::default());
-        page.append(home.body(section)?);
+        let (_, graph) = home
+            .sections()
+            .find(|(shown, _)| *shown == section)
+            .ok_or_else(|| format!("home has no {} here", section.heading().to_lowercase()))?;
+        page.append(home.body(section, graph)?);
         home.footer(&mut page);
         Ok(page)
     }
@@ -247,6 +246,7 @@ impl HomeDetail {
                 let noun = if files.get() == 1 { "file" } else { "files" };
                 vec![Segment::tagged(format!("{files} {noun}"), Tag::Muted)]
             }
+            Self::Endorse => vec![Segment::tagged("endorse", Tag::Muted)],
             Self::Owned { next_step: None } => Vec::new(),
             Self::Owned { next_step: Some(step) } => {
                 let mut segments = step.segments();

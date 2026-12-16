@@ -262,6 +262,20 @@ Decided: obligations are read from the tip, and whoever a change alters the obli
 - Obligations inherit down the tree, so an edit to one file, or a new `inherit = false`, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed. The same goes for an edit to a role.
 - The root config file's name and the names of its settings.
 
+### 27. Conflicts met while reviewing
+
+Reviewing a stack whose lower changes were edited showed many conflicts in the review diffs, more than felt warranted. Not yet investigated. What is known:
+
+- A reviewer's left side is their last reviewed revision with the bases merged in (`Branch::review_diffs`), so a conflict between that revision and a parent's new work is written into the left side as markers. The diff then reads as the removal of marker blocks, whether or not the rebase that followed met the same conflict.
+- A rebase commits its conflicts, so a reviewer who marks between the rebase and its resolution reads markers on either side.
+- The stack in question had its bottom change rewrite types that every change above extended, so those conflicts were real ones.
+
+To find out:
+
+- Whether any conflict shown was one a merge resolves by itself, which should then never reach a reader.
+- Whether choices made here raise the count: the uniform diff3 style and its volume, merging each base in turn, or measuring from the last reviewed revision when the rebase's own result is at hand.
+- Whether a conflict the author has already resolved should be shown to a reviewer as a conflict at all, or only as the resolved text against what they last read.
+
 ## Landing
 
 ### 13. Building a revert

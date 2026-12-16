@@ -93,7 +93,8 @@ impl<'a> FileTree<'a> {
     }
 }
 
-fn file_row(file: &ChangedFile, counts: Option<LineCounts>, name: &str) -> Line {
+/// A file's name tagged by what happened to it, then its line counts and where it came from.
+pub(crate) fn file_row(file: &ChangedFile, counts: Option<LineCounts>, name: &str) -> Line {
     let (tag, source) = match file {
         ChangedFile::Added { .. } => (Tag::Added, None),
         ChangedFile::Deleted { .. } => (Tag::Deleted, None),
