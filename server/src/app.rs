@@ -245,10 +245,13 @@ impl Visit<'_> {
     fn view(&self, view: &View, notice: Option<&str>) -> Result<String> {
         // Read before the page, so that what a form marks reviewed is no newer than what was shown.
         let tip = match view {
-            View::Page(Route::Home { .. }) => None,
             View::Page(Route::Show { change } | Route::Files { change, .. })
             | View::Edit { change, .. }
             | View::Diff { change, .. } => Some(self.cabaret.snapshot(change)?.tip),
+            // Home marks nothing, and a land is only read.
+            View::Page(Route::Home { .. } | Route::Land { .. } | Route::LandFiles { .. }) | View::LandDiff { .. } => {
+                None
+            }
         };
         let page = match view {
             View::Page(route) => self.cabaret.page(route)?,
@@ -257,6 +260,10 @@ impl Visit<'_> {
                 let pathspecs: Vec<_> = paths.iter().map(cabaret_lib::Pathspec::literal).collect();
                 self.cabaret.diff_page(change, *view, &pathspecs)?
             }
+            View::LandDiff { change, commit, paths } => {
+                let pathspecs: Vec<_> = paths.iter().map(cabaret_lib::Pathspec::literal).collect();
+                self.cabaret.land_diff_page(change, *commit, &pathspecs)?
+            }
         };
         // Marking one file's diff leads on to the next left to review, as the editor does, and
         // any other marking to the list of what is left.
@@ -264,7 +271,7 @@ impl Visit<'_> {
             View::Diff { change, view: DiffView::Review, paths } if !paths.is_empty() => {
                 self.cabaret.view_files(change, DiffView::Review, &[])?
             }
-            View::Page(_) | View::Edit { .. } | View::Diff { .. } => Vec::new(),
+            View::Page(_) | View::Edit { .. } | View::Diff { .. } | View::LandDiff { .. } => Vec::new(),
         };
         let mark = |target: &Target| -> Option<Submission> {
             let Target::Diff { view: DiffView::Review, change, files } = target else { return None };
@@ -318,7 +325,7 @@ impl Visit<'_> {
         // The field being edited is a form where its lines stood: the first of them, the rest gone.
         let editor = match view {
             View::Edit { change, field } => Some((*field, RefCell::new(Some(self.editor(change, *field)?)))),
-            View::Page(_) | View::Diff { .. } => None,
+            View::Page(_) | View::Diff { .. } | View::LandDiff { .. } => None,
         };
         // What a change's page shows of it is changed where it stands.
         let metadata = match view {
@@ -330,7 +337,7 @@ impl Visit<'_> {
                 }
                 lines
             }
-            View::Page(_) | View::Diff { .. } => Vec::new(),
+            View::Page(_) | View::Diff { .. } | View::LandDiff { .. } => Vec::new(),
         };
         let replacing = |target: &Target| -> Option<String> {
             if let Some((_, controls)) = metadata.iter().find(|(changed, _)| changed == target) {

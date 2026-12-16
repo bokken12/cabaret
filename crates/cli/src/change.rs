@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, io::Write};
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeIdRef, DiffView, Identity, Pathspec, Result, Reviewing, RevisionId, Todo, TodoKind, name,
-    safeguard::SafeguardKind,
+    Cabaret, ChangeId, ChangeIdRef, DiffView, Diffed, Identity, Pathspec, Result, Reviewing, RevisionId, Todo,
+    TodoKind, name, safeguard::SafeguardKind,
 };
 use clap::{Subcommand, ValueHint};
 use nonempty_collections::{IntoNonEmptyIterator, NEBTreeSet, NEVec, NonEmptyIterator};
@@ -104,6 +104,9 @@ pub enum ChangeCommand {
         /// Show what the change's workspace has on disk beyond its tip.
         #[arg(long)]
         workspace: bool,
+        /// Show what the land that this commit made brought, as the change then was.
+        #[arg(long, conflicts_with_all = ["full", "workspace"], value_parser = parse_revision)]
+        land: Option<RevisionId>,
         // TODO-someday(joel): cleverer repo-relative path completion
         #[arg(value_hint = ValueHint::AnyPath)]
         pathspecs: Vec<Pathspec>,
@@ -187,6 +190,9 @@ pub enum ChangeCommand {
     Show {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
+        /// Show the change as the land that this commit made left it.
+        #[arg(long, value_parser = parse_revision)]
+        land: Option<RevisionId>,
     },
     /// Put the change up for review by the next wider audience: owners from none, all from owners.
     Widen {
@@ -274,14 +280,15 @@ impl ChangeCommand {
                 };
                 cabaret.set_description(&or_current(change)?, Some(text).filter(|text| !text.trim().is_empty()))?;
             }
-            ChangeCommand::Diff { change, full, workspace, pathspecs } => {
-                let view = match (full, workspace) {
-                    (false, false) => DiffView::Review,
-                    (true, false) => DiffView::Diff,
-                    (false, true) => DiffView::Workspace,
-                    (true, true) => unreachable!("clap rejects --full with --workspace"),
+            ChangeCommand::Diff { change, full, workspace, land, pathspecs } => {
+                let diffed = match (full, workspace, land) {
+                    (false, false, None) => DiffView::Review.into(),
+                    (true, false, None) => DiffView::Diff.into(),
+                    (false, true, None) => DiffView::Workspace.into(),
+                    (false, false, Some(commit)) => Diffed::Land(commit),
+                    _ => unreachable!("clap rejects --full, --workspace and --land together"),
                 };
-                diff(cabaret, &or_current(change)?, view, &pathspecs)?;
+                diff(cabaret, &or_current(change)?, diffed, &pathspecs)?;
             }
             ChangeCommand::Discard { change, pathspecs } => {
                 let change = or_current(change)?;
@@ -359,7 +366,10 @@ impl ChangeCommand {
                 let reviewing = cabaret.widen_reviewing(&change, &BTreeSet::from_iter(allow))?;
                 println!("{change} reviewing: {reviewing}");
             }
-            ChangeCommand::Show { change } => print!("{}", cabaret.show_page(&or_current(change)?)?),
+            ChangeCommand::Show { change, land: None } => print!("{}", cabaret.show_page(&or_current(change)?)?),
+            ChangeCommand::Show { change, land: Some(commit) } => {
+                print!("{}", cabaret.land_page(&or_current(change)?, commit)?);
+            }
             ChangeCommand::Title { change, title } => {
                 cabaret.set_title(&or_current(change)?, title.filter(|title| !title.trim().is_empty()))?;
             }
@@ -374,22 +384,30 @@ impl ChangeCommand {
 
 /// The files `change`'s `view` touches, or with pathspecs the diffs of those matching: reading
 /// every diff at once is rarely wanted, so it takes asking for.
-fn diff(cabaret: &Cabaret, change: &ChangeIdRef, view: DiffView, pathspecs: &[Pathspec]) -> Result<()> {
-    match pathspecs.is_empty() {
-        true => print!("{}", cabaret.files_page(change, view, pathspecs)?),
-        false => {
-            let diff = cabaret.view_diff(change, view, pathspecs)?;
-            let mut out = std::io::stdout().lock();
-            let kind = view.kind();
-            writeln!(out, "{} · {kind} files at {}\n", name(change, cabaret.title(change)?.as_deref()), diff.tip)?;
-            if diff.files.is_empty() {
-                writeln!(out, "no {kind} files")?;
-            }
-            for file in &diff.files {
-                let (before, after) = cabaret.sides(file)?;
-                out.write_all(&unified(&file.file, before.as_ref(), after.as_ref()))?;
-            }
+fn diff(cabaret: &Cabaret, change: &ChangeIdRef, diffed: Diffed, pathspecs: &[Pathspec]) -> Result<()> {
+    if pathspecs.is_empty() {
+        let page = match diffed {
+            Diffed::View(view) => cabaret.files_page(change, view, pathspecs)?,
+            Diffed::Land(commit) => cabaret.land_files_page(change, commit, pathspecs)?,
+        };
+        print!("{page}");
+        return Ok(());
+    }
+    let (title, diff) = match diffed {
+        Diffed::View(view) => (cabaret.title(change)?, cabaret.view_diff(change, view, pathspecs)?),
+        Diffed::Land(commit) => {
+            (cabaret.land_snapshot(change, commit)?.title, cabaret.land_diff(change, commit, pathspecs)?)
         }
+    };
+    let mut out = std::io::stdout().lock();
+    let kind = diffed.kind();
+    writeln!(out, "{} · {kind} files at {}\n", name(change, title.as_deref()), diff.tip)?;
+    if diff.files.is_empty() {
+        writeln!(out, "no {kind} files")?;
+    }
+    for file in &diff.files {
+        let (before, after) = cabaret.sides(file)?;
+        out.write_all(&unified(&file.file, before.as_ref(), after.as_ref()))?;
     }
     Ok(())
 }

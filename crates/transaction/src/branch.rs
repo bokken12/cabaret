@@ -111,7 +111,8 @@ impl<'txn> Branch<'txn> {
                 lands.earlier = true;
                 break;
             }
-            lands.latest.push(Land { change, title: message.message().summary().to_string() });
+            let title = message.message().summary().to_string();
+            lands.latest.push(Land { change, commit: RevisionId(commit.id), title });
         }
         Ok(lands)
     }

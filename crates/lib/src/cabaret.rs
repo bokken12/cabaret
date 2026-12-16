@@ -8,7 +8,7 @@ use std::{
 
 use cabaret_config::{Hints, Prefix, SyncedAt};
 use cabaret_page::{
-    CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeNode, LastSync, NextStep, Page, Route, TabCounts,
+    CheckedOut, DiffView, Diffed, Home, HomeDetail, HomeGraph, HomeNode, LastSync, NextStep, Page, Route, TabCounts,
     WorkspaceState,
 };
 use cabaret_transaction::{
@@ -196,6 +196,16 @@ impl Cabaret {
             Route::Home { section } => return Page::home_section(&self.home(&self.identity()?)?, *section),
             Route::Show { change } => (change, None, self.show_page(change)?),
             Route::Files { view, change } => (change, Some(*view), self.files_page(change, *view, &[])?),
+            Route::Land { change, commit } => {
+                let mut page = self.land_page(change, *commit)?;
+                page.insert(1, self.land_tabs(change, *commit, false)?);
+                return Ok(page);
+            }
+            Route::LandFiles { change, commit } => {
+                let mut page = self.land_files_page(change, *commit, &[])?;
+                page.insert(1, self.land_tabs(change, *commit, true)?);
+                return Ok(page);
+            }
         };
         page.insert(1, self.change_tabs(change_id, view)?);
         Ok(page)
@@ -257,9 +267,13 @@ impl Cabaret {
     // TODO-someday(joel): I don't really liek page logic living here?
     pub fn files_page(&self, change_id: &ChangeIdRef, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
         let diff = self.view_diff(change_id, view, pathspecs)?;
+        Ok(Page::files(change_id, self.title(change_id)?.as_deref(), view, &self.counted(diff)?))
+    }
+
+    /// Each file of `diff` with its line counts, where there are few enough files to count.
+    fn counted(&self, diff: ViewDiff) -> Result<Vec<(ChangedFile, Option<LineCounts>)>> {
         let counted = diff.files.len() <= COUNTED_FILES;
-        let files = diff
-            .files
+        diff.files
             .into_iter()
             .map(|diff| {
                 let counts = match counted {
@@ -271,26 +285,63 @@ impl Cabaret {
                 };
                 Ok((diff.file, counts))
             })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Page::files(change_id, self.title(change_id)?.as_deref(), view, &files))
+            .collect()
     }
 
     /// The diffs of the files `change_id`'s `view` diffs, restricted to `pathspecs` (all when
     /// empty), under the change's tabs; see [`Page::diff`].
     // TODO-someday(joel): a huge diff makes a huge page; cut it short as `COUNTED_FILES` does counting.
     pub fn diff_page(&self, change_id: &ChangeIdRef, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
-        let files = self
-            .view_diff(change_id, view, pathspecs)?
-            .files
+        let files = self.hunks(self.view_diff(change_id, view, pathspecs)?)?;
+        let mut page = Page::diff(change_id, self.title(change_id)?.as_deref(), view, &files);
+        page.insert(1, self.change_tabs(change_id, Some(view))?);
+        Ok(page)
+    }
+
+    /// Each file of `diff` with its hunks.
+    fn hunks(&self, diff: ViewDiff) -> Result<Vec<(ChangedFile, Hunks)>> {
+        diff.files
             .into_iter()
             .map(|diff| {
                 let (before, after) = self.sides(&diff)?;
                 Ok((diff.file, Hunks::new(before.as_ref(), after.as_ref())))
             })
-            .collect::<Result<Vec<_>>>()?;
-        let mut page = Page::diff(change_id, self.title(change_id)?.as_deref(), view, &files);
-        page.insert(1, self.change_tabs(change_id, Some(view))?);
+            .collect()
+    }
+
+    /// `change_id` as the land that `commit` made left it, over the changes that had landed in
+    /// it; see [`Page::land`].
+    pub fn land_page(&self, change_id: &ChangeIdRef, commit: RevisionId) -> Result<Page> {
+        let mut page = Page::land(change_id, &self.land_snapshot(change_id, commit)?);
+        let landed = self.store.query(|txn| {
+            let (metadata, branch) = at_land(txn, change_id, commit)?;
+            branch.landed(&metadata)
+        })?;
+        page.append(Page::landed(&landed));
         Ok(page)
+    }
+
+    /// The files the land of `change_id` that `commit` made brought, restricted to `pathspecs`
+    /// (all when empty).
+    pub fn land_files_page(&self, change_id: &ChangeIdRef, commit: RevisionId, pathspecs: &[Pathspec]) -> Result<Page> {
+        let title = self.land_snapshot(change_id, commit)?.title;
+        let files = self.counted(self.land_diff(change_id, commit, pathspecs)?)?;
+        Ok(Page::files(change_id, title.as_deref(), Diffed::Land(commit), &files))
+    }
+
+    /// The diffs of the files the land of `change_id` that `commit` made brought, restricted to
+    /// `pathspecs` (all when empty), under that land's tabs.
+    pub fn land_diff_page(&self, change_id: &ChangeIdRef, commit: RevisionId, pathspecs: &[Pathspec]) -> Result<Page> {
+        let title = self.land_snapshot(change_id, commit)?.title;
+        let files = self.hunks(self.land_diff(change_id, commit, pathspecs)?)?;
+        let mut page = Page::diff(change_id, title.as_deref(), Diffed::Land(commit), &files);
+        page.insert(1, self.land_tabs(change_id, commit, true)?);
+        Ok(page)
+    }
+
+    fn land_tabs(&self, change_id: &ChangeIdRef, commit: RevisionId, diffing: bool) -> Result<Page> {
+        let files = self.land_diff(change_id, commit, &[])?.files.len();
+        Ok(Page::land_tabs(change_id, commit, diffing, files, self.config::<Hints>()?.unwrap_or_default()))
     }
 
     /// The files `change_id`'s `view` diffs, restricted to `pathspecs` (all when empty), with the

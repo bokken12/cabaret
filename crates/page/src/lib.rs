@@ -5,5 +5,5 @@ mod page;
 pub use file_tree::FileTree;
 pub use home::{Home, HomeDetail, HomeGraph, HomeNode, HomeSection, LastSync, WorkspaceState, ago};
 pub use page::{
-    CheckedOut, DiffView, Fold, Line, NextStep, Page, Route, Segment, Tab, TabCounts, Tabs, Tag, Target, name,
+    CheckedOut, DiffView, Diffed, Fold, Line, NextStep, Page, Route, Segment, Tab, TabCounts, Tabs, Tag, Target, name,
 };

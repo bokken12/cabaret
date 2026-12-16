@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, fmt::Write};
 
 use cabaret_lib::{
-    Identity, RevisionId,
+    Identity, RevisionId, Route,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };
@@ -263,4 +263,95 @@ fn commit_that_landed_nothing_of_the_change_is_an_error() {
         error: child never landed as <commit>
     "#]]
     .assert_eq(&at(&fixture, "child", other));
+}
+
+/// `page` with every hash cut short, since they differ from run to run.
+fn shown(fixture: &Fixture, route: &Route) -> String {
+    let page = fixture.cabaret.page(route).unwrap().to_string();
+    let hash = |word: &str| word.len() == 40 && word.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let line = |line: &str| {
+        let words: Vec<&str> =
+            line.split(' ').map(|word| if hash(word.trim_end_matches(',')) { "<hash>" } else { word }).collect();
+        words.join(" ").trim_end().to_owned()
+    };
+    page.lines().map(line).collect::<Vec<_>>().join("\n") + "\n"
+}
+
+#[test]
+fn pages_of_a_land_lead_through_what_landed_in_it() {
+    let fixture = rooted();
+    fixture.create("feature", "main", &alice());
+    fixture.commit("feature", &[("feature.txt", "feature\n")]);
+    fixture.create("part", "feature", &alice());
+    fixture.cabaret.set_title(&id("part"), Some("Add the part".into())).unwrap();
+    fixture.commit("part", &[("part.txt", "part\n")]);
+    let part = land(&fixture, "part");
+    fixture.cabaret.set_description(&id("feature"), Some("Built from parts.\n".into())).unwrap();
+    let feature = land(&fixture, "feature");
+    fixture.cabaret.unarchive(&id("feature"), &BTreeSet::new()).unwrap();
+    fixture.cabaret.set_title(&id("feature"), Some("Since renamed".into())).unwrap();
+
+    expect![[r#"
+        feature · as landed
+         ╭──────────┬────────────╮
+         │ overview │ [d] diff 2 │
+        ─┘          └────────────┴─
+
+        Id: feature
+        Landed in: main
+        Landed at: <hash>
+        Owners: alice@example.com
+        Endorsed by: (none)
+        Tip: <hash>
+        Bases: <hash>
+
+        Built from parts.
+
+        Landed:
+        part Add the part
+    "#]]
+    .assert_eq(&shown(&fixture, &Route::Land { change: id("feature"), commit: feature }));
+    expect![[r#"
+        feature · landed files
+         ╭──────────┬────────────╮
+         │ overview │ [d] diff 2 │
+        ─┴──────────┘            └─
+
+        ○ feature.txt +1
+        ○ part.txt +1
+    "#]]
+    .assert_eq(&shown(&fixture, &Route::LandFiles { change: id("feature"), commit: feature }));
+    expect![[r#"
+        Add the part · as landed
+         ╭──────────┬────────────╮
+         │ overview │ [d] diff 1 │
+        ─┘          └────────────┴─
+
+        Id: part
+        Landed in: feature
+        Landed at: <hash>
+        Owners: alice@example.com
+        Endorsed by: (none)
+        Tip: <hash>
+        Bases: <hash>
+
+        (no description)
+    "#]]
+    .assert_eq(&shown(&fixture, &Route::Land { change: id("part"), commit: part }));
+    let diff = fixture.cabaret.land_diff_page(&id("part"), part, &[]).unwrap().to_string();
+    expect![[r#"
+        Add the part · landed lines
+         ╭──────────┬────────────╮
+         │ overview │ [d] diff 1 │
+        ─┴──────────┘            └─
+
+        part.txt +1
+        @@ -1,0 +1,1 @@
+        +part
+    "#]]
+    .assert_eq(&diff);
+    // The land leads to the part as it landed, from the feature as it landed.
+    let page = fixture.cabaret.page(&Route::Land { change: id("feature"), commit: feature }).unwrap();
+    let leads: Vec<_> = page.lines.iter().filter_map(|line| line.target.clone()).collect();
+    assert_eq!(leads, [cabaret_lib::Target::Land { change: id("part"), commit: part }]);
 }

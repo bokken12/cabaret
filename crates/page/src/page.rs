@@ -104,6 +104,37 @@ impl DiffView {
     }
 }
 
+/// A diff of a change: what one of its views shows as it now is, or what one land of it brought.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Diffed {
+    View(DiffView),
+    /// By the commit that landed it.
+    Land(RevisionId),
+}
+
+impl From<DiffView> for Diffed {
+    fn from(view: DiffView) -> Self { Self::View(view) }
+}
+
+impl Diffed {
+    /// What the files this diffs are, to the reader.
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::View(view) => view.kind(),
+            Self::Land(_) => "landed",
+        }
+    }
+
+    /// Where `files` of `change`, as this diffs them, lead.
+    fn target(self, change: &ChangeIdRef, files: Vec<ChangedFile>) -> Target {
+        let change = change.to_owned();
+        match self {
+            Self::View(view) => Target::Diff { view, change, files },
+            Self::Land(commit) => Target::LandDiff { change, commit, files },
+        }
+    }
+}
+
 /// A page a frontend opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind"))]
@@ -119,6 +150,16 @@ pub enum Route {
     Files {
         view: DiffView,
         change: ChangeId,
+    },
+    /// `change` as the land that `commit` made left it.
+    Land {
+        change: ChangeId,
+        commit: RevisionId,
+    },
+    /// The page listing the files that land brought.
+    LandFiles {
+        change: ChangeId,
+        commit: RevisionId,
     },
 }
 
@@ -138,6 +179,12 @@ pub enum Target {
     Files { view: DiffView, change: ChangeId },
     /// Files of `change`, as its `view` diffs them.
     Diff { view: DiffView, change: ChangeId, files: Vec<ChangedFile> },
+    /// `change` as the land that `commit` made left it.
+    Land { change: ChangeId, commit: RevisionId },
+    /// The page listing the files that land brought.
+    LandFiles { change: ChangeId, commit: RevisionId },
+    /// Files of `change`, as that land brought them.
+    LandDiff { change: ChangeId, commit: RevisionId, files: Vec<ChangedFile> },
     /// The title of `change`, for editing.
     Title { change: ChangeId },
     /// The description of `change`, for editing.
@@ -335,9 +382,63 @@ impl Page {
         Self { lines, ..Self::default() }
     }
 
-    /// The changes landed in a change, each leading to its own page, under a blank line that sets
-    /// them off from the change's page above; empty when none have. A land is named by the title
-    /// it landed under unless that is only its id.
+    /// `change` as a land left it, which `landed` is and nothing changes: headed by its title
+    /// then, with who owned and endorsed it, what landed and where, and its description last.
+    /// Its id leads to the change as it now is.
+    pub fn land(id: &ChangeIdRef, landed: &ChangeSnapshot) -> Self {
+        let heading = Line::default()
+            .push(Segment::tagged(name(id, landed.title.as_deref()), Tag::Heading))
+            .push(Segment::tagged(" · as landed", Tag::Muted));
+        let change = |change: &ChangeId| {
+            Segment::tagged(change.to_string(), Tag::ChangeId)
+                .leading_to(Target::Change { change: change.clone(), context: false })
+        };
+        let revision = |revision: &RevisionId| Segment::tagged(revision.to_string(), Tag::Revision);
+        let person = |person: &Identity| Segment::plain(person.to_string());
+        let mut lines = vec![
+            heading,
+            Line::default(),
+            list("Id:", std::iter::once(change(&id.to_owned()))),
+            list("Landed in:", landed.parents.iter().map(change)),
+            list("Landed at:", landed.landed.iter().map(revision)),
+            list("Owners:", landed.owners.iter().map(person)),
+            list("Endorsed by:", landed.endorsers.iter().map(person)),
+            list("Tip:", std::iter::once(revision(&landed.tip))),
+            list("Bases:", landed.bases.iter().map(revision)),
+            Line::default(),
+        ];
+        match &landed.description {
+            Some(text) => lines.extend(text.lines().map(Line::plain)),
+            None => lines.push(Line::default().push(Segment::tagged("(no description)", Tag::Muted))),
+        }
+        Self { lines, ..Self::default() }
+    }
+
+    /// The tabs over the pages of `change` as the land that `commit` made left it, which brought
+    /// `files` files: the land itself, and what it brought, whose tab shows when `diffing`.
+    pub fn land_tabs(change: &ChangeIdRef, commit: RevisionId, diffing: bool, files: usize, hints: Hints) -> Self {
+        let hint = match hints {
+            Hints::Shown => "[d] ",
+            Hints::Hidden => "",
+        };
+        let overview = Tab {
+            text: "overview".to_owned(),
+            showing: !diffing,
+            muted: false,
+            target: Target::Land { change: change.to_owned(), commit },
+        };
+        let diff = Tab {
+            text: format!("{hint}diff {files}"),
+            showing: diffing,
+            muted: files == 0,
+            target: Target::LandFiles { change: change.to_owned(), commit },
+        };
+        Self::strip([overview, diff])
+    }
+
+    /// The changes landed in a change, each leading to itself as that land left it, under a blank
+    /// line that sets them off from the change's page above; empty when none have. A land is
+    /// named by the title it landed under unless that is only its id.
     pub fn landed(landed: &Lands) -> Self {
         let mut lines = Vec::new();
         if !landed.latest.is_empty() {
@@ -348,7 +449,7 @@ impl Page {
             if land.title != land.change.to_string() {
                 line = line.push(Segment::plain(format!(" {}", land.title)));
             }
-            lines.push(line.leading_to(Target::Change { change: land.change.clone(), context: false }));
+            lines.push(line.leading_to(Target::Land { change: land.change.clone(), commit: land.commit }));
         }
         if landed.earlier {
             lines.push(Line::default().push(Segment::tagged("(earlier ones not shown)", Tag::Muted)));
@@ -356,22 +457,19 @@ impl Page {
         Self { lines, ..Self::default() }
     }
 
-    /// The files `change`'s `view` diffs, headed by the change's name; below, each file leads to
+    /// The files `diffed` of `change`, headed by the change's name; below, each file leads to
     /// its own diff and each folder to all under it. The cursor starts on the first file listed,
     /// so that diffs can be read in order from the top. Files and folders show their line counts
     /// where they were counted.
     pub fn files(
         change: &ChangeIdRef,
         title: Option<&str>,
-        view: DiffView,
+        diffed: impl Into<Diffed>,
         files: &[(ChangedFile, Option<LineCounts>)],
     ) -> Self {
-        let kind = view.kind();
-        let target = |files: &[&ChangedFile]| Target::Diff {
-            view,
-            change: change.to_owned(),
-            files: files.iter().map(|&file| file.clone()).collect(),
-        };
+        let diffed = diffed.into();
+        let kind = diffed.kind();
+        let target = |files: &[&ChangedFile]| diffed.target(change, files.iter().map(|&file| file.clone()).collect());
         let tree = FileTree::new(files);
         let heading = Line::default()
             .push(Segment::tagged(name(change, title), Tag::Heading))
@@ -389,11 +487,17 @@ impl Page {
         page
     }
 
-    /// The diffs of the `files` that `change`'s `view` diffs, headed by the change's name. Each
+    /// The diffs of the `files` that are `diffed` of `change`, headed by the change's name. Each
     /// file's row leads to its diff alone and folds its hunks away, and each hunk's header folds
     /// its lines. Lines read as a unified diff's, and are tagged by which side they are on.
-    pub fn diff(change: &ChangeIdRef, title: Option<&str>, view: DiffView, files: &[(ChangedFile, Hunks)]) -> Self {
-        let kind = view.kind();
+    pub fn diff(
+        change: &ChangeIdRef,
+        title: Option<&str>,
+        diffed: impl Into<Diffed>,
+        files: &[(ChangedFile, Hunks)],
+    ) -> Self {
+        let diffed = diffed.into();
+        let kind = diffed.kind();
         let heading = Line::default()
             .push(Segment::tagged(name(change, title), Tag::Heading))
             .push(Segment::tagged(format!(" · {kind} lines"), Tag::Muted));
@@ -406,7 +510,7 @@ impl Page {
         for (file, hunks) in files {
             page.lines.push(Line::default());
             let start = row(&page);
-            let target = Target::Diff { view, change: change.to_owned(), files: vec![file.clone()] };
+            let target = diffed.target(change, vec![file.clone()]);
             page.lines.push(file_row(file, Some(hunks.counts()), file.path().as_ref()).leading_to(target));
             let Hunks::Text(hunks) = hunks else { continue };
             for hunk in hunks {

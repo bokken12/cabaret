@@ -1,9 +1,9 @@
 //! The pages as the web UI serves them: each a core page, with tags as classes, targets as
 //! links and folds as `<details>`.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
-use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, Target};
+use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, Target, safeguard::SafeguardKind};
 use cabaret_server::{
     app::App,
     auth::Auth,
@@ -269,11 +269,70 @@ fn pages_mark_what_keys_act_on() {
     .assert_eq(&marked("/diff?change=bottom&view=review&path=greeting.txt"));
 }
 
+/// A change lists what landed in it, each leading to itself as it landed: read there, with
+/// nothing to change, whatever the change has become since.
+#[test]
+fn landed_change_is_read_as_it_landed() {
+    let fixture = stack();
+    let allow = BTreeSet::from([SafeguardKind::ParentUnreviewed, SafeguardKind::Unreviewed, SafeguardKind::Unendorsed]);
+    fixture.cabaret.land(&id("behind"), &allow).unwrap();
+    let commit = fixture.tip("bottom");
+    fixture.cabaret.unarchive(&id("behind"), &BTreeSet::new()).unwrap();
+    fixture.cabaret.set_title(&id("behind"), Some("Since renamed".into())).unwrap();
+    let app = app(&fixture);
+    let land = format!("/land?change=behind&commit={commit}");
+    // The land's commit is made when the test runs.
+    let page = |url: &str| page(&app, url).replace(&commit.to_string(), "COMMIT");
+
+    let listed = page("/change?id=bottom");
+    expect![[r#"
+        <div class="line"><span class="label">Landed:</span></div>
+        <div class="line"><a href="/land?change=behind&amp;commit=COMMIT"><span class="change-id">behind</span></a></div>
+    "#]]
+    .assert_eq(&listed[listed.find("<div class=\"line\"><span class=\"label\">Landed:").unwrap()..]);
+    expect![[r#"
+        <div class="line" data-cursor><span class="heading">behind</span><span class="muted"> · as landed</span></div>
+        <nav class="tabs"><a class="showing" aria-current="page" href="/land?change=behind&amp;commit=COMMIT">overview</a><a data-key="d" href="/land/files?change=behind&amp;commit=COMMIT">[d] diff 1</a></nav>
+        <div class="line"></div>
+        <div class="line"><span class="label">Id:</span> <a class="change-id" href="/change?id=behind">behind</a></div>
+        <div class="line"><span class="label">Landed in:</span> <a class="change-id" href="/change?id=bottom">bottom</a></div>
+        <div class="line"><span class="label">Landed at:</span> <span class="revision">COMMIT</span></div>
+        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com</div>
+        <div class="line"><span class="label">Endorsed by:</span> alice@example.com</div>
+        <div class="line"><span class="label">Tip:</span> <span class="revision">a4337aac924efcf1282d4cd29906cf31f029d746</span></div>
+        <div class="line"><span class="label">Bases:</span> <span class="revision">6c7c3bfcbf6562b70911cba025cac8f993a37616</span></div>
+        <div class="line"></div>
+        <div class="line"><span class="muted">(no description)</span></div>
+    "#]]
+    .assert_eq(&page(&land));
+    expect![[r#"
+        <div class="line"><span class="heading">behind</span><span class="muted"> · landed files</span></div>
+        <nav class="tabs"><a href="/land?change=behind&amp;commit=COMMIT">overview</a><a class="showing" aria-current="page" data-key="d" href="/land/files?change=behind&amp;commit=COMMIT">[d] diff 1</a></nav>
+        <div class="line"></div>
+        <div class="line" data-cursor><a href="/land/diff?change=behind&amp;commit=COMMIT&amp;path=behind.txt">○ <span class="added">behind.txt</span><span class="added"> +1</span></a></div>
+    "#]]
+    .assert_eq(&page(&land.replace("/land?", "/land/files?")));
+    expect![[r#"
+        <div class="line"><span class="heading">behind</span><span class="muted"> · landed lines</span></div>
+        <nav class="tabs"><a href="/land?change=behind&amp;commit=COMMIT">overview</a><a class="showing" aria-current="page" data-key="d" href="/land/files?change=behind&amp;commit=COMMIT">[d] diff 1</a></nav>
+        <div class="line"></div>
+        <details open>
+        <summary class="line" data-cursor><a href="/land/diff?change=behind&amp;commit=COMMIT&amp;path=behind.txt"><span class="added">behind.txt</span><span class="added"> +1</span></a></summary>
+        <details open>
+        <summary class="line"><span class="muted">@@ -1,0 +1,1 @@</span></summary>
+        <div class="line"><span class="added">+behind</span></div>
+        </details>
+        </details>
+    "#]]
+    .assert_eq(&page(&land.replace("/land?", "/land/diff?")));
+}
+
 /// A change's id may hold anything a branch name does, so it travels in the query.
 #[test]
 fn every_view_parses_back_from_its_url() {
     let change = id("team/a&b=c+d");
     let path = |path: &str| path.parse().unwrap();
+    let commit = "c".repeat(40).parse().unwrap();
     let views = [
         View::Page(Route::Home { section: HomeSection::Review }),
         View::Page(Route::Home { section: HomeSection::Owned }),
@@ -283,6 +342,9 @@ fn every_view_parses_back_from_its_url() {
         View::Edit { change: change.clone(), field: Field::Description },
         View::Diff { change: change.clone(), view: DiffView::Review, paths: vec![] },
         View::Diff { change: change.clone(), view: DiffView::Diff, paths: vec![path("a b/ü.rs"), path("c?.rs")] },
+        View::Page(Route::Land { change: change.clone(), commit }),
+        View::Page(Route::LandFiles { change: change.clone(), commit }),
+        View::LandDiff { change: change.clone(), commit, paths: vec![path("a b/ü.rs")] },
     ];
     let mut urls = String::new();
     for view in views {
@@ -301,6 +363,9 @@ fn every_view_parses_back_from_its_url() {
         /edit?change=team%2Fa%26b%3Dc%2Bd&field=description
         /diff?change=team%2Fa%26b%3Dc%2Bd&view=review
         /diff?change=team%2Fa%26b%3Dc%2Bd&view=diff&path=a+b%2F%C3%BC.rs&path=c%3F.rs
+        /land?change=team%2Fa%26b%3Dc%2Bd&commit=cccccccccccccccccccccccccccccccccccccccc
+        /land/files?change=team%2Fa%26b%3Dc%2Bd&commit=cccccccccccccccccccccccccccccccccccccccc
+        /land/diff?change=team%2Fa%26b%3Dc%2Bd&commit=cccccccccccccccccccccccccccccccccccccccc&path=a+b%2F%C3%BC.rs
     "#]]
     .assert_eq(&urls);
     let renamed = ChangedFile::Renamed { from: path("old.rs"), path: path("new.rs") };

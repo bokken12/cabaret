@@ -1,7 +1,7 @@
 //! What the web UI shows, and the URL of each: a URL is parsed into a [`View`] and a view links
 //! by its [`View::href`], so the two cannot drift apart.
 
-use cabaret_lib::{ChangeId, ChangedFile, DiffView, HomeSection, RepoPath, Route, Target};
+use cabaret_lib::{ChangeId, ChangedFile, DiffView, HomeSection, RepoPath, RevisionId, Route, Target};
 use form_urlencoded::Serializer;
 
 const SECTIONS: [(HomeSection, &str); 3] =
@@ -55,6 +55,13 @@ pub enum View {
         view: DiffView,
         paths: Vec<RepoPath>,
     },
+    /// The diffs of `paths` among the files the land of `change` that `commit` made brought, all
+    /// of them when empty.
+    LandDiff {
+        change: ChangeId,
+        commit: RevisionId,
+        paths: Vec<RepoPath>,
+    },
 }
 
 impl View {
@@ -83,6 +90,19 @@ impl View {
             "/diff" => Self::Diff {
                 change: one(take("change"))?.parse().ok()?,
                 view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
+                paths: take("path").iter().map(|path| path.parse().ok()).collect::<Option<_>>()?,
+            },
+            "/land" => Self::Page(Route::Land {
+                change: one(take("change"))?.parse().ok()?,
+                commit: one(take("commit"))?.parse().ok()?,
+            }),
+            "/land/files" => Self::Page(Route::LandFiles {
+                change: one(take("change"))?.parse().ok()?,
+                commit: one(take("commit"))?.parse().ok()?,
+            }),
+            "/land/diff" => Self::LandDiff {
+                change: one(take("change"))?.parse().ok()?,
+                commit: one(take("commit"))?.parse().ok()?,
                 paths: take("path").iter().map(|path| path.parse().ok()).collect::<Option<_>>()?,
             },
             _ => return None,
@@ -117,6 +137,21 @@ impl View {
                 }
                 "/diff"
             }
+            Self::Page(Route::Land { change, commit }) => {
+                query.append_pair("change", &change.to_string()).append_pair("commit", &commit.to_string());
+                "/land"
+            }
+            Self::Page(Route::LandFiles { change, commit }) => {
+                query.append_pair("change", &change.to_string()).append_pair("commit", &commit.to_string());
+                "/land/files"
+            }
+            Self::LandDiff { change, commit, paths } => {
+                query.append_pair("change", &change.to_string()).append_pair("commit", &commit.to_string());
+                for path in paths {
+                    query.append_pair("path", path.as_ref());
+                }
+                "/land/diff"
+            }
         };
         format!("{path}?{}", query.finish())
     }
@@ -131,6 +166,15 @@ impl View {
                 change: change.clone(),
                 view: *view,
                 // Both ends of a rename, which is only seen as one with its source in view.
+                paths: files.iter().flat_map(ChangedFile::paths).cloned().collect(),
+            },
+            Target::Land { change, commit } => Self::Page(Route::Land { change: change.clone(), commit: *commit }),
+            Target::LandFiles { change, commit } => {
+                Self::Page(Route::LandFiles { change: change.clone(), commit: *commit })
+            }
+            Target::LandDiff { change, commit, files } => Self::LandDiff {
+                change: change.clone(),
+                commit: *commit,
                 paths: files.iter().flat_map(ChangedFile::paths).cloned().collect(),
             },
             // Changed where they are shown, by controls of their own.
@@ -148,17 +192,19 @@ impl View {
     /// The key that opens it from the pages it is linked from, as other frontends bind it.
     pub fn key(&self) -> Option<&'static str> {
         match self {
-            Self::Page(Route::Files { view: DiffView::Diff, .. }) => Some("d"),
+            Self::Page(Route::Files { view: DiffView::Diff, .. } | Route::LandFiles { .. }) => Some("d"),
             Self::Page(Route::Files { view: DiffView::Review, .. }) => Some("r"),
             Self::Page(Route::Files { view: DiffView::Workspace, .. }) => Some("w"),
             Self::Edit { field: Field::Title, .. } => Some("!t"),
             Self::Edit { field: Field::Description, .. } => Some("!d"),
-            Self::Page(Route::Home { .. } | Route::Show { .. }) | Self::Diff { .. } => None,
+            Self::Page(Route::Home { .. } | Route::Show { .. } | Route::Land { .. })
+            | Self::Diff { .. }
+            | Self::LandDiff { .. } => None,
         }
     }
 
     /// The view stepping out of this one leads to: from lines to their files, from files to
-    /// their change, and from a change to home.
+    /// their change, from a land to the change as it now is, and from a change to home.
     pub fn up(&self) -> Option<Self> {
         match self {
             Self::Page(Route::Home { .. }) => None,
@@ -167,6 +213,13 @@ impl View {
                 Some(Self::Page(Route::Show { change: change.clone() }))
             }
             Self::Diff { change, view, .. } => Some(Self::Page(Route::Files { view: *view, change: change.clone() })),
+            Self::Page(Route::Land { change, .. }) => Some(Self::Page(Route::Show { change: change.clone() })),
+            Self::Page(Route::LandFiles { change, commit }) => {
+                Some(Self::Page(Route::Land { change: change.clone(), commit: *commit }))
+            }
+            Self::LandDiff { change, commit, .. } => {
+                Some(Self::Page(Route::LandFiles { change: change.clone(), commit: *commit }))
+            }
         }
     }
 
@@ -177,6 +230,8 @@ impl View {
             Self::Page(Route::Show { change } | Route::Files { change, .. })
             | Self::Edit { change, .. }
             | Self::Diff { change, .. } => change.to_string(),
+            Self::Page(Route::Land { change, .. } | Route::LandFiles { change, .. })
+            | Self::LandDiff { change, .. } => format!("{change} as landed"),
         }
     }
 }

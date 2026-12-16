@@ -1,10 +1,12 @@
-use crate::change_id::ChangeId;
+use crate::{change_id::ChangeId, revision::RevisionId};
 
 /// One land of a change into another, as the commit that landed it tells of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Land {
     pub change: ChangeId,
-    /// The first line of the commit's message: the change's title then, or its id without one.
+    /// The commit that landed it.
+    pub commit: RevisionId,
+    /// The first line of that commit's message: the change's title then, or its id without one.
     pub title: String,
 }
 

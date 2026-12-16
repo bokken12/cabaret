@@ -8,8 +8,8 @@ mod workspace;
 pub use cabaret::{Audience, Cabaret, Rebase};
 pub use cabaret_config::{ForgeSyncing, Hints, Prefix, Scope, Setting, SyncInterval};
 pub use cabaret_page::{
-    DiffView, FileTree, Fold, Home, HomeGraph, HomeNode, HomeSection, Line, NextStep, Page, Route, Segment, Tab,
-    TabCounts, Tabs, Tag, Target, ago, name,
+    DiffView, Diffed, FileTree, Fold, Home, HomeGraph, HomeNode, HomeSection, Line, NextStep, Page, Route, Segment,
+    Tab, TabCounts, Tabs, Tag, Target, ago, name,
 };
 pub use cabaret_types::{
     Actor, Asked, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, FileVersion, Hunk, Hunks,
