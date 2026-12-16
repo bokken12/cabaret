@@ -1,4 +1,4 @@
-//! The home page: the changes awaiting the viewer's review, their open changes, then those
+//! The home page: the changes awaiting the viewer's review or endorsement, their open changes, then those
 //! checked out on this device, each with their ancestors, drawn as rail art with one row per
 //! change and x-position for depth in the stack.
 
@@ -17,6 +17,8 @@ use crate::page::{Fold, Line, NextStep, Page, Segment, Tab, Tag, Target, name};
 pub enum HomeDetail {
     /// The files the viewer has left to review.
     Review { files: NonZeroUsize },
+    /// The viewer owns it and has reviewed every file, leaving it for them to endorse.
+    Endorse,
     /// What its owners are to do next; nothing for a change that never lands.
     Owned { next_step: Option<NextStep> },
     /// Where its workspace is, and what is to be found there.
@@ -54,7 +56,7 @@ pub enum LastSync {
     Ago(Duration),
 }
 
-/// What one viewer sees on this device: the changes with files left for them to review, the
+/// What one viewer sees on this device: the changes left for them to review or endorse, the
 /// changes they own, the changes checked out in its workspaces, and how fresh its view of origin
 /// is.
 pub struct Home {
@@ -247,6 +249,7 @@ impl HomeDetail {
                 let noun = if files.get() == 1 { "file" } else { "files" };
                 vec![Segment::tagged(format!("{files} {noun}"), Tag::Muted)]
             }
+            Self::Endorse => vec![Segment::tagged("endorse", Tag::Muted)],
             Self::Owned { next_step: None } => Vec::new(),
             Self::Owned { next_step: Some(step) } => {
                 let mut segments = step.segments();

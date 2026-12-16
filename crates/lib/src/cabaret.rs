@@ -834,7 +834,8 @@ impl Cabaret {
 impl Cabaret {
     /// The changes `viewer` owns that are still open, since owners are to push those forward;
     /// those up for review with files `viewer` has left to review (see `review_diffs`), open or
-    /// landed, since review left on a change stays due after its land; and every change checked
+    /// landed, since review left on a change stays due after its land, or open and left only for
+    /// `viewer` to endorse as an owner, since its land waits on that too; and every change checked
     /// out in this device's workspaces, archived or not, since those are still active here; each
     /// with its ancestors as context. Also how long ago this device last synced, since every
     /// section is only as fresh as that.
@@ -884,11 +885,22 @@ impl Cabaret {
                     continue;
                 }
                 // Review left on a change stays due after its land, unlike on one archived unlanded.
-                if (!metadata.archived || metadata.landed_at(branch.tip).is_some())
-                    && let Some(files) = NonZeroUsize::new(review_diffs(metadata, branch, viewer, &[])?.len())
-                {
-                    to_review.insert(id.clone(), HomeDetail::Review { files });
+                if metadata.archived && metadata.landed_at(branch.tip).is_none() {
+                    continue;
                 }
+                let detail = match NonZeroUsize::new(review_diffs(metadata, branch, viewer, &[])?.len()) {
+                    Some(files) => HomeDetail::Review { files },
+                    // A blocked tip is first its owners' to fix.
+                    None if !metadata.archived
+                        && metadata.owners.contains(viewer)
+                        && !metadata.endorsers.contains(viewer)
+                        && !blocked.contains(id) =>
+                    {
+                        HomeDetail::Endorse
+                    }
+                    None => continue,
+                };
+                to_review.insert(id.clone(), detail);
             }
             let project = project_directory(&txn.repo)?;
             let mut checked_out = BTreeMap::new();
