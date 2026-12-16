@@ -188,7 +188,7 @@ fn reviewing_widens_a_step_at_a_time() {
 /// The lines of the page at `url` that edit something or lead to editing it.
 fn editing(app: &App, url: &str) -> String {
     let body = get(app, url).into_body();
-    body.lines().filter(|line| line.contains("class=\"edit")).map(|line| format!("{line}\n")).collect()
+    body.lines().filter(|line| line.contains("class=\"edit")).flat_map(|line| [line, "\n"]).collect()
 }
 
 #[test]
