@@ -4,13 +4,12 @@
 use std::sync::Arc;
 
 use cabaret_lib::{ChangedFile, DiffView, HomeSection, Route, Target};
-use cabaret_server::{
-    app::{App, Method, Provenance, Request, Response},
-    auth::Auth,
-    sync::Schedule,
-    view::View,
-};
+use cabaret_server::{app::App, auth::Auth, sync::Schedule, view::View};
 use expect_test::expect;
+use http::{
+    Method, Request, Response,
+    header::{CONTENT_TYPE, HOST},
+};
 
 use super::fixture::{Fixture, alice, bob, id, open_cabaret};
 
@@ -22,23 +21,20 @@ pub fn app(fixture: &Fixture) -> App {
     App { cabaret: open_cabaret(fixture.path("main")), schedule: Arc::new(schedule), auth: Auth::Local }
 }
 
-pub fn get(app: &App, url: &str) -> Response {
-    let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    app.respond(&Request {
-        method: Method::Get,
-        path,
-        query,
-        body: "",
-        from: Provenance::Here,
-        host: "localhost",
-        cookies: "",
-    })
+/// A request as a browser on the server's own device makes it.
+pub fn request(method: Method, url: &str) -> http::request::Builder {
+    Request::builder().method(method).uri(url).header(HOST, "localhost")
+}
+
+pub fn get(app: &App, url: &str) -> Response<String> {
+    app.respond(&request(Method::GET, url).body(String::new()).unwrap())
 }
 
 /// The page element of the document at `url`, without the frame every page shares.
 pub fn page(app: &App, url: &str) -> String {
-    let Response { status, body, .. } = get(app, url);
-    assert_eq!(status, 200, "{body}");
+    let response = get(app, url);
+    let body = response.body();
+    assert_eq!(response.status(), 200, "{body}");
     let (_, rest) = body.split_once("<main class=\"page\">\n").unwrap();
     rest.split_once("</main>").unwrap().0.to_owned()
 }
@@ -88,7 +84,7 @@ fn whole_document() {
         </main>
         </body>
         </html>
-    "#]].assert_eq(&get(&app(&fixture), "/home?section=owned").body);
+    "#]].assert_eq(get(&app(&fixture), "/home?section=owned").body());
 }
 
 #[test]
@@ -178,9 +174,19 @@ fn unknown_pages_and_failures_say_so() {
     let fixture = stack();
     let app = app(&fixture);
     let shown = |url: &str| {
+<<<<<<< server-keys
         let Response { status, body, .. } = get(&app, url);
         let line = body.lines().find(|line| line.starts_with("<div class=\"line\"")).unwrap().to_owned();
         format!("{status} {line}")
+||||||| base
+        let Response { status, body, .. } = get(&app, url);
+        let line = body.lines().find(|line| line.starts_with("<div class=\"line\">")).unwrap().to_owned();
+        format!("{status} {line}")
+=======
+        let response = get(&app, url);
+        let line = response.body().lines().find(|line| line.starts_with("<div class=\"line\">")).unwrap();
+        format!("{} {line}", response.status().as_u16())
+>>>>>>> server-auth
     };
     expect![[r#"404 <div class="line" data-cursor><span class="muted">no such page</span></div>"#]]
         .assert_eq(&shown("/nowhere"));
@@ -188,6 +194,7 @@ fn unknown_pages_and_failures_say_so() {
         .assert_eq(&shown("/change?id=bottom&extra=1"));
     expect![[r#"404 <div class="line" data-cursor><span class="muted">no such page</span></div>"#]]
         .assert_eq(&shown("/files?change=bottom&view=sideways"));
+<<<<<<< server-keys
     expect![[r#"500 <div class="line" data-cursor><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
     let post = app.respond(&Request {
         method: Method::Post,
@@ -199,13 +206,29 @@ fn unknown_pages_and_failures_say_so() {
         cookies: "",
     });
     assert_eq!(post.status, 405);
+||||||| base
+    expect![[r#"500 <div class="line"><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
+    let post = app.respond(&Request {
+        method: Method::Post,
+        path: "/",
+        query: "",
+        body: "",
+        from: Provenance::Here,
+        host: "localhost",
+        cookies: "",
+    });
+    assert_eq!(post.status, 405);
+=======
+    expect![[r#"500 <div class="line"><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
+    assert_eq!(app.respond(&request(Method::POST, "/").body(String::new()).unwrap()).status(), 405);
+>>>>>>> server-auth
 }
 
 #[test]
 fn foot_warns_while_syncing_fails() {
     let fixture = stack();
     let app = app(&fixture);
-    let foot = || get(&app, "/").body.lines().find(|line| line.starts_with("<footer")).map(str::to_owned);
+    let foot = || get(&app, "/").body().lines().find(|line| line.starts_with("<footer")).map(str::to_owned);
     assert_eq!(foot(), None);
     app.schedule.sync(&fixture.cabaret);
     expect![[r#"
@@ -216,6 +239,7 @@ fn foot_warns_while_syncing_fails() {
 }
 
 #[test]
+<<<<<<< server-keys
 fn assets() {
     let app = app(&stack());
     let served = |url: &str| {
@@ -277,6 +301,16 @@ fn pages_mark_what_keys_act_on() {
         cursor: <summary class="line" data-cursor
         data-key="!m""#]]
     .assert_eq(&marked("/diff?change=bottom&view=review&path=greeting.txt"));
+||||||| base
+fn stylesheet() {
+    let Response { status, content_type, .. } = get(&app(&stack()), "/style.css");
+    assert_eq!((status, content_type), (200, "text/css; charset=utf-8"));
+=======
+fn stylesheet() {
+    let response = get(&app(&stack()), "/style.css");
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()[CONTENT_TYPE], "text/css; charset=utf-8");
+>>>>>>> server-auth
 }
 
 /// A change's id may hold anything a branch name does, so it travels in the query.
