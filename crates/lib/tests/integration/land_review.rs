@@ -108,6 +108,7 @@ fn change_is_left_to_parent_reviewer_who_did_not_review_it() {
     expect!["landed into mid"].assert_eq(&land(&fixture, "child", &[]));
     expect!["[]"].assert_eq(&left(&fixture, "mid"));
     act_as(&mut fixture, &bob());
+    // TODO(joel): Bob had finished `mid` and does not review `child`, so should have nothing left.
     expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "mid"));
 }
 
@@ -118,6 +119,7 @@ fn parent_reviewer_who_did_not_review_change_keeps_what_they_had_left() {
     review(&fixture, "child");
     expect!["landed into mid"].assert_eq(&land(&fixture, "child", &[SafeguardKind::ParentUnreviewed]));
     act_as(&mut fixture, &bob());
+    // TODO(joel): Bob does not review `child`, so should have only `mid.txt` left.
     expect![[r#"["child.txt", "mid.txt"]"#]].assert_eq(&left(&fixture, "mid"));
 }
 
@@ -140,6 +142,7 @@ fn review_by_obligation_parent_asks_only_once_change_lands_is_carried() {
     act_as(&mut fixture, &alice());
     expect!["landed into mid"].assert_eq(&land(&fixture, "child", &[]));
     act_as(&mut fixture, &bob());
+    // TODO(joel): Bob read `child.txt` in `child`, so should have nothing left.
     expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "mid"));
 }
 
