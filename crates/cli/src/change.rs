@@ -203,10 +203,15 @@ pub enum ChangeCommand {
     },
     /// List the TODOs on the lines the change adds, each as `path:line: text`: those to resolve
     /// within it. With `--soon` or `--someday`, list instead those put off, wherever in the
-    /// repository the change has them.
+    /// repository the change has them. Only those asking you are listed: a `TODO` or
+    /// `TODO(author)` asks the change's owners, a `TODO(author for you@example.com)` asks you,
+    /// and a `DONE(you@example.com)` asks you to confirm what was done about yours.
     Todo {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
+        /// List those asking anyone.
+        #[arg(long)]
+        all: bool,
         /// List each `TODO-soon` in the repository.
         #[arg(long)]
         soon: bool,
@@ -358,7 +363,9 @@ impl ChangeCommand {
             ChangeCommand::Title { change, title } => {
                 cabaret.set_title(&or_current(change)?, title.filter(|title| !title.trim().is_empty()))?;
             }
-            ChangeCommand::Todo { change, soon, someday } => todo(cabaret, &or_current(change)?, soon, someday)?,
+            ChangeCommand::Todo { change, all, soon, someday } => {
+                todo(cabaret, &or_current(change)?, all, soon, someday)?;
+            }
         }
 
         Ok(())
@@ -401,7 +408,7 @@ fn endorse(cabaret: &Cabaret, change: &ChangeIdRef, undo: bool, allow: &BTreeSet
     Ok(())
 }
 
-fn todo(cabaret: &Cabaret, change: &ChangeIdRef, soon: bool, someday: bool) -> Result<()> {
+fn todo(cabaret: &Cabaret, change: &ChangeIdRef, all: bool, soon: bool, someday: bool) -> Result<()> {
     // Those put off outlive the change that adds them, so they are looked for everywhere.
     let mut todos = match soon || someday {
         false => cabaret.added_todos(change)?,
@@ -412,10 +419,18 @@ fn todo(cabaret: &Cabaret, change: &ChangeIdRef, soon: bool, someday: bool) -> R
         TodoKind::Soon => soon,
         TodoKind::Someday => someday,
     });
-    if todos.is_empty() {
-        println!("no TODOs in {change}");
+    if !all {
+        let you = cabaret.identity()?;
+        let owners = cabaret.snapshot(change)?.owners;
+        todos.retain(|todo| todo.asks(&you, &owners));
     }
-    for Todo { path, line, text, kind: _ } in todos {
+    if todos.is_empty() {
+        match all {
+            true => println!("no TODOs in {change}"),
+            false => println!("no TODOs asking you in {change}"),
+        }
+    }
+    for Todo { path, line, text, kind: _, asked: _ } in todos {
         println!("{path}:{line}: {text}");
     }
     Ok(())
