@@ -78,6 +78,25 @@ fn cookies(request: &Request<String>) -> &str {
     request.headers().get(COOKIE).and_then(|cookies| cookies.to_str().ok()).unwrap_or_default()
 }
 
+/// The cookie telling the next page what the action that led to it did.
+const NOTICE: &str = "cabaret_notice";
+
+/// How long a notice waits for the page it is to show on.
+const NOTICE_LIFETIME: Duration = Duration::from_mins(1);
+
+/// A `Set-Cookie` header leaving `text` for the next page to show.
+fn leave_notice(text: &str) -> String {
+    let value: String = form_urlencoded::byte_serialize(text.as_bytes()).collect();
+    auth::set_cookie(NOTICE, &value, NOTICE_LIFETIME)
+}
+
+/// The notice left for the page `request` asks for.
+fn notice(request: &Request<String>) -> Option<String> {
+    let value = auth::cookie(cookies(request), NOTICE)?;
+    let (text, _) = form_urlencoded::parse(value.as_bytes()).next()?;
+    Some(text.into_owned())
+}
+
 /// Where GitHub sends back whoever signed in there: the callback URL its OAuth app is given.
 pub const SIGN_IN: &str = "/sign-in";
 const SIGN_OUT: &str = "/sign-out";
@@ -167,10 +186,18 @@ impl Visit<'_> {
         let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
         match (request.method(), path) {
             (&Method::GET, _) => match View::parse(path, query) {
-                Some(view) => match self.view(&view) {
-                    Ok(body) => response(StatusCode::OK, HTML, body),
-                    Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
-                },
+                Some(view) => {
+                    let notice = notice(request);
+                    match (self.view(&view, notice.as_deref()), notice) {
+                        // Shown once: the page having it, the browser is told to forget it.
+                        (Ok(body), Some(_)) => with_cookie(
+                            response(StatusCode::OK, HTML, body),
+                            &auth::set_cookie(NOTICE, "", Duration::ZERO),
+                        ),
+                        (Ok(body), None) => response(StatusCode::OK, HTML, body),
+                        (Err(error), _) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
+                    }
+                }
                 None => self.message(StatusCode::NOT_FOUND, "no such page"),
             },
             (&Method::POST, action::PATH) => {
@@ -186,14 +213,15 @@ impl Visit<'_> {
         }
     }
 
-    /// Carry out `submission` and return to where it came from, having asked for a sync so that
-    /// others soon see what it wrote. Refused, it is offered again with what refused it allowed.
+    /// Carry out `submission` and return to where it came from to say what was done, having
+    /// asked for a sync so that others soon see what it wrote. Refused, it is offered again with what refused it
+    /// allowed.
     fn act(&self, submission: &Submission) -> Response<String> {
         let Submission { action, allow, back } = submission;
         match action.perform(&self.cabaret, allow) {
-            Ok(()) => {
+            Ok(done) => {
                 self.schedule.hasten();
-                redirect(&back.href())
+                with_cookie(redirect(&back.href()), &leave_notice(&done))
             }
             Err(Error::Refused(refused)) => {
                 let mut page = Page::message("Refused:");
@@ -213,7 +241,8 @@ impl Visit<'_> {
         }
     }
 
-    fn view(&self, view: &View) -> Result<String> {
+    /// The document of `view`, under `notice` of what led to it.
+    fn view(&self, view: &View, notice: Option<&str>) -> Result<String> {
         // Read before the page, so that what a form marks reviewed is no newer than what was shown.
         let tip = match view {
             View::Page(Route::Home { .. }) => None,
@@ -256,7 +285,8 @@ impl Visit<'_> {
         };
         let controls =
             |target: &Target| mark(target).map_or_default(|mark| html::button(&mark, "mark reviewed", Some("!m")));
-        let mut body = html::page(&page, &controls);
+        let mut body = notice.map_or_default(html::notice);
+        body.push_str(&html::page(&page, &controls));
         if let View::Page(Route::Show { change }) = view {
             body.push_str(&self.change_actions(change, view)?);
         }

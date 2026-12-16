@@ -125,6 +125,13 @@ form {
   margin-left: 2ch;
 }
 
+.notice {
+  margin: 1em 0;
+  padding: 0.25em 1ch;
+  border-left: 3px solid var(--added);
+  background: light-dark(#eaeef2, #21262d);
+}
+
 .actions {
   margin: 1em 0;
 }
