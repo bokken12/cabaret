@@ -102,6 +102,27 @@ impl View {
         })
     }
 
+    /// The key that opens it from the pages it is linked from, as other frontends bind it.
+    pub fn key(&self) -> Option<&'static str> {
+        match self {
+            Self::Page(Route::Files { view: DiffView::Diff, .. }) => Some("d"),
+            Self::Page(Route::Files { view: DiffView::Review, .. }) => Some("r"),
+            Self::Page(Route::Files { view: DiffView::Workspace, .. }) => Some("w"),
+            Self::Page(Route::Home { .. } | Route::Show { .. }) | Self::Diff { .. } => None,
+        }
+    }
+
+    /// The view stepping out of this one leads to: from lines to their files, from files to
+    /// their change, and from a change to home.
+    pub fn up(&self) -> Option<Self> {
+        match self {
+            Self::Page(Route::Home { .. }) => None,
+            Self::Page(Route::Show { .. }) => Some(Self::Page(Route::Home { section: HomeSection::Review })),
+            Self::Page(Route::Files { change, .. }) => Some(Self::Page(Route::Show { change: change.clone() })),
+            Self::Diff { change, view, .. } => Some(Self::Page(Route::Files { view: *view, change: change.clone() })),
+        }
+    }
+
     /// What the browser's tab says of it.
     pub fn title(&self) -> String {
         match self {

@@ -17,6 +17,7 @@ use crate::{
 };
 
 const STYLE: &str = include_str!("style.css");
+const KEYS: &str = include_str!("keys.js");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -101,12 +102,15 @@ pub struct App {
 
 impl App {
     pub fn respond(&self, request: &Request<'_>) -> Response {
-        if (request.method, request.path) == (Method::Get, "/style.css") {
-            return Response { content_type: "text/css; charset=utf-8", ..Response::html(200, STYLE.to_owned()) };
+        let asset = |content_type, body: &str| Response { content_type, ..Response::html(200, body.to_owned()) };
+        match (request.method, request.path) {
+            (Method::Get, "/style.css") => return asset("text/css; charset=utf-8", STYLE),
+            (Method::Get, "/keys.js") => return asset("text/javascript; charset=utf-8", KEYS),
+            _ => {}
         }
         let stranger = |status, text: &str| {
             let body = html::page(&Page::message(text), &|_| String::new());
-            Response::html(status, html::document(&status.to_string(), None, &self.schedule.status(), &body))
+            Response::html(status, html::document(&status.to_string(), None, None, &self.schedule.status(), &body))
         };
         match (self.auth.visitor(request.cookies), request.method, request.path) {
             (Visitor::Stranger(sessions) | Visitor::SignedIn(sessions, _), Method::Get, SIGN_IN) => {
@@ -198,10 +202,10 @@ impl Visit<'_> {
                 let body = format!(
                     "{}<section class=\"actions\">{}<a href=\"{}\">Cancel</a></section>\n",
                     html::page(&page, &|_| String::new()),
-                    html::button(&again, "Proceed anyway"),
+                    html::button(&again, "Proceed anyway", None),
                     html::escape(&back.href()),
                 );
-                let body = self.document("Refused", &body).unwrap_or(body);
+                let body = self.document("Refused", Some(back), &body).unwrap_or(body);
                 Response::html(409, body)
             }
             Err(error) => self.message(500, &format!("{error:?}")),
@@ -233,12 +237,13 @@ impl Visit<'_> {
                 back: View::Page(Route::Files { view: DiffView::Review, change: change.clone() }),
             })
         };
-        let controls = |target: &Target| mark(target).map_or_default(|mark| html::button(&mark, "mark reviewed"));
+        let controls =
+            |target: &Target| mark(target).map_or_default(|mark| html::button(&mark, "mark reviewed", Some("!m")));
         let mut body = html::page(&page, &controls);
         if let View::Page(Route::Show { change }) = view {
             body.push_str(&self.change_actions(change, view)?);
         }
-        self.document(&view.title(), &body)
+        self.document(&view.title(), view.up().as_ref(), &body)
     }
 
     /// What can be done to `change` as a whole, each returning to `back`.
@@ -249,39 +254,41 @@ impl Visit<'_> {
         let change = || change.to_owned();
         let mut out = String::from("<section class=\"actions\">\n");
         out.push_str(&match endorsers.contains(&viewer) {
-            true => html::button(&submission(Action::Unendorse { change: change() }), "Withdraw endorsement"),
-            false => html::button(&submission(Action::Endorse { change: change() }), "Endorse"),
+            true => {
+                html::button(&submission(Action::Unendorse { change: change() }), "Withdraw endorsement", Some("!e"))
+            }
+            false => html::button(&submission(Action::Endorse { change: change() }), "Endorse", Some("!e")),
         });
         if let Some(wider) = reviewing.widened() {
             let widen = submission(Action::WidenReviewing { change: change() });
-            out.push_str(&html::button(&widen, &format!("Request review by {wider}")));
+            out.push_str(&html::button(&widen, &format!("Request review by {wider}"), Some("!v")));
         }
         out.push_str("\n<details><summary>Edit</summary>\n");
         let title = submission(Action::SetTitle { change: change(), title });
-        out.push_str(&html::editor(&title, "title", false, "Set title"));
+        out.push_str(&html::editor(&title, "title", false, "Set title", "!t"));
         let description = submission(Action::SetDescription { change: change(), description });
-        out.push_str(&html::editor(&description, "description", true, "Set description"));
+        out.push_str(&html::editor(&description, "description", true, "Set description", "!d"));
         let owners = submission(Action::SetOwners { change: change(), owners });
-        out.push_str(&html::editor(&owners, "owners", false, "Set owners"));
+        out.push_str(&html::editor(&owners, "owners", false, "Set owners", "!o"));
         out.push_str("\n</details>\n</section>\n");
         Ok(out)
     }
 
     fn viewer(&self) -> Result<Identity> { self.cabaret.identity() }
 
-    fn document(&self, title: &str, body: &str) -> Result<String> {
+    fn document(&self, title: &str, up: Option<&View>, body: &str) -> Result<String> {
         let viewer = self.viewer()?;
         let sign_out = match self.signs_out {
             true => format!(" <form method=\"post\" action=\"{SIGN_OUT}\"><button>Sign out</button></form>"),
             false => String::new(),
         };
-        Ok(html::document(title, Some((&viewer, &sign_out)), &self.schedule.status(), body))
+        Ok(html::document(title, Some((&viewer, &sign_out)), up, &self.schedule.status(), body))
     }
 
     /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
     fn message(&self, status: u16, text: &str) -> Response {
         let body = html::page(&Page::message(text), &|_| String::new());
-        let body = self.document(&status.to_string(), &body).unwrap_or(body);
+        let body = self.document(&status.to_string(), None, &body).unwrap_or(body);
         Response::html(status, body)
     }
 }

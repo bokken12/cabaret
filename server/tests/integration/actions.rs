@@ -23,7 +23,7 @@ fn unescape(text: &str) -> String {
 /// The body a browser posts for the first form in `html` whose button says `label`, its fields
 /// as the page filled them in but for those in `typed`.
 fn form(html: &str, label: &str, typed: &[(&str, &str)]) -> String {
-    let button = format!("<button>{label}</button></form>");
+    let button = format!(">{label}</button></form>");
     let end = html.find(&button).unwrap_or_else(|| panic!("no form says {label:?} in:\n{html}"));
     let form = &html[html[..end].rfind("<form").unwrap()..end];
     let mut body = form_urlencoded::Serializer::new(String::new());
@@ -94,7 +94,7 @@ fn marking_reaches_only_what_the_reader_was_shown() {
     assert_eq!(post(&app, &form(&shown, "mark reviewed", &[])).status, 303);
     assert_eq!(left_to_review(&fixture), ["one.txt", "src/two.txt"]);
     expect![[r#"
-        <summary class="line"><a href="/diff?change=feature&amp;view=review&amp;path=one.txt"><span class="modified">one.txt</span><span class="added"> +1</span><span class="deleted"> -1</span></a>FORM</summary>
+        <summary class="line" data-cursor><a href="/diff?change=feature&amp;view=review&amp;path=one.txt"><span class="modified">one.txt</span><span class="added"> +1</span><span class="deleted"> -1</span></a>FORM</summary>
     "#]]
     .assert_eq(&{
         let again = get(&app, "/diff?change=feature&view=review&path=one.txt").body;
@@ -111,7 +111,7 @@ fn refused_action_shows_why_and_offers_to_proceed() {
     assert_eq!(refused.status, 409);
     let (_, shown) = refused.body.split_once("<main class=\"page\">\n").unwrap();
     expect![[r#"
-        <div class="line"><span class="muted">Refused:</span></div>
+        <div class="line" data-cursor><span class="muted">Refused:</span></div>
         <div class="line">  files left to review by: alice@example.com</div>
         </main>
         <section class="actions"><form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="allow" value="unreviewed"><input type="hidden" name="back" value="/change?id=feature"><button>Proceed anyway</button></form><a href="/change?id=feature">Cancel</a></section>
@@ -133,9 +133,9 @@ fn change_page_offers_its_actions() {
     let body = get(&app(&fixture), "/change?id=feature").body;
     expect![[r#"
         <section class="actions">
-        <form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="back" value="/change?id=feature"><button>Endorse</button></form><form method="post" action="/act"><input type="hidden" name="action" value="widen-reviewing"><input type="hidden" name="change" value="feature"><input type="hidden" name="back" value="/change?id=feature"><button>Request review by owners</button></form>
+        <form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="back" value="/change?id=feature"><button data-key="!e">Endorse</button></form><form method="post" action="/act"><input type="hidden" name="action" value="widen-reviewing"><input type="hidden" name="change" value="feature"><input type="hidden" name="back" value="/change?id=feature"><button data-key="!v">Request review by owners</button></form>
         <details><summary>Edit</summary>
-        <form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="feature"><input name="title" value="feature" size="60"><input type="hidden" name="back" value="/change?id=feature"><button>Set title</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="feature"><textarea name="description" rows="8" cols="80"></textarea><input type="hidden" name="back" value="/change?id=feature"><button>Set description</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-owners"><input type="hidden" name="change" value="feature"><input name="owners" value="alice@example.com, bob@example.com" size="60"><input type="hidden" name="back" value="/change?id=feature"><button>Set owners</button></form>
+        <form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="feature"><input name="title" data-key="!t" value="feature" size="60"><input type="hidden" name="back" value="/change?id=feature"><button>Set title</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="feature"><textarea name="description" data-key="!d" rows="8" cols="80"></textarea><input type="hidden" name="back" value="/change?id=feature"><button>Set description</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-owners"><input type="hidden" name="change" value="feature"><input name="owners" data-key="!o" value="alice@example.com, bob@example.com" size="60"><input type="hidden" name="back" value="/change?id=feature"><button>Set owners</button></form>
         </details>
         </section>
         </body>
