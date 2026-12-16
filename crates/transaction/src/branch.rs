@@ -91,8 +91,11 @@ impl<'txn> Branch<'txn> {
     }
 
     /// The changes landed in this branch since its bases, as its first parents tell of them: each
-    /// land is a commit naming its change in a `Change` trailer. A root has no base to stop at, so
-    /// tells of its latest [`ROOT_LANDS`] alone.
+    /// land is a commit naming its change in a `Change` trailer, which that change's log records
+    /// as a land of it. One the log does not record is left out, as there is no reading the
+    /// change as it left it: those from before logs recorded lands, and those of a change whose
+    /// log was never fetched. A root has no base to stop at, so tells of its latest
+    /// [`ROOT_LANDS`] alone.
     // TODO(joel): a change merged on the forge's own site is left out, its commit having no
     // trailer; the land its log records could name it instead.
     pub fn landed(&self, metadata: &Metadata<'_>) -> Result<Lands> {
@@ -109,14 +112,16 @@ impl<'txn> Branch<'txn> {
             let Some(change) = named.and_then(|trailer| trailer.value.to_str().ok()?.parse::<ChangeId>().ok()) else {
                 continue;
             };
+            let commit = RevisionId(commit.id);
+            if !self.txn.metadata(&change)?.records_land(commit)? {
+                continue;
+            }
             if lands.latest.len() == limit {
                 lands.earlier = true;
                 break;
             }
             let title = message.message().summary().to_string();
-            let commit = RevisionId(commit.id);
-            let recorded = self.txn.metadata(&change)?.records_land(commit)?;
-            lands.latest.push(Land { change, commit, title, recorded });
+            lands.latest.push(Land { change, commit, title });
         }
         Ok(lands)
     }

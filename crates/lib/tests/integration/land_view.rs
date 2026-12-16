@@ -357,3 +357,23 @@ fn pages_of_a_land_lead_through_what_landed_in_it() {
     let leads: Vec<_> = page.lines.iter().filter_map(|line| line.target.clone()).collect();
     assert_eq!(leads, [cabaret_lib::Target::Land { change: id("part"), commit: part }]);
 }
+
+#[test]
+fn land_its_change_does_not_record_is_not_listed() {
+    let fixture = rooted();
+    fixture.create("recorded", "main", &alice());
+    fixture.commit("recorded", &[("recorded.txt", "recorded\n")]);
+    land(&fixture, "recorded");
+    fixture.create("unrecorded", "main", &alice());
+    fixture.commit("unrecorded", &[("unrecorded.txt", "unrecorded\n")]);
+    let before = fixture.log_head("unrecorded");
+    land(&fixture, "unrecorded");
+    // As a Cabaret from before logs recorded lands left it.
+    fixture.move_log("unrecorded", before);
+    let page = fixture.cabaret.show_page(&id("main")).unwrap().to_string();
+    expect![[r#"
+        Landed:
+        recorded
+    "#]]
+    .assert_eq(&page[page.find("Landed:").unwrap()..]);
+}
