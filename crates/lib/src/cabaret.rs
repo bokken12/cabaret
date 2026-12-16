@@ -1000,13 +1000,17 @@ fn next_step<'txn>(
     // Parents keep moving, so catching up with them waits behind what `viewer` has to do
     // themselves, but goes ahead of waiting on others, who are then spared reviewing twice.
     let catch_up = || catching_up(txn, &parents, branch);
-    match NEBTreeSet::try_from_set(unreviewed) {
-        Some(reviewers) if reviewers.contains(viewer) => return Ok(Some(NextStep::Review { reviewers })),
-        Some(reviewers) => return Ok(Some(catch_up()?.unwrap_or(NextStep::Review { reviewers }))),
-        None if awaited => return Ok(Some(NextStep::RequestReview)),
-        None => {}
+    let unendorsed = NEBTreeSet::try_from_set(metadata.unendorsed());
+    let yours = unendorsed.clone().filter(|owners| owners.contains(viewer));
+    match (NEBTreeSet::try_from_set(unreviewed), yours) {
+        (Some(reviewers), _) if reviewers.contains(viewer) => return Ok(Some(NextStep::Review { reviewers })),
+        // Having read every file, `viewer` need not wait on other reviewers to endorse.
+        (Some(_), Some(owners)) => return Ok(Some(NextStep::Endorse { owners })),
+        (Some(reviewers), None) => return Ok(Some(catch_up()?.unwrap_or(NextStep::Review { reviewers }))),
+        (None, _) if awaited => return Ok(Some(NextStep::RequestReview)),
+        (None, _) => {}
     }
-    match NEBTreeSet::try_from_set(metadata.unendorsed()) {
+    match unendorsed {
         Some(owners) if owners.contains(viewer) => return Ok(Some(NextStep::Endorse { owners })),
         Some(owners) => return Ok(Some(catch_up()?.unwrap_or(NextStep::Endorse { owners }))),
         None => {}
