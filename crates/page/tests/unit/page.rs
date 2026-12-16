@@ -54,6 +54,7 @@ fn describe(target: &Target) -> String {
         Target::Description { change } => format!("description:{change}"),
         Target::Owners { change } => format!("owners:{change}"),
         Target::Endorsers { change } => format!("endorsers:{change}"),
+        Target::Bases { change } => format!("bases:{change}"),
         Target::Status { change } => format!("status:{change}"),
         Target::Reviewing { change } => format!("reviewing:{change}"),
         Target::Parents { change } => format!("parents:{change}"),
@@ -106,6 +107,7 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
         None,
         &viewer(),
         Hints::Shown,
+        &BTreeSet::new(),
     );
     expect![[r#"
         [Heading|Add the parser] => title:add-parser
@@ -117,7 +119,7 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
         [Label|Reviewing:] none => reviewing:add-parser
         [Label|Parents:] [ChangeId>change:lexer|lexer], [ChangeId>change:tokens|tokens] => parents:add-parser
         [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
-        [Label|Bases:] [Revision|1111111111111111111111111111111111111111], [Revision|2222222222222222222222222222222222222222]
+        [Label|Bases:] [Revision|1111111111111111111111111111111111111111], [Revision|2222222222222222222222222222222222222222] => bases:add-parser
         [Label|Workspace:] /repo/add-parser
 
 
@@ -152,6 +154,16 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
 }
 
 #[test]
+fn bases_say_which_parents_have_moved_on() {
+    let behind = BTreeSet::from(["main".parse::<ChangeId>().unwrap(), "other".parse().unwrap()]);
+    let change = snapshot(None, None, &[], &["main", "other", "third"]);
+    let id = "late".parse::<ChangeId>().unwrap();
+    let page = Page::show(&id, &change, CheckedOut::Hidden, None, &viewer(), Hints::Shown, &behind);
+    let shown = page.to_string();
+    expect!["Bases: 1111111111111111111111111111111111111111, 2222222222222222222222222222222222222222, 3333333333333333333333333333333333333333  behind main, other"].assert_eq(shown.lines().find(|line| line.starts_with("Bases:")).unwrap());
+}
+
+#[test]
 fn a_bare_show_page_marks_what_is_missing() {
     let page = Page::show(
         &"bare".parse::<ChangeId>().unwrap(),
@@ -160,6 +172,7 @@ fn a_bare_show_page_marks_what_is_missing() {
         None,
         &viewer(),
         Hints::Shown,
+        &BTreeSet::new(),
     );
     expect![[r#"
         [Heading|bare] => title:bare
@@ -171,7 +184,7 @@ fn a_bare_show_page_marks_what_is_missing() {
         [Label|Reviewing:] none => reviewing:bare
         [Label|Parents:] [Muted|(none)] => parents:bare
         [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
-        [Label|Bases:] [Muted|(none)]
+        [Label|Bases:] [Muted|(none)] => bases:bare
         [Label|Workspace:] [Muted|(none)]
 
 
@@ -193,6 +206,7 @@ fn show_page_status_is_archived_else_permanent_else_open() {
             None,
             &viewer(),
             Hints::Shown,
+            &BTreeSet::new(),
         );
         page.to_string().lines().nth(5).unwrap().to_owned()
     };
@@ -213,6 +227,7 @@ fn show_page_of_landed_change_shows_commit_that_landed_it() {
         None,
         &viewer(),
         Hints::Shown,
+        &BTreeSet::new(),
     );
     expect![[r#"
         [Heading|feature] => title:feature
@@ -224,7 +239,7 @@ fn show_page_of_landed_change_shows_commit_that_landed_it() {
         [Label|Reviewing:] none => reviewing:feature
         [Label|Parents:] [ChangeId>change:trunk|trunk] => parents:feature
         [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
-        [Label|Bases:] [Revision|1111111111111111111111111111111111111111]
+        [Label|Bases:] [Revision|1111111111111111111111111111111111111111] => bases:feature
         [Label|Landed at:] [Revision|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]
         [Label|Workspace:] [Muted|(none)]
 
@@ -480,7 +495,15 @@ fn hidden_workspaces_are_left_off_a_changes_pages() {
         ─┘          └────────────┴──────────────┴─
     "#]]
     .assert_eq(&Page::change_tabs(&change, None, counts, Hints::Shown).to_string());
-    let shown = Page::show(&change, &snapshot(None, None, &[], &[]), CheckedOut::Hidden, None, &viewer(), Hints::Shown);
+    let shown = Page::show(
+        &change,
+        &snapshot(None, None, &[], &[]),
+        CheckedOut::Hidden,
+        None,
+        &viewer(),
+        Hints::Shown,
+        &BTreeSet::new(),
+    );
     assert!(!shown.to_string().contains("Workspace"), "{shown}");
 }
 
@@ -527,6 +550,7 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
                 Some(step),
                 &viewer(),
                 Hints::Shown,
+                &BTreeSet::new(),
             );
             let line = page
                 .lines
@@ -569,6 +593,7 @@ fn hidden_next_step_hint_keeps_the_action_and_parent_link() {
         Some(&NextStep::Rebase { parents: nebts!["main".parse().unwrap()] }),
         &viewer(),
         Hints::Hidden,
+        &BTreeSet::new(),
     );
     let line = page.lines.last().unwrap();
     assert!(line.segments.iter().all(|segment| segment.tag != Some(Tag::Shortcut)));

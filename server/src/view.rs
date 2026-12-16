@@ -137,6 +137,7 @@ impl View {
             Target::Title { .. }
             | Target::Description { .. }
             | Target::Owners { .. }
+            | Target::Bases { .. }
             | Target::Endorsers { .. }
             | Target::Status { .. }
             | Target::Reviewing { .. }
