@@ -15,7 +15,7 @@ use cabaret_transaction::{
 };
 use cabaret_types::{
     Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
-    RepoPath, Result, Reviewing, RevisionId, ViewDiff,
+    RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -140,6 +140,15 @@ impl Cabaret {
         self.store.query(|txn| txn.blob(revision, path))
     }
 
+    /// The file `diff` is of as each side has it, `None` where a side lacks it.
+    pub fn sides(&self, diff: &FileDiff) -> Result<(Option<FileVersion>, Option<FileVersion>)> {
+        let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
+            let Some(revision) = revision else { return Ok(None) };
+            Ok(Some(self.blob(revision, path)?.expect("a changed file is on the side it differs on")))
+        };
+        Ok((version(diff.before, diff.file.source())?, version(diff.after, diff.file.path())?))
+    }
+
     pub fn base(&self, change_id: &ChangeIdRef) -> Result<RevisionId> {
         self.store.query(|txn| txn.branch(change_id)?.base(txn.metadata(change_id)?))
     }
@@ -213,22 +222,18 @@ impl Cabaret {
     pub fn files_page(&self, change_id: &ChangeIdRef, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
         let diff = self.view_diff(change_id, view, pathspecs)?;
         let counted = diff.files.len() <= COUNTED_FILES;
-        let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
-            let Some(revision) = revision else { return Ok(None) };
-            Ok(Some(self.blob(revision, path)?.expect("a changed file is on the side it differs on")))
-        };
         let files = diff
             .files
             .into_iter()
-            .map(|FileDiff { file, before, after }| {
+            .map(|diff| {
                 let counts = match counted {
-                    true => Some(LineCounts::new(
-                        version(before, file.source())?.as_ref(),
-                        version(after, file.path())?.as_ref(),
-                    )),
+                    true => {
+                        let (before, after) = self.sides(&diff)?;
+                        Some(LineCounts::new(before.as_ref(), after.as_ref()))
+                    }
                     false => None,
                 };
-                Ok((file, counts))
+                Ok((diff.file, counts))
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Page::files(change_id, self.title(change_id)?.as_deref(), view, &files))
@@ -265,6 +270,31 @@ impl Cabaret {
                 }
             };
             Ok(ViewDiff { tip, files })
+        })
+    }
+
+    /// The `TODO`s of every kind on the lines `change_id` adds from its base to its tip, in file
+    /// then line order. They are searched for anew each time, so there is nothing kept to fall
+    /// out of date.
+    pub fn added_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
+        let mut todos = Vec::new();
+        for diff in self.view_diff(change_id, DiffView::Diff, &[])?.files {
+            let (before, after) = self.sides(&diff)?;
+            todos.extend(Todo::added(diff.file.path(), before.as_ref(), after.as_ref()));
+        }
+        Ok(todos)
+    }
+
+    /// The `TODO`s of every kind anywhere in the files `change_id` has at its tip, searched for
+    /// anew as [`Self::added_todos`] are.
+    pub fn tree_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
+        self.store.query(|txn| {
+            let mut todos = Vec::new();
+            txn.each_file(txn.branch(change_id)?.tip, |path, file| {
+                todos.extend(Todo::added(&path, None, Some(&file)));
+                Ok(())
+            })?;
+            Ok(todos)
         })
     }
 
