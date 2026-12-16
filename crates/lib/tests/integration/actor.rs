@@ -62,11 +62,11 @@ fn each_actor_sees_their_own_pages() {
     let owned = |cabaret: &Cabaret| cabaret.page(&Route::Home { section: HomeSection::Owned }).unwrap().to_string();
     expect![[r#"
          ╭──────────┬─────────┬──────────────╮
-         │ review 0 │ owned 2 │ workspaces 1 │
+         │ review 1 │ owned 2 │ workspaces 1 │
         ─┴──────────┘         └──────────────┴─
 
         ○   alices  add code
-        ○   shared  review by carol@example.com
+        ○   shared  endorsement by alice@example.com, carol@example.com
     "#]]
     .assert_eq(&owned(&fixture.cabaret));
     expect![[r#"
@@ -83,7 +83,8 @@ fn each_actor_sees_their_own_pages() {
         let page = cabaret.page(&Route::Show { change: id("shared") }).unwrap().to_string();
         page.lines().find(|line| line.starts_with("Next step: ")).unwrap().to_owned()
     };
-    expect!["Next step: review by carol@example.com"].assert_eq(&next_step(&fixture.cabaret));
+    expect!["Next step: [!e] endorsement by alice@example.com, carol@example.com"]
+        .assert_eq(&next_step(&fixture.cabaret));
     expect!["Next step: [r] review by carol@example.com"].assert_eq(&next_step(&as_carol));
 
     let left = |cabaret: &Cabaret| cabaret.review_files(&id("shared"), &[]).unwrap().len();
