@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, io::Write};
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeIdRef, DiffView, FileDiff, FileVersion, Identity, Pathspec, RepoPath, Result, Reviewing,
-    RevisionId, name, safeguard::SafeguardKind,
+    Cabaret, ChangeId, ChangeIdRef, DiffView, Identity, Pathspec, Result, Reviewing, RevisionId, Todo, name,
+    safeguard::SafeguardKind,
 };
 use clap::{Subcommand, ValueHint};
 use nonempty_collections::{IntoNonEmptyIterator, NEBTreeSet, NEVec, NonEmptyIterator};
@@ -201,7 +201,8 @@ pub enum ChangeCommand {
         change: Option<ChangeId>,
         title: Option<String>,
     },
-    /// Search a change's diff for TODOs to be resolved within it.
+    /// List the TODOs on the lines the change adds, each as `path:line: text`. One put off, as
+    /// `TODO-someday` is, is left out.
     Todo {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
@@ -350,9 +351,7 @@ impl ChangeCommand {
             ChangeCommand::Title { change, title } => {
                 cabaret.set_title(&or_current(change)?, title.filter(|title| !title.trim().is_empty()))?;
             }
-            ChangeCommand::Todo { change: _ } => {
-                return Err("change todo is not implemented yet".into());
-            }
+            ChangeCommand::Todo { change } => todo(cabaret, &or_current(change)?)?,
         }
 
         Ok(())
@@ -372,13 +371,9 @@ fn diff(cabaret: &Cabaret, change: &ChangeIdRef, view: DiffView, pathspecs: &[Pa
             if diff.files.is_empty() {
                 writeln!(out, "no {kind} files")?;
             }
-            let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
-                let Some(revision) = revision else { return Ok(None) };
-                Ok(Some(cabaret.blob(revision, path)?.expect("a changed file is on the side it differs on")))
-            };
-            for FileDiff { file, before, after } in &diff.files {
-                let (before, after) = (version(*before, file.source())?, version(*after, file.path())?);
-                out.write_all(&unified(file, before.as_ref(), after.as_ref()))?;
+            for file in &diff.files {
+                let (before, after) = cabaret.sides(file)?;
+                out.write_all(&unified(&file.file, before.as_ref(), after.as_ref()))?;
             }
         }
     }
@@ -395,6 +390,17 @@ fn endorse(cabaret: &Cabaret, change: &ChangeIdRef, undo: bool, allow: &BTreeSet
             cabaret.unendorse(change)?;
             println!("withdrew endorsement of {change}");
         }
+    }
+    Ok(())
+}
+
+fn todo(cabaret: &Cabaret, change: &ChangeIdRef) -> Result<()> {
+    let todos = cabaret.todos(change)?;
+    if todos.is_empty() {
+        println!("no TODOs in {change}");
+    }
+    for Todo { path, line, text } in todos {
+        println!("{path}:{line}: {text}");
     }
     Ok(())
 }
