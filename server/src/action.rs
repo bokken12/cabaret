@@ -30,9 +30,6 @@ pub enum Action {
     Unendorse {
         change: ChangeId,
     },
-    WidenReviewing {
-        change: ChangeId,
-    },
     /// Merge in every parent it lags behind.
     Rebase {
         change: ChangeId,
@@ -63,10 +60,13 @@ pub enum Action {
         change: ChangeId,
         parent: ChangeId,
     },
-    /// Adding and removing owners at once, by saying who they are to be.
-    SetOwners {
+    AddOwner {
         change: ChangeId,
-        owners: BTreeSet<Identity>,
+        owner: Identity,
+    },
+    RemoveOwner {
+        change: ChangeId,
+        owner: Identity,
     },
     SetTitle {
         change: ChangeId,
@@ -92,7 +92,6 @@ impl Action {
             Self::Mark { .. } => "mark",
             Self::Endorse { .. } => "endorse",
             Self::Unendorse { .. } => "unendorse",
-            Self::WidenReviewing { .. } => "widen-reviewing",
             Self::Rebase { .. } => "rebase",
             Self::Land { .. } => "land",
             Self::SetReviewing { .. } => "set-reviewing",
@@ -101,7 +100,8 @@ impl Action {
             Self::SetPermanent { .. } => "set-permanent",
             Self::AddParent { .. } => "add-parent",
             Self::RemoveParent { .. } => "remove-parent",
-            Self::SetOwners { .. } => "set-owners",
+            Self::AddOwner { .. } => "add-owner",
+            Self::RemoveOwner { .. } => "remove-owner",
             Self::SetTitle { .. } => "set-title",
             Self::SetDescription { .. } => "set-description",
         }
@@ -112,7 +112,6 @@ impl Action {
             Self::Mark { change, .. }
             | Self::Endorse { change }
             | Self::Unendorse { change }
-            | Self::WidenReviewing { change }
             | Self::Rebase { change }
             | Self::Land { change }
             | Self::SetReviewing { change, .. }
@@ -121,7 +120,8 @@ impl Action {
             | Self::SetPermanent { change, .. }
             | Self::AddParent { change, .. }
             | Self::RemoveParent { change, .. }
-            | Self::SetOwners { change, .. }
+            | Self::AddOwner { change, .. }
+            | Self::RemoveOwner { change, .. }
             | Self::SetTitle { change, .. }
             | Self::SetDescription { change, .. } => change,
         }
@@ -143,9 +143,6 @@ impl Action {
             Self::Unendorse { change } => {
                 cabaret.unendorse(change)?;
                 format!("withdrew endorsement of {change}")
-            }
-            Self::WidenReviewing { change } => {
-                format!("{change} reviewing: {}", cabaret.widen_reviewing(change, allow)?)
             }
             Self::Land { change } => format!("landed {change} into {}", cabaret.land(change, allow)?),
             Self::Rebase { change } => {
@@ -190,9 +187,13 @@ impl Action {
                 cabaret.remove_parent(change, parent, allow)?;
                 format!("removed {parent} as a parent of {change}")
             }
-            Self::SetOwners { change, owners } => {
-                cabaret.set_owners(change, owners, allow)?;
-                format!("{change} owners: {}", words(owners.iter().map(ToString::to_string).collect()))
+            Self::AddOwner { change, owner } => {
+                cabaret.add_owner(change, owner)?;
+                format!("added {owner} as an owner of {change}")
+            }
+            Self::RemoveOwner { change, owner } => {
+                cabaret.remove_owner(change, owner, allow)?;
+                format!("removed {owner} as an owner of {change}")
             }
             Self::SetTitle { change, title } => {
                 cabaret.set_title(change, title.clone())?;
@@ -216,8 +217,8 @@ impl Submission {
                 fields.push(("tip", tip.to_string()));
                 fields.extend(paths.iter().map(|path| ("path", path.to_string())));
             }
-            Action::SetOwners { owners, .. } => {
-                fields.push(("owners", owners.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
+            Action::AddOwner { owner, .. } | Action::RemoveOwner { owner, .. } => {
+                fields.push(("owner", owner.to_string()));
             }
             Action::SetReviewing { reviewing, .. } => fields.push(("reviewing", reviewing.to_string())),
             Action::SetPermanent { permanent, .. } => fields.push(("permanent", permanent.to_string())),
@@ -230,7 +231,6 @@ impl Submission {
             }
             Action::Endorse { .. }
             | Action::Unendorse { .. }
-            | Action::WidenReviewing { .. }
             | Action::Rebase { .. }
             | Action::Land { .. }
             | Action::Archive { .. }
@@ -265,23 +265,16 @@ impl Submission {
             },
             "endorse" => Action::Endorse { change },
             "unendorse" => Action::Unendorse { change },
-            "widen-reviewing" => Action::WidenReviewing { change },
             "rebase" => Action::Rebase { change },
             "land" => Action::Land { change },
             "set-reviewing" => Action::SetReviewing { change, reviewing: one(take("reviewing"))?.parse().ok()? },
             "archive" => Action::Archive { change },
             "unarchive" => Action::Unarchive { change },
             "set-permanent" => Action::SetPermanent { change, permanent: one(take("permanent"))?.parse().ok()? },
-            "add-parent" => Action::AddParent { change, parent: one(take("parent"))?.parse().ok()? },
+            "add-parent" => Action::AddParent { change, parent: one(take("parent"))?.trim().parse().ok()? },
             "remove-parent" => Action::RemoveParent { change, parent: one(take("parent"))?.parse().ok()? },
-            "set-owners" => Action::SetOwners {
-                change,
-                owners: one(take("owners"))?
-                    .split([',', ' '])
-                    .filter(|owner| !owner.is_empty())
-                    .map(|owner| owner.parse().ok())
-                    .collect::<Option<_>>()?,
-            },
+            "add-owner" => Action::AddOwner { change, owner: one(take("owner"))?.trim().parse().ok()? },
+            "remove-owner" => Action::RemoveOwner { change, owner: one(take("owner"))?.parse().ok()? },
             "set-title" => Action::SetTitle { change, title: text(take("title"))? },
             "set-description" => Action::SetDescription { change, description: text(take("description"))? },
             _ => return None,

@@ -147,8 +147,83 @@ form {
 }
 
 .edit {
-  margin-left: 2ch;
+  margin-left: 1ch;
   color: var(--muted);
+  text-decoration: none;
+}
+
+.edit:hover,
+.edit:focus-visible {
+  color: var(--accent);
+}
+
+/* Controls sit in a line of text without making it taller. */
+.line button,
+.line input {
+  padding: 0 1ch;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  line-height: inherit;
+}
+
+.line button {
+  cursor: pointer;
+}
+
+.line button:hover,
+.line button:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.field form {
+  margin-left: 1ch;
+}
+
+.chip {
+  margin-right: 1ch;
+  padding-left: 1ch;
+  border: 1px solid var(--muted);
+  border-radius: 1lh;
+}
+
+.chip:not(:has(form)) {
+  padding-right: 1ch;
+}
+
+.chip form {
+  margin-left: 0;
+}
+
+.chip button {
+  border: none;
+  border-radius: 1lh;
+  color: var(--muted);
+}
+
+.choice {
+  display: inline-flex;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+}
+
+.choice form {
+  margin-left: 0;
+}
+
+.choice button,
+.choice b {
+  padding: 0 1ch;
+  border: none;
+  border-radius: 3px;
+  font-weight: normal;
+}
+
+.choice b {
+  background: var(--accent);
+  color: Canvas;
 }
 
 .editing {

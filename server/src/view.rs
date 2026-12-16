@@ -18,25 +18,14 @@ fn parsed<T: Copy>(names: &[(T, &'static str)], name: &str) -> Option<T> {
     names.iter().find(|(_, named)| *named == name).map(|(value, _)| *value)
 }
 
-/// Something of a change that its page edits where it shows it.
+/// Text of a change that its page opens to edit where it shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Title,
     Description,
-    Owners,
-    Status,
-    Reviewing,
-    Parents,
 }
 
-const FIELDS: [(Field, &str); 6] = [
-    (Field::Title, "title"),
-    (Field::Description, "description"),
-    (Field::Owners, "owners"),
-    (Field::Status, "status"),
-    (Field::Reviewing, "reviewing"),
-    (Field::Parents, "parents"),
-];
+const FIELDS: [(Field, &str); 2] = [(Field::Title, "title"), (Field::Description, "description")];
 
 impl Field {
     /// The field `target` shows, and of which change.
@@ -44,11 +33,7 @@ impl Field {
         match target {
             Target::Title { change } => Some((change, Self::Title)),
             Target::Description { change } => Some((change, Self::Description)),
-            Target::Owners { change } => Some((change, Self::Owners)),
-            Target::Status { change } => Some((change, Self::Status)),
-            Target::Reviewing { change } => Some((change, Self::Reviewing)),
-            Target::Parents { change } => Some((change, Self::Parents)),
-            Target::Change { .. } | Target::Home { .. } | Target::Files { .. } | Target::Diff { .. } => None,
+            _ => None,
         }
     }
 
@@ -148,10 +133,11 @@ impl View {
                 // Both ends of a rename, which is only seen as one with its source in view.
                 paths: files.iter().flat_map(ChangedFile::paths).cloned().collect(),
             },
-            // Edited in place, by a link of its own beside it; see [`Field::of`].
+            // Changed where they are shown, by controls of their own.
             Target::Title { .. }
             | Target::Description { .. }
             | Target::Owners { .. }
+            | Target::Endorsers { .. }
             | Target::Status { .. }
             | Target::Reviewing { .. }
             | Target::Parents { .. } => return None,
@@ -166,13 +152,7 @@ impl View {
             Self::Page(Route::Files { view: DiffView::Workspace, .. }) => Some("w"),
             Self::Edit { field: Field::Title, .. } => Some("!t"),
             Self::Edit { field: Field::Description, .. } => Some("!d"),
-            Self::Edit { field: Field::Owners, .. } => Some("!o"),
-            Self::Edit { field: Field::Status, .. } => Some("!s"),
-            Self::Edit { field: Field::Parents, .. } => Some("!p"),
-            // Widening, the usual change to it, has a key of its own.
-            Self::Edit { field: Field::Reviewing, .. }
-            | Self::Page(Route::Home { .. } | Route::Show { .. })
-            | Self::Diff { .. } => None,
+            Self::Page(Route::Home { .. } | Route::Show { .. }) | Self::Diff { .. } => None,
         }
     }
 

@@ -143,6 +143,8 @@ pub enum Target {
     Description { change: ChangeId },
     /// The owners of `change`, for editing.
     Owners { change: ChangeId },
+    /// Who endorses `change`, for joining or leaving them.
+    Endorsers { change: ChangeId },
     /// Whether `change` is open, permanent or archived, for changing.
     Status { change: ChangeId },
     /// Who `change` is up for review by, for changing.
@@ -277,7 +279,10 @@ impl Page {
             list("Owners:", change.owners.iter().map(|owner| Segment::plain(owner.to_string())))
                 .leading_to(Target::Owners { change: id.to_owned() }),
         );
-        lines.push(list("Endorsed by:", change.endorsers.iter().map(|endorser| Segment::plain(endorser.to_string()))));
+        lines.push(
+            list("Endorsed by:", change.endorsers.iter().map(|endorser| Segment::plain(endorser.to_string())))
+                .leading_to(Target::Endorsers { change: id.to_owned() }),
+        );
         lines.push(
             list("Reviewing:", std::iter::once(Segment::plain(change.reviewing.to_string())))
                 .leading_to(Target::Reviewing { change: id.to_owned() }),
