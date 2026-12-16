@@ -10,7 +10,7 @@ license.workspace = true
 [dependencies]
 cabaret-lib.workspace = true
 clap = { workspace = true, features = ["env"] }
-form_urlencoded = "1.2.3"
+form_urlencoded = "1.2.3" # TODO(joel for claude): always use workspace dependencies
 tiny_http = "0.12.0"
 
 [dev-dependencies]
