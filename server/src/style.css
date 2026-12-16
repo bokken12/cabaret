@@ -23,6 +23,14 @@ footer {
   min-height: 1lh;
 }
 
+/* A page's outermost folds keep their line in view while what they fold scrolls by, so that
+   what the line offers, as a file's does marking it reviewed, stays in reach. */
+:where(.page > details) > summary.line {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+}
+
 details:not([open]) > summary.line::after {
   content: " …";
   color: var(--muted);
