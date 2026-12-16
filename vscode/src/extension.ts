@@ -1784,15 +1784,13 @@ function selectedRows(selections: readonly vscode.Selection[]): number[] {
 function selectedFiles(page: Page, selections: readonly vscode.Selection[], diffed: Diffed): ChangedFile[] {
   const files = selectedRows(selections).flatMap((row) => {
     const target = page.lines[row]?.target;
-    const of: Diffed | undefined =
-      target?.kind === "Diff"
-        ? { view: target.view }
-        : target?.kind === "LandDiff"
-          ? { view: "landed", land: target.commit }
-          : undefined;
-    return (target?.kind === "Diff" || target?.kind === "LandDiff") && of !== undefined && sameDiffed(of, diffed)
-      ? target.files
-      : [];
+    if (target?.kind === "Diff") {
+      return sameDiffed({ view: target.view }, diffed) ? target.files : [];
+    }
+    if (target?.kind === "LandDiff") {
+      return sameDiffed({ view: "landed", land: target.commit }, diffed) ? target.files : [];
+    }
+    return [];
   });
   // A folder's row repeats the files on the rows under it.
   return [...new Map(files.map((file) => [file.path, file])).values()];
