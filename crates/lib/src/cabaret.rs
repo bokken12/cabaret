@@ -14,16 +14,8 @@ use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
 use cabaret_types::{
-<<<<<<< diff-page
     Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity, LineCounts,
-    Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
-||||||| base
-    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
-    RepoPath, Result, Reviewing, RevisionId, ViewDiff,
-=======
-    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Identity, LineCounts, Pathspec,
-    RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
->>>>>>> main
+    Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -235,22 +227,10 @@ impl Cabaret {
             .into_iter()
             .map(|diff| {
                 let counts = match counted {
-<<<<<<< diff-page
-                    true => Some(LineCounts::new(
-                        self.side(before, file.source())?.as_ref(),
-                        self.side(after, file.path())?.as_ref(),
-                    )),
-||||||| base
-                    true => Some(LineCounts::new(
-                        version(before, file.source())?.as_ref(),
-                        version(after, file.path())?.as_ref(),
-                    )),
-=======
                     true => {
                         let (before, after) = self.sides(&diff)?;
                         Some(LineCounts::new(before.as_ref(), after.as_ref()))
                     }
->>>>>>> main
                     false => None,
                 };
                 Ok((diff.file, counts))
@@ -267,21 +247,14 @@ impl Cabaret {
             .view_diff(change_id, view, pathspecs)?
             .files
             .into_iter()
-            .map(|FileDiff { file, before, after }| {
-                let hunks =
-                    Hunks::new(self.side(before, file.source())?.as_ref(), self.side(after, file.path())?.as_ref());
-                Ok((file, hunks))
+            .map(|diff| {
+                let (before, after) = self.sides(&diff)?;
+                Ok((diff.file, Hunks::new(before.as_ref(), after.as_ref())))
             })
             .collect::<Result<Vec<_>>>()?;
         let mut page = Page::diff(change_id, self.title(change_id)?.as_deref(), view, &files);
         page.insert(1, self.change_tabs(change_id, Some(view))?);
         Ok(page)
-    }
-
-    /// The side of a file's diff that `revision` holds at `path`; see [`FileDiff`].
-    fn side(&self, revision: Option<RevisionId>, path: &RepoPath) -> Result<Option<FileVersion>> {
-        let Some(revision) = revision else { return Ok(None) };
-        Ok(Some(self.blob(revision, path)?.expect("a changed file is on the side it differs on")))
     }
 
     /// The files `change_id`'s `view` diffs, restricted to `pathspecs` (all when empty), with the
