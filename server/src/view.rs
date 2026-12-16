@@ -24,10 +24,19 @@ pub enum Field {
     Title,
     Description,
     Owners,
+    Status,
+    Reviewing,
+    Parents,
 }
 
-const FIELDS: [(Field, &str); 3] =
-    [(Field::Title, "title"), (Field::Description, "description"), (Field::Owners, "owners")];
+const FIELDS: [(Field, &str); 6] = [
+    (Field::Title, "title"),
+    (Field::Description, "description"),
+    (Field::Owners, "owners"),
+    (Field::Status, "status"),
+    (Field::Reviewing, "reviewing"),
+    (Field::Parents, "parents"),
+];
 
 impl Field {
     /// The field `target` shows, and of which change.
@@ -36,6 +45,9 @@ impl Field {
             Target::Title { change } => Some((change, Self::Title)),
             Target::Description { change } => Some((change, Self::Description)),
             Target::Owners { change } => Some((change, Self::Owners)),
+            Target::Status { change } => Some((change, Self::Status)),
+            Target::Reviewing { change } => Some((change, Self::Reviewing)),
+            Target::Parents { change } => Some((change, Self::Parents)),
             Target::Change { .. } | Target::Home { .. } | Target::Files { .. } | Target::Diff { .. } => None,
         }
     }
@@ -137,7 +149,12 @@ impl View {
                 paths: files.iter().flat_map(ChangedFile::paths).cloned().collect(),
             },
             // Edited in place, by a link of its own beside it; see [`Field::of`].
-            Target::Title { .. } | Target::Description { .. } | Target::Owners { .. } => return None,
+            Target::Title { .. }
+            | Target::Description { .. }
+            | Target::Owners { .. }
+            | Target::Status { .. }
+            | Target::Reviewing { .. }
+            | Target::Parents { .. } => return None,
         })
     }
 
@@ -150,7 +167,12 @@ impl View {
             Self::Edit { field: Field::Title, .. } => Some("!t"),
             Self::Edit { field: Field::Description, .. } => Some("!d"),
             Self::Edit { field: Field::Owners, .. } => Some("!o"),
-            Self::Page(Route::Home { .. } | Route::Show { .. }) | Self::Diff { .. } => None,
+            Self::Edit { field: Field::Status, .. } => Some("!s"),
+            Self::Edit { field: Field::Parents, .. } => Some("!p"),
+            // Widening, the usual change to it, has a key of its own.
+            Self::Edit { field: Field::Reviewing, .. }
+            | Self::Page(Route::Home { .. } | Route::Show { .. })
+            | Self::Diff { .. } => None,
         }
     }
 

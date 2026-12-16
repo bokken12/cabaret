@@ -3,8 +3,8 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc, time::Duration};
 
 use cabaret_lib::{
-    Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result, Route, Target,
-    safeguard::SafeguardKind,
+    Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result, Reviewing, Route,
+    Target, safeguard::SafeguardKind,
 };
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
@@ -15,7 +15,7 @@ use nonempty_collections::NEBTreeSet;
 use crate::{
     action::{self, Action, Submission},
     auth::{self, Auth, Sessions, Visitor},
-    html,
+    html::{self, Entry},
     sync::Schedule,
     view::{Field, View},
 };
@@ -316,17 +316,57 @@ impl Visit<'_> {
         self.document(&view.title(), view.up().as_ref(), &body)
     }
 
-    /// A form setting `field` of `change` from what it holds now, returning to the change's page.
+    /// What changes `field` of `change` from what it holds now, each returning to the change's page.
     fn editor(&self, change: &ChangeIdRef, field: Field) -> Result<String> {
-        let ChangeSnapshot { title, description, owners, .. } = self.cabaret.snapshot(change)?;
+        let ChangeSnapshot { title, description, owners, reviewing, parents, archived, permanent, .. } =
+            self.cabaret.snapshot(change)?;
         let change = change.to_owned();
-        let (action, multiline) = match field {
-            Field::Title => (Action::SetTitle { change: change.clone(), title }, false),
-            Field::Description => (Action::SetDescription { change: change.clone(), description }, true),
-            Field::Owners => (Action::SetOwners { change: change.clone(), owners }, false),
+        let back = View::Page(Route::Show { change: change.clone() });
+        let submission = |action| Submission { action, allow: BTreeSet::new(), back: back.clone() };
+        let saving = |action, entry| html::editor(&submission(action), field.name(), entry, "Save");
+        let button = |action, label: &str| html::button(&submission(action), label, None);
+        let forms = match field {
+            Field::Title => saving(Action::SetTitle { change, title }, Entry::Line),
+            Field::Description => saving(Action::SetDescription { change, description }, Entry::Text),
+            Field::Owners => saving(Action::SetOwners { change, owners }, Entry::Line),
+            Field::Reviewing => {
+                let audiences = [Reviewing::None, Reviewing::Owners, Reviewing::All].map(|each| each.to_string());
+                saving(Action::SetReviewing { change, reviewing }, Entry::Among(&audiences))
+            }
+            Field::Status if archived => button(Action::Unarchive { change }, "Unarchive"),
+            Field::Status => {
+                let lasting = match permanent {
+                    true => "Make impermanent",
+                    false => "Make permanent",
+                };
+                button(Action::Archive { change: change.clone() }, "Archive")
+                    + &button(Action::SetPermanent { change, permanent: !permanent }, lasting)
+            }
+            Field::Parents => {
+                let mut forms: String = parents
+                    .iter()
+                    .map(|parent| {
+                        let remove = Action::RemoveParent { change: change.clone(), parent: parent.clone() };
+                        button(remove, &format!("Remove {parent}"))
+                    })
+                    .collect();
+                // Those a cycle rules out are left for the core to refuse, with its reason.
+                let mut candidates = Vec::new();
+                for candidate in self.cabaret.changes()? {
+                    let open = !self.cabaret.snapshot(&candidate)?.archived;
+                    if open && candidate != change && !parents.contains(&candidate) {
+                        candidates.push(candidate);
+                    }
+                }
+                if let Some(first) = candidates.first() {
+                    let add = submission(Action::AddParent { change, parent: first.clone() });
+                    let names: Vec<String> = candidates.iter().map(ToString::to_string).collect();
+                    forms.push_str(&html::editor(&add, "parent", Entry::Among(&names), "Add parent"));
+                }
+                forms
+            }
         };
-        let back = View::Page(Route::Show { change });
-        Ok(html::editor(&Submission { action, allow: BTreeSet::new(), back }, field.name(), multiline))
+        Ok(html::editing(&forms, &back))
     }
 
     /// What can be done to `change` as a whole, each returning to `back`.

@@ -223,28 +223,48 @@ pub fn edit(view: &View) -> String {
     format!("<a class=\"edit\"{key} href=\"{}\">edit</a>", escape(&view.href()))
 }
 
-/// A form posting `submission` with its `field` open to edit, in one line or `multiline`, in
-/// place of what it edits; saving and cancelling both lead back to where it was shown.
-pub fn editor(submission: &Submission, field: &'static str, multiline: bool) -> String {
-    let form = form(submission, Some((field, multiline)), "Save", None);
-    format!("<div class=\"editing\">{form} <a href=\"{}\">Cancel</a></div>\n", escape(&submission.back.href()))
+/// How a field open to edit is filled in.
+#[derive(Clone, Copy)]
+pub enum Entry<'a> {
+    Line,
+    Text,
+    /// One of these, starting on the one the submission holds.
+    Among(&'a [String]),
 }
 
-fn form(submission: &Submission, editing: Option<(&'static str, bool)>, label: &str, key: Option<&str>) -> String {
+/// A form posting `submission` with its `field` open to edit, under a button saying `label`.
+pub fn editor(submission: &Submission, field: &'static str, entry: Entry<'_>, label: &str) -> String {
+    form(submission, Some((field, entry)), label, None)
+}
+
+/// `forms` in place of what they edit, beside a way back to `back` leaving it as it is.
+pub fn editing(forms: &str, back: &View) -> String {
+    format!("<div class=\"editing\">{forms} <a href=\"{}\">Cancel</a></div>\n", escape(&back.href()))
+}
+
+fn form(submission: &Submission, editing: Option<(&'static str, Entry<'_>)>, label: &str, key: Option<&str>) -> String {
     let key = key.map_or_default(|key| format!(" data-key=\"{key}\""));
     let (field_key, button_key) = if editing.is_some() { (key.as_str(), "") } else { ("", key.as_str()) };
     let mut out = format!("<form method=\"post\" action=\"{}\">", action::PATH);
     for (name, value) in submission.fields() {
         let value = escape(&value);
         match editing.filter(|(field, _)| *field == name) {
-            Some((_, true)) => {
+            Some((_, Entry::Among(options))) => {
+                write!(out, "<select name=\"{name}\"{field_key} autofocus>").expect("writing to a string cannot fail");
+                for option in options.iter().map(|option| escape(option)) {
+                    let selected = if option == value { " selected" } else { "" };
+                    write!(out, "<option{selected}>{option}</option>").expect("writing to a string cannot fail");
+                }
+                write!(out, "</select>")
+            }
+            Some((_, Entry::Text)) => {
                 let rows = value.lines().count().max(6) + 2;
                 write!(
                     out,
                     "<textarea name=\"{name}\"{field_key} rows=\"{rows}\" cols=\"100\" autofocus>{value}</textarea>"
                 )
             }
-            Some((_, false)) => {
+            Some((_, Entry::Line)) => {
                 write!(out, "<input name=\"{name}\"{field_key} value=\"{value}\" size=\"80\" autofocus>")
             }
             None => write!(out, "<input type=\"hidden\" name=\"{name}\" value=\"{value}\">"),

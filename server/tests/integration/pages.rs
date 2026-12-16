@@ -114,11 +114,11 @@ fn change_page() {
         <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
         <div class="line"></div>
         <div class="line"><span class="label">Id:</span> <span class="change-id">bottom</span></div>
-        <div class="line"><span class="label">Status:</span> open</div>
+        <div class="line"><span class="label">Status:</span> open<a class="edit" data-key="!s" href="/edit?change=bottom&amp;field=status">edit</a></div>
         <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com<a class="edit" data-key="!o" href="/edit?change=bottom&amp;field=owners">edit</a></div>
         <div class="line"><span class="label">Endorsed by:</span> <span class="muted">(none)</span></div>
-        <div class="line"><span class="label">Reviewing:</span> owners</div>
-        <div class="line"><span class="label">Parents:</span> <a class="change-id" href="/change?id=main">main</a></div>
+        <div class="line"><span class="label">Reviewing:</span> owners<a class="edit" href="/edit?change=bottom&amp;field=reviewing">edit</a></div>
+        <div class="line"><span class="label">Parents:</span> <a class="change-id" href="/change?id=main">main</a><a class="edit" data-key="!p" href="/edit?change=bottom&amp;field=parents">edit</a></div>
         <div class="line"><span class="label">Tip:</span> <span class="revision">5ba0304fbde0984969fdab5fabe37e4f365f1ff9</span></div>
         <div class="line"><span class="label">Bases:</span> <span class="revision">d66108685f609eb5a44d04bc0a84bf1c490ed197</span></div>
         <div class="line"></div>
@@ -246,7 +246,9 @@ fn pages_mark_what_keys_act_on() {
         data-key="!t" href="/edit?change=bottom&amp;field=title"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review"
+        data-key="!s" href="/edit?change=bottom&amp;field=status"
         data-key="!o" href="/edit?change=bottom&amp;field=owners"
+        data-key="!p" href="/edit?change=bottom&amp;field=parents"
         data-key="!d" href="/edit?change=bottom&amp;field=description"
         data-key="!e"
         data-key="!v""#]]
