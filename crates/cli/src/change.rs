@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, io::Write};
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeIdRef, DiffView, FileDiff, FileVersion, Identity, Pathspec, RepoPath, Result, Reviewing,
-    RevisionId, name, safeguard::SafeguardKind,
+    Cabaret, ChangeId, ChangeIdRef, DiffView, Identity, Pathspec, Result, Reviewing, RevisionId, Todo, TodoKind, name,
+    safeguard::SafeguardKind,
 };
 use clap::{Subcommand, ValueHint};
 use nonempty_collections::{IntoNonEmptyIterator, NEBTreeSet, NEVec, NonEmptyIterator};
@@ -201,10 +201,18 @@ pub enum ChangeCommand {
         change: Option<ChangeId>,
         title: Option<String>,
     },
-    /// Search a change's diff for TODOs to be resolved within it.
+    /// List the TODOs on the lines the change adds, each as `path:line: text`: those to resolve
+    /// within it. With `--soon` or `--someday`, list instead those put off, wherever in the
+    /// repository the change has them.
     Todo {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
+        /// List each `TODO-soon` in the repository.
+        #[arg(long)]
+        soon: bool,
+        /// List each `TODO-someday` in the repository.
+        #[arg(long)]
+        someday: bool,
     },
 }
 
@@ -350,9 +358,7 @@ impl ChangeCommand {
             ChangeCommand::Title { change, title } => {
                 cabaret.set_title(&or_current(change)?, title.filter(|title| !title.trim().is_empty()))?;
             }
-            ChangeCommand::Todo { change: _ } => {
-                return Err("change todo is not implemented yet".into());
-            }
+            ChangeCommand::Todo { change, soon, someday } => todo(cabaret, &or_current(change)?, soon, someday)?,
         }
 
         Ok(())
@@ -372,13 +378,9 @@ fn diff(cabaret: &Cabaret, change: &ChangeIdRef, view: DiffView, pathspecs: &[Pa
             if diff.files.is_empty() {
                 writeln!(out, "no {kind} files")?;
             }
-            let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
-                let Some(revision) = revision else { return Ok(None) };
-                Ok(Some(cabaret.blob(revision, path)?.expect("a changed file is on the side it differs on")))
-            };
-            for FileDiff { file, before, after } in &diff.files {
-                let (before, after) = (version(*before, file.source())?, version(*after, file.path())?);
-                out.write_all(&unified(file, before.as_ref(), after.as_ref()))?;
+            for file in &diff.files {
+                let (before, after) = cabaret.sides(file)?;
+                out.write_all(&unified(&file.file, before.as_ref(), after.as_ref()))?;
             }
         }
     }
@@ -395,6 +397,26 @@ fn endorse(cabaret: &Cabaret, change: &ChangeIdRef, undo: bool, allow: &BTreeSet
             cabaret.unendorse(change)?;
             println!("withdrew endorsement of {change}");
         }
+    }
+    Ok(())
+}
+
+fn todo(cabaret: &Cabaret, change: &ChangeIdRef, soon: bool, someday: bool) -> Result<()> {
+    // Those put off outlive the change that adds them, so they are looked for everywhere.
+    let mut todos = match soon || someday {
+        false => cabaret.added_todos(change)?,
+        true => cabaret.tree_todos(change)?,
+    };
+    todos.retain(|todo| match todo.kind {
+        TodoKind::Now => !(soon || someday),
+        TodoKind::Soon => soon,
+        TodoKind::Someday => someday,
+    });
+    if todos.is_empty() {
+        println!("no TODOs in {change}");
+    }
+    for Todo { path, line, text, kind: _ } in todos {
+        println!("{path}:{line}: {text}");
     }
     Ok(())
 }
