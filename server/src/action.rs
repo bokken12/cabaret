@@ -37,6 +37,10 @@ pub enum Action {
     Rebase {
         change: ChangeId,
     },
+    /// Merge it into its parent, through the forge where origin is on one.
+    Land {
+        change: ChangeId,
+    },
     /// Adding and removing owners at once, by saying who they are to be.
     SetOwners {
         change: ChangeId,
@@ -68,6 +72,7 @@ impl Action {
             Self::Unendorse { .. } => "unendorse",
             Self::WidenReviewing { .. } => "widen-reviewing",
             Self::Rebase { .. } => "rebase",
+            Self::Land { .. } => "land",
             Self::SetOwners { .. } => "set-owners",
             Self::SetTitle { .. } => "set-title",
             Self::SetDescription { .. } => "set-description",
@@ -81,6 +86,7 @@ impl Action {
             | Self::Unendorse { change }
             | Self::WidenReviewing { change }
             | Self::Rebase { change }
+            | Self::Land { change }
             | Self::SetOwners { change, .. }
             | Self::SetTitle { change, .. }
             | Self::SetDescription { change, .. } => change,
@@ -107,6 +113,7 @@ impl Action {
             Self::WidenReviewing { change } => {
                 format!("{change} reviewing: {}", cabaret.widen_reviewing(change, allow)?)
             }
+            Self::Land { change } => format!("landed {change} into {}", cabaret.land(change, allow)?),
             Self::Rebase { change } => {
                 let Rebase { merged, conflicts, remaining } = cabaret.rebase(change, None, allow)?;
                 let ids = |ids: BTreeSet<ChangeId>| words(ids.iter().map(ToString::to_string).collect());
@@ -161,7 +168,8 @@ impl Submission {
             Action::Endorse { .. }
             | Action::Unendorse { .. }
             | Action::WidenReviewing { .. }
-            | Action::Rebase { .. } => {}
+            | Action::Rebase { .. }
+            | Action::Land { .. } => {}
         }
         fields.extend(allow.iter().map(|kind| ("allow", kind.to_string())));
         fields.push(("back", back.href()));
@@ -194,6 +202,7 @@ impl Submission {
             "unendorse" => Action::Unendorse { change },
             "widen-reviewing" => Action::WidenReviewing { change },
             "rebase" => Action::Rebase { change },
+            "land" => Action::Land { change },
             "set-owners" => Action::SetOwners {
                 change,
                 owners: one(take("owners"))?

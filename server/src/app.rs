@@ -310,10 +310,17 @@ impl Visit<'_> {
             let widen = submission(Action::WidenReviewing { change: change() });
             out.push_str(&html::button(&widen, &format!("Request review by {wider}"), Some("!v")));
         }
-        if let Some(NextStep::Rebase { parents }) = self.cabaret.next_step(&change())? {
-            let onto = parents.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-            let rebase = submission(Action::Rebase { change: change() });
-            out.push_str(&html::button(&rebase, &format!("Rebase onto {onto}"), Some("!r")));
+        match self.cabaret.next_step(&change())? {
+            Some(NextStep::Rebase { parents }) => {
+                let onto = parents.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+                let rebase = submission(Action::Rebase { change: change() });
+                out.push_str(&html::button(&rebase, &format!("Rebase onto {onto}"), Some("!r")));
+            }
+            Some(NextStep::Land { into }) => {
+                let land = submission(Action::Land { change: change() });
+                out.push_str(&html::button(&land, &format!("Land into {into}"), Some("!l")));
+            }
+            _ => {}
         }
         out.push_str("\n<details><summary>Edit</summary>\n");
         let title = submission(Action::SetTitle { change: change(), title });
