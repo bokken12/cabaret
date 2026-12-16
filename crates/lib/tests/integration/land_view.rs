@@ -230,6 +230,7 @@ fn squash_on_forge_shows_the_change_as_the_forge_merged_it() {
     let base = fixture.tip("main");
     let revision = fixture.commit("child", &[("child.txt", "child\n")]);
     fixture.cabaret.set_title(&id("child"), Some("Squashed".into())).unwrap();
+    fixture.cabaret.set_description(&id("child"), Some("Described here.\n".into())).unwrap();
     let commit = fixture.commit("main", &[("child.txt", "child\n"), ("other.txt", "other\n")]);
     let merged = ForgeEvent {
         id: "merged-1".parse().unwrap(),
@@ -243,6 +244,7 @@ fn squash_on_forge_shows_the_change_as_the_forge_merged_it() {
     fixture.cabaret.import_forge_events(&id("child"), &[merged]).unwrap();
     expect![[r#"
         title Squashed
+        description Described here.
         parents main
         owners alice@example.com
         endorsers 
