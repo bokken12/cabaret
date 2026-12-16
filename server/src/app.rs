@@ -8,7 +8,7 @@ use cabaret_lib::{
 };
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
-    header::{CONTENT_TYPE, HOST, LOCATION, ORIGIN},
+    header::{CONTENT_TYPE, COOKIE, HOST, LOCATION, ORIGIN, SET_COOKIE},
 };
 use nonempty_collections::NEBTreeSet;
 
@@ -24,32 +24,7 @@ const STYLE: &str = include_str!("style.css");
 
 const HTML: &str = "text/html; charset=utf-8";
 
-<<<<<<< server-auth
-pub struct Request<'a> {
-    pub method: Method,
-    pub path: &'a str,
-    /// What follows the `?`, still encoded.
-    pub query: &'a str,
-    /// A posted form, still encoded.
-    pub body: &'a str,
-    pub from: Provenance,
-    /// The `Host` and `Cookie` headers, each empty without one.
-    pub host: &'a str,
-    pub cookies: &'a str,
-}
-||||||| base
-pub struct Request<'a> {
-    pub method: Method,
-    pub path: &'a str,
-    /// What follows the `?`, still encoded.
-    pub query: &'a str,
-    /// A posted form, still encoded.
-    pub body: &'a str,
-    pub from: Provenance,
-}
-=======
 const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
->>>>>>> server-actions
 
 /// Where a request was made from, as the browser says. A form posted from another site would
 /// act as whoever it tricked into posting it, so only this site's own are taken.
@@ -75,46 +50,31 @@ impl Provenance {
     }
 }
 
-<<<<<<< server-auth
-#[derive(Debug, PartialEq, Eq)]
-pub struct Response {
-    pub status: u16,
-    pub content_type: &'static str,
-    /// Where a redirect leads.
-    pub location: Option<String>,
-    /// `Set-Cookie` headers.
-    pub cookies: Vec<String>,
-    pub body: String,
-||||||| base
-#[derive(Debug, PartialEq, Eq)]
-pub struct Response {
-    pub status: u16,
-    pub content_type: &'static str,
-    /// Where a redirect leads.
-    pub location: Option<String>,
-    pub body: String,
-=======
 pub fn response(status: StatusCode, content_type: &'static str, body: String) -> Response<String> {
     let mut response = Response::new(body);
     *response.status_mut() = status;
     response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
     response
->>>>>>> server-actions
 }
 
-<<<<<<< server-auth
-impl Response {
-    fn html(status: u16, body: String) -> Self {
-        Self { status, content_type: "text/html; charset=utf-8", location: None, cookies: Vec::new(), body }
-    }
+fn header(value: &str) -> HeaderValue { HeaderValue::try_from(value).expect("headers written here are ASCII") }
 
-    /// To `location`, fetched with a GET whatever was asked.
-    fn redirect(location: String) -> Self { Self { location: Some(location), ..Self::html(303, String::new()) } }
+/// To `location`, fetched with a GET whatever was asked.
+fn redirect(location: &str) -> Response<String> {
+    let mut response = response(StatusCode::SEE_OTHER, HTML, String::new());
+    response.headers_mut().insert(LOCATION, header(location));
+    response
+}
 
-    fn with_cookie(mut self, cookie: String) -> Self {
-        self.cookies.push(cookie);
-        self
-    }
+/// `response`, also giving the browser the `Set-Cookie` header `cookie`.
+fn with_cookie(mut response: Response<String>, cookie: &str) -> Response<String> {
+    response.headers_mut().append(SET_COOKIE, header(cookie));
+    response
+}
+
+/// The `Cookie` header of `request`, empty without one.
+fn cookies(request: &Request<String>) -> &str {
+    request.headers().get(COOKIE).and_then(|cookies| cookies.to_str().ok()).unwrap_or_default()
 }
 
 /// Where GitHub sends back whoever signed in there: the callback URL its OAuth app is given.
@@ -123,17 +83,6 @@ const SIGN_OUT: &str = "/sign-out";
 
 /// How long someone may take to sign in with GitHub.
 const SIGNING_IN: Duration = Duration::from_mins(10);
-||||||| base
-const HTML: &str = "text/html; charset=utf-8";
-=======
-/// To `location`, fetched with a GET whatever was asked.
-fn redirect(location: &str) -> Response<String> {
-    let mut response = response(StatusCode::SEE_OTHER, HTML, String::new());
-    let location = HeaderValue::try_from(location).expect("URLs written here are ASCII");
-    response.headers_mut().insert(LOCATION, location);
-    response
-}
->>>>>>> server-actions
 
 pub struct App {
     pub cabaret: Cabaret,
@@ -142,38 +91,38 @@ pub struct App {
 }
 
 impl App {
-<<<<<<< server-auth
-    pub fn respond(&self, request: &Request<'_>) -> Response {
-        if (request.method, request.path) == (Method::Get, "/style.css") {
-            return Response { content_type: "text/css; charset=utf-8", ..Response::html(200, STYLE.to_owned()) };
+    /// Answer `request`, whose body is a posted form, still encoded.
+    pub fn respond(&self, request: &Request<String>) -> Response<String> {
+        let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
+        if (request.method(), path) == (&Method::GET, "/style.css") {
+            return response(StatusCode::OK, "text/css; charset=utf-8", STYLE.to_owned());
         }
-        let stranger = |status, text: &str| {
+        let stranger = |status: StatusCode, text: &str| {
             let body = html::page(&Page::message(text), &|_| String::new());
-            Response::html(status, html::document(&status.to_string(), None, &self.schedule.status(), &body))
+            response(status, HTML, html::document(status.as_str(), None, &self.schedule.status(), &body))
         };
-        match (self.auth.visitor(request.host, request.cookies), request.method, request.path) {
+        let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
+        match (self.auth.visitor(host, cookies(request)), request.method(), path) {
             (Visitor::Impostor, ..) => {
-                stranger(403, "without sign-in, Cabaret answers only to localhost or an address")
+                stranger(StatusCode::FORBIDDEN, "without sign-in, Cabaret answers only to localhost or an address")
             }
-            (Visitor::Stranger(sessions) | Visitor::SignedIn(sessions, _), Method::Get, SIGN_IN) => {
-                Self::sign_in(sessions, request).unwrap_or_else(|error| stranger(400, &format!("{error:?}")))
+            (Visitor::Stranger(sessions) | Visitor::SignedIn(sessions, _), &Method::GET, SIGN_IN) => {
+                Self::sign_in(sessions, request)
+                    .unwrap_or_else(|error| stranger(StatusCode::BAD_REQUEST, &format!("{error:?}")))
             }
-            (Visitor::SignedIn(sessions, _), Method::Post, SIGN_OUT) => match request.from {
-                Provenance::Here => Response::redirect("/".to_owned()).with_cookie(sessions.sign_out(request.cookies)),
-                Provenance::Elsewhere => stranger(403, "that form was posted from another site"),
+            (Visitor::SignedIn(sessions, _), &Method::POST, SIGN_OUT) => match Provenance::of(request.headers()) {
+                Provenance::Here => with_cookie(redirect("/"), &sessions.sign_out(cookies(request))),
+                Provenance::Elsewhere => stranger(StatusCode::FORBIDDEN, "that form was posted from another site"),
             },
-            (Visitor::Stranger(sessions), Method::Get, path) => match View::parse(path, request.query) {
+            (Visitor::Stranger(sessions), &Method::GET, _) => match View::parse(path, query) {
                 Some(view) => {
                     let state = auth::secret();
-                    Response::redirect(sessions.app.authorize_url(&state)).with_cookie(auth::set_cookie(
-                        &auth::signing_in(&state),
-                        &view.href(),
-                        SIGNING_IN,
-                    ))
+                    let signing_in = auth::set_cookie(&auth::signing_in(&state), &view.href(), SIGNING_IN);
+                    with_cookie(redirect(&sessions.app.authorize_url(&state)), &signing_in)
                 }
-                None => stranger(404, "no such page"),
+                None => stranger(StatusCode::NOT_FOUND, "no such page"),
             },
-            (Visitor::Stranger(_), Method::Post, _) => stranger(401, "sign in first"),
+            (Visitor::Stranger(_), ..) => stranger(StatusCode::UNAUTHORIZED, "sign in first"),
             (Visitor::Local, ..) => self.visit(Actor::Committer, false).respond(request),
             (Visitor::SignedIn(_, identity), ..) => self.visit(Actor::Authenticated(identity), true).respond(request),
         }
@@ -185,17 +134,18 @@ impl App {
 
     /// GitHub sending someone back signed in: `state` must be what their browser was told to
     /// bring, or else the sign-in is one somebody else started and sent them the end of.
-    fn sign_in(sessions: &Sessions, request: &Request<'_>) -> Result<Response> {
-        let params: Vec<(String, String)> = form_urlencoded::parse(request.query.as_bytes()).into_owned().collect();
+    fn sign_in(sessions: &Sessions, request: &Request<String>) -> Result<Response<String>> {
+        let query = request.uri().query().unwrap_or_default();
+        let params: Vec<(String, String)> = form_urlencoded::parse(query.as_bytes()).into_owned().collect();
         let param = |name: &str| params.iter().find(|(param, _)| param == name).map(|(_, value)| value.as_str());
         let signing_in = auth::signing_in(param("state").unwrap_or_default());
-        let Some(back) = auth::cookie(request.cookies, &signing_in) else {
+        let Some(back) = auth::cookie(cookies(request), &signing_in) else {
             Err("that sign-in did not start in this browser; open Cabaret again to start one")?
         };
         let session = sessions.sign_in(param("code").ok_or("GitHub sent back no code")?)?;
         let (path, query) = back.split_once('?').unwrap_or((back, ""));
         let back = View::parse(path, query).map_or_else(|| "/".to_owned(), |view| view.href());
-        Ok(Response::redirect(back).with_cookie(session).with_cookie(auth::set_cookie(&signing_in, "", Duration::ZERO)))
+        Ok(with_cookie(with_cookie(redirect(&back), &session), &auth::set_cookie(&signing_in, "", Duration::ZERO)))
     }
 }
 
@@ -209,38 +159,13 @@ struct Visit<'a> {
 }
 
 impl Visit<'_> {
-    fn respond(&self, request: &Request<'_>) -> Response {
-        match (request.method, request.path) {
-            (Method::Get, path) => match View::parse(path, request.query) {
-||||||| base
-    pub fn respond(&self, request: &Request<'_>) -> Response {
-        match (request.method, request.path) {
-            (Method::Get, "/style.css") => Response {
-                status: 200,
-                content_type: "text/css; charset=utf-8",
-                location: None,
-                body: STYLE.to_owned(),
-            },
-            (Method::Get, path) => match View::parse(path, request.query) {
-=======
-    /// Answer `request`, whose body is a posted form, still encoded.
-    pub fn respond(&self, request: &Request<String>) -> Response<String> {
+    fn respond(&self, request: &Request<String>) -> Response<String> {
         let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
         match (request.method(), path) {
-            (&Method::GET, "/style.css") => response(StatusCode::OK, "text/css; charset=utf-8", STYLE.to_owned()),
             (&Method::GET, _) => match View::parse(path, query) {
->>>>>>> server-actions
                 Some(view) => match self.view(&view) {
-<<<<<<< server-auth
-                    Ok(body) => Response::html(200, body),
-                    Err(error) => self.message(500, &format!("{error:?}")),
-||||||| base
-                    Ok(body) => Response { status: 200, content_type: HTML, location: None, body },
-                    Err(error) => self.message(500, &format!("{error:?}")),
-=======
                     Ok(body) => response(StatusCode::OK, HTML, body),
                     Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
->>>>>>> server-actions
                 },
                 None => self.message(StatusCode::NOT_FOUND, "no such page"),
             },
@@ -264,13 +189,7 @@ impl Visit<'_> {
         match action.perform(&self.cabaret, allow) {
             Ok(()) => {
                 self.schedule.hasten();
-<<<<<<< server-auth
-                Response::redirect(back.href())
-||||||| base
-                Response { status: 303, content_type: HTML, location: Some(back.href()), body: String::new() }
-=======
                 redirect(&back.href())
->>>>>>> server-actions
             }
             Err(Error::Refused(refused)) => {
                 let mut page = Page::message("Refused:");
@@ -284,13 +203,7 @@ impl Visit<'_> {
                     html::escape(&back.href()),
                 );
                 let body = self.document("Refused", &body).unwrap_or(body);
-<<<<<<< server-auth
-                Response::html(409, body)
-||||||| base
-                Response { status: 409, content_type: HTML, location: None, body }
-=======
                 response(StatusCode::CONFLICT, HTML, body)
->>>>>>> server-actions
             }
             Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
         }
@@ -369,15 +282,7 @@ impl Visit<'_> {
     /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
     fn message(&self, status: StatusCode, text: &str) -> Response<String> {
         let body = html::page(&Page::message(text), &|_| String::new());
-<<<<<<< server-auth
-        let body = self.document(&status.to_string(), &body).unwrap_or(body);
-        Response::html(status, body)
-||||||| base
-        let body = self.document(&status.to_string(), &body).unwrap_or(body);
-        Response { status, content_type: HTML, location: None, body }
-=======
         let body = self.document(status.as_str(), &body).unwrap_or(body);
         response(status, HTML, body)
->>>>>>> server-actions
     }
 }

@@ -4,24 +4,12 @@
 use std::sync::Arc;
 
 use cabaret_lib::{ChangedFile, DiffView, HomeSection, Route, Target};
-<<<<<<< server-auth
-use cabaret_server::{
-    app::{App, Method, Provenance, Request, Response},
-    auth::Auth,
-    sync::Schedule,
-    view::View,
-};
-||||||| base
-use cabaret_server::{
-    app::{App, Method, Provenance, Request, Response},
-    sync::Schedule,
-    view::View,
-};
-=======
-use cabaret_server::{app::App, sync::Schedule, view::View};
->>>>>>> server-actions
+use cabaret_server::{app::App, auth::Auth, sync::Schedule, view::View};
 use expect_test::expect;
-use http::{Request, Response, header::CONTENT_TYPE};
+use http::{
+    Method, Request, Response,
+    header::{CONTENT_TYPE, HOST},
+};
 
 use super::fixture::{Fixture, alice, bob, id, open_cabaret};
 
@@ -33,27 +21,14 @@ pub fn app(fixture: &Fixture) -> App {
     App { cabaret: open_cabaret(fixture.path("main")), schedule: Arc::new(schedule), auth: Auth::Local }
 }
 
-<<<<<<< server-auth
-pub fn get(app: &App, url: &str) -> Response {
-    let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    app.respond(&Request {
-        method: Method::Get,
-        path,
-        query,
-        body: "",
-        from: Provenance::Here,
-        host: "localhost",
-        cookies: "",
-    })
+/// A request as a browser on the server's own device makes it.
+pub fn request(method: Method, url: &str) -> http::request::Builder {
+    Request::builder().method(method).uri(url).header(HOST, "localhost")
 }
-||||||| base
-pub fn get(app: &App, url: &str) -> Response {
-    let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    app.respond(&Request { method: Method::Get, path, query, body: "", from: Provenance::Here })
+
+pub fn get(app: &App, url: &str) -> Response<String> {
+    app.respond(&request(Method::GET, url).body(String::new()).unwrap())
 }
-=======
-pub fn get(app: &App, url: &str) -> Response<String> { app.respond(&Request::get(url).body(String::new()).unwrap()) }
->>>>>>> server-actions
 
 /// The page element of the document at `url`, without the frame every page shares.
 pub fn page(app: &App, url: &str) -> String {
@@ -207,23 +182,7 @@ fn unknown_pages_and_failures_say_so() {
     expect![[r#"404 <div class="line"><span class="muted">no such page</span></div>"#]]
         .assert_eq(&shown("/files?change=bottom&view=sideways"));
     expect![[r#"500 <div class="line"><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
-<<<<<<< server-auth
-    let post = app.respond(&Request {
-        method: Method::Post,
-        path: "/",
-        query: "",
-        body: "",
-        from: Provenance::Here,
-        host: "localhost",
-        cookies: "",
-    });
-    assert_eq!(post.status, 405);
-||||||| base
-    let post = app.respond(&Request { method: Method::Post, path: "/", query: "", body: "", from: Provenance::Here });
-    assert_eq!(post.status, 405);
-=======
-    assert_eq!(app.respond(&Request::post("/").body(String::new()).unwrap()).status(), 405);
->>>>>>> server-actions
+    assert_eq!(app.respond(&request(Method::POST, "/").body(String::new()).unwrap()).status(), 405);
 }
 
 #[test]

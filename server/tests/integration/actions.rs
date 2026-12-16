@@ -10,14 +10,14 @@ use cabaret_server::{
 };
 use expect_test::expect;
 use http::{
-    HeaderMap, HeaderName, Request, Response,
+    HeaderMap, HeaderName, Method, Response,
     header::{HOST, LOCATION, ORIGIN},
 };
 use nonempty_collections::nebts;
 
 use super::{
     fixture::{Fixture, alice, bob, id},
-    pages::{app, get},
+    pages::{app, get, request},
 };
 
 fn unescape(text: &str) -> String {
@@ -47,24 +47,8 @@ fn form(html: &str, label: &str, typed: &[(&str, &str)]) -> String {
     body.finish()
 }
 
-<<<<<<< server-auth
-fn post(app: &App, body: &str) -> Response {
-    app.respond(&Request {
-        method: Method::Post,
-        path: "/act",
-        query: "",
-        body,
-        from: Provenance::Here,
-        host: "localhost",
-        cookies: "",
-    })
-||||||| base
-fn post(app: &App, body: &str) -> Response {
-    app.respond(&Request { method: Method::Post, path: "/act", query: "", body, from: Provenance::Here })
-=======
 fn post(app: &App, body: &str) -> Response<String> {
-    app.respond(&Request::post("/act").body(body.to_owned()).unwrap())
->>>>>>> server-actions
+    app.respond(&request(Method::POST, "/act").body(body.to_owned()).unwrap())
 }
 
 /// Where `response` redirects to.
@@ -217,38 +201,12 @@ fn owners_are_added_freely_and_removed_past_a_safeguard() {
 fn only_this_sites_own_forms_are_taken() {
     let fixture = feature();
     let app = app(&fixture);
-<<<<<<< server-auth
-    let body = form(&get(&app, "/change?id=feature").body, "Request review by owners", &[]);
-    let status = |body: &str, from| {
-        app.respond(&Request {
-            method: Method::Post,
-            path: "/act",
-            query: "",
-            body,
-            from,
-            host: "localhost",
-            cookies: "",
-        })
-        .status
-    };
-    assert_eq!(status(&body, Provenance::Elsewhere), 403);
-    assert_eq!(status("action=land&change=feature&back=%2F", Provenance::Here), 400);
-    assert_eq!(status(&format!("{body}&extra=1"), Provenance::Here), 400);
-||||||| base
-    let body = form(&get(&app, "/change?id=feature").body, "Request review by owners", &[]);
-    let status =
-        |body: &str, from| app.respond(&Request { method: Method::Post, path: "/act", query: "", body, from }).status;
-    assert_eq!(status(&body, Provenance::Elsewhere), 403);
-    assert_eq!(status("action=land&change=feature&back=%2F", Provenance::Here), 400);
-    assert_eq!(status(&format!("{body}&extra=1"), Provenance::Here), 400);
-=======
     let body = form(get(&app, "/change?id=feature").body(), "Request review by owners", &[]);
     let status = |body: &str| post(&app, body).status();
-    let elsewhere = Request::post("/act").header("Sec-Fetch-Site", "cross-site").body(body.clone()).unwrap();
+    let elsewhere = request(Method::POST, "/act").header("Sec-Fetch-Site", "cross-site").body(body.clone()).unwrap();
     assert_eq!(app.respond(&elsewhere).status(), 403);
     assert_eq!(status("action=land&change=feature&back=%2F"), 400);
     assert_eq!(status(&format!("{body}&extra=1")), 400);
->>>>>>> server-actions
     // A form may only lead back to one of this site's own pages.
     let away = body.replace("back=%2Fchange%3Fid%3Dfeature", "back=https%3A%2F%2Fexample.com%2F");
     assert_eq!(status(&away), 400);
