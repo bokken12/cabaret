@@ -1,6 +1,6 @@
 //! GitHub pull requests, read as the history of events that importing records in a change's log.
 
-use std::process::Command;
+use std::{collections::BTreeSet, process::Command};
 
 use cabaret_types::{
     ChangeId, Identity, Result, Reviewing, RevisionId, TimestampS,
@@ -111,6 +111,15 @@ fn description(body: Option<&str>) -> Option<String> {
 #[derive(Debug, Deserialize)]
 pub struct Actor {
     pub login: String,
+    /// What kind of account it is, where that was asked: of whoever opened a pull request, and
+    /// of whoever asked for a review.
+    #[serde(rename = "__typename")]
+    pub kind: Option<String>,
+}
+
+impl Actor {
+    /// Whether this is an app rather than a person, as whatever syncs for a repository may be.
+    fn is_bot(&self) -> bool { self.kind.as_deref() == Some("Bot") }
 }
 
 #[derive(Debug, Deserialize)]
@@ -161,6 +170,8 @@ pub enum TimelineItem {
         submitted_at: Option<String>,
         author: Option<Actor>,
         state: ReviewState,
+        /// What the pull request's head was when the review was made, where GitHub still says.
+        commit: Option<ReviewedCommit>,
     },
     ReviewDismissedEvent {
         id: String,
@@ -253,6 +264,11 @@ pub enum Reviewer {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct ReviewedCommit {
+    pub oid: RevisionId,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct Review {
     pub author: Option<Actor>,
 }
@@ -297,6 +313,15 @@ impl PullRequest {
         Ok(Some(Merge { revision: self.head_ref_oid, onto: onto.oid, commit: commit.oid, squashed }))
     }
 
+    /// The commits this was approved at, which recording those approvals takes having.
+    pub fn approved(&self) -> BTreeSet<RevisionId> {
+        let approved = self.timeline_items.nodes.iter().filter_map(|item| match item {
+            TimelineItem::PullRequestReview { state: ReviewState::Approved, commit, .. } => commit.as_ref(),
+            _ => None,
+        });
+        approved.map(|commit| commit.oid).collect()
+    }
+
     /// This pull request's history as the events importing records, oldest first. Opening it is
     /// the first, under the pull request's own id, and sets what later events then change: GitHub
     /// keeps no event for it, so how it began is read back from the first event to change each.
@@ -305,9 +330,16 @@ impl PullRequest {
     /// body is an event too, setting the description to the body it left. A merge is the forge
     /// landing the change, measured from `merge_base`, that of the revisions [`Self::merge`] names.
     /// Every page of both must be read, as [`GitHub::pull_request`] reads them.
-    // TODO-someday(joel): what a review asks of its author's files is not recorded: owners are to
-    // endorse, and may come to review only what they choose to.
-    pub fn events(&self, merge_base: Option<RevisionId>) -> Result<Vec<ForgeEvent>> {
+    ///
+    /// Review is read so that someone who only uses GitHub can meet what a change asks of them:
+    ///
+    /// - Whoever opened it wrote it, and is recorded as its forge author. An app that opened it did so for someone
+    ///   else, so is neither that nor an owner, and nor is an account since deleted.
+    /// - An approval reviews every file as the head then had it, and endorses. One of a commit among `lost`, those
+    ///   origin no longer has, only endorses.
+    /// - Someone a person asks to review becomes an owner, as does whoever reviews unasked. Someone an app asks does
+    ///   not, nor by then reviewing: the app asks for whoever the change already asks.
+    pub fn events(&self, merge_base: Option<RevisionId>, lost: &BTreeSet<RevisionId>) -> Result<Vec<ForgeEvent>> {
         assert!(
             !self.timeline_items.page_info.has_next_page && !self.user_content_edits.page_info.has_next_page,
             "pull request {} is missing pages of its events or its body's edits",
@@ -338,10 +370,14 @@ impl PullRequest {
             _ => None,
         });
         let draft = draft.unwrap_or(self.is_draft);
-        let author = identity(self.author.as_ref());
-        let mut actions = vec![LogAction::AddOwner { owner: author.clone() }];
-        if !draft {
-            actions.push(LogAction::Endorse { endorser: author.clone() });
+        let author = self.author.as_ref().filter(|author| !author.is_bot()).map(|author| account(&author.login));
+        let mut actions = Vec::new();
+        if let Some(author) = &author {
+            actions.push(LogAction::AddOwner { owner: author.clone() });
+            actions.push(LogAction::SetForgeAuthor { author: author.clone() });
+            if !draft {
+                actions.push(LogAction::Endorse { endorser: author.clone() });
+            }
         }
         actions.extend([
             LogAction::SetTitle { title: Some(title.unwrap_or(&self.title).clone()) },
@@ -357,8 +393,21 @@ impl PullRequest {
             (Some(_), None) => Err(format!("pull request {} was merged, so takes a merge base to read", self.id))?,
             (None, _) => None,
         };
+        let mut asked_by_app = BTreeSet::new();
         for item in items {
-            events.extend(item.event(&author, land.as_ref())?);
+            if let TimelineItem::ReviewRequestedEvent {
+                actor,
+                requested_reviewer: Some(Reviewer::User { login }),
+                ..
+            } = item
+            {
+                match actor.as_ref().is_some_and(Actor::is_bot) {
+                    true => asked_by_app.insert(login),
+                    false => asked_by_app.remove(login),
+                };
+            }
+            let reading = Reading { author: author.as_ref(), land: land.as_ref(), lost, asked_by_app: &asked_by_app };
+            events.extend(item.event(&reading)?);
         }
         for edit in edits.iter().rev().filter(|edit| edit.deleted_at.is_none()) {
             let actions = vec![LogAction::SetDescription { description: description(edit.diff.as_deref()) }];
@@ -379,10 +428,23 @@ fn reviewing(draft: bool) -> Reviewing {
     }
 }
 
+/// What reading one event of a pull request takes from the rest of it.
+struct Reading<'a> {
+    /// Who opened it, unless an app did, or an account since deleted.
+    author: Option<&'a Identity>,
+    /// What its merge records.
+    land: Option<&'a LogAction>,
+    /// The commits reviews were made of that origin no longer has.
+    lost: &'a BTreeSet<RevisionId>,
+    /// The logins an app, and no person since, has asked to review it by now.
+    asked_by_app: &'a BTreeSet<&'a String>,
+}
+
 impl TimelineItem {
-    /// `None` for an event that changes nothing a change records. `author` is the pull request's,
-    /// and `land` what its merge records.
-    fn event(&self, author: &Identity, land: Option<&LogAction>) -> Result<Option<ForgeEvent>> {
+    /// `None` for an event that changes nothing a change records.
+    fn event(&self, reading: &Reading<'_>) -> Result<Option<ForgeEvent>> {
+        let &Reading { author, land, lost, asked_by_app } = reading;
+        let by_app = |actor: &Option<Actor>| actor.as_ref().is_some_and(Actor::is_bot);
         let (id, at, actor, actions) = match self {
             Self::RenamedTitleEvent { id, created_at, actor, current_title, .. } => {
                 (id, created_at, actor, vec![LogAction::SetTitle { title: Some(current_title.clone()) }])
@@ -401,43 +463,43 @@ impl TimelineItem {
                 created_at,
                 actor,
                 requested_reviewer: Some(Reviewer::User { login }),
-            } => (id, created_at, actor, vec![LogAction::AddOwner { owner: Identity(format!("github:{login}")) }]),
+            } if !by_app(actor) => (id, created_at, actor, vec![LogAction::AddOwner { owner: account(login) }]),
             Self::ReviewRequestRemovedEvent {
                 id,
                 created_at,
                 actor,
                 requested_reviewer: Some(Reviewer::User { login }),
-            } => (id, created_at, actor, vec![LogAction::RemoveOwner { owner: Identity(format!("github:{login}")) }]),
-            Self::PullRequestReview { id, submitted_at: Some(submitted_at), author, state } => {
+            } if !by_app(actor) => (id, created_at, actor, vec![LogAction::RemoveOwner { owner: account(login) }]),
+            Self::PullRequestReview { id, submitted_at: Some(submitted_at), author, state, commit } => {
                 let reviewer = identity(author.as_ref());
-                let verdict = match state {
-                    ReviewState::Approved => LogAction::Endorse { endorser: reviewer.clone() },
-                    ReviewState::ChangesRequested => LogAction::Unendorse { endorser: reviewer.clone() },
+                let mut actions = Vec::new();
+                if !author.as_ref().is_some_and(|author| asked_by_app.contains(&author.login)) {
+                    actions.push(LogAction::AddOwner { owner: reviewer.clone() });
+                }
+                match state {
+                    ReviewState::Approved => {
+                        let at = commit.as_ref().map(|commit| commit.oid).filter(|commit| !lost.contains(commit));
+                        actions.extend(at.map(|revision| LogAction::MarkAll { reviewer: reviewer.clone(), revision }));
+                        actions.push(LogAction::Endorse { endorser: reviewer });
+                    }
+                    ReviewState::ChangesRequested => actions.push(LogAction::Unendorse { endorser: reviewer }),
                     ReviewState::Other => return Ok(None),
-                };
-                (id, submitted_at, author, vec![LogAction::AddOwner { owner: reviewer }, verdict])
+                }
+                (id, submitted_at, author, actions)
             }
             Self::ReviewDismissedEvent { id, created_at, actor, review: Some(review) } => {
                 (id, created_at, actor, vec![LogAction::Unendorse { endorser: identity(review.author.as_ref()) }])
             }
-            Self::ReadyForReviewEvent { id, created_at, actor } => (
-                id,
-                created_at,
-                actor,
-                vec![
-                    LogAction::Endorse { endorser: author.clone() },
-                    LogAction::SetReviewing { reviewing: reviewing(false) },
-                ],
-            ),
-            Self::ConvertToDraftEvent { id, created_at, actor } => (
-                id,
-                created_at,
-                actor,
-                vec![
-                    LogAction::Unendorse { endorser: author.clone() },
-                    LogAction::SetReviewing { reviewing: reviewing(true) },
-                ],
-            ),
+            Self::ReadyForReviewEvent { id, created_at, actor } => {
+                let endorse = author.map(|author| LogAction::Endorse { endorser: author.clone() });
+                let reviewing = LogAction::SetReviewing { reviewing: reviewing(false) };
+                (id, created_at, actor, endorse.into_iter().chain([reviewing]).collect())
+            }
+            Self::ConvertToDraftEvent { id, created_at, actor } => {
+                let unendorse = author.map(|author| LogAction::Unendorse { endorser: author.clone() });
+                let reviewing = LogAction::SetReviewing { reviewing: reviewing(true) };
+                (id, created_at, actor, unendorse.into_iter().chain([reviewing]).collect())
+            }
             Self::ReopenedEvent { id, created_at, actor } => {
                 (id, created_at, actor, vec![LogAction::SetArchived { archived: false }])
             }

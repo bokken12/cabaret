@@ -1201,7 +1201,7 @@ fn open_to_all(metadata: &mut Metadata<'_>, branch: &Branch<'_>) -> Result<()> {
     {
         return Ok(());
     }
-    for owner in metadata.owners.iter().filter(|owner| !owner.is_forge_account()) {
+    for owner in metadata.owners.iter().filter(|owner| metadata.reviews_every_file(owner)) {
         if !branch.review_files(metadata, metadata.reviewed(owner), &[])?.is_empty() {
             return Ok(());
         }
@@ -1220,7 +1220,8 @@ fn reviewing(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Reviewing {
 }
 
 /// The files `reviewer` has left to review of a change, restricted to `pathspecs` (all when
-/// empty); see `Branch::review_diffs`. An owner reviews every file. Anyone else reviews the files
+/// empty); see `Branch::review_diffs`. An owner reviews every file, unless they wrote the change
+/// on its forge; see [`Metadata::reviews_every_file`]. Anyone else reviews the files
 /// that obligations ask them for, and only once the change is up for review by all; broken
 /// obligations ask nobody, being the owners' to fix first.
 fn review_diffs(
@@ -1230,7 +1231,7 @@ fn review_diffs(
     pathspecs: &[Pathspec],
 ) -> Result<Vec<FileDiff>> {
     let mut diffs = branch.review_diffs(metadata, metadata.reviewed(reviewer), pathspecs)?;
-    if metadata.owners.contains(reviewer) {
+    if metadata.reviews_every_file(reviewer) {
         return Ok(diffs);
     }
     if reviewing(metadata, branch) != Reviewing::All {
@@ -1249,11 +1250,10 @@ fn review_diffs(
 
 /// Those a land waits for the review of: owners with files left, since owners are to review every
 /// file of their changes, and whoever a blocking obligation still asks; broken obligations ask
-/// nobody, and are refused on their own. A forge account is not among them: a forge approves a
-/// change whole, which is its endorsing, and marks no files.
+/// nobody, and are refused on their own.
 fn unreviewed(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeSet<Identity>> {
     let mut reviewers = BTreeSet::new();
-    for owner in metadata.owners.iter().filter(|owner| !owner.is_forge_account()) {
+    for owner in metadata.owners.iter().filter(|owner| metadata.reviews_every_file(owner)) {
         if !branch.review_files(metadata, metadata.reviewed(owner), &[])?.is_empty() {
             reviewers.insert(owner.clone());
         }
@@ -1307,7 +1307,7 @@ fn review_safeguards<'txn>(
 
 /// The files each reviewer of a change has left to review. Its reviewers are its owners, who
 /// review every file, and whoever else obligations ask or has marked files, who reviews what
-/// obligations still ask them for. A forge account marks no files, so is not among them.
+/// obligations still ask them for.
 fn left_to_review(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeMap<Identity, BTreeSet<RepoPath>>> {
     let mut left: BTreeMap<Identity, BTreeSet<RepoPath>> =
         metadata.reviewers().into_iter().map(|reviewer| (reviewer.clone(), BTreeSet::new())).collect();
@@ -1315,11 +1315,10 @@ fn left_to_review(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeM
     for (reviewer, files) in asked.block.into_iter().chain(asked.follow) {
         left.entry(reviewer).or_default().extend(files);
     }
-    for owner in &metadata.owners {
+    for owner in metadata.owners.iter().filter(|owner| metadata.reviews_every_file(owner)) {
         let files = branch.review_files(metadata, metadata.reviewed(owner), &[])?;
         left.insert(owner.clone(), files.iter().map(|file| file.path().clone()).collect());
     }
-    left.retain(|reviewer, _| !reviewer.is_forge_account());
     Ok(left)
 }
 

@@ -1,6 +1,6 @@
 //! Pull request histories as the events importing records, read from responses GitHub gave.
 
-use std::fmt::Write;
+use std::{collections::BTreeSet, fmt::Write};
 
 use cabaret_forge::github::{CommitStatus, GitHub, Open, Response, StatusState};
 use cabaret_types::log;
@@ -18,7 +18,7 @@ fn events(response: &str) -> String {
         out.push_str("squashed\n");
     }
     let merge_base = merge.map(|merge| merge.onto);
-    for event in pull_request.events(merge_base).unwrap() {
+    for event in pull_request.events(merge_base, &BTreeSet::new()).unwrap() {
         writeln!(out, "{} at {} by {}", event.id, event.time, event.author).unwrap();
         for action in log::render(&event.actions).unwrap().lines() {
             writeln!(out, "  {action}").unwrap();
@@ -37,6 +37,7 @@ fn reviewed() {
             change highlight-next-step
             PR_kwDOSmvcWM8AAAABG1q_Gg at 1791258786 by github:alice
               {"action":"add-owner","owner":"github:alice"}
+              {"action":"set-forge-author","author":"github:alice"}
               {"action":"endorse","endorser":"github:alice"}
               {"action":"set-title","title":"Highlight the next action beneath the lump of metadata"}
               {"action":"add-parent","parent":"main"}
@@ -66,6 +67,7 @@ fn renamed_and_retargeted() {
             change rebase-outcome
             PR_kwDOSmvcWM71arpc at 1784817105 by github:carol
               {"action":"add-owner","owner":"github:carol"}
+              {"action":"set-forge-author","author":"github:carol"}
               {"action":"endorse","endorser":"github:carol"}
               {"action":"set-title","title":"rebase-outcome"}
               {"action":"add-parent","parent":"fix-and-commit"}
@@ -91,13 +93,11 @@ fn drafted_dismissed_reopened() {
         &expect![[r#"
             change drafted
             PR_drafted at 1767225600 by github:ghost
-              {"action":"add-owner","owner":"github:ghost"}
               {"action":"set-title","title":"Drafted"}
               {"action":"add-parent","parent":"main"}
               {"action":"set-reviewing","reviewing":"none"}
               {"action":"set-description","description":null}
             RFRE_1 at 1767312000 by github:alice
-              {"action":"endorse","endorser":"github:ghost"}
               {"action":"set-reviewing","reviewing":"owners"}
             RRE_1 at 1767312001 by github:alice
               {"action":"add-owner","owner":"github:bob"}
@@ -106,7 +106,6 @@ fn drafted_dismissed_reopened() {
             RRRE_1 at 1767484801 by github:alice
               {"action":"remove-owner","owner":"github:bob"}
             CTDE_1 at 1767571200 by github:alice
-              {"action":"unendorse","endorser":"github:ghost"}
               {"action":"set-reviewing","reviewing":"none"}
             CE_1 at 1767657600 by github:alice
               {"action":"set-archived","archived":true}
@@ -160,6 +159,7 @@ fn described_and_edited() {
             change described
             PR_kwDOWMSYA88AAAABV5Njqw at 1796941432 by github:alice
               {"action":"add-owner","owner":"github:alice"}
+              {"action":"set-forge-author","author":"github:alice"}
               {"action":"endorse","endorser":"github:alice"}
               {"action":"set-title","title":"described"}
               {"action":"add-parent","parent":"main"}
@@ -180,27 +180,28 @@ fn merged() {
     check(
         include_str!("github_responses/merged.json"),
         &expect![[r#"
-    change land-merge
-    PR_kwDOWMSYA88AAAABV7Kw-Q at 1796951534 by github:alice
-      {"action":"add-owner","owner":"github:alice"}
-      {"action":"endorse","endorser":"github:alice"}
-      {"action":"set-title","title":"land-merge"}
-      {"action":"add-parent","parent":"main"}
-      {"action":"set-reviewing","reviewing":"owners"}
-      {"action":"set-description","description":"Adds land-merge.txt.\n\nSecond paragraph."}
-    ME_lADOWMSYA88AAAABnVD8188AAAAJEnCIdA at 1796951547 by github:alice
-      {"action":"land","revision":"578710b716c3a9700a1c9e7f5c185699015ea811","bases":["ecff322c3282dac2510273c494688eb1aceda18a"],"commit":"5ae78b878b3994d76a4b723f5894aefbd9f7b833"}
-      {"action":"set-archived","archived":true}
-    CE_lADOWMSYA88AAAABnVD8188AAAAJEnCJGQ at 1796951547 by github:alice
-      {"action":"set-archived","archived":true}
-"#]],
+            change land-merge
+            PR_kwDOWMSYA88AAAABV7Kw-Q at 1796951534 by github:alice
+              {"action":"add-owner","owner":"github:alice"}
+              {"action":"set-forge-author","author":"github:alice"}
+              {"action":"endorse","endorser":"github:alice"}
+              {"action":"set-title","title":"land-merge"}
+              {"action":"add-parent","parent":"main"}
+              {"action":"set-reviewing","reviewing":"owners"}
+              {"action":"set-description","description":"Adds land-merge.txt.\n\nSecond paragraph."}
+            ME_lADOWMSYA88AAAABnVD8188AAAAJEnCIdA at 1796951547 by github:alice
+              {"action":"land","revision":"578710b716c3a9700a1c9e7f5c185699015ea811","bases":["ecff322c3282dac2510273c494688eb1aceda18a"],"commit":"5ae78b878b3994d76a4b723f5894aefbd9f7b833"}
+              {"action":"set-archived","archived":true}
+            CE_lADOWMSYA88AAAABnVD8188AAAAJEnCJGQ at 1796951547 by github:alice
+              {"action":"set-archived","archived":true}
+        "#]],
     );
 }
 
 #[test]
 fn merged_pull_request_is_not_read_without_merge_base() {
     let response: Response = serde_json::from_str(include_str!("github_responses/merged.json")).unwrap();
-    let refused = response.pull_request().unwrap().events(None).unwrap_err();
+    let refused = response.pull_request().unwrap().events(None, &BTreeSet::new()).unwrap_err();
     expect!["pull request PR_kwDOWMSYA88AAAABV7Kw-Q was merged, so takes a merge base to read"]
         .assert_eq(&format!("{refused:?}"));
 }
@@ -210,21 +211,22 @@ fn squashed() {
     check(
         include_str!("github_responses/squashed.json"),
         &expect![[r#"
-    change land-squash
-    squashed
-    PR_kwDOWMSYA88AAAABV7KyZg at 1796951536 by github:alice
-      {"action":"add-owner","owner":"github:alice"}
-      {"action":"endorse","endorser":"github:alice"}
-      {"action":"set-title","title":"land-squash"}
-      {"action":"add-parent","parent":"main"}
-      {"action":"set-reviewing","reviewing":"owners"}
-      {"action":"set-description","description":"Adds land-squash.txt.\n\nSecond paragraph."}
-    ME_lADOWMSYA88AAAABnVD-j88AAAAJEnDmMQ at 1796951566 by github:alice
-      {"action":"land","revision":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2","bases":["5ae78b878b3994d76a4b723f5894aefbd9f7b833"],"commit":"8d68998d8b1a9942579f3ac3b9b14faf586494fd"}
-      {"action":"set-archived","archived":true}
-    CE_lADOWMSYA88AAAABnVD-j88AAAAJEnDm4g at 1796951566 by github:alice
-      {"action":"set-archived","archived":true}
-"#]],
+            change land-squash
+            squashed
+            PR_kwDOWMSYA88AAAABV7KyZg at 1796951536 by github:alice
+              {"action":"add-owner","owner":"github:alice"}
+              {"action":"set-forge-author","author":"github:alice"}
+              {"action":"endorse","endorser":"github:alice"}
+              {"action":"set-title","title":"land-squash"}
+              {"action":"add-parent","parent":"main"}
+              {"action":"set-reviewing","reviewing":"owners"}
+              {"action":"set-description","description":"Adds land-squash.txt.\n\nSecond paragraph."}
+            ME_lADOWMSYA88AAAABnVD-j88AAAAJEnDmMQ at 1796951566 by github:alice
+              {"action":"land","revision":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2","bases":["5ae78b878b3994d76a4b723f5894aefbd9f7b833"],"commit":"8d68998d8b1a9942579f3ac3b9b14faf586494fd"}
+              {"action":"set-archived","archived":true}
+            CE_lADOWMSYA88AAAABnVD-j88AAAAJEnDm4g at 1796951566 by github:alice
+              {"action":"set-archived","archived":true}
+        "#]],
     );
 }
 
@@ -235,26 +237,27 @@ fn queued() {
     check(
         include_str!("github_responses/queued.json"),
         &expect![[r#"
-    change land-queued
-    PR_kwDOAQnScc8AAAABolM3XQ at 1797309611 by github:alice
-      {"action":"add-owner","owner":"github:alice"}
-      {"action":"endorse","endorser":"github:alice"}
-      {"action":"set-title","title":"land-queued"}
-      {"action":"add-parent","parent":"main"}
-      {"action":"set-reviewing","reviewing":"owners"}
-      {"action":"set-description","description":null}
-    ATMQE_lADOAQnScc8AAAABolM3Xc8AAAAJMtxp9Q at 1797376120 by github:alice
-      {"action":"enqueue"}
-    RFMQE_lADOAQnScc8AAAABolM3Xc8AAAAJMv1U0Q at 1797377717 by github:github-merge-queue
-      {"action":"dequeue","reason":"failed_checks"}
-    ATMQE_lADOAQnScc8AAAABolM3Xc8AAAAJG6n9eQ at 1797421489 by github:bob
-      {"action":"enqueue"}
-    ME_lADOAQnScc8AAAABolM3Xc8AAAAJG8E82g at 1797423291 by github:bob
-      {"action":"land","revision":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae","bases":["6224e044bc15eab79d950917a727e1eaa5933386"],"commit":"e88a5e96b787cac3682aab2eebcaeecf5859d8e6"}
-      {"action":"set-archived","archived":true}
-    CE_lADOAQnScc8AAAABolM3Xc8AAAAJG8E9OA at 1797423291 by github:bob
-      {"action":"set-archived","archived":true}
-"#]],
+            change land-queued
+            PR_kwDOAQnScc8AAAABolM3XQ at 1797309611 by github:alice
+              {"action":"add-owner","owner":"github:alice"}
+              {"action":"set-forge-author","author":"github:alice"}
+              {"action":"endorse","endorser":"github:alice"}
+              {"action":"set-title","title":"land-queued"}
+              {"action":"add-parent","parent":"main"}
+              {"action":"set-reviewing","reviewing":"owners"}
+              {"action":"set-description","description":null}
+            ATMQE_lADOAQnScc8AAAABolM3Xc8AAAAJMtxp9Q at 1797376120 by github:alice
+              {"action":"enqueue"}
+            RFMQE_lADOAQnScc8AAAABolM3Xc8AAAAJMv1U0Q at 1797377717 by github:github-merge-queue
+              {"action":"dequeue","reason":"failed_checks"}
+            ATMQE_lADOAQnScc8AAAABolM3Xc8AAAAJG6n9eQ at 1797421489 by github:bob
+              {"action":"enqueue"}
+            ME_lADOAQnScc8AAAABolM3Xc8AAAAJG8E82g at 1797423291 by github:bob
+              {"action":"land","revision":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae","bases":["6224e044bc15eab79d950917a727e1eaa5933386"],"commit":"e88a5e96b787cac3682aab2eebcaeecf5859d8e6"}
+              {"action":"set-archived","archived":true}
+            CE_lADOAQnScc8AAAABolM3Xc8AAAAJG8E9OA at 1797423291 by github:bob
+              {"action":"set-archived","archived":true}
+        "#]],
     );
 }
 
@@ -282,4 +285,84 @@ fn status_description_is_cut_to_what_github_takes() {
         CommitStatus { state: Pending, description: "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…" }
     "#]]
     .assert_eq(&format!("{short:?}\n{long:?}\n"));
+}
+
+#[test]
+fn asked_by_app() {
+    check(
+        include_str!("github_responses/asked_by_app.json"),
+        &expect![[r#"
+    change asked-by-app
+    PR_asked-by-app at 1791258786 by github:alice
+      {"action":"add-owner","owner":"github:alice"}
+      {"action":"set-forge-author","author":"github:alice"}
+      {"action":"endorse","endorser":"github:alice"}
+      {"action":"set-title","title":"Asked by an app"}
+      {"action":"add-parent","parent":"main"}
+      {"action":"set-reviewing","reviewing":"owners"}
+      {"action":"set-description","description":null}
+    RRE_bob at 1791259200 by github:alice
+      {"action":"add-owner","owner":"github:bob"}
+    PRR_carol at 1791262800 by github:carol
+      {"action":"mark-all","reviewer":"github:carol","revision":"1111111111111111111111111111111111111111"}
+      {"action":"endorse","endorser":"github:carol"}
+    PRR_bob at 1791266400 by github:bob
+      {"action":"add-owner","owner":"github:bob"}
+      {"action":"mark-all","reviewer":"github:bob","revision":"2222222222222222222222222222222222222222"}
+      {"action":"endorse","endorser":"github:bob"}
+    PRR_erin at 1791270000 by github:erin
+      {"action":"add-owner","owner":"github:erin"}
+      {"action":"endorse","endorser":"github:erin"}
+    RRE_dave_again at 1791273600 by github:alice
+      {"action":"add-owner","owner":"github:dave"}
+    PRR_dave at 1791277200 by github:dave
+      {"action":"add-owner","owner":"github:dave"}
+      {"action":"unendorse","endorser":"github:dave"}
+    CTDE_1 at 1791280800 by github:alice
+      {"action":"unendorse","endorser":"github:alice"}
+      {"action":"set-reviewing","reviewing":"none"}
+"#]],
+    );
+}
+
+#[test]
+fn approval_of_lost_commit_only_endorses() {
+    let response: Response = serde_json::from_str(include_str!("github_responses/asked_by_app.json")).unwrap();
+    let pull_request = response.pull_request().unwrap();
+    expect![[r#"
+        {
+            RevisionId(
+                Sha1(1111111111111111111111111111111111111111),
+            ),
+            RevisionId(
+                Sha1(2222222222222222222222222222222222222222),
+            ),
+        }
+    "#]]
+    .assert_debug_eq(&pull_request.approved());
+    let lost = BTreeSet::from(["2222222222222222222222222222222222222222".parse().unwrap()]);
+    let events = pull_request.events(None, &lost).unwrap();
+    let bob = events.iter().find(|event| event.id.to_string() == "PRR_bob").unwrap();
+    expect![[r#"
+        {"action":"add-owner","owner":"github:bob"}
+        {"action":"endorse","endorser":"github:bob"}
+    "#]]
+    .assert_eq(&log::render(&bob.actions).unwrap());
+}
+
+#[test]
+fn opened_by_app() {
+    check(
+        include_str!("github_responses/opened_by_app.json"),
+        &expect![[r#"
+    change opened-by-app
+    PR_opened-by-app at 1791258786 by github:cabaret
+      {"action":"set-title","title":"Asked by an app"}
+      {"action":"add-parent","parent":"main"}
+      {"action":"set-reviewing","reviewing":"none"}
+      {"action":"set-description","description":null}
+    RFRE_1 at 1791259200 by github:alice
+      {"action":"set-reviewing","reviewing":"owners"}
+"#]],
+    );
 }

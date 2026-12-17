@@ -1,0 +1,155 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "id": "PR_asked-by-app",
+        "createdAt": "2026-10-06T03:53:06Z",
+        "title": "Asked by an app",
+        "isDraft": false,
+        "baseRefName": "main",
+        "headRefName": "asked-by-app",
+        "headRefOid": "dfb588a94ecd39c50302aa2635f544d5151abb75",
+        "isCrossRepository": false,
+        "author": {
+          "__typename": "User",
+          "login": "alice"
+        },
+        "body": "",
+        "includesCreatedEdit": false,
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": []
+        },
+        "timelineItems": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29y"
+          },
+          "nodes": [
+            {
+              "__typename": "ReviewRequestedEvent",
+              "id": "RRE_bob",
+              "createdAt": "2026-10-06T04:00:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "alice"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "bob"
+              }
+            },
+            {
+              "__typename": "ReviewRequestedEvent",
+              "id": "RRE_carol",
+              "createdAt": "2026-10-06T04:01:00Z",
+              "actor": {
+                "__typename": "Bot",
+                "login": "cabaret"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "carol"
+              }
+            },
+            {
+              "__typename": "ReviewRequestedEvent",
+              "id": "RRE_dave",
+              "createdAt": "2026-10-06T04:02:00Z",
+              "actor": {
+                "__typename": "Bot",
+                "login": "cabaret"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "dave"
+              }
+            },
+            {
+              "__typename": "PullRequestReview",
+              "id": "PRR_carol",
+              "submittedAt": "2026-10-06T05:00:00Z",
+              "author": {
+                "login": "carol"
+              },
+              "state": "APPROVED",
+              "commit": {
+                "oid": "1111111111111111111111111111111111111111"
+              }
+            },
+            {
+              "__typename": "ReviewRequestRemovedEvent",
+              "id": "RRE_dave_removed",
+              "createdAt": "2026-10-06T05:01:00Z",
+              "actor": {
+                "__typename": "Bot",
+                "login": "cabaret"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "dave"
+              }
+            },
+            {
+              "__typename": "PullRequestReview",
+              "id": "PRR_bob",
+              "submittedAt": "2026-10-06T06:00:00Z",
+              "author": {
+                "login": "bob"
+              },
+              "state": "APPROVED",
+              "commit": {
+                "oid": "2222222222222222222222222222222222222222"
+              }
+            },
+            {
+              "__typename": "PullRequestReview",
+              "id": "PRR_erin",
+              "submittedAt": "2026-10-06T07:00:00Z",
+              "author": {
+                "login": "erin"
+              },
+              "state": "APPROVED",
+              "commit": null
+            },
+            {
+              "__typename": "ReviewRequestedEvent",
+              "id": "RRE_dave_again",
+              "createdAt": "2026-10-06T08:00:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "alice"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "dave"
+              }
+            },
+            {
+              "__typename": "PullRequestReview",
+              "id": "PRR_dave",
+              "submittedAt": "2026-10-06T09:00:00Z",
+              "author": {
+                "login": "dave"
+              },
+              "state": "CHANGES_REQUESTED",
+              "commit": {
+                "oid": "2222222222222222222222222222222222222222"
+              }
+            },
+            {
+              "__typename": "ConvertToDraftEvent",
+              "id": "CTDE_1",
+              "createdAt": "2026-10-06T10:00:00Z",
+              "actor": {
+                "login": "alice"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

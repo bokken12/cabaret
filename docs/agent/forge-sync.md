@@ -34,7 +34,9 @@ Every imported commit carries its forge event id. Nothing links a local write to
 
 - Every open pull request whose head branch is on origin is imported. Pull requests from forks are skipped.
 - The change is the one named for the head branch.
-- Requested reviewers and reviewers become owners; there is no separate reviewer concept. An approval is an endorsement; "changes requested" and a dismissal remove it.
+- Whoever a person asks to review becomes an owner, as does whoever reviews unasked; there is no separate reviewer concept. Whoever an app asks does not, nor by reviewing, and nor does its withdrawing the request remove an owner: the app that syncs asks for whoever the change already asks, and what it asked must not come back as ownership. GitHub says who made each request.
+- An approval reviews every file as the head it was made at had them, and endorses; "changes requested" and a dismissal remove the endorsement. So a forge account owes review of files like any reviewer, a commit after its approval leaves it files again, and approving again reviews them. The review is one action naming the commit, not a mark per file, since which files the approver has review of is the log's to say and an event is written from the forge alone. An approval of a commit origin no longer has only endorses.
+- Whoever opened a pull request is its change's forge author, who owes no review of its files: GitHub lets nobody approve their own. An app that opened one did so for a change's owners, so is neither its forge author nor an owner.
 - A draft is `reviewing: none` and not endorsed by its author; ready is `reviewing: owners` and endorsed by its author, whom GitHub does not let approve it. So opening a pull request ready, or marking a draft ready, endorses as the author, and converting to draft unendorses. A log that imported an event before it carried its endorsement holds it without.
 - The base branch is the change's parent. A change with several parents gets no pull request.
 - Merged and closed both archive. A merge also records the land, as landing here does: the head merged, the merge base of that head and what the base branch was at, and the commit the merge left. All three are the forge's, the merge base asked of it rather than computed here, so every device writes the same event.
@@ -73,7 +75,10 @@ Every imported commit carries its forge event id. Nothing links a local write to
 
 ## Open Questions
 
-- **Owners need not review every line.** The intended end state is that an owner must endorse and is offered every file, but is not required to review each. Forge accounts are already there: one is asked only to endorse, since it marks no files.
+- **Owners need not review every line.** The intended end state is that an owner must endorse and is offered every file, but is not required to review each.
+- **Obligations name emails, approvals come from logins.** Until a person's identities are linked (`monorepo-deployment.md`), a `github:<login>` approval meets only what names that login.
+- **A change exported with a person's own token** has them as its forge author, so they owe no review of it, where a change they kept to Cabaret would ask them.
+- **Events imported before these rules** stay as they were recorded: importing skips an event the log holds.
 - **Base changes do not strictly replace parents.** An event can only remove the old base and add the new one, so a parent added only in Cabaret survives.
 - **Cost of the check.** Listing heads is one GraphQL request per hundred open pull requests, every sync. GitHub also limits how fast statuses are created, so the first sync of a large repository fails partway, and later ones post the rest.
 - **Cost of polling.** Listing is one REST request per sync and each imported pull request one GraphQL request, one after another; neither is conditional yet, though REST lists support `ETag`s.

@@ -9,6 +9,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
       headRefName
       headRefOid
       author {
+        __typename
         login
       }
       body
@@ -75,6 +76,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
             id
             createdAt
             actor {
+              __typename
               login
             }
             requestedReviewer {
@@ -88,6 +90,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
             id
             createdAt
             actor {
+              __typename
               login
             }
             requestedReviewer {
@@ -104,6 +107,9 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
               login
             }
             state
+            commit {
+              oid
+            }
           }
           ... on ReviewDismissedEvent {
             id
