@@ -416,17 +416,13 @@ impl<'txn> Metadata<'txn> {
             LogAction::Mark { reviewer, file, revision } => {
                 self.review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
             }
-<<<<<<< log-forge-review
             LogAction::MarkAll { reviewer, revision } => {
                 self.review.remove(reviewer);
                 self.reviewed_whole.insert(reviewer.clone(), *revision);
             }
-||||||| base
-=======
             LogAction::Receive { change, commit } => {
                 self.received.insert(*commit, change.clone());
             }
->>>>>>> main
             LogAction::RemoveOwner { owner } => {
                 self.owners.remove(owner);
             }

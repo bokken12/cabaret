@@ -11,10 +11,11 @@ mod v2;
 mod v3;
 mod v4;
 mod v5;
+mod v6;
 
 /// An action as the latest format stores it, which is how everything but reading older formats
 /// knows it.
-pub use v5::Action as LogAction;
+pub use v6::Action as LogAction;
 
 /// How a log commit is stored. Logs last as long as their repository, so a format never changes
 /// once a Cabaret has written it: storing anything differently takes a new one, read by
@@ -26,6 +27,7 @@ pub enum Format {
     V3,
     V4,
     V5,
+    V6,
 }
 
 impl Format {
@@ -38,6 +40,7 @@ impl Format {
             Some("v3") => Some(Self::V3),
             Some("v4") => Some(Self::V4),
             Some("v5") => Some(Self::V5),
+            Some("v6") => Some(Self::V6),
             Some(_) => None,
         }
     }
@@ -50,6 +53,7 @@ impl Format {
             Self::V3 => Some("v3"),
             Self::V4 => Some("v4"),
             Self::V5 => Some("v5"),
+            Self::V6 => Some("v6"),
         }
     }
 }
@@ -59,16 +63,8 @@ impl LogAction {
     /// kept for as long as the log is. A land's commit holds all the land refers to.
     pub fn revision(&self) -> Option<RevisionId> {
         match self {
-<<<<<<< log-forge-review
-            LogAction::Land { commit, .. } => Some(*commit),
-            LogAction::Mark { revision, .. } | LogAction::MarkAll { revision, .. } => Some(*revision),
-||||||| base
-            LogAction::Land { commit, .. } => Some(*commit),
-            LogAction::Mark { revision, .. } => Some(*revision),
-=======
             LogAction::Land { commit, .. } | LogAction::Receive { commit, .. } => Some(*commit),
-            LogAction::Mark { revision, .. } => Some(*revision),
->>>>>>> main
+            LogAction::Mark { revision, .. } | LogAction::MarkAll { revision, .. } => Some(*revision),
             _ => None,
         }
     }
@@ -88,16 +84,10 @@ pub struct ForgeEvent {
 }
 
 /// An action of the fourth format or an earlier one, as the latest stores it.
-fn from_v4(action: impl Into<v4::Action>) -> LogAction { LogAction::from(action.into()) }
+fn from_v4(action: impl Into<v4::Action>) -> LogAction { LogAction::from(v5::Action::from(action.into())) }
 
 /// An action of the third format or an earlier one, as the latest stores it.
-<<<<<<< log-forge-review
 fn from_v3(action: impl Into<v3::Action>) -> LogAction { from_v4(v4::Action::from(action.into())) }
-||||||| base
-fn from_v3(action: impl Into<v3::Action>) -> LogAction { LogAction::from(action.into()) }
-=======
-fn from_v3(action: impl Into<v3::Action>) -> LogAction { LogAction::from(v4::Action::from(action.into())) }
->>>>>>> main
 
 /// One value per line of `text`, each a JSON object.
 fn lines<T: DeserializeOwned>(text: &str) -> Result<Vec<T>> {
@@ -109,23 +99,15 @@ pub fn parse(format: Format, text: &str) -> Result<Vec<LogAction>> {
     match format {
         Format::V1 => Ok(lines::<v1::Action>(text)?.into_iter().map(v2::Action::from).map(from_v3).collect()),
         Format::V2 => Ok(lines::<v2::Action>(text)?.into_iter().map(from_v3).collect()),
-<<<<<<< log-forge-review
         Format::V3 => Ok(lines::<v3::Action>(text)?.into_iter().map(from_v3).collect()),
         Format::V4 => Ok(lines::<v4::Action>(text)?.into_iter().map(from_v4).collect()),
-        Format::V5 => lines(text),
-||||||| base
-        Format::V3 => Ok(lines::<v3::Action>(text)?.into_iter().map(LogAction::from).collect()),
-        Format::V4 => lines(text),
-=======
-        Format::V3 => Ok(lines::<v3::Action>(text)?.into_iter().map(from_v3).collect()),
-        Format::V4 => Ok(lines::<v4::Action>(text)?.into_iter().map(LogAction::from).collect()),
-        Format::V5 => lines(text),
->>>>>>> main
+        Format::V5 => Ok(lines::<v5::Action>(text)?.into_iter().map(LogAction::from).collect()),
+        Format::V6 => lines(text),
     }
 }
 
 /// The format [`render`] writes.
-pub const LATEST: Format = Format::V5;
+pub const LATEST: Format = Format::V6;
 
 /// `actions` as the latest format stores them: one JSON object per line.
 pub fn render(actions: &[LogAction]) -> Result<String> {
