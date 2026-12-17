@@ -33,8 +33,9 @@ pub enum Asked {
 const WORD_LEN: usize = 4;
 const WORDS: [(&[u8; WORD_LEN], bool); 2] = [(b"TODO", false), (b"DONE", true)];
 
-/// What the first `TODO` or `DONE` in `line` asks, if any does.
-fn parse(line: &[u8]) -> Option<(TodoKind, Asked)> {
+/// How soon the first `TODO` or `DONE` in `line` asks, who signed it and whom it asks, if any
+/// does.
+fn parse(line: &[u8]) -> Option<(TodoKind, Option<Identity>, Asked)> {
     WORDS
         .into_iter()
         .flat_map(|(word, done)| {
@@ -46,7 +47,7 @@ fn parse(line: &[u8]) -> Option<(TodoKind, Asked)> {
 
 /// What the word at `start` asks, if it stands as a word of its own. A `DONE` asks only signed:
 /// there is otherwise no one to confirm it.
-fn parse_at(line: &[u8], start: usize, done: bool) -> Option<(TodoKind, Asked)> {
+fn parse_at(line: &[u8], start: usize, done: bool) -> Option<(TodoKind, Option<Identity>, Asked)> {
     const SUFFIXES: [(&[u8], TodoKind); 3] =
         [(b"-someday", TodoKind::Someday), (b"-soon", TodoKind::Soon), (b"", TodoKind::Now)];
     let in_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
@@ -64,11 +65,12 @@ fn parse_at(line: &[u8], start: usize, done: bool) -> Option<(TodoKind, Asked)> 
         None => (names, None),
     };
     let identity = |name: Option<&str>| name?.trim().parse::<Identity>().ok();
+    let author = identity(author);
     let asked = match done {
         false => identity(addressee).map_or(Asked::Owners, Asked::Identity),
-        true => Asked::Identity(identity(author)?),
+        true => Asked::Identity(author.clone()?),
     };
-    Some((kind, asked))
+    Some((kind, author, asked))
 }
 
 /// A line of a file asking, with a `TODO`, for something to be done, or with a `DONE` for what
@@ -79,6 +81,8 @@ pub struct Todo {
     /// Counted from one.
     pub line: u32,
     pub kind: TodoKind,
+    /// Who signed it, if anyone.
+    pub author: Option<Identity>,
     pub asked: Asked,
     /// The line, without the whitespace around it.
     pub text: String,
@@ -92,6 +96,11 @@ impl Todo {
             Asked::Owners => owners.contains(viewer),
             Asked::Identity(identity) => identity == viewer,
         }
+    }
+
+    /// Whether `viewer` wrote this and waits on another to act on it.
+    pub fn awaited_by(&self, viewer: &Identity, owners: &BTreeSet<Identity>) -> bool {
+        self.author.as_ref() == Some(viewer) && !self.asks(viewer, owners)
     }
 
     /// Those on the lines that the diff from `before` to `after` adds to the file at `path`: a
@@ -108,9 +117,9 @@ impl Todo {
             .flat_map(|hunk| hunk.after)
             .filter_map(|index| {
                 let line = input.interner[input.after[index as usize]];
-                let (kind, asked) = parse(line)?;
+                let (kind, author, asked) = parse(line)?;
                 let text = line.trim().to_str_lossy().into_owned();
-                Some(Self { path: path.clone(), line: index + 1, kind, asked, text })
+                Some(Self { path: path.clone(), line: index + 1, kind, author, asked, text })
             })
             .collect()
     }

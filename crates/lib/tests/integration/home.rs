@@ -203,7 +203,7 @@ fn checked_out_trunk_roots_its_stacks() {
         nothing waiting on alice@example.com
 
         Outbox
-        no open changes owned by alice@example.com
+        alice@example.com is waiting on nothing
 
         Workspaces
         ○   main       main
@@ -223,7 +223,7 @@ fn nothing_owned_says_so() {
         nothing waiting on alice@example.com
 
         Outbox
-        no open changes owned by alice@example.com
+        alice@example.com is waiting on nothing
 
         Workspaces
         ○   main  main
@@ -343,6 +343,41 @@ fn owned_changes_waiting_on_others_leave_the_inbox() {
 
         Workspaces
         ○   main  main uncommitted
+    "#]]
+    .assert_eq(&home(&fixture));
+}
+
+/// A `TODO` a change adds brings it to the inbox of whoever it asks, and to the outbox of whoever
+/// wrote it for another, whether or not they own the change; those put off for later do neither.
+#[test]
+fn added_todos_wait_on_whom_they_ask_for_whoever_wrote_them() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("theirs", "main", &bob());
+    fixture.commit(
+        "theirs",
+        &[(
+            "theirs.txt",
+            "TODO(bob for alice@example.com): check\nTODO(alice@example.com): rename\nTODO-soon(alice@example.com): later\n",
+        )],
+    );
+    fixture.create("mine", "main", &alice());
+    fixture.cabaret.add_owner(&id("mine"), &bob()).unwrap();
+    fixture.commit("mine", &[("mine.txt", "TODO: finish\nTODO(alice@example.com for bob@example.com): look\n")]);
+    fixture.request_review("mine");
+    fixture.mark_all("mine");
+    fixture.endorse("mine");
+    expect![[r#"
+        Inbox
+        ○   mine    1 TODO
+        ○   theirs  1 TODO
+
+        Outbox
+        ○   mine    review by bob@example.com · 1 TODO
+        ○   theirs  1 TODO
+
+        Workspaces
+        ○   main  main
     "#]]
     .assert_eq(&home(&fixture));
 }

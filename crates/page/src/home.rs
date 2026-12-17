@@ -14,14 +14,25 @@ use cabaret_types::{ChangeId, Identity, Result};
 use crate::page::{Fold, Line, NextStep, Page, Segment, Tab, Tag, Target, name};
 
 /// What a section says of a change it is about, in the column beside its title.
-pub enum HomeDetail {
+pub struct HomeDetail {
+    /// Nothing for a change the viewer owns that never lands, or one there only for its `TODO`s.
+    pub status: Option<HomeStatus>,
+    /// The `TODO`s it adds that bring it to the section: in the inbox those asking the viewer,
+    /// in the outbox those the viewer wrote for others to act on.
+    pub todos: usize,
+}
+
+impl From<HomeStatus> for HomeDetail {
+    fn from(status: HomeStatus) -> Self { Self { status: Some(status), todos: 0 } }
+}
+
+pub enum HomeStatus {
     /// The files the viewer has left to review.
     Review { files: NonZeroUsize },
     /// The viewer owns it and has reviewed every file, leaving it for them to endorse.
     Endorse,
-    /// The viewer owns it: what is to be done next, which in the inbox is theirs to do; nothing
-    /// for a change that never lands.
-    Owned { next_step: Option<NextStep> },
+    /// The viewer owns it: what is to be done next, which in the inbox is theirs to do.
+    Owned { next_step: NextStep },
     /// Where its workspace is, and what is to be found there.
     Workspace { path: PathBuf, state: WorkspaceState },
 }
@@ -113,7 +124,7 @@ impl Home {
         }
         Ok(Page::message(match section {
             HomeSection::Inbox => format!("nothing waiting on {}", self.viewer),
-            HomeSection::Outbox => format!("no open changes owned by {}", self.viewer),
+            HomeSection::Outbox => format!("{} is waiting on nothing", self.viewer),
             HomeSection::Workspaces => "no changes checked out in a workspace".to_owned(),
         }))
     }
@@ -241,6 +252,21 @@ fn label(id: &ChangeId, title: Option<&str>) -> String {
 }
 
 impl HomeDetail {
+    /// Its status, then its `TODO`s where it has any.
+    fn segments(&self) -> Vec<Segment> {
+        let mut segments = self.status.as_ref().map_or_else(Vec::new, HomeStatus::segments);
+        if self.todos > 0 {
+            if !segments.is_empty() {
+                segments.push(Segment::tagged(" · ", Tag::Muted));
+            }
+            let noun = if self.todos == 1 { "TODO" } else { "TODOs" };
+            segments.push(Segment::tagged(format!("{} {noun}", self.todos), Tag::Muted));
+        }
+        segments
+    }
+}
+
+impl HomeStatus {
     fn segments(&self) -> Vec<Segment> {
         match self {
             Self::Review { files } => {
@@ -248,8 +274,7 @@ impl HomeDetail {
                 vec![Segment::tagged(format!("{files} {noun}"), Tag::Muted)]
             }
             Self::Endorse => vec![Segment::tagged("endorse", Tag::Muted)],
-            Self::Owned { next_step: None } => Vec::new(),
-            Self::Owned { next_step: Some(step) } => {
+            Self::Owned { next_step: step } => {
                 let mut segments = step.segments();
                 if step.blocked() {
                     segments[0].tag = Some(Tag::Blocked);

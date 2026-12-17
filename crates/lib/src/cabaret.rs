@@ -8,15 +8,15 @@ use std::{
 
 use cabaret_config::{Hints, Prefix, SyncedAt};
 use cabaret_page::{
-    CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeNode, LastSync, NextStep, Page, Route, TabCounts,
-    WorkspaceState,
+    CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeStatus, LastSync, NextStep, Page, Route,
+    TabCounts, WorkspaceState,
 };
 use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity,
-    LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
+    LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -176,11 +176,7 @@ impl Cabaret {
 
     /// The file `diff` is of as each side has it, `None` where a side lacks it.
     pub fn sides(&self, diff: &FileDiff) -> Result<(Option<FileVersion>, Option<FileVersion>)> {
-        let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
-            let Some(revision) = revision else { return Ok(None) };
-            Ok(Some(self.blob(revision, path)?.expect("a changed file is on the side it differs on")))
-        };
-        Ok((version(diff.before, diff.file.source())?, version(diff.after, diff.file.path())?))
+        self.store.query(|txn| sides(txn, diff))
     }
 
     pub fn base(&self, change_id: &ChangeIdRef) -> Result<RevisionId> {
@@ -359,12 +355,7 @@ impl Cabaret {
     /// then line order. They are searched for anew each time, so there is nothing kept to fall
     /// out of date.
     pub fn added_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
-        let mut todos = Vec::new();
-        for diff in self.view_diff(change_id, DiffView::Diff, &[])?.files {
-            let (before, after) = self.sides(&diff)?;
-            todos.extend(Todo::added(diff.file.path(), before.as_ref(), after.as_ref()));
-        }
-        Ok(todos)
+        self.store.query(|txn| added_todos(txn, txn.metadata(change_id)?, txn.branch(change_id)?))
     }
 
     /// The `TODO`s of every kind anywhere in the files `change_id` has at its tip, searched for
@@ -950,10 +941,11 @@ impl Cabaret {
 impl Cabaret {
     /// The changes waiting on `viewer`: those up for review with files they have left to review
     /// (see `review_diffs`), open or landed, since review left on a change stays due after its
-    /// land, and the open ones they own whose next step is theirs to take. The changes `viewer`
-    /// waits on: every open one they own, since owners are to see those through, whoever they
-    /// wait on. And every change checked out in this device's workspaces, archived or not, since
-    /// those are still active here. Each comes with its ancestors as context. Also how long ago
+    /// land, the open ones they own whose next step is theirs to take, and the open ones adding a
+    /// `TODO` that asks them. The changes `viewer` waits on: every open one they own, since
+    /// owners are to see those through, whoever they wait on, and the open ones adding a `TODO`
+    /// they wrote for another to act on. And every change checked out in this device's workspaces, archived or not,
+    /// since those are still active here. Each comes with its ancestors as context. Also how long ago
     /// this device last synced, since every section is only as fresh as that.
     pub fn home(&self, viewer: &Identity) -> Result<Home> {
         let last_sync = match self.has_origin() {
@@ -973,9 +965,9 @@ impl Cabaret {
             for id in txn.changes()? {
                 changes.insert(id.clone(), txn.metadata(&id)?);
             }
-            // TODO-someday(joel): a next step, the files left to review and a workspace's status are
-            // each worked out afresh for every change on every render; keep them by the refs they
-            // were read from.
+            // TODO-someday(joel): a next step, the files left to review, the `TODO`s added and a
+            // workspace's status are each worked out afresh for every change on every render; keep them by the refs
+            // they were read from.
             // TODO-someday(joel): every landed change is searched for review left on every render,
             // which grows with the repository's history; the keeping above would bound it.
             let mut inbox = BTreeMap::new();
@@ -998,15 +990,23 @@ impl Cabaret {
                 let due = asked && (!metadata.archived || metadata.landed_at(branch.tip).is_some());
                 let files =
                     if due { NonZeroUsize::new(review_diffs(metadata, branch, viewer, &[])?.len()) } else { None };
-                let detail = match (step.as_ref().filter(|step| step.awaits(viewer)), files) {
-                    (Some(NextStep::Review { .. }) | None, Some(files)) => Some(HomeDetail::Review { files }),
-                    (Some(NextStep::Endorse { .. }), _) => Some(HomeDetail::Endorse),
-                    (Some(step), _) => Some(HomeDetail::Owned { next_step: Some(step.clone()) }),
+                let status = match (step.as_ref().filter(|step| step.awaits(viewer)), files) {
+                    (Some(NextStep::Review { .. }) | None, Some(files)) => Some(HomeStatus::Review { files }),
+                    (Some(NextStep::Endorse { .. }), _) => Some(HomeStatus::Endorse),
+                    (Some(step), _) => Some(HomeStatus::Owned { next_step: step.clone() }),
                     (None, None) => None,
                 };
-                inbox.extend(detail.map(|detail| (id.clone(), detail)));
-                if pending {
-                    outbox.insert(id.clone(), HomeDetail::Owned { next_step: step });
+                // Those of a change no longer open went with it, or were dropped.
+                let mut todos = if metadata.archived { Vec::new() } else { added_todos(txn, metadata, branch)? };
+                todos.retain(|todo| todo.kind == TodoKind::Now);
+                let asking = todos.iter().filter(|todo| todo.asks(viewer, &metadata.owners)).count();
+                if status.is_some() || asking > 0 {
+                    inbox.insert(id.clone(), HomeDetail { status, todos: asking });
+                }
+                let awaited = todos.iter().filter(|todo| todo.awaited_by(viewer, &metadata.owners)).count();
+                if pending || awaited > 0 {
+                    let status = step.map(|next_step| HomeStatus::Owned { next_step });
+                    outbox.insert(id.clone(), HomeDetail { status, todos: awaited });
                 }
             }
             let checked_out = match self.audience {
@@ -1045,7 +1045,7 @@ fn checked_out<'txn, V>(
                 Err(error) => return Err(error.into()),
             };
             let path = path.strip_prefix(&project).map(Path::to_owned).unwrap_or(path);
-            checked_out.insert(id.clone(), HomeDetail::Workspace { path, state });
+            checked_out.insert(id.clone(), HomeStatus::Workspace { path, state }.into());
         }
     }
     Ok(checked_out)
@@ -1353,6 +1353,29 @@ fn unlanded(at: ChangeAt<'_>) -> Result<&ChangeIdRef> {
 
 /// The files `branch` changes from its base to its tip, restricted to `pathspecs` (all when
 /// empty), with the revisions holding both sides of each.
+fn sides(txn: &Transaction<'_>, diff: &FileDiff) -> Result<(Option<FileVersion>, Option<FileVersion>)> {
+    let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
+        let Some(revision) = revision else { return Ok(None) };
+        Ok(Some(txn.blob(revision, path)?.expect("a changed file is on the side it differs on")))
+    };
+    Ok((version(diff.before, diff.file.source())?, version(diff.after, diff.file.path())?))
+}
+
+/// The `TODO`s of every kind on the lines `branch` adds from its base to its tip, in file then
+/// line order.
+fn added_todos<'txn>(
+    txn: &'txn Transaction<'txn>,
+    metadata: &Metadata<'_>,
+    branch: &Branch<'txn>,
+) -> Result<Vec<Todo>> {
+    let mut todos = Vec::new();
+    for diff in diffs(metadata, branch, &[])? {
+        let (before, after) = sides(txn, &diff)?;
+        todos.extend(Todo::added(diff.file.path(), before.as_ref(), after.as_ref()));
+    }
+    Ok(todos)
+}
+
 fn diffs(metadata: &Metadata<'_>, branch: &Branch<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
     let base = branch.base(metadata)?;
     let files = branch.changed_files(metadata, pathspecs)?;
