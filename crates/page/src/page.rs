@@ -6,8 +6,8 @@ use std::{collections::BTreeSet, fmt, path::Path};
 
 use cabaret_config::Hints;
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Hunks, Identity, Lands, LineChange, LineCounts, RepoPath,
-    RevisionId, Version,
+    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Hunks, Identity, Lands, LineChange, LineCounts,
+    RepoPath, RevisionId,
 };
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
@@ -391,17 +391,17 @@ impl Page {
         Self { lines, ..Self::default() }
     }
 
-    /// The files `version`'s `view` diffs, headed by the change's name; below, each file leads to
+    /// The files `at`'s `view` diffs, headed by the change's name; below, each file leads to
     /// its own diff and each folder to all under it. The cursor starts on the first file listed,
     /// so that diffs can be read in order from the top. Files and folders show their line counts
     /// where they were counted.
     pub fn files<'a>(
-        version: impl Into<Version<'a>>,
+        at: impl Into<ChangeAt<'a>>,
         title: Option<&str>,
         view: DiffView,
         files: &[(ChangedFile, Option<LineCounts>)],
     ) -> Self {
-        let Version { change, land } = version.into();
+        let ChangeAt { change, land } = at.into();
         let kind = view.kind();
         let target = |files: &[&ChangedFile]| Target::Diff {
             view,
@@ -426,16 +426,16 @@ impl Page {
         page
     }
 
-    /// The diffs of the `files` that `version`'s `view` diffs, headed by the change's name. Each
+    /// The diffs of the `files` that `at`'s `view` diffs, headed by the change's name. Each
     /// file's row leads to its diff alone and folds its hunks away, and each hunk's header folds
     /// its lines. Lines read as a unified diff's, and are tagged by which side they are on.
     pub fn diff<'a>(
-        version: impl Into<Version<'a>>,
+        at: impl Into<ChangeAt<'a>>,
         title: Option<&str>,
         view: DiffView,
         files: &[(ChangedFile, Hunks)],
     ) -> Self {
-        let Version { change, land } = version.into();
+        let ChangeAt { change, land } = at.into();
         let kind = view.kind();
         let heading = Line::default()
             .push(Segment::tagged(name(change, title), Tag::Heading))
@@ -482,12 +482,12 @@ impl Page {
     /// `view`, the page showing (`None` for the show page), is underlined; a view with nothing to
     /// list is muted.
     pub fn change_tabs<'a>(
-        version: impl Into<Version<'a>>,
+        at: impl Into<ChangeAt<'a>>,
         view: Option<DiffView>,
         counts: TabCounts,
         hints: Hints,
     ) -> Self {
-        let Version { change, land } = version.into();
+        let ChangeAt { change, land } = at.into();
         let files = |tab: DiffView, key: char, name: &str, count: Option<usize>| {
             let hint = match hints {
                 Hints::Shown => format!("[{key}] "),

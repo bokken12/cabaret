@@ -23,16 +23,16 @@ pub struct Lands {
 
 /// A change as it now is, or as one land of it left it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Version<'a> {
+pub struct ChangeAt<'a> {
     pub change: &'a ChangeIdRef,
     /// The commit that made the land, for the change as that left it; `None` for as it now is.
     pub land: Option<RevisionId>,
 }
 
-impl<'a> From<&'a ChangeIdRef> for Version<'a> {
+impl<'a> From<&'a ChangeIdRef> for ChangeAt<'a> {
     fn from(change: &'a ChangeIdRef) -> Self { Self { change, land: None } }
 }
 
-impl<'a> From<&'a ChangeId> for Version<'a> {
+impl<'a> From<&'a ChangeId> for ChangeAt<'a> {
     fn from(change: &'a ChangeId) -> Self { Self { change, land: None } }
 }

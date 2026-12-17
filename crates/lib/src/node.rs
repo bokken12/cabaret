@@ -11,8 +11,8 @@ use std::{
 use cabaret_config::SyncInterval;
 use cabaret_page::{DiffView, Page, Route};
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Pathspec, RepoPath, Result, Reviewing,
-    RevisionId, Version, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
+    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Pathspec, RepoPath, Result,
+    Reviewing, RevisionId, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
@@ -164,7 +164,7 @@ impl CabaretJs {
         view: DiffView,
         land: Option<RevisionId>,
     ) -> napi::Result<Vec<ChangedFile>> {
-        self.blocking(move |cabaret| cabaret.view_files(Version { change: &change, land }, view, &[])).await
+        self.blocking(move |cabaret| cabaret.view_files(ChangeAt { change: &change, land }, view, &[])).await
     }
 
     /// The text of `path` at `revision_id`, or `None` when no file is there.
@@ -190,7 +190,7 @@ impl CabaretJs {
         land: Option<RevisionId>,
     ) -> napi::Result<ViewDiff> {
         let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
-        self.blocking(move |cabaret| cabaret.view_diff(Version { change: &change, land }, view, &pathspecs)).await
+        self.blocking(move |cabaret| cabaret.view_diff(ChangeAt { change: &change, land }, view, &pathspecs)).await
     }
 
     /// Create a workspace holding `change` at the default location, returning its path.

@@ -76,7 +76,7 @@ function pageKind(route: Route): "home" | "show" | DiffView {
 }
 
 /** A change as it now is, or as the land that the commit `land` made left it. */
-type Version = { change: ChangeId; land?: RevisionId };
+type ChangeAt = { change: ChangeId; land?: RevisionId };
 
 /** The land a route's change is shown as left by, if any. */
 function routeLand(route: Route): RevisionId | undefined {
@@ -640,10 +640,10 @@ class DescriptionProvider implements vscode.FileSystemProvider {
 async function fileDiffSides(
   cabaret: Cabaret,
   view: DiffView,
-  version: Version,
+  at: ChangeAt,
   files: ChangedFile[],
 ): Promise<{ before: vscode.Uri; after: vscode.Uri }[]> {
-  const { change, land } = version;
+  const { change, land } = at;
   const { tip, files: diffs } = await cabaret.viewDiff(
     change,
     view,
@@ -657,14 +657,14 @@ async function fileDiffSides(
   });
 }
 
-function diffTitle(subject: string, view: DiffView, { change, land }: Version): string {
+function diffTitle(subject: string, view: DiffView, { change, land }: ChangeAt): string {
   const note = { diff: "", review: ", unreviewed", workspace: ", uncommitted" }[view];
   return `${subject} (${change}${note}${land === undefined ? "" : ", as landed"})`;
 }
 
-async function openFileDiff(cabaret: Cabaret, view: DiffView, version: Version, file: ChangedFile): Promise<void> {
-  const { change } = version;
-  const [sides] = await fileDiffSides(cabaret, view, version, [file]);
+async function openFileDiff(cabaret: Cabaret, view: DiffView, at: ChangeAt, file: ChangedFile): Promise<void> {
+  const { change } = at;
+  const [sides] = await fileDiffSides(cabaret, view, at, [file]);
   if (sides === undefined) {
     throw new Error(`${file.path} is no longer in ${change}'s ${view}`);
   }
@@ -672,32 +672,28 @@ async function openFileDiff(cabaret: Cabaret, view: DiffView, version: Version, 
   // Pinned: a preview would take over the tab about to be closed.
   const options = { preview: false } satisfies vscode.TextDocumentShowOptions;
   await replacingActive(async () => {
-    await vscode.commands.executeCommand("vscode.diff", before, after, diffTitle(file.path, view, version), options);
+    await vscode.commands.executeCommand("vscode.diff", before, after, diffTitle(file.path, view, at), options);
   });
 }
 
 /** Several files of a change's `view` in one multi-file diff; a lone file in a plain file diff. */
-async function openFileDiffs(cabaret: Cabaret, view: DiffView, version: Version, files: ChangedFile[]): Promise<void> {
-  const { change } = version;
+async function openFileDiffs(cabaret: Cabaret, view: DiffView, at: ChangeAt, files: ChangedFile[]): Promise<void> {
+  const { change } = at;
   const [only, ...rest] = files;
   if (only === undefined) {
     throw new Error(`no files of ${change} to diff`);
   }
   if (rest.length === 0) {
-    await openFileDiff(cabaret, view, version, only);
+    await openFileDiff(cabaret, view, at, only);
     return;
   }
-  const sides = await fileDiffSides(cabaret, view, version, files);
+  const sides = await fileDiffSides(cabaret, view, at, files);
   if (sides.length === 0) {
     throw new Error(`${words(files.map((file) => file.path))} is no longer in ${change}'s ${view}`);
   }
   const resources = sides.map(({ before, after }) => [after, before, after]);
   await replacingActive(async () => {
-    await vscode.commands.executeCommand(
-      "vscode.changes",
-      diffTitle(`${sides.length} files`, view, version),
-      resources,
-    );
+    await vscode.commands.executeCommand("vscode.changes", diffTitle(`${sides.length} files`, view, at), resources);
     // Pinned, as `vscode.changes` offers no option to open it so.
     await vscode.commands.executeCommand("workbench.action.keepEditor");
   });

@@ -3,8 +3,8 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc, time::Duration};
 
 use cabaret_lib::{
-    Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result, Reviewing, Route,
-    Target, Version, safeguard::SafeguardKind,
+    Actor, Cabaret, ChangeAt, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result,
+    Reviewing, Route, Target, safeguard::SafeguardKind,
 };
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
@@ -247,7 +247,7 @@ impl Visit<'_> {
         let tip = match view {
             View::Page(Route::Home { .. }) => None,
             View::Page(Route::Show { change, land } | Route::Files { change, land, .. })
-            | View::Diff { change, land, .. } => Some(self.cabaret.snapshot(Version { change, land: *land })?.tip),
+            | View::Diff { change, land, .. } => Some(self.cabaret.snapshot(ChangeAt { change, land: *land })?.tip),
             View::Edit { change, .. } => Some(self.cabaret.snapshot(change)?.tip),
         };
         let page = match view {
@@ -255,7 +255,7 @@ impl Visit<'_> {
             View::Edit { change, .. } => self.cabaret.page(&Route::Show { change: change.clone(), land: None })?,
             View::Diff { change, land, view, paths } => {
                 let pathspecs: Vec<_> = paths.iter().map(cabaret_lib::Pathspec::literal).collect();
-                self.cabaret.diff_page(Version { change, land: *land }, *view, &pathspecs)?
+                self.cabaret.diff_page(ChangeAt { change, land: *land }, *view, &pathspecs)?
             }
         };
         // Marking one file's diff leads on to the next left to review, as the editor does, and

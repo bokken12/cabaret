@@ -7,8 +7,8 @@ use std::{
 use cabaret_config::Hints;
 use cabaret_page::{CheckedOut, DiffView, Fold, Line, NextStep, Page, Segment, TabCounts, Tag, Target};
 use cabaret_types::{
-    ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, Land, Lands, LineCounts, Reviewing,
-    RevisionId, Version,
+    ChangeAt, ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, Land, Lands, LineCounts, Reviewing,
+    RevisionId,
 };
 use expect_test::expect;
 use gix::objs::tree::EntryKind;
@@ -719,10 +719,10 @@ fn a_land_page_shows_the_change_as_it_landed_and_changes_nothing() {
     };
     landed.endorsers.insert(viewer());
     let change = "lexer".parse::<ChangeId>().unwrap();
-    let version = Version { change: &change, land: Some(revision('c')) };
+    let at = ChangeAt { change: &change, land: Some(revision('c')) };
     let mut page = Page::land(&change, &landed);
     let counts = TabCounts { diff: 2, review: 0, workspace: CheckedOut::Hidden };
-    page.insert(1, Page::change_tabs(version, None, counts, Hints::Shown));
+    page.insert(1, Page::change_tabs(at, None, counts, Hints::Shown));
     expect![[r#"
         [Heading|Add the lexer][Muted| · as landed]
         [Muted| ╭──────────┬────────────┬──────────────╮]
@@ -744,9 +744,9 @@ fn a_land_page_shows_the_change_as_it_landed_and_changes_nothing() {
 #[test]
 fn files_of_a_land_lead_to_their_diff_in_that_land() {
     let change = "lexer".parse::<ChangeId>().unwrap();
-    let version = Version { change: &change, land: Some(revision('c')) };
+    let at = ChangeAt { change: &change, land: Some(revision('c')) };
     let files = [ChangedFile::Added { path: "src/lexer.rs".parse().unwrap() }];
-    let page = Page::files(version, None, DiffView::Diff, &uncounted(&files));
+    let page = Page::files(at, None, DiffView::Diff, &uncounted(&files));
     expect![[r#"
         [Heading|lexer][Muted| · changed files · as landed]
 

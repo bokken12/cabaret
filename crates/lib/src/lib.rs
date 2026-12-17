@@ -12,9 +12,9 @@ pub use cabaret_page::{
     TabCounts, Tabs, Tag, Target, ago, name,
 };
 pub use cabaret_types::{
-    Actor, Asked, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, FileVersion, Hunk, Hunks,
-    Identity, LineChange, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, TreeId,
-    Version, ViewDiff, WorkspaceId, WorkspaceIdRef, is_binary, line_diff, log, safeguard,
+    Actor, Asked, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, FileVersion, Hunk,
+    Hunks, Identity, LineChange, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, TreeId,
+    ViewDiff, WorkspaceId, WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
 pub use gix;
 pub use sync::{ForgeExport, ForgeMerge, Synced};

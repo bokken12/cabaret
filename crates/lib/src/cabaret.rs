@@ -15,8 +15,8 @@ use cabaret_transaction::{
     Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
 use cabaret_types::{
-    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity, LineCounts,
-    Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, Version, ViewDiff,
+    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity,
+    LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -142,14 +142,14 @@ impl Cabaret {
 
     pub fn resolve(&self, spec: &str) -> Result<RevisionId> { self.store.query(|txn| txn.resolve(spec)) }
 
-    pub fn title<'a>(&self, version: impl Into<Version<'a>>) -> Result<Option<String>> {
-        let version = version.into();
-        self.store.query(|txn| Ok(viewed(txn, version)?.0.title))
+    pub fn title<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<Option<String>> {
+        let at = at.into();
+        self.store.query(|txn| Ok(viewed(txn, at)?.0.title))
     }
 
-    pub fn snapshot<'a>(&self, version: impl Into<Version<'a>>) -> Result<ChangeSnapshot> {
-        let version = version.into();
-        self.store.query(|txn| snapshot(txn, version))
+    pub fn snapshot<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<ChangeSnapshot> {
+        let at = at.into();
+        self.store.query(|txn| snapshot(txn, at))
     }
 
     /// The first thing standing between `change_id` and landing, as this repository's identity
@@ -187,14 +187,10 @@ impl Cabaret {
         self.store.query(|txn| txn.branch(change_id)?.base(txn.metadata(change_id)?))
     }
 
-    pub fn changed_files<'a>(
-        &self,
-        version: impl Into<Version<'a>>,
-        pathspecs: &[Pathspec],
-    ) -> Result<Vec<ChangedFile>> {
-        let version = version.into();
+    pub fn changed_files<'a>(&self, at: impl Into<ChangeAt<'a>>, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
+        let at = at.into();
         self.store.query(|txn| {
-            let (metadata, branch) = viewed(txn, version)?;
+            let (metadata, branch) = viewed(txn, at)?;
             branch.changed_files(&metadata, pathspecs)
         })
     }
@@ -202,30 +198,30 @@ impl Cabaret {
     /// The page `route` names, as this repository's identity sees it. A change's pages carry its
     /// tabs under their heading, which names the change the tabs are of.
     pub fn page(&self, route: &Route) -> Result<Page> {
-        let (version, view, mut page) = match route {
+        let (at, view, mut page) = match route {
             Route::Home { section } => return Page::home_section(&self.home(&self.identity()?)?, *section),
             Route::Show { change, land } => {
-                let version = Version { change, land: *land };
-                (version, None, self.show_page(version)?)
+                let at = ChangeAt { change, land: *land };
+                (at, None, self.show_page(at)?)
             }
             Route::Files { view, change, land } => {
-                let version = Version { change, land: *land };
-                (version, Some(*view), self.files_page(version, *view, &[])?)
+                let at = ChangeAt { change, land: *land };
+                (at, Some(*view), self.files_page(at, *view, &[])?)
             }
         };
-        page.insert(1, self.change_tabs(version, view)?);
+        page.insert(1, self.change_tabs(at, view)?);
         Ok(page)
     }
 
     /// The change's page as it now is, or as a land left it, which nothing changes; either way
     /// over the changes landed in it.
-    pub fn show_page<'a>(&self, version: impl Into<Version<'a>>) -> Result<Page> {
-        let version = version.into();
-        let change_id = version.change;
+    pub fn show_page<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<Page> {
+        let at = at.into();
+        let change_id = at.change;
         let hints = self.config::<Hints>()?.unwrap_or_default();
         self.store.query(|txn| {
-            let change = snapshot(txn, version)?;
-            let mut page = match version.land {
+            let change = snapshot(txn, at)?;
+            let mut page = match at.land {
                 Some(_) => Page::land(change_id, &change),
                 None => {
                     let workspace = match (self.audience, &change.workspace) {
@@ -244,22 +240,18 @@ impl Cabaret {
                     )
                 }
             };
-            let (metadata, branch) = viewed(txn, version)?;
+            let (metadata, branch) = viewed(txn, at)?;
             page.append(Page::landed(&branch.landed(&metadata)?));
             Ok(page)
         })
     }
 
-    /// The files of `version` this repository's identity has left to review, restricted to
+    /// The files of `at` this repository's identity has left to review, restricted to
     /// `pathspecs` (all when empty); see [`review_diffs`].
-    pub fn review_files<'a>(
-        &self,
-        version: impl Into<Version<'a>>,
-        pathspecs: &[Pathspec],
-    ) -> Result<Vec<ChangedFile>> {
-        let version = version.into();
+    pub fn review_files<'a>(&self, at: impl Into<ChangeAt<'a>>, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
+        let at = at.into();
         self.store.query(|txn| {
-            let (metadata, branch) = viewed(txn, version)?;
+            let (metadata, branch) = viewed(txn, at)?;
             let diffs = review_diffs(&metadata, &branch, &txn.identity()?, pathspecs)?;
             Ok(diffs.into_iter().map(|diff| diff.file).collect())
         })
@@ -272,30 +264,25 @@ impl Cabaret {
         self.store.query(|txn| txn.workspace(workspace_id.to_ref())?.changed_files(pathspecs))
     }
 
-    /// The files `version`'s `view` diffs, restricted to `pathspecs` (all when empty).
+    /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty).
     pub fn view_files<'a>(
         &self,
-        version: impl Into<Version<'a>>,
+        at: impl Into<ChangeAt<'a>>,
         view: DiffView,
         pathspecs: &[Pathspec],
     ) -> Result<Vec<ChangedFile>> {
-        let version = version.into();
+        let at = at.into();
         match view {
-            DiffView::Diff => self.changed_files(version, pathspecs),
-            DiffView::Review => self.review_files(version, pathspecs),
-            DiffView::Workspace => self.workspace_files(unlanded(version)?, pathspecs),
+            DiffView::Diff => self.changed_files(at, pathspecs),
+            DiffView::Review => self.review_files(at, pathspecs),
+            DiffView::Workspace => self.workspace_files(unlanded(at)?, pathspecs),
         }
     }
 
     // TODO-someday(joel): I don't really liek page logic living here?
-    pub fn files_page<'a>(
-        &self,
-        version: impl Into<Version<'a>>,
-        view: DiffView,
-        pathspecs: &[Pathspec],
-    ) -> Result<Page> {
-        let version = version.into();
-        let diff = self.view_diff(version, view, pathspecs)?;
+    pub fn files_page<'a>(&self, at: impl Into<ChangeAt<'a>>, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
+        let at = at.into();
+        let diff = self.view_diff(at, view, pathspecs)?;
         let counted = diff.files.len() <= COUNTED_FILES;
         let files = diff
             .files
@@ -311,21 +298,16 @@ impl Cabaret {
                 Ok((diff.file, counts))
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(Page::files(version, self.title(version)?.as_deref(), view, &files))
+        Ok(Page::files(at, self.title(at)?.as_deref(), view, &files))
     }
 
-    /// The diffs of the files `version`'s `view` diffs, restricted to `pathspecs` (all when
+    /// The diffs of the files `at`'s `view` diffs, restricted to `pathspecs` (all when
     /// empty), under the change's tabs; see [`Page::diff`].
     // TODO-someday(joel): a huge diff makes a huge page; cut it short as `COUNTED_FILES` does counting.
-    pub fn diff_page<'a>(
-        &self,
-        version: impl Into<Version<'a>>,
-        view: DiffView,
-        pathspecs: &[Pathspec],
-    ) -> Result<Page> {
-        let version = version.into();
+    pub fn diff_page<'a>(&self, at: impl Into<ChangeAt<'a>>, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
+        let at = at.into();
         let files = self
-            .view_diff(version, view, pathspecs)?
+            .view_diff(at, view, pathspecs)?
             .files
             .into_iter()
             .map(|diff| {
@@ -333,30 +315,30 @@ impl Cabaret {
                 Ok((diff.file, Hunks::new(before.as_ref(), after.as_ref())))
             })
             .collect::<Result<Vec<_>>>()?;
-        let mut page = Page::diff(version, self.title(version)?.as_deref(), view, &files);
-        page.insert(1, self.change_tabs(version, Some(view))?);
+        let mut page = Page::diff(at, self.title(at)?.as_deref(), view, &files);
+        page.insert(1, self.change_tabs(at, Some(view))?);
         Ok(page)
     }
 
-    /// The files `version`'s `view` diffs, restricted to `pathspecs` (all when empty), with the
+    /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty), with the
     /// revisions holding both sides of each, all read at once. The workspace view's after side is
     /// what the workspace has saved, as a commit on the tip that no branch holds, so that it stays
     /// as it was read.
     pub fn view_diff<'a>(
         &self,
-        version: impl Into<Version<'a>>,
+        at: impl Into<ChangeAt<'a>>,
         view: DiffView,
         pathspecs: &[Pathspec],
     ) -> Result<ViewDiff> {
-        let version = version.into();
-        let change_id = version.change;
+        let at = at.into();
+        let change_id = at.change;
         let workspace_id = match view {
             DiffView::Workspace if self.audience == Audience::Elsewhere => Err("workspaces are not shown here")?,
-            DiffView::Workspace => Some(self.workspace_of(unlanded(version)?)?),
+            DiffView::Workspace => Some(self.workspace_of(unlanded(at)?)?),
             DiffView::Diff | DiffView::Review => None,
         };
         self.store.query(|txn| {
-            let (metadata, branch) = viewed(txn, version)?;
+            let (metadata, branch) = viewed(txn, at)?;
             let tip = branch.tip;
             let files = match view {
                 DiffView::Diff => diffs(&metadata, &branch, pathspecs)?,
@@ -398,19 +380,19 @@ impl Cabaret {
         })
     }
 
-    /// The tabs over `version`'s pages, with `view`'s showing (`None` for its show page). A land
+    /// The tabs over `at`'s pages, with `view`'s showing (`None` for its show page). A land
     /// has no workspace to show.
-    fn change_tabs(&self, version: Version<'_>, view: Option<DiffView>) -> Result<Page> {
-        let count = |view| -> Result<usize> { Ok(self.view_files(version, view, &[])?.len()) };
-        let workspace = match (self.audience, version.land) {
+    fn change_tabs(&self, at: ChangeAt<'_>, view: Option<DiffView>) -> Result<Page> {
+        let count = |view| -> Result<usize> { Ok(self.view_files(at, view, &[])?.len()) };
+        let workspace = match (self.audience, at.land) {
             (Audience::Elsewhere, _) | (_, Some(_)) => CheckedOut::Hidden,
-            (Audience::Here, None) => match self.workspace_holding(version.change)? {
+            (Audience::Here, None) => match self.workspace_holding(at.change)? {
                 Some(_) => CheckedOut::In(count(DiffView::Workspace)?),
                 None => CheckedOut::Nowhere,
             },
         };
         let counts = TabCounts { diff: count(DiffView::Diff)?, review: count(DiffView::Review)?, workspace };
-        Ok(Page::change_tabs(version, view, counts, self.config::<Hints>()?.unwrap_or_default()))
+        Ok(Page::change_tabs(at, view, counts, self.config::<Hints>()?.unwrap_or_default()))
     }
 
     /// The id a change named `name` is created under: `name` behind the configured prefix.
@@ -1350,10 +1332,10 @@ fn open_children<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) ->
     Ok(children)
 }
 
-/// `version`'s metadata and branch: the change's own as committed, or as its land left them, its
+/// `at`'s metadata and branch: the change's own as committed, or as its land left them, its
 /// branch then at the tip that landed; see [`Metadata::at_land`].
-fn viewed<'txn>(txn: &'txn Transaction<'txn>, version: Version<'_>) -> Result<(Metadata<'txn>, Branch<'txn>)> {
-    let Version { change, land } = version;
+fn viewed<'txn>(txn: &'txn Transaction<'txn>, at: ChangeAt<'_>) -> Result<(Metadata<'txn>, Branch<'txn>)> {
+    let ChangeAt { change, land } = at;
     let Some(commit) = land else { return Ok((txn.metadata(change)?.clone(), txn.branch(change)?.clone())) };
     let metadata = txn.metadata(change)?.at_land(commit)?;
     let tip = metadata.landed.as_ref().expect("read as a land left it").revision;
@@ -1361,20 +1343,20 @@ fn viewed<'txn>(txn: &'txn Transaction<'txn>, version: Version<'_>) -> Result<(M
 }
 
 /// A land is checked out nowhere, whatever holds its change now.
-fn snapshot<'txn>(txn: &'txn Transaction<'txn>, version: Version<'_>) -> Result<ChangeSnapshot> {
-    let (metadata, branch) = viewed(txn, version)?;
+fn snapshot<'txn>(txn: &'txn Transaction<'txn>, at: ChangeAt<'_>) -> Result<ChangeSnapshot> {
+    let (metadata, branch) = viewed(txn, at)?;
     let snapshot = Transaction::snapshot_of(&metadata, &branch)?;
-    Ok(match version.land {
+    Ok(match at.land {
         None => snapshot,
         Some(_) => ChangeSnapshot { workspace: None, ..snapshot },
     })
 }
 
-/// The change `version` is of, which only as it now is has a workspace.
-fn unlanded(version: Version<'_>) -> Result<&ChangeIdRef> {
-    match version.land {
-        None => Ok(version.change),
-        Some(_) => Err(format!("{} as it landed is in no workspace", version.change))?,
+/// The change `at` is of, which only as it now is has a workspace.
+fn unlanded(at: ChangeAt<'_>) -> Result<&ChangeIdRef> {
+    match at.land {
+        None => Ok(at.change),
+        Some(_) => Err(format!("{} as it landed is in no workspace", at.change))?,
     }
 }
 
