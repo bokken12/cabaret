@@ -98,6 +98,7 @@ const V4: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
 {"action":"unendorse","endorser":"alice@example.com"}
 "#;
 
+<<<<<<< log-forge-review
 /// Every action as the fifth format stores it.
 const V5: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
 {"action":"add-parent","parent":"main"}
@@ -126,6 +127,36 @@ const V5: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
 {"action":"unendorse","endorser":"alice@example.com"}
 "#;
 
+||||||| base
+=======
+/// Every action as the fifth format stores it.
+const V5: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
+{"action":"add-parent","parent":"main"}
+{"action":"dequeue","reason":"failed_checks"}
+{"action":"dequeue","reason":null}
+{"action":"endorse","endorser":"alice@example.com"}
+{"action":"enqueue"}
+{"action":"forget","reviewer":"alice@example.com","file":"src/greeting.txt"}
+{"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":["89abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba98"],"commit":"76543210fedcba9876543210fedcba9876543210"}
+{"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567"}
+{"action":"receive","change":"child","commit":"76543210fedcba9876543210fedcba9876543210"}
+{"action":"remove-owner","owner":"alice@example.com"}
+{"action":"remove-parent","parent":"main"}
+{"action":"set-archived","archived":true}
+{"action":"set-archived","archived":false}
+{"action":"set-description","description":"Greets the reader.\n"}
+{"action":"set-description","description":null}
+{"action":"set-permanent","permanent":true}
+{"action":"set-permanent","permanent":false}
+{"action":"set-reviewing","reviewing":"none"}
+{"action":"set-reviewing","reviewing":"owners"}
+{"action":"set-reviewing","reviewing":"all"}
+{"action":"set-title","title":"Greet the reader"}
+{"action":"set-title","title":null}
+{"action":"unendorse","endorser":"alice@example.com"}
+"#;
+
+>>>>>>> main
 /// Each line of `stored` over the action it is read as.
 fn check(format: Format, stored: &str, expected: &Expect) {
     let mut out = String::new();
@@ -334,6 +365,7 @@ fn v4_actions_parse() {
 }
 
 #[test]
+<<<<<<< log-forge-review
 fn v5_actions_parse() {
     check(
         Format::V5,
@@ -400,6 +432,74 @@ fn v4_action_unknown_to_its_format_does_not_parse() {
 }
 
 #[test]
+||||||| base
+=======
+fn v5_actions_parse() {
+    check(
+        Format::V5,
+        V5,
+        &expect![[r#"
+    {"action":"add-owner","owner":"alice@example.com"}
+      AddOwner { owner: Identity("alice@example.com") }
+    {"action":"add-parent","parent":"main"}
+      AddParent { parent: "main" }
+    {"action":"dequeue","reason":"failed_checks"}
+      Dequeue { reason: Some("failed_checks") }
+    {"action":"dequeue","reason":null}
+      Dequeue { reason: None }
+    {"action":"endorse","endorser":"alice@example.com"}
+      Endorse { endorser: Identity("alice@example.com") }
+    {"action":"enqueue"}
+      Enqueue
+    {"action":"forget","reviewer":"alice@example.com","file":"src/greeting.txt"}
+      Forget { reviewer: Identity("alice@example.com"), file: "src/greeting.txt" }
+    {"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":["89abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba98"],"commit":"76543210fedcba9876543210fedcba9876543210"}
+      Land { revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), bases: {RevisionId(Sha1(89abcdef0123456789abcdef0123456789abcdef)), RevisionId(Sha1(fedcba9876543210fedcba9876543210fedcba98))}, commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)) }
+    {"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567"}
+      Mark { reviewer: Identity("alice@example.com"), file: "src/greeting.txt", revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)) }
+    {"action":"receive","change":"child","commit":"76543210fedcba9876543210fedcba9876543210"}
+      Receive { change: "child", commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)) }
+    {"action":"remove-owner","owner":"alice@example.com"}
+      RemoveOwner { owner: Identity("alice@example.com") }
+    {"action":"remove-parent","parent":"main"}
+      RemoveParent { parent: "main" }
+    {"action":"set-archived","archived":true}
+      SetArchived { archived: true }
+    {"action":"set-archived","archived":false}
+      SetArchived { archived: false }
+    {"action":"set-description","description":"Greets the reader.\n"}
+      SetDescription { description: Some("Greets the reader.\n") }
+    {"action":"set-description","description":null}
+      SetDescription { description: None }
+    {"action":"set-permanent","permanent":true}
+      SetPermanent { permanent: true }
+    {"action":"set-permanent","permanent":false}
+      SetPermanent { permanent: false }
+    {"action":"set-reviewing","reviewing":"none"}
+      SetReviewing { reviewing: None }
+    {"action":"set-reviewing","reviewing":"owners"}
+      SetReviewing { reviewing: Owners }
+    {"action":"set-reviewing","reviewing":"all"}
+      SetReviewing { reviewing: All }
+    {"action":"set-title","title":"Greet the reader"}
+      SetTitle { title: Some("Greet the reader") }
+    {"action":"set-title","title":null}
+      SetTitle { title: None }
+    {"action":"unendorse","endorser":"alice@example.com"}
+      Unendorse { endorser: Identity("alice@example.com") }
+"#]],
+    );
+}
+
+#[test]
+fn v4_action_unknown_to_its_format_does_not_parse() {
+    let stored = r#"{"action":"receive","change":"child","commit":"76543210fedcba9876543210fedcba9876543210"}"#;
+    let error = log::parse(Format::V4, stored).unwrap_err();
+    expect!["unknown variant `receive`, expected one of `add-owner`, `add-parent`, `dequeue`, `endorse`, `enqueue`, `forget`, `land`, `mark`, `remove-owner`, `remove-parent`, `set-archived`, `set-description`, `set-permanent`, `set-reviewing`, `set-title`, `unendorse` at line 1 column 19"].assert_eq(&format!("{error:?}"));
+}
+
+#[test]
+>>>>>>> main
 fn v3_action_unknown_to_its_format_does_not_parse() {
     let error = log::parse(Format::V3, r#"{"action":"enqueue"}"#).unwrap_err();
     expect!["unknown variant `enqueue`, expected one of `add-owner`, `add-parent`, `endorse`, `forget`, `land`, `mark`, `remove-owner`, `remove-parent`, `set-archived`, `set-description`, `set-permanent`, `set-reviewing`, `set-title`, `unendorse` at line 1 column 19"].assert_eq(&format!("{error:?}"));

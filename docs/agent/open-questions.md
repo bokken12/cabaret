@@ -290,12 +290,11 @@ Decided: a command builds the change that reverts a landed one. Left open:
 Decided: the forge performs the land whenever the change has a forge change, whatever its parent. `Cabaret::land` asks for the merge, then syncs to import it (`land_through_forge` in `crates/lib/src/sync.rs`). Left open:
 
 - A repository that allows no merge commits refuses the merge. It is to be asked for what it does allow, and the squash said aloud.
-- A sync that fails after the forge has merged leaves the land to the next sync, and the review that landing carries into a parent is then not carried. Nor is it for a pull request merged on the forge's own site.
+- Review is carried into the parent by the import that first records a merge, whoever asked for the merge: landing here, a merge queue, or someone on the forge's own site. It is measured from what the merge was made onto. Recording and carrying are two writes, so a failure between them leaves the review uncarried. Two devices that import the same merge before either has the other's log each carry it, from what each then knows.
 - A change whose forge change is closed or merged, then reopened here, cannot land: export has yet to open another from the same branch.
 - A parent with a merge queue queues the land rather than making it (`Landing::Queued`), and a later sync imports the queue's merge as it does one made on the forge's own site. The queue's adding and dropping of the change are imported too, so its next step says it is queued, or that it was dropped and why. A change dropped reads so until it is queued again, whatever is committed to it meanwhile.
 - Whether GitHub counts a pull request as updated when its queue takes or drops it, which is what has a sync read its events again, is unchecked.
-- The queue's merge carries no review into the parent, as with any merge imported rather than made here. Carrying it on import, from what the merge was made onto, would cover both.
-- The queue words its merge commit itself, so it has no `Change:` trailer and the parent's page leaves the land out.
+- A change records what landed in it (`receive`, the landing change and the commit), written by whoever records the land: landing here, or the import that first learns of a forge's merge. Its page lists lands from that, since a forge words its merge commit itself. A trunk so gains a log entry for every land into it, and each read folds them all. Lands from before this are still told from their commit's `Change:` trailer.
 - A queue refuses a pull request whose required checks have yet to pass, as does a plain merge the forge holds for them. Asking the forge to merge once they pass (GitHub's auto-merge) would answer both.
 - Enqueueing has only been checked against GitHub's schema, never run against a repository with a queue.
 
