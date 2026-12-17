@@ -117,7 +117,7 @@ fn writes_that_did_not_see_each_other_merge() {
         message "merge\n"
         actions.jsonl ""
         description.md "Described at origin."
-        format "v4"
+        format "v5"
     "#]]
     .assert_eq(&clone.metadata("child"));
 }

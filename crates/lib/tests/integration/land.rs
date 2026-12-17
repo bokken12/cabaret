@@ -121,7 +121,7 @@ fn land_recorded_in_log_of_landed_change() {
         message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
         actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
         description.md ""
-        format "v4"
+        format "v5"
     "#]].assert_eq(&log);
 }
 

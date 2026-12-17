@@ -231,6 +231,9 @@ pub struct Metadata<'txn> {
     // TODO-someday(joel): a change dropped from the queue reads so until it is queued again,
     // whatever is committed to it meanwhile.
     pub queue: Option<Queue>,
+    /// The changes landed in this one, by the commit that landed each: what tells a land in its
+    /// history from any other commit there, however that commit is worded.
+    pub received: BTreeMap<RevisionId, ChangeId>,
 }
 
 impl<'txn> Metadata<'txn> {
@@ -261,6 +264,7 @@ impl<'txn> Metadata<'txn> {
             review: BTreeMap::new(),
             landed: None,
             queue: None,
+            received: BTreeMap::new(),
         }
     }
 
@@ -389,6 +393,9 @@ impl<'txn> Metadata<'txn> {
             LogAction::Mark { reviewer, file, revision } => {
                 self.review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
             }
+            LogAction::Receive { change, commit } => {
+                self.received.insert(*commit, change.clone());
+            }
             LogAction::RemoveOwner { owner } => {
                 self.owners.remove(owner);
             }
@@ -430,6 +437,10 @@ impl<'txn> Metadata<'txn> {
         if self.landed != before.landed {
             let Landed { revision, bases, commit } = self.landed.clone().expect("a land is never taken back");
             actions.push(LogAction::Land { revision, bases, commit });
+        }
+        assert!(before.received.iter().all(|land| self.received.get_key_value(land.0) == Some(land)));
+        for (commit, change) in self.received.iter().filter(|(commit, _)| !before.received.contains_key(commit)) {
+            actions.push(LogAction::Receive { change: change.clone(), commit: *commit });
         }
         if self.archived != before.archived {
             actions.push(LogAction::SetArchived { archived: self.archived });
