@@ -1,0 +1,27 @@
+query ($owner: String!, $name: String!, $context: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: 100, after: $after) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        headRefName
+        isCrossRepository
+        commits(last: 1) {
+          nodes {
+            commit {
+              oid
+              status {
+                context(name: $context) {
+                  state
+                  description
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

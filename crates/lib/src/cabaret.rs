@@ -528,13 +528,7 @@ impl Cabaret {
     /// What of review keeps `change_id` from landing into its one parent, whoever asks and whatever
     /// they would allow; nothing once its review lets it land.
     pub fn review_left(&self, change_id: &ChangeIdRef) -> Result<Vec<Safeguard>> {
-        self.store.query(|txn| {
-            let metadata = txn.metadata(change_id)?;
-            if metadata.archived {
-                Err(format!("{change_id} is archived"))?;
-            }
-            review_safeguards(txn, metadata, txn.branch(change_id)?, &landing_parent(txn, change_id)?)
-        })
+        self.store.query(|txn| review_left(txn, change_id))
     }
 
     fn land_recording(
@@ -1262,6 +1256,15 @@ fn unreviewed(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeSet<I
     }
     reviewers.extend(branch.asked(metadata)?.block.into_keys());
     Ok(reviewers)
+}
+
+/// See [`Cabaret::review_left`].
+pub fn review_left<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result<Vec<Safeguard>> {
+    let metadata = txn.metadata(change_id)?;
+    if metadata.archived {
+        Err(format!("{change_id} is archived"))?;
+    }
+    review_safeguards(txn, metadata, txn.branch(change_id)?, &landing_parent(txn, change_id)?)
 }
 
 /// What of review keeps `child` from landing into `parent_id`: files its reviewers have left,
