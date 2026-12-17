@@ -18,7 +18,7 @@ fn edited(files: &[(&str, &str)], edits: &[(&str, &str)]) -> Fixture {
 
 fn render(todos: Vec<Todo>) -> String {
     let mut out = String::new();
-    for Todo { path, line, kind, asked, text } in todos {
+    for Todo { path, line, kind, author: _, asked, text } in todos {
         let asked = match asked {
             Asked::Owners => "owners".to_owned(),
             Asked::Identity(identity) => identity.to_string(),

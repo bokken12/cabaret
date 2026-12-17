@@ -87,7 +87,7 @@ fn whole_document() {
         <main class="page">
         <nav class="tabs"><a class="muted" href="/">inbox 0</a><a class="showing" aria-current="page" href="/home?section=outbox">outbox 0</a></nav>
         <div class="line"></div>
-        <div class="line"><span class="muted">no open changes owned by alice@example.com</span></div>
+        <div class="line"><span class="muted">alice@example.com is waiting on nothing</span></div>
         </main>
         </body>
         </html>

@@ -439,7 +439,7 @@ fn todo(cabaret: &Cabaret, change: &ChangeIdRef, all: bool, soon: bool, someday:
             false => println!("no TODOs asking you in {change}"),
         }
     }
-    for Todo { path, line, text, kind: _, asked: _ } in todos {
+    for Todo { path, line, text, kind: _, author: _, asked: _ } in todos {
         println!("{path}:{line}: {text}");
     }
     Ok(())

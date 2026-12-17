@@ -1,7 +1,7 @@
 use std::{num::NonZeroUsize, time::Duration};
 
 use cabaret_page::{
-    Home, HomeDetail, HomeGraph, HomeNode, HomeSection, LastSync, NextStep, Page, Target, WorkspaceState,
+    Home, HomeDetail, HomeGraph, HomeNode, HomeSection, HomeStatus, LastSync, NextStep, Page, Target, WorkspaceState,
 };
 use cabaret_types::{ChangeId, Identity};
 use expect_test::{Expect, expect};
@@ -15,7 +15,7 @@ fn graph(nodes: &[(&str, bool, &str)]) -> HomeGraph {
         .map(|(id, selected, parents)| {
             let node = HomeNode {
                 title: None,
-                detail: selected.then_some(HomeDetail::Owned { next_step: None }),
+                detail: selected.then_some(HomeDetail { status: None, todos: 0 }),
                 archived: false,
                 blocked: false,
                 parents: parents
@@ -30,8 +30,8 @@ fn graph(nodes: &[(&str, bool, &str)]) -> HomeGraph {
     HomeGraph { nodes }
 }
 
-fn detailed(graph: &mut HomeGraph, id: &str, detail: HomeDetail) {
-    graph.nodes.get_mut(&id.parse::<ChangeId>().unwrap()).unwrap().detail = Some(detail);
+fn detailed(graph: &mut HomeGraph, id: &str, detail: impl Into<HomeDetail>) {
+    graph.nodes.get_mut(&id.parse::<ChangeId>().unwrap()).unwrap().detail = Some(detail.into());
 }
 
 fn titled(graph: &mut HomeGraph, id: &str, title: &str) {
@@ -634,8 +634,8 @@ fn home_without_workspaces_has_no_section_for_them() {
 fn owned_changes_show_next_step_in_column_past_widest_label() {
     let mut graph = graph(&[("base", false, ""), ("top", true, "base"), ("side", true, ""), ("root", true, "")]);
     let land = NextStep::Land { into: "main".parse().unwrap() };
-    detailed(&mut graph, "top", HomeDetail::Owned { next_step: Some(land) });
-    detailed(&mut graph, "side", HomeDetail::Owned { next_step: Some(NextStep::AddOwners) });
+    detailed(&mut graph, "top", HomeStatus::Owned { next_step: land });
+    detailed(&mut graph, "side", HomeStatus::Owned { next_step: NextStep::AddOwners });
     titled(&mut graph, "side", "A longer title");
     let page = Page::graph(&graph).unwrap();
     expect![[r#"
@@ -658,7 +658,7 @@ fn owned_changes_show_next_step_in_column_past_widest_label() {
 fn blocked_change_keeps_its_tag_on_next_step() {
     let mut graph = graph(&[("stuck", true, "")]);
     let files = nonempty_collections::NEBTreeSet::new("a.txt".parse().unwrap());
-    detailed(&mut graph, "stuck", HomeDetail::Owned { next_step: Some(NextStep::ResolveConflicts { files }) });
+    detailed(&mut graph, "stuck", HomeStatus::Owned { next_step: NextStep::ResolveConflicts { files } });
     graph.nodes.get_mut(&"stuck".parse::<ChangeId>().unwrap()).unwrap().blocked = true;
     expect![[r#"
         ○   [Blocked|stuck]  [Blocked|resolve conflicts in a.txt] => change:stuck
@@ -667,11 +667,26 @@ fn blocked_change_keeps_its_tag_on_next_step() {
 }
 
 #[test]
+fn todos_follow_the_status_or_stand_alone() {
+    let mut graph = graph(&[("both", true, ""), ("alone", true, ""), ("several", true, "")]);
+    let files = NonZeroUsize::new(2).unwrap();
+    detailed(&mut graph, "both", HomeDetail { status: Some(HomeStatus::Review { files }), todos: 1 });
+    detailed(&mut graph, "alone", HomeDetail { status: None, todos: 1 });
+    detailed(&mut graph, "several", HomeDetail { status: None, todos: 3 });
+    expect![[r#"
+        ○   [ChangeId|alone]    [Muted|1 TODO] => change:alone
+        ○   [ChangeId|both]     [Muted|2 files][Muted| · ][Muted|1 TODO] => change:both
+        ○   [ChangeId|several]  [Muted|3 TODOs] => change:several
+    "#]]
+    .assert_eq(&super::page::markup(&Page::graph(&graph).unwrap()));
+}
+
+#[test]
 fn changes_to_review_show_what_is_left() {
     let mut graph = graph(&[("one", true, ""), ("several", true, "one"), ("read", true, "")]);
-    detailed(&mut graph, "one", HomeDetail::Review { files: NonZeroUsize::new(1).unwrap() });
-    detailed(&mut graph, "several", HomeDetail::Review { files: NonZeroUsize::new(12).unwrap() });
-    detailed(&mut graph, "read", HomeDetail::Endorse);
+    detailed(&mut graph, "one", HomeStatus::Review { files: NonZeroUsize::new(1).unwrap() });
+    detailed(&mut graph, "several", HomeStatus::Review { files: NonZeroUsize::new(12).unwrap() });
+    detailed(&mut graph, "read", HomeStatus::Endorse);
     expect![[r#"
         ○   [ChangeId|one]        [Muted|1 file] => change:one
         ╰─○   [ChangeId|several]  [Muted|12 files] => change:several
@@ -683,11 +698,11 @@ fn changes_to_review_show_what_is_left() {
 #[test]
 fn workspaces_show_where_they_are_and_whether_uncommitted() {
     let mut graph = graph(&[("clean", true, ""), ("dirty", true, "")]);
-    detailed(&mut graph, "clean", HomeDetail::Workspace { path: "repo-clean".into(), state: WorkspaceState::Clean });
+    detailed(&mut graph, "clean", HomeStatus::Workspace { path: "repo-clean".into(), state: WorkspaceState::Clean });
     detailed(
         &mut graph,
         "dirty",
-        HomeDetail::Workspace { path: "/elsewhere/dirty".into(), state: WorkspaceState::Uncommitted },
+        HomeStatus::Workspace { path: "/elsewhere/dirty".into(), state: WorkspaceState::Uncommitted },
     );
     expect![[r#"
         ○   [ChangeId|clean]  [Muted|repo-clean] => change:clean
@@ -700,8 +715,8 @@ fn workspaces_show_where_they_are_and_whether_uncommitted() {
 fn long_title_is_cut_short_by_characters() {
     let mut graph = graph(&[("long", true, ""), ("short", true, "")]);
     titled(&mut graph, "long", &"é".repeat(60));
-    detailed(&mut graph, "long", HomeDetail::Owned { next_step: Some(NextStep::AddCode) });
-    detailed(&mut graph, "short", HomeDetail::Owned { next_step: Some(NextStep::AddCode) });
+    detailed(&mut graph, "long", HomeStatus::Owned { next_step: NextStep::AddCode });
+    detailed(&mut graph, "short", HomeStatus::Owned { next_step: NextStep::AddCode });
     expect![[r#"
         ○   ééééééééééééééééééééééééééééééééééééééééééééééé…  add code
         ○   short                                             add code
