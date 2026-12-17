@@ -425,7 +425,7 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<ChangeId> {
         let change_id = self.claim(name)?;
-        // TODO(joel): currently non-atomic to build tip
+        // TODO-someday(joel): currently non-atomic to build tip
         let parents = self.store.query(|txn| Ok(txn.metadata(child_id)?.parents.clone()))?;
         let mut to_merge = parents.iter();
         let first = to_merge.next().ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
