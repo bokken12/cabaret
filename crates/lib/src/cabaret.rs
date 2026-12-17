@@ -16,7 +16,7 @@ use cabaret_transaction::{
 };
 use cabaret_types::{
     Actor, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity, LineCounts,
-    Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, ViewDiff,
+    Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, Version, ViewDiff,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -142,12 +142,14 @@ impl Cabaret {
 
     pub fn resolve(&self, spec: &str) -> Result<RevisionId> { self.store.query(|txn| txn.resolve(spec)) }
 
-    pub fn title(&self, change_id: &ChangeIdRef) -> Result<Option<String>> {
-        self.store.query(|txn| Ok(txn.metadata(change_id)?.title.clone()))
+    pub fn title<'a>(&self, version: impl Into<Version<'a>>) -> Result<Option<String>> {
+        let version = version.into();
+        self.store.query(|txn| Ok(viewed(txn, version)?.0.title))
     }
 
-    pub fn snapshot(&self, change_id: &ChangeIdRef) -> Result<ChangeSnapshot> {
-        self.store.query(|txn| txn.snapshot(change_id))
+    pub fn snapshot<'a>(&self, version: impl Into<Version<'a>>) -> Result<ChangeSnapshot> {
+        let version = version.into();
+        self.store.query(|txn| snapshot(txn, version))
     }
 
     /// The first thing standing between `change_id` and landing, as this repository's identity
@@ -185,50 +187,80 @@ impl Cabaret {
         self.store.query(|txn| txn.branch(change_id)?.base(txn.metadata(change_id)?))
     }
 
-    pub fn changed_files(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        self.store.query(|txn| txn.branch(change_id)?.changed_files(txn.metadata(change_id)?, pathspecs))
+    pub fn changed_files<'a>(
+        &self,
+        version: impl Into<Version<'a>>,
+        pathspecs: &[Pathspec],
+    ) -> Result<Vec<ChangedFile>> {
+        let version = version.into();
+        self.store.query(|txn| {
+            let (metadata, branch) = viewed(txn, version)?;
+            branch.changed_files(&metadata, pathspecs)
+        })
     }
 
     /// The page `route` names, as this repository's identity sees it. A change's pages carry its
     /// tabs under their heading, which names the change the tabs are of.
     pub fn page(&self, route: &Route) -> Result<Page> {
-        let (change_id, view, mut page) = match route {
+        let (version, view, mut page) = match route {
             Route::Home { section } => return Page::home_section(&self.home(&self.identity()?)?, *section),
-            Route::Show { change } => (change, None, self.show_page(change)?),
-            Route::Files { view, change } => (change, Some(*view), self.files_page(change, *view, &[])?),
+            Route::Show { change, land } => {
+                let version = Version { change, land: *land };
+                (version, None, self.show_page(version)?)
+            }
+            Route::Files { view, change, land } => {
+                let version = Version { change, land: *land };
+                (version, Some(*view), self.files_page(version, *view, &[])?)
+            }
         };
-        page.insert(1, self.change_tabs(change_id, view)?);
+        page.insert(1, self.change_tabs(version, view)?);
         Ok(page)
     }
 
-    pub fn show_page(&self, change_id: &ChangeIdRef) -> Result<Page> {
+    /// The change's page as it now is, or as a land left it, which nothing changes; either way
+    /// over the changes landed in it.
+    pub fn show_page<'a>(&self, version: impl Into<Version<'a>>) -> Result<Page> {
+        let version = version.into();
+        let change_id = version.change;
         let hints = self.config::<Hints>()?.unwrap_or_default();
         self.store.query(|txn| {
-            let change = txn.snapshot(change_id)?;
-            let workspace = match (self.audience, &change.workspace) {
-                (Audience::Elsewhere, _) => CheckedOut::Hidden,
-                (Audience::Here, Some(workspace)) => CheckedOut::In(txn.workspace(workspace.to_ref())?.path()),
-                (Audience::Here, None) => CheckedOut::Nowhere,
+            let change = snapshot(txn, version)?;
+            let mut page = match version.land {
+                Some(_) => Page::land(change_id, &change),
+                None => {
+                    let workspace = match (self.audience, &change.workspace) {
+                        (Audience::Elsewhere, _) => CheckedOut::Hidden,
+                        (Audience::Here, Some(workspace)) => CheckedOut::In(txn.workspace(workspace.to_ref())?.path()),
+                        (Audience::Here, None) => CheckedOut::Nowhere,
+                    };
+                    Page::show(
+                        change_id,
+                        &change,
+                        workspace,
+                        next_step(txn, change_id, &txn.identity()?)?.as_ref(),
+                        &txn.identity()?,
+                        hints,
+                        &behind(txn, change_id)?,
+                    )
+                }
             };
-            let mut page = Page::show(
-                change_id,
-                &change,
-                workspace,
-                next_step(txn, change_id, &txn.identity()?)?.as_ref(),
-                &txn.identity()?,
-                hints,
-                &behind(txn, change_id)?,
-            );
-            page.append(Page::landed(&txn.branch(change_id)?.landed(txn.metadata(change_id)?)?));
+            let (metadata, branch) = viewed(txn, version)?;
+            page.append(Page::landed(&branch.landed(&metadata)?));
             Ok(page)
         })
     }
 
-    /// The files of `change_id` this repository's identity has left to review, restricted to
+    /// The files of `version` this repository's identity has left to review, restricted to
     /// `pathspecs` (all when empty); see [`review_diffs`].
-    pub fn review_files(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
+    pub fn review_files<'a>(
+        &self,
+        version: impl Into<Version<'a>>,
+        pathspecs: &[Pathspec],
+    ) -> Result<Vec<ChangedFile>> {
+        let version = version.into();
         self.store.query(|txn| {
-            let diffs = review_diffs(txn.metadata(change_id)?, txn.branch(change_id)?, &txn.identity()?, pathspecs)?;
+            let (metadata, branch) = viewed(txn, version)?;
+            let diffs = review_diffs(&metadata, &branch, &txn.identity()?, pathspecs)?;
             Ok(diffs.into_iter().map(|diff| diff.file).collect())
         })
     }
@@ -240,23 +272,30 @@ impl Cabaret {
         self.store.query(|txn| txn.workspace(workspace_id.to_ref())?.changed_files(pathspecs))
     }
 
-    /// The files `change_id`'s `view` diffs, restricted to `pathspecs` (all when empty).
-    pub fn view_files(
+    /// The files `version`'s `view` diffs, restricted to `pathspecs` (all when empty).
+    pub fn view_files<'a>(
         &self,
-        change_id: &ChangeIdRef,
+        version: impl Into<Version<'a>>,
         view: DiffView,
         pathspecs: &[Pathspec],
     ) -> Result<Vec<ChangedFile>> {
+        let version = version.into();
         match view {
-            DiffView::Diff => self.changed_files(change_id, pathspecs),
-            DiffView::Review => self.review_files(change_id, pathspecs),
-            DiffView::Workspace => self.workspace_files(change_id, pathspecs),
+            DiffView::Diff => self.changed_files(version, pathspecs),
+            DiffView::Review => self.review_files(version, pathspecs),
+            DiffView::Workspace => self.workspace_files(unlanded(version)?, pathspecs),
         }
     }
 
     // TODO-someday(joel): I don't really liek page logic living here?
-    pub fn files_page(&self, change_id: &ChangeIdRef, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
-        let diff = self.view_diff(change_id, view, pathspecs)?;
+    pub fn files_page<'a>(
+        &self,
+        version: impl Into<Version<'a>>,
+        view: DiffView,
+        pathspecs: &[Pathspec],
+    ) -> Result<Page> {
+        let version = version.into();
+        let diff = self.view_diff(version, view, pathspecs)?;
         let counted = diff.files.len() <= COUNTED_FILES;
         let files = diff
             .files
@@ -272,15 +311,21 @@ impl Cabaret {
                 Ok((diff.file, counts))
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(Page::files(change_id, self.title(change_id)?.as_deref(), view, &files))
+        Ok(Page::files(version, self.title(version)?.as_deref(), view, &files))
     }
 
-    /// The diffs of the files `change_id`'s `view` diffs, restricted to `pathspecs` (all when
+    /// The diffs of the files `version`'s `view` diffs, restricted to `pathspecs` (all when
     /// empty), under the change's tabs; see [`Page::diff`].
     // TODO-someday(joel): a huge diff makes a huge page; cut it short as `COUNTED_FILES` does counting.
-    pub fn diff_page(&self, change_id: &ChangeIdRef, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
+    pub fn diff_page<'a>(
+        &self,
+        version: impl Into<Version<'a>>,
+        view: DiffView,
+        pathspecs: &[Pathspec],
+    ) -> Result<Page> {
+        let version = version.into();
         let files = self
-            .view_diff(change_id, view, pathspecs)?
+            .view_diff(version, view, pathspecs)?
             .files
             .into_iter()
             .map(|diff| {
@@ -288,27 +333,34 @@ impl Cabaret {
                 Ok((diff.file, Hunks::new(before.as_ref(), after.as_ref())))
             })
             .collect::<Result<Vec<_>>>()?;
-        let mut page = Page::diff(change_id, self.title(change_id)?.as_deref(), view, &files);
-        page.insert(1, self.change_tabs(change_id, Some(view))?);
+        let mut page = Page::diff(version, self.title(version)?.as_deref(), view, &files);
+        page.insert(1, self.change_tabs(version, Some(view))?);
         Ok(page)
     }
 
-    /// The files `change_id`'s `view` diffs, restricted to `pathspecs` (all when empty), with the
+    /// The files `version`'s `view` diffs, restricted to `pathspecs` (all when empty), with the
     /// revisions holding both sides of each, all read at once. The workspace view's after side is
     /// what the workspace has saved, as a commit on the tip that no branch holds, so that it stays
     /// as it was read.
-    pub fn view_diff(&self, change_id: &ChangeIdRef, view: DiffView, pathspecs: &[Pathspec]) -> Result<ViewDiff> {
+    pub fn view_diff<'a>(
+        &self,
+        version: impl Into<Version<'a>>,
+        view: DiffView,
+        pathspecs: &[Pathspec],
+    ) -> Result<ViewDiff> {
+        let version = version.into();
+        let change_id = version.change;
         let workspace_id = match view {
             DiffView::Workspace if self.audience == Audience::Elsewhere => Err("workspaces are not shown here")?,
-            DiffView::Workspace => Some(self.workspace_of(change_id)?),
+            DiffView::Workspace => Some(self.workspace_of(unlanded(version)?)?),
             DiffView::Diff | DiffView::Review => None,
         };
         self.store.query(|txn| {
-            let (metadata, branch) = (txn.metadata(change_id)?, txn.branch(change_id)?);
+            let (metadata, branch) = viewed(txn, version)?;
             let tip = branch.tip;
             let files = match view {
-                DiffView::Diff => diffs(metadata, branch, pathspecs)?,
-                DiffView::Review => review_diffs(metadata, branch, &txn.identity()?, pathspecs)?,
+                DiffView::Diff => diffs(&metadata, &branch, pathspecs)?,
+                DiffView::Review => review_diffs(&metadata, &branch, &txn.identity()?, pathspecs)?,
                 DiffView::Workspace => {
                     let workspace = txn.workspace(workspace_id.as_ref().expect("looked up above").to_ref())?;
                     // One read of the disk, so every file listed is in the saved commit.
@@ -318,24 +370,6 @@ impl Cabaret {
                 }
             };
             Ok(ViewDiff { tip, files })
-        })
-    }
-
-    /// `change_id` as the land that `commit` made left it, whatever has become of it since, and
-    /// checked out nowhere; see [`Metadata::at_land`].
-    pub fn land_snapshot(&self, change_id: &ChangeIdRef, commit: RevisionId) -> Result<ChangeSnapshot> {
-        self.store.query(|txn| {
-            let (metadata, branch) = at_land(txn, change_id, commit)?;
-            Ok(ChangeSnapshot { workspace: None, ..Transaction::snapshot_of(&metadata, &branch)? })
-        })
-    }
-
-    /// What the land of `change_id` that `commit` made brought: the files it changed from its
-    /// base to its tip as both then were, restricted to `pathspecs` (all when empty).
-    pub fn land_diff(&self, change_id: &ChangeIdRef, commit: RevisionId, pathspecs: &[Pathspec]) -> Result<ViewDiff> {
-        self.store.query(|txn| {
-            let (metadata, branch) = at_land(txn, change_id, commit)?;
-            Ok(ViewDiff { tip: branch.tip, files: diffs(&metadata, &branch, pathspecs)? })
         })
     }
 
@@ -364,18 +398,19 @@ impl Cabaret {
         })
     }
 
-    /// The tabs over `change_id`'s pages, with `view`'s showing (`None` for its show page).
-    fn change_tabs(&self, change_id: &ChangeIdRef, view: Option<DiffView>) -> Result<Page> {
-        let count = |view| -> Result<usize> { Ok(self.view_files(change_id, view, &[])?.len()) };
-        let workspace = match self.audience {
-            Audience::Elsewhere => CheckedOut::Hidden,
-            Audience::Here => match self.workspace_holding(change_id)? {
+    /// The tabs over `version`'s pages, with `view`'s showing (`None` for its show page). A land
+    /// has no workspace to show.
+    fn change_tabs(&self, version: Version<'_>, view: Option<DiffView>) -> Result<Page> {
+        let count = |view| -> Result<usize> { Ok(self.view_files(version, view, &[])?.len()) };
+        let workspace = match (self.audience, version.land) {
+            (Audience::Elsewhere, _) | (_, Some(_)) => CheckedOut::Hidden,
+            (Audience::Here, None) => match self.workspace_holding(version.change)? {
                 Some(_) => CheckedOut::In(count(DiffView::Workspace)?),
                 None => CheckedOut::Nowhere,
             },
         };
         let counts = TabCounts { diff: count(DiffView::Diff)?, review: count(DiffView::Review)?, workspace };
-        Ok(Page::change_tabs(change_id, view, counts, self.config::<Hints>()?.unwrap_or_default()))
+        Ok(Page::change_tabs(version, view, counts, self.config::<Hints>()?.unwrap_or_default()))
     }
 
     /// The id a change named `name` is created under: `name` behind the configured prefix.
@@ -1315,16 +1350,32 @@ fn open_children<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) ->
     Ok(children)
 }
 
-/// `change_id`'s metadata as the land that `commit` made left it, and its branch at the tip that
-/// landed.
-fn at_land<'txn>(
-    txn: &'txn Transaction<'txn>,
-    change_id: &ChangeIdRef,
-    commit: RevisionId,
-) -> Result<(Metadata<'txn>, Branch<'txn>)> {
-    let metadata = txn.metadata(change_id)?.at_land(commit)?;
+/// `version`'s metadata and branch: the change's own as committed, or as its land left them, its
+/// branch then at the tip that landed; see [`Metadata::at_land`].
+fn viewed<'txn>(txn: &'txn Transaction<'txn>, version: Version<'_>) -> Result<(Metadata<'txn>, Branch<'txn>)> {
+    let Version { change, land } = version;
+    let Some(commit) = land else { return Ok((txn.metadata(change)?.clone(), txn.branch(change)?.clone())) };
+    let metadata = txn.metadata(change)?.at_land(commit)?;
     let tip = metadata.landed.as_ref().expect("read as a land left it").revision;
-    Ok((metadata, Branch::new(txn, change_id.to_owned(), tip)))
+    Ok((metadata, Branch::new(txn, change.to_owned(), tip)))
+}
+
+/// A land is checked out nowhere, whatever holds its change now.
+fn snapshot<'txn>(txn: &'txn Transaction<'txn>, version: Version<'_>) -> Result<ChangeSnapshot> {
+    let (metadata, branch) = viewed(txn, version)?;
+    let snapshot = Transaction::snapshot_of(&metadata, &branch)?;
+    Ok(match version.land {
+        None => snapshot,
+        Some(_) => ChangeSnapshot { workspace: None, ..snapshot },
+    })
+}
+
+/// The change `version` is of, which only as it now is has a workspace.
+fn unlanded(version: Version<'_>) -> Result<&ChangeIdRef> {
+    match version.land {
+        None => Ok(version.change),
+        Some(_) => Err(format!("{} as it landed is in no workspace", version.change))?,
+    }
 }
 
 /// The files `branch` changes from its base to its tip, restricted to `pathspecs` (all when

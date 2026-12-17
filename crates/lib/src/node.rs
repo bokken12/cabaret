@@ -12,7 +12,7 @@ use cabaret_config::SyncInterval;
 use cabaret_page::{DiffView, Page, Route};
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Pathspec, RepoPath, Result, Reviewing,
-    RevisionId, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
+    RevisionId, Version, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
@@ -155,10 +155,16 @@ impl CabaretJs {
         self.blocking(move |cabaret| cabaret.page(&route)).await
     }
 
-    /// The files `change`'s `view` diffs; for review, those git's user.email has left to read.
+    /// The files `change`'s `view` diffs, of the change as the land that the commit `land` made
+    /// left it when given; for review, those git's user.email has left to read.
     #[napi]
-    pub async fn view_files(&self, change: ChangeId, view: DiffView) -> napi::Result<Vec<ChangedFile>> {
-        self.blocking(move |cabaret| cabaret.view_files(&change, view, &[])).await
+    pub async fn view_files(
+        &self,
+        change: ChangeId,
+        view: DiffView,
+        land: Option<RevisionId>,
+    ) -> napi::Result<Vec<ChangedFile>> {
+        self.blocking(move |cabaret| cabaret.view_files(Version { change: &change, land }, view, &[])).await
     }
 
     /// The text of `path` at `revision_id`, or `None` when no file is there.
@@ -173,11 +179,18 @@ impl CabaretJs {
     }
 
     /// The files `change`'s `view` diffs among `paths`, with the revisions holding both sides of
-    /// each; for review, those git's user.email has left to read.
+    /// each, of the change as the land that the commit `land` made left it when given; for
+    /// review, those git's user.email has left to read.
     #[napi]
-    pub async fn view_diff(&self, change: ChangeId, view: DiffView, paths: Vec<RepoPath>) -> napi::Result<ViewDiff> {
+    pub async fn view_diff(
+        &self,
+        change: ChangeId,
+        view: DiffView,
+        paths: Vec<RepoPath>,
+        land: Option<RevisionId>,
+    ) -> napi::Result<ViewDiff> {
         let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
-        self.blocking(move |cabaret| cabaret.view_diff(&change, view, &pathspecs)).await
+        self.blocking(move |cabaret| cabaret.view_diff(Version { change: &change, land }, view, &pathspecs)).await
     }
 
     /// Create a workspace holding `change` at the default location, returning its path.

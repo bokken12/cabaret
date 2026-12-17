@@ -80,7 +80,7 @@ fn each_actor_sees_their_own_pages() {
     .assert_eq(&owned(&as_carol));
 
     let next_step = |cabaret: &Cabaret| {
-        let page = cabaret.page(&Route::Show { change: id("shared") }).unwrap().to_string();
+        let page = cabaret.page(&Route::Show { change: id("shared"), land: None }).unwrap().to_string();
         page.lines().find(|line| line.starts_with("Next step: ")).unwrap().to_owned()
     };
     expect!["Next step: [!e] endorsement by alice@example.com, carol@example.com"]

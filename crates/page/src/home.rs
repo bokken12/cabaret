@@ -223,7 +223,7 @@ impl Page {
                     line = line.push(Segment::plain(" ".repeat(gap)));
                     line.segments.extend(detail);
                 }
-                line.leading_to(Target::Change { change: row.id.clone(), context: node.detail.is_none() })
+                line.leading_to(Target::Change { change: row.id.clone(), context: node.detail.is_none(), land: None })
             })
             .collect();
         Ok(Self { lines, folds: folds(graph, &rows), ..Self::default() })
