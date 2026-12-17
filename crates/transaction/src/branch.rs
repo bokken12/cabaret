@@ -91,13 +91,12 @@ impl<'txn> Branch<'txn> {
     }
 
     /// The changes landed in this branch since its bases, as its first parents tell of them: each
-    /// land is a commit naming its change in a `Change` trailer, which that change's log records
-    /// as a land of it. One the log does not record is left out, as there is no reading the
-    /// change as it left it: those from before logs recorded lands, and those of a change whose
-    /// log was never fetched. A root has no base to stop at, so tells of its latest
-    /// [`ROOT_LANDS`] alone.
-    // TODO(joel): a change merged on the forge's own site is left out, its commit having no
-    // trailer; the land its log records could name it instead.
+    /// land is a commit that `metadata` records as one, or failing that names its change in a
+    /// `Change` trailer, as lands from before changes recorded what landed in them do. Either
+    /// way that change's log records it as a land of it. One the log does not record is left
+    /// out, as there is no reading the change as it left it: those from before logs recorded
+    /// lands, and those of a change whose log was never fetched. Each is titled as it landed. A
+    /// root has no base to stop at, so tells of its latest [`ROOT_LANDS`] alone.
     pub fn landed(&self, metadata: &Metadata<'_>) -> Result<Lands> {
         let (hidden, limit) = match metadata.is_root() {
             true => (Vec::new(), ROOT_LANDS),
@@ -106,21 +105,30 @@ impl<'txn> Branch<'txn> {
         let mut lands = Lands::default();
         for info in self.txn.repo.rev_walk([self.tip.0]).first_parent_only().with_hidden(hidden).all()? {
             let commit = info?.object()?;
-            let message = commit.decode()?;
-            let named = message.message_trailers().find(|trailer| trailer.token == "Change");
-            // Other tools write trailers too, so one that names no change is not a land.
-            let Some(change) = named.and_then(|trailer| trailer.value.to_str().ok()?.parse::<ChangeId>().ok()) else {
-                continue;
+            let revision = RevisionId(commit.id);
+            let change = match metadata.received.get(&revision) {
+                Some(change) => change.clone(),
+                None => {
+                    let message = commit.decode()?;
+                    let named = message.message_trailers().find(|trailer| trailer.token == "Change");
+                    // Other tools write trailers too, so one that names no change is not a land.
+                    let Some(change) = named.and_then(|trailer| trailer.value.to_str().ok()?.parse::<ChangeId>().ok())
+                    else {
+                        continue;
+                    };
+                    change
+                }
             };
-            let commit = RevisionId(commit.id);
-            if !self.txn.metadata(&change)?.records_land(commit)? {
+            let landed = self.txn.metadata(&change)?;
+            if !landed.records_land(revision)? {
                 continue;
             }
             if lands.latest.len() == limit {
                 lands.earlier = true;
                 break;
             }
-            lands.latest.push(Land { change, commit, title: message.message().summary().to_string() });
+            let title = landed.at_land(revision)?.title.unwrap_or_else(|| change.to_string());
+            lands.latest.push(Land { change, commit: revision, title });
         }
         Ok(lands)
     }

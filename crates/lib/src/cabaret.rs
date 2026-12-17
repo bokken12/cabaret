@@ -586,6 +586,7 @@ impl Cabaret {
             }
             let bases = child_branch.bases(child)?;
             child.landed = Some(Landed { revision: child_branch.tip, bases, commit: parent.tip });
+            parent_log.received.insert(parent.tip, change_id.to_owned());
             if !child.permanent {
                 child.archived = true;
             }
