@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use cabaret_forge::github::{PullRequest, Response};
 use cabaret_lib::{DiffView, Error, Identity, RevisionId, Scope, safeguard::SafeguardKind};
 use expect_test::expect;
 
@@ -311,4 +312,58 @@ fn landed_change_reopened_is_measured_against_its_parent_again() {
           diff (empty)
     "#]]
     .assert_eq(&fixture.describe("child"));
+}
+
+/// Have the forge merge `child` into `mid` by a merge commit, as importing its forge change's
+/// history then learns. Nothing here asked for the merge, as when a merge queue makes it or
+/// someone does on the forge's own site. Returns that history.
+fn merge_on_forge(fixture: &Fixture) -> PullRequest {
+    let (onto, revision) = (fixture.tip("mid"), fixture.tip("child"));
+    let commit = fixture.merge("mid", "child", &[]);
+    let response = include_str!("../../../forge/tests/unit/github_responses/merged.json")
+        .replace("\"baseRefName\": \"main\"", "\"baseRefName\": \"mid\"")
+        .replace("land-merge", "child")
+        .replace("ecff322c3282dac2510273c494688eb1aceda18a", &onto.to_string())
+        .replace("578710b716c3a9700a1c9e7f5c185699015ea811", &revision.to_string())
+        .replace("5ae78b878b3994d76a4b723f5894aefbd9f7b833", &commit.to_string());
+    let pull_request = serde_json::from_str::<Response>(&response).unwrap().pull_request().unwrap();
+    fixture.cabaret.import_pull_request(&pull_request, Some(onto)).unwrap();
+    assert_eq!(fixture.snapshot("child").landed, Some(commit));
+    pull_request
+}
+
+#[test]
+fn change_merged_on_forge_is_reviewed_in_reviewed_parent() {
+    let fixture = stack();
+    review(&fixture, "mid");
+    review(&fixture, "child");
+    merge_on_forge(&fixture);
+    expect!["[]"].assert_eq(&left(&fixture, "mid"));
+}
+
+#[test]
+fn unreviewed_change_merged_on_forge_keeps_its_review_out_of_reviewed_parent() {
+    let fixture = stack();
+    review(&fixture, "mid");
+    merge_on_forge(&fixture);
+    expect!["[]"].assert_eq(&left(&fixture, "mid"));
+    expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "child"));
+}
+
+#[test]
+fn change_merged_on_forge_is_left_in_parent_with_review_left() {
+    let fixture = stack();
+    review(&fixture, "child");
+    merge_on_forge(&fixture);
+    expect![[r#"["mid.txt"]"#]].assert_eq(&left(&fixture, "mid"));
+}
+
+#[test]
+fn merge_on_forge_imported_again_carries_no_more_review() {
+    let fixture = stack();
+    let pull_request = merge_on_forge(&fixture);
+    let carried = (left(&fixture, "mid"), left(&fixture, "child"));
+    expect![[r#"("[\"child.txt\", \"mid.txt\"]", "[]")"#]].assert_eq(&format!("{carried:?}"));
+    fixture.cabaret.import_pull_request(&pull_request, Some(fixture.parents(fixture.tip("mid"))[0])).unwrap();
+    assert_eq!(carried, (left(&fixture, "mid"), left(&fixture, "child")));
 }

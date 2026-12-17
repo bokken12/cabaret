@@ -6,7 +6,7 @@ use std::{
 };
 
 use cabaret_config::{ForgeCursor, ForgeSyncing, Scope, SyncedAt};
-use cabaret_forge::github::{GitHub, Merged, PullRequest, Updated};
+use cabaret_forge::github::{GitHub, Merge, Merged, PullRequest, Updated};
 use cabaret_transaction::{Branch, BranchOp, Status};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind,
@@ -74,12 +74,9 @@ impl Cabaret {
 
     /// Land a change by having the forge carry out `merge`. Syncing first gives origin the
     /// change as it is here, since the forge merges what origin has; syncing after imports the
-    /// merge, which archives the change, records its land, and brings the parent's branch to it.
-    /// Review is then carried into the parent as landing here carries it. A forge that queues
-    /// the merge leaves all of that to the sync that imports what its queue made of it.
-    // TODO-someday(joel): a change someone merges on the forge's own site, or that a merge queue
-    // merges, carries no review into its parent, nobody having been there to say what the parent
-    // had left before.
+    /// merge, which archives the change, records its land, carries review into the parent, and
+    /// brings the parent's branch to it. A forge that queues the merge leaves all of that to the
+    /// sync that imports what its queue made of it.
     pub fn land_through_forge(&self, merge: &ForgeMerge) -> Result<Landing> {
         let ForgeMerge { change, parent, revision, title, message } = merge;
         let github = github(&self.reloaded()?)?
@@ -87,11 +84,11 @@ impl Cabaret {
         if let Some(reason) = self.sync()?.apart.remove(change) {
             Err(format!("{change} is apart from origin, so the forge cannot land it: {reason}"))?;
         }
-        let before = self.store.query(|txn| {
+        self.store.query(|txn| {
             if txn.branch(change)?.tip != *revision {
                 Err(format!("syncing brought {change} commits from origin; land it again once they are reviewed"))?;
             }
-            Ok(txn.branch(parent)?.tip)
+            Ok(())
         })?;
         let number = github
             .find(&change.to_string(), true)?
@@ -105,25 +102,12 @@ impl Cabaret {
             }
         };
         self.sync()?;
-        let logs = [&**change, &**parent];
-        let branches = [BranchOp::Update(parent), BranchOp::Update(change)];
-        self.store.transact(
-            &BTreeSet::new(),
-            &logs,
-            &branches,
-            &[],
-            |txn, [child, parent_log], [_, child_branch], []| {
-                if child.landed_at(child_branch.tip).is_none_or(|landed| landed.commit != commit) {
-                    Err(format!("the forge landed {change} as {commit}, which syncing has yet to record; sync again"))?;
-                }
-                // A root has no review to carry into.
-                if !parent_log.is_root() {
-                    let before = Branch::new(txn, parent.clone(), before);
-                    carry_review(child, child_branch, parent_log, &before, &Branch::new(txn, parent.clone(), commit))?;
-                }
-                Ok(Landing::Landed { into: parent.clone() })
-            },
-        )
+        self.store.query(|txn| {
+            if txn.metadata(change)?.landed.as_ref().is_none_or(|landed| landed.commit != commit) {
+                Err(format!("the forge landed {change} as {commit}, which syncing has yet to record; sync again"))?;
+            }
+            Ok(Landing::Landed { into: parent.clone() })
+        })
     }
 
     pub fn has_origin(&self) -> bool { self.store.repo.to_thread_local().remote_names().contains(b"origin".as_bstr()) }
@@ -221,7 +205,8 @@ impl Cabaret {
         let updated = github.updated(cursor.map(|cursor| cursor.0))?;
         // Asked of what listing says, which spares fetching a history only to skip it.
         let mut importing = Vec::new();
-        for pull_request in &updated {
+        // Least recently changed first, so that review is carried across each merge in turn.
+        for pull_request in updated.iter().rev() {
             if self.imports(pull_request)? {
                 importing.push(pull_request.number);
             }
@@ -229,14 +214,16 @@ impl Cabaret {
         let fetched = concurrently(&importing, |&number| {
             let pull_request = github.pull_request(number)?;
             let merge_base = match pull_request.merge()? {
-                Some(merge) => Some((merge.commit, github.merge_base(merge.onto, merge.revision)?)),
+                Some(merge) => Some((merge, github.merge_base(merge.onto, merge.revision)?)),
                 None => None,
             };
             Ok((pull_request, merge_base))
         })?;
         for (pull_request, merge_base) in fetched {
-            if let Some((commit, _)) = merge_base {
-                fetch_revision(&repo, commit)?;
+            if let Some((merge, _)) = merge_base {
+                fetch_revision(&repo, merge.commit)?;
+                // A squash leaves the head out of what the commit brings.
+                fetch_revision(&repo, merge.revision)?;
             }
             if self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))? {
                 squashed.insert(pull_request.change()?);
@@ -304,8 +291,13 @@ impl Cabaret {
     }
 
     /// Record `pull_request`'s history in the log of the change named for its head branch.
-    /// `merge_base` is as [`PullRequest::events`] takes it. Returns whether this is how the log
-    /// learned of a merge that squashed the change.
+    /// `merge_base` is as [`PullRequest::events`] takes it. Where this is how the log learns of
+    /// its merge, review is carried into the parent as landing here carries it, which takes the
+    /// merge's revisions to be here. Returns whether the merge so learned of squashed the change.
+    // TODO-someday(joel): a failure between recording the merge and carrying review leaves it
+    // uncarried, the log by then knowing of the merge; one write of both would not.
+    // TODO-someday(joel): two devices importing a merge before either has the other's log each
+    // carry review, from what each then knows its reviewers to have left.
     pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
         let change_id = pull_request.change()?;
         let landed = |cabaret: &Self| {
@@ -313,8 +305,27 @@ impl Cabaret {
         };
         let before = landed(self)?;
         self.store.import_forge_events(&change_id, &pull_request.events(merge_base)?)?;
-        let squashed = pull_request.merge()?.filter(|merge| merge.squashed).map(|merge| merge.commit);
-        Ok(squashed.is_some() && squashed == landed(self)? && squashed != before)
+        let Some(merge) = pull_request.merge()?.filter(|merge| Some(merge.commit) != before) else { return Ok(false) };
+        if landed(self)? != Some(merge.commit) {
+            return Ok(false);
+        }
+        self.carry_forge_review(&change_id, &pull_request.base_ref_name.parse::<ChangeId>()?, merge)?;
+        Ok(merge.squashed)
+    }
+
+    /// Carry review across the forge's `merge` of `change_id` into `parent_id`; see
+    /// [`carry_review`].
+    fn carry_forge_review(&self, change_id: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<()> {
+        let logs = [change_id, parent_id];
+        self.store.transact(&BTreeSet::new(), &logs, &[], &[], |txn, [child, parent], [], []| {
+            // A root has no review to carry into.
+            if parent.is_root() {
+                return Ok(());
+            }
+            let branch = |id: &ChangeIdRef, tip| Branch::new(txn, id.to_owned(), tip);
+            let (before, landed) = (branch(parent_id, merge.onto), branch(parent_id, merge.commit));
+            carry_review(child, &branch(change_id, merge.revision), parent, &before, &landed)
+        })
     }
 
     /// What exporting would do: for each open change you own that lands into one parent, open
