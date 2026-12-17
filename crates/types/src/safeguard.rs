@@ -23,7 +23,7 @@ pub enum Safeguard {
     BrokenObligations { files: NEBTreeSet<RepoPath> },
     /// Files would be left holding conflict markers.
     Conflicted { files: NEBTreeSet<RepoPath> },
-    /// The change has fewer owners than it is to have before it goes up for review by all.
+    /// The change has fewer owners than it is to have before it goes up for review by all, or lands.
     FewOwners { owners: usize, minimum: usize },
     /// Parents that will land and be archived, leaving a permanent change nowhere lasting to land.
     ImpermanentParents { parents: NEBTreeSet<ChangeId> },
@@ -68,7 +68,7 @@ impl fmt::Display for Safeguard {
             Self::BrokenObligations { files } => write!(f, "broken obligations in {}", joined(files)),
             Self::Conflicted { files } => write!(f, "conflicts in {}", joined(files)),
             Self::FewOwners { owners, minimum } => {
-                write!(f, "it has fewer owners ({owners}) than the {minimum} it is to have before all review it")
+                write!(f, "it has fewer owners ({owners}) than the {minimum} it is to have")
             }
             Self::ImpermanentParents { parents } => write!(f, "parents not permanent: {}", joined(parents)),
             Self::NoCommonAncestor { parents } => {

@@ -1136,6 +1136,10 @@ fn next_step<'txn>(
     if let Some(step) = catch_up()? {
         return Ok(Some(step));
     }
+    // Up for review by all with too few owners only by allowing it, which landing asks again.
+    if metadata.owners.len() < branch.config()?.minimum_owners.get() {
+        return Ok(Some(NextStep::AddOwners));
+    }
     Ok(Some(match parents.iter().collect::<Vec<_>>().as_slice() {
         [into] => match &metadata.queue {
             Some(Queue::Dropped { reason }) => NextStep::LandAgain { into: (*into).clone(), reason: reason.clone() },
@@ -1268,7 +1272,8 @@ pub fn review_left<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) 
 }
 
 /// What of review keeps `child` from landing into `parent_id`: files its reviewers have left,
-/// obligations that cannot be read, owners yet to endorse, and review left of the parent itself.
+/// obligations that cannot be read, owners yet to endorse or too few of them, so that nobody but
+/// its author need have read it, and review left of the parent itself.
 fn review_safeguards<'txn>(
     txn: &'txn Transaction<'txn>,
     child: &Metadata<'txn>,
@@ -1285,6 +1290,10 @@ fn review_safeguards<'txn>(
     }
     if let Some(owners) = NEBTreeSet::try_from_set(child.unendorsed()) {
         safeguards.push(Safeguard::Unendorsed { owners });
+    }
+    let minimum = child_branch.config()?.minimum_owners.get();
+    if child.owners.len() < minimum {
+        safeguards.push(Safeguard::FewOwners { owners: child.owners.len(), minimum });
     }
     let parent = txn.metadata(parent_id)?;
     // A root has no diff of its own to review.

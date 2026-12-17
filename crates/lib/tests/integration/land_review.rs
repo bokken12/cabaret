@@ -14,7 +14,7 @@ use super::{
 /// `mid` lands into the root `main` and `child` into `mid`. Alice owns both, and each adds a file.
 fn stack() -> Fixture {
     let fixture = Fixture::new();
-    fixture.root("main", &[("shared.txt", "shared\n")]);
+    fixture.solo_root("main", &[("shared.txt", "shared\n")]);
     fixture.create("mid", "main", &alice());
     fixture.commit("mid", &[("mid.txt", "mid\n")]);
     fixture.create("child", "mid", &alice());
@@ -125,7 +125,7 @@ fn parent_reviewer_who_did_not_review_change_keeps_what_they_had_left() {
 fn review_by_obligation_parent_asks_only_once_change_lands_is_carried() {
     let mut fixture = Fixture::new();
     let obligations = "[[rule]]\nfiles = [\"child.txt\"]\nblock = \"bob@example.com\"\n";
-    fixture.root("main", &[(".cabaret/obligations.toml", obligations)]);
+    fixture.solo_root("main", &[(".cabaret/obligations.toml", obligations)]);
     fixture.create("mid", "main", &alice());
     fixture.commit("mid", &[("mid.txt", "mid\n")]);
     fixture.create("child", "mid", &alice());
@@ -147,7 +147,7 @@ fn review_by_obligation_parent_asks_only_once_change_lands_is_carried() {
 fn review_by_obligation_is_carried() {
     let mut fixture = Fixture::new();
     let obligations = "[[rule]]\nfiles = [\"**\"]\nblock = \"bob@example.com\"\n";
-    fixture.root("main", &[(".cabaret/obligations.toml", obligations)]);
+    fixture.solo_root("main", &[(".cabaret/obligations.toml", obligations)]);
     fixture.create("mid", "main", &alice());
     fixture.commit("mid", &[("mid.txt", "mid\n")]);
     fixture.create("child", "mid", &alice());
@@ -215,6 +215,7 @@ fn review_left_at_land_stays_to_read_and_mark_however_parent_moves_on() {
 fn change_landed_before_opening_to_all_still_asks_its_followers() {
     let mut fixture = Fixture::new();
     let obligations = "[[rule]]\nfiles = [\"**\"]\nfollow = \"bob@example.com\"\n";
+    // Alice alone is too few owners for her endorsing to open it to all.
     fixture.root("main", &[(".cabaret/obligations.toml", obligations)]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
@@ -222,7 +223,7 @@ fn change_landed_before_opening_to_all_still_asks_its_followers() {
     act_as(&mut fixture, &bob());
     expect!["[]"].assert_eq(&left(&fixture, "child"));
     act_as(&mut fixture, &alice());
-    expect!["landed into main"].assert_eq(&land(&fixture, "child", &[]));
+    expect!["landed into main"].assert_eq(&land(&fixture, "child", &[SafeguardKind::FewOwners]));
     act_as(&mut fixture, &bob());
     expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "child"));
     expect![[r#"
@@ -236,7 +237,7 @@ fn change_landed_before_opening_to_all_still_asks_its_followers() {
 fn follow_review_stays_due_after_land_until_done() {
     let mut fixture = Fixture::new();
     let obligations = "[[rule]]\nfiles = [\"**\"]\nfollow = \"bob@example.com\"\n";
-    fixture.root("main", &[(".cabaret/obligations.toml", obligations)]);
+    fixture.solo_root("main", &[(".cabaret/obligations.toml", obligations)]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
     review(&fixture, "child");

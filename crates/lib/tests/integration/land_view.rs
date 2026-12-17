@@ -53,7 +53,7 @@ fn at(fixture: &Fixture, change: &str, commit: RevisionId) -> String {
 
 fn rooted() -> Fixture {
     let fixture = Fixture::new();
-    fixture.root("main", &[("shared.txt", "shared\n")]);
+    fixture.solo_root("main", &[("shared.txt", "shared\n")]);
     fixture
 }
 
