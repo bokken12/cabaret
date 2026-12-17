@@ -24,6 +24,7 @@ mod parents;
 mod permanence;
 mod rebase;
 mod review;
+mod review_check;
 mod review_files;
 mod review_left;
 mod reviewing;

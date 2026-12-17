@@ -1,6 +1,7 @@
 //! Local state: the user's preferences and what this repository alone keeps track of, kept in
 //! git config beside git's own.
 
+mod forge_check;
 mod forge_cursor;
 mod forge_syncing;
 mod hints;
@@ -10,6 +11,7 @@ mod setting;
 mod sync_interval;
 mod synced_at;
 
+pub use forge_check::ForgeCheck;
 pub use forge_cursor::ForgeCursor;
 pub use forge_syncing::ForgeSyncing;
 pub use hints::Hints;

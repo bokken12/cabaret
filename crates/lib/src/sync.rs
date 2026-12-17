@@ -5,15 +5,17 @@ use std::{
     thread,
 };
 
-use cabaret_config::{ForgeCursor, ForgeSyncing, Scope, SyncedAt};
-use cabaret_forge::github::{GitHub, Merged, PullRequest, Updated};
+use cabaret_config::{ForgeCheck, ForgeCursor, ForgeSyncing, Scope, SyncedAt};
+use cabaret_forge::github::{CommitStatus, GitHub, Head, Merged, PullRequest, StatusState, Updated};
 use cabaret_transaction::{Branch, BranchOp, Status};
 use cabaret_types::{
-    ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind,
+    ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId,
+    log::ForgeEvent,
+    safeguard::{Safeguard, SafeguardKind},
 };
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
 
-use crate::cabaret::{Cabaret, carry_review, land_message};
+use crate::cabaret::{Cabaret, carry_review, land_message, review_left};
 
 /// A forge change as its change says it should be, where it is not yet so: edited to match where
 /// it `exists`, else opened. An untitled change titles it by its id, as forge changes cannot go
@@ -132,8 +134,9 @@ impl Cabaret {
     /// has: fetch origin's, merge each of its logs into the local one, import what its forge
     /// changes have seen happen (see [`Self::import_forge`]), bring each synced branch level with
     /// origin's, push every local log and each synced branch origin is behind on, then tell the
-    /// forge what your changes say that it does not (see [`Self::export_forge`]), and record when
-    /// it began as [`SyncedAt`].
+    /// forge what your changes say that it does not (see [`Self::export_forge`]) and whether
+    /// each forge change's review lets it land (see [`Self::post_review_checks`]), and record
+    /// when it began as [`SyncedAt`].
     /// The synced branches are origin's default branch and those of unarchived changes with a
     /// log; any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
     /// apart from origin's, each with why, and the changes it found squashed.
@@ -200,8 +203,60 @@ impl Cabaret {
         if self.export_forge()? {
             squashed.extend(self.import_forge()?);
         }
+        self.post_review_checks()?;
         cabaret_config::set(&repo, Scope::Local, &started)?;
         Ok(Synced { apart, squashed })
+    }
+
+    /// What the review check says of `change_id`'s forge change, whose head is `head`: whether
+    /// its review lets it land, and what of it does not. `None` when nothing here can say: the
+    /// change has no log, or its branch is not at `head`, so that its review is of other commits.
+    pub fn review_check(&self, change_id: &ChangeIdRef, head: RevisionId) -> Result<Option<CommitStatus>> {
+        self.store.query(|txn| {
+            if txn.repo.try_find_reference(&change_id.log_ref())?.is_none() || txn.branch(change_id)?.tip != head {
+                return Ok(None);
+            }
+            Ok(Some(match review_left(txn, change_id) {
+                Ok(left) if left.is_empty() => CommitStatus::new(StatusState::Success, "reviewed and endorsed"),
+                Ok(left) => {
+                    // Broken obligations are a fault in the change; anything else waits on people.
+                    let broken = left.iter().any(|safeguard| matches!(safeguard, Safeguard::BrokenObligations { .. }));
+                    let state = match broken {
+                        true => StatusState::Failure,
+                        false => StatusState::Pending,
+                    };
+                    let left: Vec<String> = left.iter().map(ToString::to_string).collect();
+                    CommitStatus::new(state, &left.join("; "))
+                }
+                // Said where the change's people will see it, rather than failing every other's check.
+                Err(error) => CommitStatus::new(StatusState::Error, &format!("{error:?}")),
+            }))
+        })
+    }
+
+    /// Post the review check on the head of each of origin's open pull requests where it does not
+    /// already say what [`Self::review_check`] does, so that nothing is kept of what was posted.
+    /// Only where the repository has asked for it, as [`ForgeCheck`].
+    // TODO-someday(joel): a merge queue's candidates need the check of their pull request too.
+    fn post_review_checks(&self) -> Result<()> {
+        let repo = self.reloaded()?;
+        if cabaret_config::get::<ForgeCheck>(&repo)?.unwrap_or_default() == ForgeCheck::Unposted {
+            return Ok(());
+        }
+        let Some(github) = github(&repo)? else { return Ok(()) };
+        for Head { head_ref_name, is_cross_repository, commit, status } in github.heads()? {
+            // A fork's head branch is no change here.
+            if is_cross_repository {
+                continue;
+            }
+            let check = self.review_check(&head_ref_name.parse::<ChangeId>()?, commit)?;
+            if let Some(check) = check
+                && status.as_ref() != Some(&check)
+            {
+                github.post_review_check(commit, &check)?;
+            }
+        }
+        Ok(())
     }
 
     // TODO-someday(joel): say which device imports in the repository's shared config, rather

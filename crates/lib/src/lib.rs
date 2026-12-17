@@ -6,7 +6,8 @@ mod sync;
 mod workspace;
 
 pub use cabaret::{Audience, Cabaret, Rebase};
-pub use cabaret_config::{ForgeSyncing, Hints, Prefix, Scope, Setting, SyncInterval};
+pub use cabaret_config::{ForgeCheck, ForgeSyncing, Hints, Prefix, Scope, Setting, SyncInterval};
+pub use cabaret_forge::github::{CommitStatus, StatusState};
 pub use cabaret_page::{
     DiffView, FileTree, Fold, Home, HomeGraph, HomeNode, HomeSection, Line, NextStep, Page, Route, Segment, Tab,
     TabCounts, Tabs, Tag, Target, ago, name,
