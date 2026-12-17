@@ -207,6 +207,15 @@ pub enum Queue {
     Dropped { reason: Option<String> },
 }
 
+/// What one reviewer has marked reviewed of a change.
+#[derive(Clone, Copy, Debug)]
+pub struct Reviewed<'a> {
+    /// The tip they last reviewed every file at.
+    pub whole: Option<RevisionId>,
+    /// The tip they marked each file reviewed at since.
+    pub files: &'a BTreeMap<RepoPath, RevisionId>,
+}
+
 /// A change's metadata as of one instant: everything about it except where its branch points.
 #[derive(Clone, Debug)]
 pub struct Metadata<'txn> {
@@ -224,6 +233,12 @@ pub struct Metadata<'txn> {
     /// What the change lands into. None makes this a root.
     pub parents: BTreeSet<ChangeId>,
     pub review: BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>,
+    /// The tip each reviewer last reviewed every file at, as a forge's approval says; `review`
+    /// then holds only what they have marked since.
+    pub reviewed_whole: BTreeMap<Identity, RevisionId>,
+    /// Who opened the change's forge change, having written it there; `None` for a change with
+    /// no forge change, or whose forge change a Cabaret opened for it.
+    pub forge_author: Option<Identity>,
     /// The latest land of the change, which stays after an unarchiving; see [`Self::landed_at`].
     pub landed: Option<Landed>,
     /// Where the change stands with its forge's merge queue since it was last queued there;
@@ -259,6 +274,8 @@ impl<'txn> Metadata<'txn> {
             endorsers: BTreeSet::new(),
             parents: BTreeSet::new(),
             review: BTreeMap::new(),
+            reviewed_whole: BTreeMap::new(),
+            forge_author: None,
             landed: None,
             queue: None,
         }
@@ -271,11 +288,17 @@ impl<'txn> Metadata<'txn> {
     /// The commit this state was read from; `None` before the change's first write.
     pub fn commit(&self) -> Option<ObjectId> { self.commit }
 
-    /// The tip `reviewer` last marked each file reviewed at; empty for one who never marked any.
-    pub fn reviewed(&self, reviewer: &Identity) -> &BTreeMap<RepoPath, RevisionId> {
+    /// What `reviewer` has marked reviewed; nothing for one who never marked any.
+    pub fn reviewed(&self, reviewer: &Identity) -> Reviewed<'_> {
         static NONE: BTreeMap<RepoPath, RevisionId> = BTreeMap::new();
-        self.review.get(reviewer).unwrap_or(&NONE)
+        Reviewed {
+            whole: self.reviewed_whole.get(reviewer).copied(),
+            files: self.review.get(reviewer).unwrap_or(&NONE),
+        }
     }
+
+    /// Everyone who has marked anything reviewed.
+    pub fn reviewers(&self) -> BTreeSet<&Identity> { self.review.keys().chain(self.reviewed_whole.keys()).collect() }
 
     /// Owners who have not endorsed the change, since every owner is to approve it before it lands.
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
@@ -389,6 +412,10 @@ impl<'txn> Metadata<'txn> {
             LogAction::Mark { reviewer, file, revision } => {
                 self.review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
             }
+            LogAction::MarkAll { reviewer, revision } => {
+                self.review.remove(reviewer);
+                self.reviewed_whole.insert(reviewer.clone(), *revision);
+            }
             LogAction::RemoveOwner { owner } => {
                 self.owners.remove(owner);
             }
@@ -397,6 +424,7 @@ impl<'txn> Metadata<'txn> {
             }
             LogAction::SetArchived { archived } => self.archived = *archived,
             LogAction::SetDescription { description } => self.description.clone_from(description),
+            LogAction::SetForgeAuthor { author } => self.forge_author = Some(author.clone()),
             LogAction::SetPermanent { permanent } => self.permanent = *permanent,
             LogAction::SetReviewing { reviewing } => self.reviewing = *reviewing,
             LogAction::SetTitle { title } => self.title.clone_from(title),
@@ -443,6 +471,10 @@ impl<'txn> Metadata<'txn> {
         if self.title != before.title {
             actions.push(LogAction::SetTitle { title: self.title.clone() });
         }
+        assert!(
+            self.reviewed_whole == before.reviewed_whole && self.forge_author == before.forge_author,
+            "only a forge event says who reviewed a whole change, or who opened its forge change"
+        );
         for (reviewer, files) in &before.review {
             let kept = |file: &RepoPath| self.review.get(reviewer).is_some_and(|files| files.contains_key(file));
             assert!(files.keys().all(kept), "review is never taken back");

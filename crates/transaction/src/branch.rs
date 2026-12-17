@@ -15,7 +15,11 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 
-use crate::{metadata::Metadata, transaction::Transaction, tree};
+use crate::{
+    metadata::{Metadata, Reviewed},
+    transaction::Transaction,
+    tree,
+};
 
 /// Where the root keeps what every device is to agree on.
 const CONFIG_FILE: &str = ".cabaret/config.toml";
@@ -151,27 +155,28 @@ impl<'txn> Branch<'txn> {
     pub fn review_files(
         &self,
         metadata: &Metadata<'_>,
-        review: &BTreeMap<RepoPath, RevisionId>,
+        review: Reviewed<'_>,
         pathspecs: &[Pathspec],
     ) -> Result<Vec<ChangedFile>> {
         Ok(self.review_diffs(metadata, review, pathspecs)?.into_iter().map(|diff| diff.file).collect())
     }
 
     /// The file-level changes a reviewer has left to read against the bases, given `review`, the
-    /// tip they last marked each file reviewed at, a file never marked counting as reviewed at the
-    /// base: each file as the tip differs from that revision with the bases merged in as a rebase
-    /// would, so only what has changed since remains to read. Files are keyed by where they end up.
+    /// tip they last marked each file reviewed at, a file never marked counting as reviewed where
+    /// they last reviewed the whole change, or else at the base: each file as the tip differs from
+    /// that revision with the bases merged in as a rebase would, so only what has changed since
+    /// remains to read. Files are keyed by where they end up.
     pub fn review_diffs(
         &self,
         metadata: &Metadata<'_>,
-        review: &BTreeMap<RepoPath, RevisionId>,
+        review: Reviewed<'_>,
         pathspecs: &[Pathspec],
     ) -> Result<Vec<FileDiff>> {
         let bases = self.parent_bases(metadata)?;
-        let base = self.merged(bases.first().tip, &bases)?;
-        let reviewed_at = |path: &RepoPath| review.get(path).copied().unwrap_or(base);
+        let unmarked = review.whole.unwrap_or(self.merged(bases.first().tip, &bases)?);
+        let reviewed_at = |path: &RepoPath| review.files.get(path).copied().unwrap_or(unmarked);
         let mut files = Vec::new();
-        for reviewed in review.values().copied().chain([base]).collect::<BTreeSet<_>>() {
+        for reviewed in review.files.values().copied().chain([unmarked]).collect::<BTreeSet<_>>() {
             let before = self.merged(reviewed, &bases)?;
             let mut changed = self.changed_files_from(before, pathspecs)?;
             changed.retain(|file| reviewed_at(file.path()) == reviewed);
@@ -233,8 +238,8 @@ impl<'txn> Branch<'txn> {
             && let Some(roles) = roles(&tip, &mut asked.broken)?
         {
             let mut left = BTreeMap::new();
-            for (reviewer, marks) in &metadata.review {
-                let files = self.review_files(metadata, marks, &[])?;
+            for reviewer in metadata.reviewers() {
+                let files = self.review_files(metadata, metadata.reviewed(reviewer), &[])?;
                 left.insert(reviewer, files.into_iter().map(|file| file.path().clone()).collect::<BTreeSet<_>>());
             }
             let altered = self.altered(metadata, &tip, &roles, &governing)?;

@@ -17,6 +17,7 @@ mod land_view;
 mod layout;
 mod locking;
 mod log;
+mod mark_all;
 mod next_step;
 mod obligations;
 mod owners;

@@ -34,7 +34,7 @@ fn writes_are_attributed_to_and_authored_by_the_actor() {
         message "{\"action\":\"endorse\",\"endorser\":\"github:dana\"}\n{\"action\":\"set-reviewing\",\"reviewing\":\"owners\"}\n"
         actions.jsonl "{\"action\":\"endorse\",\"endorser\":\"github:dana\"}\n{\"action\":\"set-reviewing\",\"reviewing\":\"owners\"}\n"
         description.md ""
-        format "v4"
+        format "v5"
     "#]]
     .assert_eq(&fixture.metadata("feature"));
     expect!["github:dana <github:dana>"].assert_eq(&fixture.author(fixture.log_head("feature")));
