@@ -240,7 +240,11 @@ impl<'txn> Transaction<'txn> {
     }
 
     pub fn snapshot(&'txn self, change_id: &ChangeIdRef) -> Result<ChangeSnapshot> {
-        let (metadata, branch) = (self.metadata(change_id)?, self.branch(change_id)?);
+        Self::snapshot_of(self.metadata(change_id)?, self.branch(change_id)?)
+    }
+
+    /// `metadata` and `branch` read together, which are one change's.
+    pub fn snapshot_of(metadata: &Metadata<'txn>, branch: &Branch<'txn>) -> Result<ChangeSnapshot> {
         Ok(ChangeSnapshot {
             tip: branch.tip,
             bases: branch.bases(metadata)?.into(),

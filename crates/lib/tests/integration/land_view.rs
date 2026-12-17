@@ -1,0 +1,268 @@
+//! A change as one of its lands left it, whatever has become of the change since.
+
+use std::{collections::BTreeSet, fmt::Write};
+
+use cabaret_lib::{
+    Identity, RevisionId,
+    log::{ForgeEvent, LogAction},
+    safeguard::SafeguardKind,
+};
+use expect_test::expect;
+use nonempty_collections::NEBTreeSet;
+
+use super::fixture::{Fixture, alice, bob, id};
+
+/// Land `change`, whoever has yet to review or endorse it, returning the commit that landed it.
+fn land(fixture: &Fixture, change: &str) -> RevisionId {
+    let allow = BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::Unendorsed, SafeguardKind::ParentUnreviewed]);
+    let parent = fixture.cabaret.land(&id(change), &allow).unwrap();
+    fixture.snapshot(&parent.to_string()).tip
+}
+
+/// `change` as the land that `commit` made left it: what of it was set then, and what it brought.
+fn at(fixture: &Fixture, change: &str, commit: RevisionId) -> String {
+    let words = |items: Vec<String>| items.join(" ");
+    let snapshot = match fixture.cabaret.land_snapshot(&id(change), commit) {
+        Ok(snapshot) => snapshot,
+        Err(error) => return format!("error: {error:?}\n").replace(&commit.to_string(), "<commit>"),
+    };
+    assert_eq!(snapshot.landed, Some(commit));
+    let mut out = String::new();
+    if let Some(title) = &snapshot.title {
+        writeln!(out, "title {title}").unwrap();
+    }
+    if let Some(description) = &snapshot.description {
+        writeln!(out, "description {}", description.trim_end()).unwrap();
+    }
+    writeln!(out, "parents {}", words(snapshot.parents.iter().map(ToString::to_string).collect())).unwrap();
+    writeln!(out, "owners {}", words(snapshot.owners.iter().map(ToString::to_string).collect())).unwrap();
+    writeln!(out, "endorsers {}", words(snapshot.endorsers.iter().map(ToString::to_string).collect())).unwrap();
+    for (reviewer, files) in &snapshot.review {
+        writeln!(out, "reviewed by {reviewer}: {}", words(files.keys().map(ToString::to_string).collect())).unwrap();
+    }
+    if snapshot.permanent {
+        writeln!(out, "permanent").unwrap();
+    }
+    let diff = fixture.cabaret.land_diff(&id(change), commit, &[]).unwrap();
+    assert_eq!(diff.tip, snapshot.tip);
+    let files: Vec<String> = diff.files.iter().map(|diff| diff.file.path().to_string()).collect();
+    writeln!(out, "diff {}", words(files)).unwrap();
+    out
+}
+
+fn rooted() -> Fixture {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("shared.txt", "shared\n")]);
+    fixture
+}
+
+#[test]
+fn land_shows_what_the_change_brought_however_its_parent_moves() {
+    let fixture = rooted();
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.commit("main", &[("before.txt", "before\n")]);
+    let commit = land(&fixture, "child");
+    fixture.commit("main", &[("after.txt", "after\n"), ("child.txt", "rewritten\n")]);
+    expect![[r#"
+        title child
+        parents main
+        owners alice@example.com
+        endorsers 
+        diff child.txt
+    "#]]
+    .assert_eq(&at(&fixture, "child", commit));
+    let diff = fixture.cabaret.land_diff(&id("child"), commit, &[]).unwrap();
+    let (before, after) = fixture.cabaret.sides(&diff.files[0]).unwrap();
+    assert!(before.is_none());
+    expect![[r#""child\n""#]].assert_eq(&format!("{:?}", String::from_utf8(after.unwrap().data.into()).unwrap()));
+}
+
+#[test]
+fn land_keeps_what_was_set_then_whatever_is_set_since() {
+    let fixture = rooted();
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.cabaret.set_title(&id("child"), Some("As landed".into())).unwrap();
+    fixture.cabaret.set_description(&id("child"), Some("Described before.\n".into())).unwrap();
+    fixture.mark_all("child");
+    fixture.endorse("child");
+    let commit = land(&fixture, "child");
+
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Since renamed".into())).unwrap();
+    fixture.cabaret.set_description(&id("child"), Some("Described after.\n".into())).unwrap();
+    fixture.cabaret.add_owner(&id("child"), &bob()).unwrap();
+    fixture.cabaret.unendorse(&id("child")).unwrap();
+    fixture.commit("child", &[("later.txt", "later\n")]);
+    fixture.mark_all("child");
+    expect![[r#"
+        title As landed
+        description Described before.
+        parents main
+        owners alice@example.com
+        endorsers alice@example.com
+        reviewed by alice@example.com: child.txt
+        diff child.txt
+    "#]]
+    .assert_eq(&at(&fixture, "child", commit));
+}
+
+#[test]
+fn each_land_of_a_permanent_change_shows_only_what_it_added() {
+    let fixture = rooted();
+    fixture.create("staging", "main", &alice());
+    fixture.cabaret.set_permanent(&id("staging"), true, &BTreeSet::new()).unwrap();
+    fixture.commit("staging", &[("one.txt", "one\n")]);
+    fixture.cabaret.set_title(&id("staging"), Some("First batch".into())).unwrap();
+    let first = land(&fixture, "staging");
+
+    fixture.commit("main", &[("main.txt", "main\n")]);
+    fixture.cabaret.rebase(&id("staging"), None, &BTreeSet::new()).unwrap();
+    fixture.commit("staging", &[("two.txt", "two\n"), ("one.txt", "one, revised\n")]);
+    fixture.cabaret.set_title(&id("staging"), Some("Second batch".into())).unwrap();
+    let second = land(&fixture, "staging");
+    fixture.commit("staging", &[("three.txt", "three\n")]);
+
+    expect![[r#"
+        title First batch
+        parents main
+        owners alice@example.com
+        endorsers 
+        permanent
+        diff one.txt
+    "#]]
+    .assert_eq(&at(&fixture, "staging", first));
+    expect![[r#"
+        title Second batch
+        parents main
+        owners alice@example.com
+        endorsers 
+        permanent
+        diff one.txt two.txt
+    "#]]
+    .assert_eq(&at(&fixture, "staging", second));
+    let now = fixture.cabaret.changed_files(&id("staging"), &[]).unwrap();
+    expect![[r#"["three.txt"]"#]]
+        .assert_eq(&format!("{:?}", now.iter().map(|file| file.path().to_string()).collect::<Vec<_>>()));
+}
+
+#[test]
+fn change_reopened_and_landed_again_keeps_both_lands() {
+    let fixture = rooted();
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    let first = land(&fixture, "child");
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    fixture.commit("child", &[("fix.txt", "fix\n")]);
+    let second = land(&fixture, "child");
+    expect![[r#"
+        title child
+        parents main
+        owners alice@example.com
+        endorsers 
+        diff child.txt
+    "#]]
+    .assert_eq(&at(&fixture, "child", first));
+    expect![[r#"
+        title child
+        parents main
+        owners alice@example.com
+        endorsers 
+        diff fix.txt
+    "#]]
+    .assert_eq(&at(&fixture, "child", second));
+}
+
+#[test]
+fn land_into_a_change_stays_as_it_was_once_that_change_lands() {
+    let fixture = rooted();
+    fixture.create("feature", "main", &alice());
+    fixture.commit("feature", &[("feature.txt", "feature\n")]);
+    fixture.create("part", "feature", &alice());
+    fixture.commit("part", &[("part.txt", "part\n")]);
+    let part = land(&fixture, "part");
+    let feature = land(&fixture, "feature");
+    expect![[r#"
+        title part
+        parents feature
+        owners alice@example.com
+        endorsers 
+        diff part.txt
+    "#]]
+    .assert_eq(&at(&fixture, "part", part));
+    expect![[r#"
+        title feature
+        parents main
+        owners alice@example.com
+        endorsers 
+        diff feature.txt part.txt
+    "#]]
+    .assert_eq(&at(&fixture, "feature", feature));
+}
+
+#[test]
+fn land_with_conflicts_shows_the_change_without_them() {
+    let fixture = rooted();
+    fixture.create("feature", "main", &alice());
+    fixture.commit("feature", &[("feature.txt", "feature\n")]);
+    fixture.create("part", "feature", &alice());
+    fixture.commit("part", &[("shared.txt", "part's\n")]);
+    fixture.commit("feature", &[("shared.txt", "feature's\n")]);
+    let allow = BTreeSet::from([
+        SafeguardKind::Unreviewed,
+        SafeguardKind::Unendorsed,
+        SafeguardKind::ParentUnreviewed,
+        SafeguardKind::Conflicted,
+    ]);
+    fixture.cabaret.land(&id("part"), &allow).unwrap();
+    let commit = fixture.tip("feature");
+    let diff = fixture.cabaret.land_diff(&id("part"), commit, &[]).unwrap();
+    let (before, after) = fixture.cabaret.sides(&diff.files[0]).unwrap();
+    let text = |file: Option<cabaret_lib::FileVersion>| String::from_utf8(file.unwrap().data.into()).unwrap();
+    expect![[r#"("shared\n", "part's\n")"#]].assert_eq(&format!("{:?}", (text(before), text(after))));
+}
+
+#[test]
+fn squash_on_forge_shows_the_change_as_the_forge_merged_it() {
+    let fixture = rooted();
+    fixture.create("child", "main", &alice());
+    let base = fixture.tip("main");
+    let revision = fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.cabaret.set_title(&id("child"), Some("Squashed".into())).unwrap();
+    fixture.cabaret.set_description(&id("child"), Some("Described here.\n".into())).unwrap();
+    let commit = fixture.commit("main", &[("child.txt", "child\n"), ("other.txt", "other\n")]);
+    let merged = ForgeEvent {
+        id: "merged-1".parse().unwrap(),
+        author: Identity("github:carol".into()),
+        time: i64::MAX / 2,
+        actions: vec![
+            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit },
+            LogAction::SetArchived { archived: true },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[merged]).unwrap();
+    expect![[r#"
+        title Squashed
+        description Described here.
+        parents main
+        owners alice@example.com
+        endorsers 
+        diff child.txt
+    "#]]
+    .assert_eq(&at(&fixture, "child", commit));
+}
+
+#[test]
+fn commit_that_landed_nothing_of_the_change_is_an_error() {
+    let fixture = rooted();
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.create("other", "main", &alice());
+    fixture.commit("other", &[("other.txt", "other\n")]);
+    let other = land(&fixture, "other");
+    expect![[r#"
+        error: child never landed as <commit>
+    "#]]
+    .assert_eq(&at(&fixture, "child", other));
+}
