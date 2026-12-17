@@ -78,5 +78,11 @@ fn lone_owner_done_with_it_is_told_it_has_too_few() {
     fixture.commit("child", &[("child.txt", "child\n")]);
     fixture.mark_all("child");
     fixture.endorse("child");
-    check(&fixture, "child", &expect![[r#"Some(CommitStatus { state: Pending, description: "it has fewer owners (1) than the 2 it is to have" })"#]]);
+    check(
+        &fixture,
+        "child",
+        &expect![[
+            r#"Some(CommitStatus { state: Pending, description: "it has fewer owners (1) than the 2 it is to have" })"#
+        ]],
+    );
 }
