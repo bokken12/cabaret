@@ -284,7 +284,7 @@ impl CabaretJs {
         .await
     }
 
-    // TODO(joel): add allow?
+    // TODO-someday(joel): add allow?
     /// Create a change named `name` as a parent of `child`, owned by git's user.email, returning its id.
     #[napi]
     pub async fn create_parent(&self, name: String, child: ChangeId) -> napi::Result<ChangeId> {
