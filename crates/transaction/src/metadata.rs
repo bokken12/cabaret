@@ -198,6 +198,15 @@ pub struct Landed {
     pub commit: RevisionId,
 }
 
+/// Where a change stands with its forge's merge queue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Queue {
+    /// In it, to be landed or dropped.
+    Queued,
+    /// Dropped from it unlanded, with the forge's word for why if it gave one.
+    Dropped { reason: Option<String> },
+}
+
 /// A change's metadata as of one instant: everything about it except where its branch points.
 #[derive(Clone, Debug)]
 pub struct Metadata<'txn> {
@@ -217,6 +226,11 @@ pub struct Metadata<'txn> {
     pub review: BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>,
     /// The latest land of the change, which stays after an unarchiving; see [`Self::landed_at`].
     pub landed: Option<Landed>,
+    /// Where the change stands with its forge's merge queue since it was last queued there;
+    /// `None` for one never queued. A land leaves this as it was, the change then being archived.
+    // TODO-someday(joel): a change dropped from the queue reads so until it is queued again,
+    // whatever is committed to it meanwhile.
+    pub queue: Option<Queue>,
 }
 
 impl<'txn> Metadata<'txn> {
@@ -246,6 +260,7 @@ impl<'txn> Metadata<'txn> {
             parents: BTreeSet::new(),
             review: BTreeMap::new(),
             landed: None,
+            queue: None,
         }
     }
 
@@ -360,9 +375,11 @@ impl<'txn> Metadata<'txn> {
             LogAction::AddParent { parent } => {
                 self.parents.insert(parent.clone());
             }
+            LogAction::Dequeue { reason } => self.queue = Some(Queue::Dropped { reason: reason.clone() }),
             LogAction::Endorse { endorser } => {
                 self.endorsers.insert(endorser.clone());
             }
+            LogAction::Enqueue => self.queue = Some(Queue::Queued),
             LogAction::Forget { reviewer, file } => {
                 self.review.entry(reviewer.clone()).or_default().remove(file);
             }

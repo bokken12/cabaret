@@ -2,7 +2,11 @@
 
 use std::{collections::BTreeSet, fmt::Write as _};
 
-use cabaret_lib::{Hints, Reviewing, Scope, safeguard::SafeguardKind};
+use cabaret_lib::{
+    Hints, Identity, Reviewing, Scope,
+    log::{ForgeEvent, LogAction},
+    safeguard::SafeguardKind,
+};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
@@ -180,4 +184,37 @@ fn hidden_hints_leave_keys_out() {
     let mut fixture = scene();
     fixture.cabaret.set_config(Scope::Local, &Hints::Hidden).unwrap();
     expect!["fix parents"].assert_eq(&next_step(&fixture, "child-of-archived"));
+}
+
+/// Have `change`'s forge change see `action` happen at `time`.
+fn forge_event(fixture: &Fixture, change: &str, time: i64, action: LogAction) {
+    let event = ForgeEvent {
+        id: format!("event-{time}").parse().unwrap(),
+        author: Identity("github:merge-queue".into()),
+        time,
+        actions: vec![action],
+    };
+    fixture.cabaret.import_forge_events(&id(change), &[event]).unwrap();
+}
+
+#[test]
+fn change_in_its_forges_merge_queue_waits_there_until_dropped() {
+    let fixture = scene();
+    fixture.mark_all("single");
+    fixture.endorse("single");
+    fixture.review_by_all("single");
+    forge_event(&fixture, "single", 10, LogAction::Enqueue);
+    expect!["queued to land into main"].assert_eq(&next_step(&fixture, "single"));
+    forge_event(&fixture, "single", 20, LogAction::Dequeue { reason: Some("failed_checks".into()) });
+    expect!["[!l] dropped from the merge queue (failed_checks); land again into main"]
+        .assert_eq(&next_step(&fixture, "single"));
+    forge_event(&fixture, "single", 30, LogAction::Enqueue);
+    expect!["queued to land into main"].assert_eq(&next_step(&fixture, "single"));
+}
+
+#[test]
+fn queued_change_waits_on_its_queue_whatever_else_it_lacks() {
+    let fixture = scene();
+    forge_event(&fixture, "single", 10, LogAction::Enqueue);
+    expect!["queued to land into main"].assert_eq(&next_step(&fixture, "single"));
 }

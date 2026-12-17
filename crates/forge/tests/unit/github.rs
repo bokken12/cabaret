@@ -227,3 +227,33 @@ fn squashed() {
 "#]],
     );
 }
+
+/// Assembled from events GitHub gave of several pull requests, none of which a queue both
+/// dropped and merged.
+#[test]
+fn queued() {
+    check(
+        include_str!("github_responses/queued.json"),
+        &expect![[r#"
+    change land-queued
+    PR_kwDOAQnScc8AAAABolM3XQ at 1797309611 by github:alice
+      {"action":"add-owner","owner":"github:alice"}
+      {"action":"endorse","endorser":"github:alice"}
+      {"action":"set-title","title":"land-queued"}
+      {"action":"add-parent","parent":"main"}
+      {"action":"set-reviewing","reviewing":"owners"}
+      {"action":"set-description","description":null}
+    ATMQE_lADOAQnScc8AAAABolM3Xc8AAAAJMtxp9Q at 1797376120 by github:alice
+      {"action":"enqueue"}
+    RFMQE_lADOAQnScc8AAAABolM3Xc8AAAAJMv1U0Q at 1797377717 by github:github-merge-queue
+      {"action":"dequeue","reason":"failed_checks"}
+    ATMQE_lADOAQnScc8AAAABolM3Xc8AAAAJG6n9eQ at 1797421489 by github:bob
+      {"action":"enqueue"}
+    ME_lADOAQnScc8AAAABolM3Xc8AAAAJG8E82g at 1797423291 by github:bob
+      {"action":"land","revision":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae","bases":["6224e044bc15eab79d950917a727e1eaa5933386"],"commit":"e88a5e96b787cac3682aab2eebcaeecf5859d8e6"}
+      {"action":"set-archived","archived":true}
+    CE_lADOAQnScc8AAAABolM3Xc8AAAAJG8E9OA at 1797423291 by github:bob
+      {"action":"set-archived","archived":true}
+"#]],
+    );
+}

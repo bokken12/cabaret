@@ -460,6 +460,10 @@ impl Visit<'_> {
                 let land = submission(Action::Land { change: change() });
                 out.push_str(&html::button(&land, &format!("Land into {into}"), Some("!l")));
             }
+            Some(NextStep::LandAgain { into, .. }) => {
+                let land = submission(Action::Land { change: change() });
+                out.push_str(&html::button(&land, &format!("Land again into {into}"), Some("!l")));
+            }
             _ => {}
         }
         out.push_str("\n</section>\n");
