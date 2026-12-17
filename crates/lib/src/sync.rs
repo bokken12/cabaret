@@ -361,21 +361,12 @@ impl Cabaret {
             cabaret.store.query(|txn| Ok(txn.metadata(&change_id)?.landed.as_ref().map(|landed| landed.commit)))
         };
         let before = landed(self)?;
-<<<<<<< forge-review-rules
         // A commit origin's branches no longer lead to, as after a force push, may be gone from it;
         // one that cannot be had is taken for gone, its review being of what the change no longer is.
         let repo = self.store.repo.to_thread_local();
         let lost =
             pull_request.approved().into_iter().filter(|commit| fetch_revision(&repo, *commit).is_err()).collect();
         self.store.import_forge_events(&change_id, &pull_request.events(merge_base, &lost)?)?;
-        let squashed = pull_request.merge()?.filter(|merge| merge.squashed).map(|merge| merge.commit);
-        Ok(squashed.is_some() && squashed == landed(self)? && squashed != before)
-||||||| base
-        self.store.import_forge_events(&change_id, &pull_request.events(merge_base)?)?;
-        let squashed = pull_request.merge()?.filter(|merge| merge.squashed).map(|merge| merge.commit);
-        Ok(squashed.is_some() && squashed == landed(self)? && squashed != before)
-=======
-        self.store.import_forge_events(&change_id, &pull_request.events(merge_base)?)?;
         let Some(merge) = pull_request.merge()?.filter(|merge| Some(merge.commit) != before) else { return Ok(false) };
         if landed(self)? != Some(merge.commit) {
             return Ok(false);
@@ -398,7 +389,6 @@ impl Cabaret {
             let (before, landed) = (branch(parent_id, merge.onto), branch(parent_id, merge.commit));
             carry_review(child, &branch(change_id, merge.revision), parent, &before, &landed)
         })
->>>>>>> log-forge-review
     }
 
     /// What exporting would do: for each open change you own that lands into one parent, open
