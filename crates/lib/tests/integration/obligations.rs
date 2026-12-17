@@ -80,15 +80,15 @@ fn one_of_role_drops_other_members_once_one_marks() {
         governed(&[STORAGE, (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"storage\"\n")]);
     expect![[r#"["db/schema.sql"]"#]].assert_eq(&left(&mut fixture, &carol()));
     expect![[r#"
-        Review
+        Inbox
         ○   child  1 file
     "#]]
     .assert_eq(&awaiting(&fixture, &carol()));
     mark(&mut fixture, &bob(), "db/schema.sql");
     expect!["[]"].assert_eq(&left(&mut fixture, &carol()));
     expect![[r#"
-        Review
-        nothing awaiting review by carol@example.com
+        Inbox
+        nothing waiting on carol@example.com
     "#]]
     .assert_eq(&awaiting(&fixture, &carol()));
 }
@@ -133,8 +133,8 @@ fn change_not_up_for_review_by_all_asks_nobody_obliged() {
     fixture.cabaret.set_reviewing(&id("child"), Reviewing::Owners, &BTreeSet::new()).unwrap();
     expect!["[]"].assert_eq(&left(&mut fixture, &bob()));
     expect![[r#"
-        Review
-        nothing awaiting review by bob@example.com
+        Inbox
+        nothing waiting on bob@example.com
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
     expect!["add owners"].assert_eq(&next_step(&fixture));
@@ -283,7 +283,8 @@ fn owner_reviews_and_endorses_broken_change() {
 fn broken_change_is_drawn_blocked_for_owner_and_kept_from_others() {
     let mut fixture = governed(&[UNKNOWN_ROLE]);
     expect![[r#"
-        Owned: Blocked
+        Inbox: Blocked
+        Outbox: Blocked
     "#]]
     .assert_eq(&drawn(&fixture, &alice()));
     expect![""].assert_eq(&drawn(&fixture, &bob()));

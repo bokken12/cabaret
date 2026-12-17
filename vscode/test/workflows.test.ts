@@ -55,7 +55,7 @@ suite("workflows", () => {
   test("moving between pages and file diffs replaces a single tab", async () => {
     const actual = await transcript([
       ["cabaret.home"],
-      ["cabaret.stepIn", "owned"],
+      ["cabaret.stepIn", "outbox"],
       ["cabaret.stepIn", "feature"],
       ["cabaret.diff"],
       ["cabaret.stepIn", "a.txt"],
@@ -67,11 +67,11 @@ suite("workflows", () => {
     assert.equal(
       actual,
       `cabaret.home
-  > review
-  cabaret:/home/review:0:  ╭──────────┬─────────┬──────────────╮
-cabaret.stepIn at "owned"
-  > owned
-  cabaret:/home/owned:0:  ╭──────────┬─────────┬──────────────╮
+  > inbox
+  cabaret:/home/inbox:0:  ╭─────────┬──────────┬──────────────╮
+cabaret.stepIn at "outbox"
+  > outbox
+  cabaret:/home/outbox:0:  ╭─────────┬──────────┬──────────────╮
 cabaret.stepIn at "feature"
   > feature
   cabaret:/show/feature:0: feature
@@ -91,8 +91,8 @@ cabaret.stepOut
   > feature
   cabaret:/show/feature:0: feature
 cabaret.stepOut
-  > review
-  cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
+  > inbox
+  cabaret:/home/inbox:1:  │ inbox 1 │ outbox 1 │ workspaces 1 │
 `,
     );
   });
@@ -100,7 +100,7 @@ cabaret.stepOut
   test("marking file diffs reviewed moves through review to its emptied page", async () => {
     const actual = await transcript([
       ["cabaret.home"],
-      ["cabaret.stepIn", "owned"],
+      ["cabaret.stepIn", "outbox"],
       ["cabaret.stepIn", "feature"],
       ["cabaret.review"],
       ["cabaret.stepIn", "a.txt"],
@@ -110,11 +110,11 @@ cabaret.stepOut
     assert.equal(
       actual,
       `cabaret.home
-  > review
-  cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
-cabaret.stepIn at "owned"
-  > owned
-  cabaret:/home/owned:4: ○   feature  request review
+  > inbox
+  cabaret:/home/inbox:1:  │ inbox 1 │ outbox 1 │ workspaces 1 │
+cabaret.stepIn at "outbox"
+  > outbox
+  cabaret:/home/outbox:4: ○   feature  request review
 cabaret.stepIn at "feature"
   > feature
   cabaret:/show/feature:0: feature
@@ -150,11 +150,11 @@ cabaret.mark
       assert.equal(
         actual,
         `cabaret.home
-  > review
-  cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
+  > inbox
+  cabaret:/home/inbox:1:  │ inbox 1 │ outbox 1 │ workspaces 1 │
 cabaret.stepIn at "workspaces"
   > workspaces
-  cabaret:/home/workspaces:0:  ╭──────────┬─────────┬──────────────╮
+  cabaret:/home/workspaces:0:  ╭─────────┬──────────┬──────────────╮
 cabaret.stepIn at "feature"
   > feature
   cabaret:/show/feature:0: feature
@@ -228,7 +228,7 @@ feature · uncommitted files
     const folder = vscode.workspace.workspaceFolders?.[0];
     assert.ok(folder, "no workspace folder");
     const git = (...args: string[]) => execFileSync("git", args, { cwd: folder.uri.fsPath, stdio: "ignore" });
-    await transcript([["cabaret.home"], ["cabaret.stepIn", "owned"], ["cabaret.stepIn", "feature"], ["cabaret.diff"]]);
+    await transcript([["cabaret.home"], ["cabaret.stepIn", "outbox"], ["cabaret.stepIn", "feature"], ["cabaret.diff"]]);
     const page = vscode.window.activeTextEditor?.document;
     assert.ok(page, "no active editor");
     const before = page.getText();
@@ -276,7 +276,7 @@ feature · changed files
   test("a landed change opens as it landed, down to the files that land brought", async () => {
     const actual = await transcript([
       ["cabaret.home"],
-      ["cabaret.stepIn", "owned"],
+      ["cabaret.stepIn", "outbox"],
       ["cabaret.stepIn", "feature"],
       ["cabaret.stepUp"],
       ["cabaret.stepIn", "early"],
@@ -290,11 +290,11 @@ feature · changed files
     assert.equal(
       actual,
       `cabaret.home
-  > review
-  cabaret:/home/review:1:  │ review 0 │ owned 1 │ workspaces 1 │
-cabaret.stepIn at "owned"
-  > owned
-  cabaret:/home/owned:4: ○   feature  endorsement by test@example.com
+  > inbox
+  cabaret:/home/inbox:1:  │ inbox 1 │ outbox 1 │ workspaces 1 │
+cabaret.stepIn at "outbox"
+  > outbox
+  cabaret:/home/outbox:4: ○   feature  endorsement by test@example.com
 cabaret.stepIn at "feature"
   > feature
   cabaret:/show/feature:0: feature

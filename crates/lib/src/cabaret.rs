@@ -948,13 +948,13 @@ impl Cabaret {
 }
 
 impl Cabaret {
-    /// The changes `viewer` owns that are still open, since owners are to push those forward;
-    /// those up for review with files `viewer` has left to review (see `review_diffs`), open or
-    /// landed, since review left on a change stays due after its land, or open and left only for
-    /// `viewer` to endorse as an owner, since its land waits on that too; and every change checked
-    /// out in this device's workspaces, archived or not, since those are still active here; each
-    /// with its ancestors as context. Also how long ago this device last synced, since every
-    /// section is only as fresh as that.
+    /// The changes waiting on `viewer`: those up for review with files they have left to review
+    /// (see `review_diffs`), open or landed, since review left on a change stays due after its
+    /// land, and the open ones they own whose next step is theirs to take. The changes `viewer`
+    /// waits on: every open one they own, since owners are to see those through, whoever they
+    /// wait on. And every change checked out in this device's workspaces, archived or not, since
+    /// those are still active here. Each comes with its ancestors as context. Also how long ago
+    /// this device last synced, since every section is only as fresh as that.
     pub fn home(&self, viewer: &Identity) -> Result<Home> {
         let last_sync = match self.has_origin() {
             // Reloaded, since another instance may have synced since this one read config.
@@ -976,47 +976,38 @@ impl Cabaret {
             // TODO-someday(joel): a next step, the files left to review and a workspace's status are
             // each worked out afresh for every change on every render; keep them by the refs they
             // were read from.
-            let mut owned = BTreeMap::new();
-            let mut blocked = BTreeSet::new();
-            for (id, metadata) in &changes {
-                if !metadata.archived && metadata.owners.contains(viewer) {
-                    let next_step = next_step(txn, id, viewer)?;
-                    if next_step.as_ref().is_some_and(NextStep::blocked) {
-                        blocked.insert(id.clone());
-                    }
-                    owned.insert(id.clone(), HomeDetail::Owned { next_step });
-                }
-            }
             // TODO-someday(joel): every landed change is searched for review left on every render,
             // which grows with the repository's history; the keeping above would bound it.
-            let mut to_review = BTreeMap::new();
+            let mut inbox = BTreeMap::new();
+            let mut outbox = BTreeMap::new();
+            let mut blocked = BTreeSet::new();
             for (id, metadata) in &changes {
                 let branch = txn.branch(id)?;
+                let owner = metadata.owners.contains(viewer);
+                let pending = owner && !metadata.archived;
+                let step = if pending { next_step(txn, id, viewer)? } else { None };
+                if step.as_ref().is_some_and(NextStep::blocked) {
+                    blocked.insert(id.clone());
+                }
                 let reviewing = reviewing(metadata, branch);
-                let asked = match metadata.owners.contains(viewer) {
+                let asked = match owner {
                     true => reviewing != Reviewing::None,
                     false => reviewing == Reviewing::All,
                 };
-                if !asked {
-                    continue;
-                }
                 // Review left on a change stays due after its land, unlike on one archived unlanded.
-                if metadata.archived && metadata.landed_at(branch.tip).is_none() {
-                    continue;
-                }
-                let detail = match NonZeroUsize::new(review_diffs(metadata, branch, viewer, &[])?.len()) {
-                    Some(files) => HomeDetail::Review { files },
-                    // A blocked tip is first its owners' to fix.
-                    None if !metadata.archived
-                        && metadata.owners.contains(viewer)
-                        && !metadata.endorsers.contains(viewer)
-                        && !blocked.contains(id) =>
-                    {
-                        HomeDetail::Endorse
-                    }
-                    None => continue,
+                let due = asked && (!metadata.archived || metadata.landed_at(branch.tip).is_some());
+                let files =
+                    if due { NonZeroUsize::new(review_diffs(metadata, branch, viewer, &[])?.len()) } else { None };
+                let detail = match (step.as_ref().filter(|step| step.awaits(viewer)), files) {
+                    (Some(NextStep::Review { .. }) | None, Some(files)) => Some(HomeDetail::Review { files }),
+                    (Some(NextStep::Endorse { .. }), _) => Some(HomeDetail::Endorse),
+                    (Some(step), _) => Some(HomeDetail::Owned { next_step: Some(step.clone()) }),
+                    (None, None) => None,
                 };
-                to_review.insert(id.clone(), detail);
+                inbox.extend(detail.map(|detail| (id.clone(), detail)));
+                if pending {
+                    outbox.insert(id.clone(), HomeDetail::Owned { next_step: step });
+                }
             }
             let checked_out = match self.audience {
                 Audience::Elsewhere => None,
@@ -1025,8 +1016,8 @@ impl Cabaret {
             Ok(Home {
                 viewer: viewer.clone(),
                 last_sync,
-                review: home_graph(&changes, to_review, &blocked, &trunk),
-                owned: home_graph(&changes, owned, &blocked, &trunk),
+                inbox: home_graph(&changes, inbox, &blocked, &trunk),
+                outbox: home_graph(&changes, outbox, &blocked, &trunk),
                 workspaces: checked_out.map(|checked_out| home_graph(&changes, checked_out, &blocked, &trunk)),
             })
         })

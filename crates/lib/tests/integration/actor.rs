@@ -59,20 +59,20 @@ fn each_actor_sees_their_own_pages() {
     fixture.create("carols", "main", &carol());
     let as_carol = acting_as(&fixture, carol());
 
-    let owned = |cabaret: &Cabaret| cabaret.page(&Route::Home { section: HomeSection::Owned }).unwrap().to_string();
+    let owned = |cabaret: &Cabaret| cabaret.page(&Route::Home { section: HomeSection::Outbox }).unwrap().to_string();
     expect![[r#"
-         ╭──────────┬─────────┬──────────────╮
-         │ review 1 │ owned 2 │ workspaces 1 │
-        ─┴──────────┘         └──────────────┴─
+         ╭─────────┬──────────┬──────────────╮
+         │ inbox 2 │ outbox 2 │ workspaces 1 │
+        ─┴─────────┘          └──────────────┴─
 
         ○   alices  add code
         ○   shared  endorsement by alice@example.com, carol@example.com
     "#]]
     .assert_eq(&owned(&fixture.cabaret));
     expect![[r#"
-         ╭──────────┬─────────┬──────────────╮
-         │ review 1 │ owned 2 │ workspaces 1 │
-        ─┴──────────┘         └──────────────┴─
+         ╭─────────┬──────────┬──────────────╮
+         │ inbox 2 │ outbox 2 │ workspaces 1 │
+        ─┴─────────┘          └──────────────┴─
 
         ○   carols  add code
         ○   shared  review by carol@example.com

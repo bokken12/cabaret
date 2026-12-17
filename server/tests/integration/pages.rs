@@ -85,26 +85,26 @@ fn whole_document() {
         <body>
         <header><a href="/">Cabaret</a> <span class="muted">alice@example.com</span></header>
         <main class="page">
-        <nav class="tabs"><a class="muted" href="/">review 0</a><a class="showing" aria-current="page" href="/home?section=owned">owned 0</a></nav>
+        <nav class="tabs"><a class="muted" href="/">inbox 0</a><a class="showing" aria-current="page" href="/home?section=outbox">outbox 0</a></nav>
         <div class="line"></div>
         <div class="line"><span class="muted">no open changes owned by alice@example.com</span></div>
         </main>
         </body>
         </html>
-    "#]].assert_eq(get(&app(&fixture), "/home?section=owned").body());
+    "#]].assert_eq(get(&app(&fixture), "/home?section=outbox").body());
 }
 
 #[test]
 fn home_links_each_change() {
     expect![[r#"
-        <nav class="tabs"><a href="/">review 1</a><a class="showing" aria-current="page" href="/home?section=owned">owned 3</a></nav>
+        <nav class="tabs"><a href="/">inbox 3</a><a class="showing" aria-current="page" href="/home?section=outbox">outbox 3</a></nav>
         <div class="line"></div>
         <details open>
         <summary class="line"><a href="/change?id=bottom">○   <span class="change-id">bottom</span>    <span class="accent">review by alice@example.com, bob@example.com</span></a></summary>
         <div class="line"><a href="/change?id=behind">├─○   </a><a class="change-id" href="/change?id=behind">behind</a><a href="/change?id=behind">  </a><a class="accent" href="/change?id=behind">rebase onto</a><a href="/change?id=behind"> </a><a class="change-id" href="/change?id=bottom">bottom</a></div>
         <div class="line"><a href="/change?id=top">╰─○   <span class="change-id">top</span>     <span class="accent">add code</span></a></div>
         </details>
-    "#]].assert_eq(&page(&app(&stack()), "/home?section=owned"));
+    "#]].assert_eq(&page(&app(&stack()), "/home?section=outbox"));
 }
 
 #[test]
@@ -276,8 +276,8 @@ fn every_view_parses_back_from_its_url() {
     let path = |path: &str| path.parse().unwrap();
     let land = Some("c".repeat(40).parse().unwrap());
     let views = [
-        View::Page(Route::Home { section: HomeSection::Review }),
-        View::Page(Route::Home { section: HomeSection::Owned }),
+        View::Page(Route::Home { section: HomeSection::Inbox }),
+        View::Page(Route::Home { section: HomeSection::Outbox }),
         View::Page(Route::Home { section: HomeSection::Workspaces }),
         View::Page(Route::Show { change: change.clone(), land: None }),
         View::Page(Route::Files { view: DiffView::Workspace, change: change.clone(), land: None }),
@@ -303,7 +303,7 @@ fn every_view_parses_back_from_its_url() {
     }
     expect![[r#"
         /
-        /home?section=owned
+        /home?section=outbox
         /home?section=workspaces
         /change?id=team%2Fa%26b%3Dc%2Bd
         /files?change=team%2Fa%26b%3Dc%2Bd&view=workspace

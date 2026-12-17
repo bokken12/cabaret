@@ -1,6 +1,6 @@
-//! The home page: the changes awaiting the viewer's review or endorsement, their open changes, then those
-//! checked out on this device, each with their ancestors, drawn as rail art with one row per
-//! change and x-position for depth in the stack.
+//! The home page: the changes waiting on the viewer, the changes the viewer is waiting on, then
+//! those checked out on this device, each with their ancestors, drawn as rail art with one row
+//! per change and x-position for depth in the stack.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -19,7 +19,8 @@ pub enum HomeDetail {
     Review { files: NonZeroUsize },
     /// The viewer owns it and has reviewed every file, leaving it for them to endorse.
     Endorse,
-    /// What its owners are to do next; nothing for a change that never lands.
+    /// The viewer owns it: what is to be done next, which in the inbox is theirs to do; nothing
+    /// for a change that never lands.
     Owned { next_step: Option<NextStep> },
     /// Where its workspace is, and what is to be found there.
     Workspace { path: PathBuf, state: WorkspaceState },
@@ -56,15 +57,15 @@ pub enum LastSync {
     Ago(Duration),
 }
 
-/// What one viewer sees on this device: the changes left for them to review or endorse, the
-/// changes they own, the changes checked out in its workspaces, and how fresh its view of origin
-/// is.
+/// What one viewer sees on this device: the changes whose next move is theirs, the changes of
+/// theirs waiting on anyone, the changes checked out in its workspaces, and how fresh its view of
+/// origin is. A change of theirs waiting on them is in both of the first two.
 pub struct Home {
     pub viewer: Identity,
     /// `None` without an origin to sync with.
     pub last_sync: Option<LastSync>,
-    pub review: HomeGraph,
-    pub owned: HomeGraph,
+    pub inbox: HomeGraph,
+    pub outbox: HomeGraph,
     // TODO-someday(joel): just showing workspaces on this device is insufficient for many real workflows. Consider
     // adding remote workspaces, SSH'd devices, cloud agents, or other?
     /// `None` where the device's workspaces are not the viewer's to see: they reach it as a
@@ -83,16 +84,16 @@ const TITLE_WIDTH: usize = 48;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "lowercase"))]
 pub enum HomeSection {
-    Review,
-    Owned,
+    Inbox,
+    Outbox,
     Workspaces,
 }
 
 impl HomeSection {
     fn heading(self) -> &'static str {
         match self {
-            Self::Review => "Review",
-            Self::Owned => "Owned",
+            Self::Inbox => "Inbox",
+            Self::Outbox => "Outbox",
             Self::Workspaces => "Workspaces",
         }
     }
@@ -102,7 +103,7 @@ impl Home {
     /// The sections it has, each with its graph.
     fn sections(&self) -> impl Iterator<Item = (HomeSection, &HomeGraph)> {
         let workspaces = self.workspaces.as_ref().map(|graph| (HomeSection::Workspaces, graph));
-        [(HomeSection::Review, &self.review), (HomeSection::Owned, &self.owned)].into_iter().chain(workspaces)
+        [(HomeSection::Inbox, &self.inbox), (HomeSection::Outbox, &self.outbox)].into_iter().chain(workspaces)
     }
 
     /// A section's graph, or a muted line where it is empty.
@@ -111,8 +112,8 @@ impl Home {
             return Page::graph(graph);
         }
         Ok(Page::message(match section {
-            HomeSection::Review => format!("nothing awaiting review by {}", self.viewer),
-            HomeSection::Owned => format!("no open changes owned by {}", self.viewer),
+            HomeSection::Inbox => format!("nothing waiting on {}", self.viewer),
+            HomeSection::Outbox => format!("no open changes owned by {}", self.viewer),
             HomeSection::Workspaces => "no changes checked out in a workspace".to_owned(),
         }))
     }

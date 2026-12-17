@@ -147,10 +147,10 @@ fn each_viewer_sees_their_own_home_and_writes_as_themselves() {
     let fixture = two_owners();
     let app = signing_in(&fixture);
     let (mut dana, mut erin) = (Browser::default(), Browser::default());
-    assert_eq!(dana.sign_in(&app, "/home?section=owned", "dana"), "/home?section=owned");
+    assert_eq!(dana.sign_in(&app, "/home?section=outbox", "dana"), "/home?section=outbox");
     assert_eq!(erin.sign_in(&app, "/", "erin"), "/");
     let owned = |browser: &mut Browser| {
-        let body = browser.get(&app, "/home?section=owned").into_body();
+        let body = browser.get(&app, "/home?section=outbox").into_body();
         body.lines().filter(|line| line.contains("href=\"/change")).map(str::to_owned).collect::<Vec<_>>().join("\n")
     };
     expect![[r#"<div class="line"><a href="/change?id=danas">○   <span class="change-id">danas</span>  <span class="accent">add code</span></a></div>"#]]

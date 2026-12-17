@@ -55,13 +55,13 @@ function isDiffView(text: string | null | undefined): text is DiffView {
 type CommittedView = Exclude<DiffView, "workspace">;
 
 /** Every `HomeSection`; the `satisfies` stops compiling until a new section is listed here. */
-const HOME_SECTIONS = Object.keys({ review: true, owned: true, workspaces: true } satisfies Record<HomeSection, true>);
+const HOME_SECTIONS = Object.keys({ inbox: true, outbox: true, workspaces: true } satisfies Record<HomeSection, true>);
 
 function isHomeSection(text: string | undefined): text is HomeSection {
   return HOME_SECTIONS.some((section) => section === text);
 }
 
-const HOME: Route = { kind: "Home", section: "review" };
+const HOME: Route = { kind: "Home", section: "inbox" };
 
 /** What kind of page `route` opens, as its URI and the `cabaret.page` context name it. */
 function pageKind(route: Route): "home" | "show" | DiffView {

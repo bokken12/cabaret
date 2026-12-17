@@ -222,16 +222,16 @@ fn home_heads_each_graph_and_says_when_one_is_empty() {
     let home = Home {
         viewer: Identity("alice@example.com".into()),
         last_sync: None,
-        review: graph(&[]),
-        owned: graph(&[("feat", true, "")]),
+        inbox: graph(&[]),
+        outbox: graph(&[("feat", true, "")]),
         workspaces: Some(graph(&[])),
     };
     let page = Page::home(&home).unwrap();
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        nothing waiting on alice@example.com
 
-        Owned
+        Outbox
         ○   feat
 
         Workspaces
@@ -248,12 +248,12 @@ fn home_ends_saying_how_long_ago_it_synced_in_the_largest_whole_unit() {
         let home = Home {
             viewer: Identity("alice@example.com".into()),
             last_sync: Some(last_sync),
-            review: graph(&[]),
-            owned: graph(&[]),
+            inbox: graph(&[]),
+            outbox: graph(&[]),
             workspaces: Some(graph(&[])),
         };
         let full = Page::home(&home).unwrap().to_string();
-        let section = Page::home_section(&home, HomeSection::Review).unwrap().to_string();
+        let section = Page::home_section(&home, HomeSection::Inbox).unwrap().to_string();
         assert_eq!(full.lines().last(), section.lines().last());
         full.lines().last().unwrap().to_owned()
     };
@@ -282,17 +282,17 @@ fn home_headings_fold_their_sections_around_the_graph_folds() {
     let home = Home {
         viewer: Identity("alice@example.com".into()),
         last_sync: None,
-        review: stack(),
-        owned: stack(),
+        inbox: stack(),
+        outbox: stack(),
         workspaces: Some(stack()),
     };
     let page = Page::home(&home).unwrap();
     expect![[r#"
-        Review
+        Inbox
         ○   base
         ╰─○   top
 
-        Owned
+        Outbox
         ○   base
         ╰─○   top
 
@@ -583,15 +583,15 @@ fn home_section_tabs_count_selected_changes_and_mute_empty_sections() {
     let home = Home {
         viewer: Identity("alice@example.com".into()),
         last_sync: None,
-        review: graph(&[]),
-        owned: graph(&[("base", false, ""), ("top", true, "base"), ("side", true, "")]),
+        inbox: graph(&[]),
+        outbox: graph(&[("base", false, ""), ("top", true, "base"), ("side", true, "")]),
         workspaces: Some(graph(&[("top", true, "")])),
     };
-    let page = Page::home_section(&home, HomeSection::Owned).unwrap();
+    let page = Page::home_section(&home, HomeSection::Outbox).unwrap();
     expect![[r#"
-        [Muted| ╭──────────┬─────────┬──────────────╮]
-        [Muted| │][Muted>home:Review| review 0 ][Muted|│][Heading>home:Owned| owned 2 ][Muted|│][>home:Workspaces| workspaces 1 ][Muted|│]
-        [Muted|─┴──────────┘         └──────────────┴─]
+        [Muted| ╭─────────┬──────────┬──────────────╮]
+        [Muted| │][Muted>home:Inbox| inbox 0 ][Muted|│][Heading>home:Outbox| outbox 2 ][Muted|│][>home:Workspaces| workspaces 1 ][Muted|│]
+        [Muted|─┴─────────┘          └──────────────┴─]
 
         ◌   [Muted|base] => context:base
         ╰─○   [ChangeId|top] => change:top
@@ -606,26 +606,26 @@ fn home_without_workspaces_has_no_section_for_them() {
     let home = Home {
         viewer: Identity("alice@example.com".into()),
         last_sync: None,
-        review: graph(&[]),
-        owned: graph(&[("top", true, "")]),
+        inbox: graph(&[]),
+        outbox: graph(&[("top", true, "")]),
         workspaces: None,
     };
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        nothing waiting on alice@example.com
 
-        Owned
+        Outbox
         ○   top
     "#]]
     .assert_eq(&Page::home(&home).unwrap().to_string());
     expect![[r#"
-         ╭──────────┬─────────╮
-         │ review 0 │ owned 1 │
-        ─┴──────────┘         └─
+         ╭─────────┬──────────╮
+         │ inbox 0 │ outbox 1 │
+        ─┴─────────┘          └─
 
         ○   top
     "#]]
-    .assert_eq(&Page::home_section(&home, HomeSection::Owned).unwrap().to_string());
+    .assert_eq(&Page::home_section(&home, HomeSection::Outbox).unwrap().to_string());
     expect!["Err(home has no workspaces here)"]
         .assert_eq(&format!("{:?}", Page::home_section(&home, HomeSection::Workspaces).map(drop)));
 }
