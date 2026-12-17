@@ -175,7 +175,7 @@ fn nothing_is_carried_into_root() {
         message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
         actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
         description.md ""
-        format "v3"
+        format "v4"
     "#]]
     .assert_eq(&wrote(&fixture, "mid", &[before[0], before[1], ("landed", fixture.tip("main"))]));
 }

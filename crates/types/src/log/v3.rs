@@ -3,14 +3,12 @@
 use std::collections::BTreeSet;
 
 use nonempty_collections::NEBTreeSet;
-use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
-use strum::VariantNames;
+use serde::{Deserialize, Deserializer, de::Error};
 
 use crate::{Reviewing, RevisionId, change_id::ChangeId, identity::Identity, log::v2, repo_path::RepoPath};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, VariantNames)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
-#[strum(serialize_all = "kebab-case")]
 pub enum Action {
     AddOwner {
         owner: Identity,
@@ -30,7 +28,7 @@ pub enum Action {
     /// that was measured against, and `commit` what landed it in its parent.
     Land {
         revision: RevisionId,
-        #[serde(serialize_with = "serialize_bases", deserialize_with = "deserialize_bases")]
+        #[serde(deserialize_with = "deserialize_bases")]
         bases: NEBTreeSet<RevisionId>,
         commit: RevisionId,
     },
@@ -67,11 +65,9 @@ pub enum Action {
     },
 }
 
-fn serialize_bases<S: Serializer>(bases: &NEBTreeSet<RevisionId>, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.collect_seq(bases)
-}
-
-fn deserialize_bases<'de, D: Deserializer<'de>>(deserializer: D) -> Result<NEBTreeSet<RevisionId>, D::Error> {
+pub(super) fn deserialize_bases<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<NEBTreeSet<RevisionId>, D::Error> {
     NEBTreeSet::try_from_set(BTreeSet::deserialize(deserializer)?).ok_or_else(|| D::Error::custom("a land has bases"))
 }
 

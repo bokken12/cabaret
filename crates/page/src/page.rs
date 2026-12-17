@@ -59,6 +59,15 @@ pub enum NextStep {
     Land {
         into: ChangeId,
     },
+    /// Its forge queued it to land, and has yet to land it or drop it.
+    Queued {
+        into: ChangeId,
+    },
+    /// Its forge dropped it from the queue to land, with the forge's word for why if it gave one.
+    LandAgain {
+        into: ChangeId,
+        reason: Option<String>,
+    },
 }
 
 /// What a piece of text is, for frontends to style.
@@ -630,8 +639,9 @@ impl NextStep {
             Self::Rebase { .. } => owner.then_some("!r"),
             Self::Review { reviewers } => reviewers.contains(viewer).then_some("r"),
             Self::Endorse { owners } => owners.contains(viewer).then_some("!e"),
-            Self::Land { .. } => owner.then_some("!l"),
+            Self::Land { .. } | Self::LandAgain { .. } => owner.then_some("!l"),
             Self::AddCode
+            | Self::Queued { .. }
             | Self::ResolveConflicts { .. }
             | Self::FixObligations { .. }
             | Self::RequestReview
@@ -640,12 +650,13 @@ impl NextStep {
     }
 
     /// Whether the step is `viewer`'s to take as an owner of the change, not one they wait on
-    /// others for: fellow reviewers and endorsers, or whoever is to mend or land its parents.
+    /// others for: fellow reviewers and endorsers, whoever is to mend or land its parents, or the
+    /// forge's merge queue.
     pub fn awaits(&self, viewer: &Identity) -> bool {
         match self {
             Self::Review { reviewers } => reviewers.contains(viewer),
             Self::Endorse { owners } => owners.contains(viewer),
-            Self::ResolveParentConflicts { .. } | Self::LandParents { .. } => false,
+            Self::ResolveParentConflicts { .. } | Self::LandParents { .. } | Self::Queued { .. } => false,
             Self::AddCode
             | Self::FixParents
             | Self::ResolveConflicts { .. }
@@ -653,7 +664,8 @@ impl NextStep {
             | Self::FixObligations { .. }
             | Self::RequestReview
             | Self::AddOwners
-            | Self::Land { .. } => true,
+            | Self::Land { .. }
+            | Self::LandAgain { .. } => true,
         }
     }
 
@@ -677,6 +689,11 @@ impl NextStep {
             Self::Endorse { owners } => (format!("endorsement by {}", joined(owners)), BTreeSet::new()),
             Self::LandParents { parents } => ("land parents".to_owned(), parents.clone().into()),
             Self::Land { into } => ("land into".to_owned(), BTreeSet::from([into.clone()])),
+            Self::Queued { into } => ("queued to land into".to_owned(), BTreeSet::from([into.clone()])),
+            Self::LandAgain { into, reason } => {
+                let why = reason.as_ref().map_or_default(|reason| format!(" ({reason})"));
+                (format!("dropped from the merge queue{why}; land again into"), BTreeSet::from([into.clone()]))
+            }
         };
         let mut segments = vec![Segment::tagged(text, Tag::Accent)];
         for (i, change) in changes.into_iter().enumerate() {

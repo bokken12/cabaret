@@ -1,0 +1,99 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "id": "PR_kwDOAQnScc8AAAABolM3XQ",
+        "createdAt": "2026-12-15T04:40:11Z",
+        "title": "land-queued",
+        "isDraft": false,
+        "baseRefName": "main",
+        "headRefName": "land-queued",
+        "headRefOid": "c4b4e0dab70ad60ca4cf8096b1639f0688a839ae",
+        "isCrossRepository": false,
+        "author": {
+          "login": "alice"
+        },
+        "body": "",
+        "includesCreatedEdit": false,
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": []
+        },
+        "timelineItems": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpPPAAABolM3XQBqzM5NzYwNzA2ODE"
+          },
+          "nodes": [
+            {
+              "__typename": "AddedToMergeQueueEvent",
+              "id": "ATMQE_lADOAQnScc8AAAABolM3Xc8AAAAJMtxp9Q",
+              "createdAt": "2026-12-15T23:08:40Z",
+              "actor": {
+                "login": "alice"
+              }
+            },
+            {
+              "__typename": "RemovedFromMergeQueueEvent",
+              "id": "RFMQE_lADOAQnScc8AAAABolM3Xc8AAAAJMv1U0Q",
+              "createdAt": "2026-12-15T23:35:17Z",
+              "actor": {
+                "login": "github-merge-queue"
+              },
+              "reason": "failed_checks"
+            },
+            {
+              "__typename": "AddedToMergeQueueEvent",
+              "id": "ATMQE_lADOAQnScc8AAAABolM3Xc8AAAAJG6n9eQ",
+              "createdAt": "2026-12-16T11:44:49Z",
+              "actor": {
+                "login": "bob"
+              }
+            },
+            {
+              "__typename": "RemovedFromMergeQueueEvent",
+              "id": "RFMQE_lADOAQnScc8AAAABolM3Xc8AAAAJG8E-EQ",
+              "createdAt": "2026-12-16T12:14:50Z",
+              "actor": {
+                "login": "github-merge-queue"
+              },
+              "reason": "merged"
+            },
+            {
+              "__typename": "MergedEvent",
+              "id": "ME_lADOAQnScc8AAAABolM3Xc8AAAAJG8E82g",
+              "createdAt": "2026-12-16T12:14:51Z",
+              "actor": {
+                "login": "bob"
+              },
+              "commit": {
+                "oid": "e88a5e96b787cac3682aab2eebcaeecf5859d8e6",
+                "parents": {
+                  "nodes": [
+                    {
+                      "oid": "6224e044bc15eab79d950917a727e1eaa5933386"
+                    },
+                    {
+                      "oid": "c4b4e0dab70ad60ca4cf8096b1639f0688a839ae"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "id": "CE_lADOAQnScc8AAAABolM3Xc8AAAAJG8E9OA",
+              "createdAt": "2026-12-16T12:14:51Z",
+              "actor": {
+                "login": "bob"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

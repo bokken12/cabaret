@@ -43,6 +43,8 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
           REOPENED_EVENT
           CLOSED_EVENT
           MERGED_EVENT
+          ADDED_TO_MERGE_QUEUE_EVENT
+          REMOVED_FROM_MERGE_QUEUE_EVENT
         ]
       ) {
         pageInfo {
@@ -157,6 +159,21 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
                 }
               }
             }
+          }
+          ... on AddedToMergeQueueEvent {
+            id
+            createdAt
+            actor {
+              login
+            }
+          }
+          ... on RemovedFromMergeQueueEvent {
+            id
+            createdAt
+            actor {
+              login
+            }
+            reason
           }
         }
       }

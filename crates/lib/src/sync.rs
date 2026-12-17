@@ -80,8 +80,6 @@ impl Cabaret {
     // TODO-someday(joel): a change someone merges on the forge's own site, or that a merge queue
     // merges, carries no review into its parent, nobody having been there to say what the parent
     // had left before.
-    // TODO-someday(joel): a queued change reads as ready to land until its merge is imported, and
-    // one its queue dropped says nothing of why.
     pub fn land_through_forge(&self, merge: &ForgeMerge) -> Result<Landing> {
         let ForgeMerge { change, parent, revision, title, message } = merge;
         let github = github(&self.reloaded()?)?
@@ -100,7 +98,11 @@ impl Cabaret {
             .ok_or_else(|| format!("{change}'s forge change is not open, so the forge cannot land it"))?;
         let commit = match github.merge(number, *revision, title, message)? {
             Merged::Commit(commit) => commit,
-            Merged::Queued => return Ok(Landing::Queued { into: parent.clone() }),
+            Merged::Queued => {
+                // Imports the queueing, so that the change reads as queued at once.
+                self.sync()?;
+                return Ok(Landing::Queued { into: parent.clone() });
+            }
         };
         self.sync()?;
         let logs = [&**change, &**parent];

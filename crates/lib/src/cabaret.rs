@@ -12,7 +12,7 @@ use cabaret_page::{
     TabCounts, WorkspaceState,
 };
 use cabaret_transaction::{
-    Branch, BranchOp, Landed, Metadata, Status, Store, Transaction, WorkspaceOp, pathspec_search,
+    Branch, BranchOp, Landed, Metadata, Queue, Status, Store, Transaction, WorkspaceOp, pathspec_search,
 };
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity,
@@ -1087,6 +1087,11 @@ fn next_step<'txn>(
     }
     let Some(parents) = NEBTreeSet::try_from_set(metadata.parents.clone()) else { return Ok(None) };
 
+    // The queue lands or drops it whatever else has happened since it was queued.
+    if let (Some(Queue::Queued), [into]) = (&metadata.queue, parents.iter().collect::<Vec<_>>().as_slice()) {
+        return Ok(Some(NextStep::Queued { into: (*into).clone() }));
+    }
+
     // Fix broken states if present
     if metadata.fixed_parents()? != metadata.parents {
         return Ok(Some(NextStep::FixParents));
@@ -1139,7 +1144,10 @@ fn next_step<'txn>(
         return Ok(Some(step));
     }
     Ok(Some(match parents.iter().collect::<Vec<_>>().as_slice() {
-        [into] => NextStep::Land { into: (*into).clone() },
+        [into] => match &metadata.queue {
+            Some(Queue::Dropped { reason }) => NextStep::LandAgain { into: (*into).clone(), reason: reason.clone() },
+            Some(Queue::Queued) | None => NextStep::Land { into: (*into).clone() },
+        },
         _ => NextStep::LandParents { parents },
     }))
 }

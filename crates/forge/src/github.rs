@@ -195,6 +195,17 @@ pub enum TimelineItem {
         /// What the merge left in the base branch; `None` once GitHub no longer has it.
         commit: Option<MergeCommit>,
     },
+    AddedToMergeQueueEvent {
+        id: String,
+        created_at: String,
+        actor: Option<Actor>,
+    },
+    RemovedFromMergeQueueEvent {
+        id: String,
+        created_at: String,
+        actor: Option<Actor>,
+        reason: Option<String>,
+    },
     #[serde(other)]
     Other,
 }
@@ -357,6 +368,9 @@ impl PullRequest {
     }
 }
 
+/// The reason GitHub gives for removing from a merge queue the pull request it merged.
+const QUEUE_MERGED: &str = "merged";
+
 /// A draft is still being written; anything else is up for review.
 fn reviewing(draft: bool) -> Reviewing {
     match draft {
@@ -433,6 +447,12 @@ impl TimelineItem {
             }
             Self::ClosedEvent { id, created_at, actor } => {
                 (id, created_at, actor, vec![LogAction::SetArchived { archived: true }])
+            }
+            Self::AddedToMergeQueueEvent { id, created_at, actor } => (id, created_at, actor, vec![LogAction::Enqueue]),
+            // A queue that merges a pull request removes it too, which the merge says better.
+            Self::RemovedFromMergeQueueEvent { reason: Some(reason), .. } if reason == QUEUE_MERGED => return Ok(None),
+            Self::RemovedFromMergeQueueEvent { id, created_at, actor, reason } => {
+                (id, created_at, actor, vec![LogAction::Dequeue { reason: reason.clone() }])
             }
             Self::ReviewRequestedEvent { .. }
             | Self::ReviewRequestRemovedEvent { .. }
