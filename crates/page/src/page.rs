@@ -639,6 +639,24 @@ impl NextStep {
         }
     }
 
+    /// Whether the step is `viewer`'s to take as an owner of the change, not one they wait on
+    /// others for: fellow reviewers and endorsers, or whoever is to mend or land its parents.
+    pub fn awaits(&self, viewer: &Identity) -> bool {
+        match self {
+            Self::Review { reviewers } => reviewers.contains(viewer),
+            Self::Endorse { owners } => owners.contains(viewer),
+            Self::ResolveParentConflicts { .. } | Self::LandParents { .. } => false,
+            Self::AddCode
+            | Self::FixParents
+            | Self::ResolveConflicts { .. }
+            | Self::Rebase { .. }
+            | Self::FixObligations { .. }
+            | Self::RequestReview
+            | Self::AddOwners
+            | Self::Land { .. } => true,
+        }
+    }
+
     /// Whether the step is to mend what keeps the change from landing as it stands.
     pub fn blocked(&self) -> bool { matches!(self, Self::ResolveConflicts { .. } | Self::FixObligations { .. }) }
 

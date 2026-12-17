@@ -33,10 +33,11 @@ fn owned_changes_plus_open_ancestors_as_context() {
     fixture.create("unrelated", "main", &bob());
     fixture.cabaret.set_title(&id("feature"), Some("My feature".into())).unwrap();
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        ◌   infra
+        ╰─○   My feature  add code
 
-        Owned
+        Outbox
         ◌   infra
         ╰─○   My feature  add code
 
@@ -55,10 +56,12 @@ fn archived_parent_stays_above_children_until_they_are_fixed() {
     fixture.create("right", "base", &alice());
     fixture.archive("base");
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        ◌   base (archived)
+        ├─○   left   fix parents
+        ╰─○   right  fix parents
 
-        Owned
+        Outbox
         ◌   base (archived)
         ├─○   left   fix parents
         ╰─○   right  fix parents
@@ -74,10 +77,12 @@ fn archived_parent_stays_above_children_until_they_are_fixed() {
     expect!["Next step: [!pf] fix parents"].assert_eq(&next_step("left"));
     fixture.cabaret.fix_parents(&id("left"), &BTreeSet::new()).unwrap();
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        ◌   base (archived)
+        ╰─○   right  fix parents
+        ○   left     add code
 
-        Owned
+        Outbox
         ◌   base (archived)
         ╰─○   right  fix parents
         ○   left     add code
@@ -98,10 +103,11 @@ fn workspaces_section_shows_checked_out_changes_with_context() {
     fixture.checkout("theirs");
     fixture.add_workspace("feature");
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        ◌   infra
+        ╰─○   feature  add code
 
-        Owned
+        Outbox
         ◌   infra
         ╰─○   feature  add code
 
@@ -122,10 +128,10 @@ fn workspace_with_deleted_directory_is_marked_missing() {
     fixture.checkout("main");
     fs::remove_dir_all(workspace.workdir().unwrap()).unwrap();
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        ○   feature  add code
 
-        Owned
+        Outbox
         ○   feature  add code
 
         Workspaces
@@ -144,10 +150,10 @@ fn workspace_with_edited_file_is_marked_uncommitted() {
     fixture.checkout("main");
     fixture.write("kept.txt", "edited\n");
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        ○   feature  add code
 
-        Owned
+        Outbox
         ○   feature  add code
 
         Workspaces
@@ -168,10 +174,11 @@ fn workspaces_section_keeps_archived_changes() {
     fixture.checkout("done");
     fixture.add_workspace("after-done");
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        ◌   done (archived)
+        ╰─○   after-done  fix parents
 
-        Owned
+        Outbox
         ◌   done (archived)
         ╰─○   after-done  fix parents
 
@@ -192,10 +199,10 @@ fn checked_out_trunk_roots_its_stacks() {
     fixture.add_workspace("feature");
     fixture.add_workspace("other");
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        nothing waiting on alice@example.com
 
-        Owned
+        Outbox
         no open changes owned by alice@example.com
 
         Workspaces
@@ -212,10 +219,10 @@ fn nothing_owned_says_so() {
     fixture.root("main", &[]);
     fixture.create("theirs", "main", &bob());
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        nothing waiting on alice@example.com
 
-        Owned
+        Outbox
         no open changes owned by alice@example.com
 
         Workspaces
@@ -238,11 +245,12 @@ fn owned_changes_with_unmarked_files_await_review() {
     fixture.request_review("feature");
     fixture.create("empty", "main", &alice());
     expect![[r#"
-        Review
+        Inbox
+        ○   empty      add code
         ◌   infra
         ╰─○   feature  1 file
 
-        Owned
+        Outbox
         ○   empty      add code
         ◌   infra
         ╰─○   feature  review by alice@example.com
@@ -253,11 +261,12 @@ fn owned_changes_with_unmarked_files_await_review() {
     .assert_eq(&home(&fixture));
     fixture.mark_all("feature");
     expect![[r#"
-        Review
+        Inbox
+        ○   empty      add code
         ◌   infra
         ╰─○   feature  endorse
 
-        Owned
+        Outbox
         ○   empty      add code
         ◌   infra
         ╰─○   feature  endorsement by alice@example.com
@@ -268,10 +277,12 @@ fn owned_changes_with_unmarked_files_await_review() {
     .assert_eq(&home(&fixture));
     fixture.endorse("feature");
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        ○   empty      add code
+        ◌   infra
+        ╰─○   feature  add owners
 
-        Owned
+        Outbox
         ○   empty      add code
         ◌   infra
         ╰─○   feature  add owners
@@ -283,17 +294,55 @@ fn owned_changes_with_unmarked_files_await_review() {
     fixture.cabaret.unendorse(&id("feature")).unwrap();
     fixture.commit("feature", &[("feature.txt", "feature 2\n")]);
     expect![[r#"
-        Review
+        Inbox
+        ○   empty      add code
         ◌   infra
         ╰─○   feature  1 file
 
-        Owned
+        Outbox
         ○   empty      add code
         ◌   infra
         ╰─○   feature  review by alice@example.com
 
         Workspaces
         ○   main  main
+    "#]]
+    .assert_eq(&home(&fixture));
+}
+
+/// A change of the viewer's whose next step is another's to take waits in the outbox alone, and
+/// returns to the inbox once the step is theirs again.
+#[test]
+fn owned_changes_waiting_on_others_leave_the_inbox() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("shared", "main", &alice());
+    fixture.cabaret.add_owner(&id("shared"), &bob()).unwrap();
+    fixture.commit("shared", &[("shared.txt", "shared\n")]);
+    fixture.request_review("shared");
+    fixture.mark_all("shared");
+    fixture.endorse("shared");
+    expect![[r#"
+        Inbox
+        nothing waiting on alice@example.com
+
+        Outbox
+        ○   shared  review by bob@example.com
+
+        Workspaces
+        ○   main  main
+    "#]]
+    .assert_eq(&home(&fixture));
+    fixture.commit("main", &[("main.txt", "main\n")]);
+    expect![[r#"
+        Inbox
+        ○   shared  rebase onto main
+
+        Outbox
+        ○   shared  rebase onto main
+
+        Workspaces
+        ○   main  main uncommitted
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -309,10 +358,11 @@ fn changes_await_review_only_once_up_for_it() {
     fixture.commit("everyone", &[("everyone.txt", "everyone\n")]);
     fixture.review_by_all("everyone");
     expect![[r#"
-        Review
+        Inbox
+        ○   draft     request review
         ○   everyone  1 file
 
-        Owned
+        Outbox
         ○   draft     request review
         ○   everyone  review by alice@example.com
 
@@ -335,10 +385,10 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     fixture.commit("main", &[("main.txt", "main\n")]);
     fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
     expect![[r#"
-        Review
+        Inbox
         ○   feature  endorse
 
-        Owned
+        Outbox
         ○   feature  endorsement by alice@example.com
 
         Workspaces
@@ -348,10 +398,10 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
     fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
     expect![[r#"
-        Review
-        nothing awaiting review by alice@example.com
+        Inbox
+        ○   feature  resolve conflicts in greeting.txt
 
-        Owned
+        Outbox
         ○   feature  resolve conflicts in greeting.txt
 
         Workspaces
@@ -360,10 +410,10 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     .assert_eq(&home(&fixture));
     fixture.commit("feature", &[("greeting.txt", "hey there\n")]);
     expect![[r#"
-        Review
+        Inbox
         ○   feature  1 file
 
-        Owned
+        Outbox
         ○   feature  review by alice@example.com
 
         Workspaces

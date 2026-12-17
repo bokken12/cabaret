@@ -5,7 +5,7 @@ use cabaret_lib::{ChangeId, ChangedFile, DiffView, HomeSection, RepoPath, Revisi
 use form_urlencoded::Serializer;
 
 const SECTIONS: [(HomeSection, &str); 3] =
-    [(HomeSection::Review, "review"), (HomeSection::Owned, "owned"), (HomeSection::Workspaces, "workspaces")];
+    [(HomeSection::Inbox, "inbox"), (HomeSection::Outbox, "outbox"), (HomeSection::Workspaces, "workspaces")];
 
 const DIFF_VIEWS: [(DiffView, &str); 3] =
     [(DiffView::Diff, "diff"), (DiffView::Review, "review"), (DiffView::Workspace, "workspace")];
@@ -79,7 +79,7 @@ impl View {
             }
         };
         let view = match path {
-            "/" => Self::Page(Route::Home { section: HomeSection::Review }),
+            "/" => Self::Page(Route::Home { section: HomeSection::Inbox }),
             "/home" => Self::Page(Route::Home { section: parsed(&SECTIONS, &one(take("section"))?)? }),
             "/change" => Self::Page(Route::Show { change: one(take("id"))?.parse().ok()?, land: land(take("land"))? }),
             "/files" => Self::Page(Route::Files {
@@ -109,7 +109,7 @@ impl View {
             }
         };
         let path = match self {
-            Self::Page(Route::Home { section: HomeSection::Review }) => return "/".to_owned(),
+            Self::Page(Route::Home { section: HomeSection::Inbox }) => return "/".to_owned(),
             Self::Page(Route::Home { section }) => {
                 query.append_pair("section", named(&SECTIONS, *section));
                 "/home"
@@ -187,9 +187,7 @@ impl View {
         let show = |change: &ChangeId, land| Self::Page(Route::Show { change: change.clone(), land });
         match self {
             Self::Page(Route::Home { .. }) => None,
-            Self::Page(Route::Show { land: None, .. }) => {
-                Some(Self::Page(Route::Home { section: HomeSection::Review }))
-            }
+            Self::Page(Route::Show { land: None, .. }) => Some(Self::Page(Route::Home { section: HomeSection::Inbox })),
             Self::Page(Route::Show { change, land: Some(_) }) | Self::Edit { change, .. } => Some(show(change, None)),
             Self::Page(Route::Files { change, land, .. }) => Some(show(change, *land)),
             Self::Diff { change, land, view, .. } => {
