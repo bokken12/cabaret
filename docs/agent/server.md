@@ -38,4 +38,3 @@ Sessions are kept in memory, so a restart signs everyone out, and last a week. A
 - Syntax highlighting and a diff that reads like an editor's. The diff page is plain lines for now.
 - Live updates. Pages are as of when they were loaded.
 - `cab` serving the web UI locally, rather than running `cabaret-server` with `local`.
-- A `github:<login>` owner is asked only to endorse, as `forge-sync.md` says of forge accounts, so files marked in the web UI are recorded but not yet waited for.

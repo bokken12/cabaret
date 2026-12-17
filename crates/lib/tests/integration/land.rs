@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    Error, Identity, RevisionId,
+    Error, Identity, Reviewing, RevisionId,
     log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
@@ -321,16 +321,11 @@ fn unendorsed_refuses_unless_allowed() {
 }
 
 #[test]
-fn forge_account_owner_need_only_endorse() {
+fn forge_account_owner_reviews_by_approving_at_a_commit() {
     let fixture = diverged();
     let carol = Identity("github:carol".into());
-    let event = |id: &str, time, action| ForgeEvent {
-        id: id.parse().unwrap(),
-        author: carol.clone(),
-        time,
-        actions: vec![action],
-    };
-    let requested = event("requested", 20, LogAction::AddOwner { owner: carol.clone() });
+    let event = |id: &str, time, actions| ForgeEvent { id: id.parse().unwrap(), author: carol.clone(), time, actions };
+    let requested = event("requested", 20, vec![LogAction::AddOwner { owner: carol.clone() }]);
     fixture.cabaret.import_forge_events(&id("child"), &[requested]).unwrap();
     // A change with a forge change lands through the forge, so only what landing would do is asked.
     let would_land = || match fixture.cabaret.land_dry_run(&id("child"), &BTreeSet::new()) {
@@ -338,10 +333,60 @@ fn forge_account_owner_need_only_endorse() {
         Err(Error::Refused(refused)) => format!("refused: {}", shown(refused)),
         Err(error) => format!("error: {error:?}"),
     };
-    expect!["refused: owners not yet endorsed: github:carol"].assert_eq(&would_land());
-    let approved = event("approved", 30, LogAction::Endorse { endorser: carol.clone() });
-    fixture.cabaret.import_forge_events(&id("child"), &[approved]).unwrap();
+    expect!["refused: files left to review by: github:carol; owners not yet endorsed: github:carol"]
+        .assert_eq(&would_land());
+    let approval = |time, revision| {
+        let actions = vec![
+            LogAction::MarkAll { reviewer: carol.clone(), revision },
+            LogAction::Endorse { endorser: carol.clone() },
+        ];
+        event(&format!("approved-{time}"), time, actions)
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[approval(30, fixture.tip("child"))]).unwrap();
     expect!["would land into main"].assert_eq(&would_land());
+    fixture.commit("child", &[("more.txt", "more\n")]);
+    fixture.mark_all("child");
+    expect!["refused: files left to review by: github:carol"].assert_eq(&would_land());
+    fixture.cabaret.import_forge_events(&id("child"), &[approval(40, fixture.tip("child"))]).unwrap();
+    expect!["would land into main"].assert_eq(&would_land());
+}
+
+#[test]
+fn forge_author_owes_no_review_of_what_they_wrote() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.branch("child", "main");
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    let (carol, dave) = (Identity("github:carol".into()), Identity("github:dave".into()));
+    let opened = ForgeEvent {
+        id: "opened".parse().unwrap(),
+        author: carol.clone(),
+        time: 20,
+        actions: vec![
+            LogAction::AddOwner { owner: carol.clone() },
+            LogAction::SetForgeAuthor { author: carol.clone() },
+            LogAction::Endorse { endorser: carol.clone() },
+            LogAction::AddParent { parent: id("main") },
+            LogAction::SetReviewing { reviewing: Reviewing::Owners },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[opened]).unwrap();
+    let left = || shown(fixture.cabaret.review_left(&id("child")).unwrap());
+    expect!["it has fewer owners (1) than the 2 it is to have"].assert_eq(&left());
+    let approved = ForgeEvent {
+        id: "approved".parse().unwrap(),
+        author: dave.clone(),
+        time: 30,
+        actions: vec![
+            LogAction::AddOwner { owner: dave.clone() },
+            LogAction::MarkAll { reviewer: dave.clone(), revision: fixture.tip("child") },
+            LogAction::Endorse { endorser: dave },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[approved]).unwrap();
+    expect![""].assert_eq(&left());
+    fixture.commit("child", &[("child.txt", "more\n")]);
+    expect!["files left to review by: github:dave"].assert_eq(&left());
 }
 
 #[test]

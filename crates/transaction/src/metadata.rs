@@ -304,6 +304,12 @@ impl<'txn> Metadata<'txn> {
     /// Everyone who has marked anything reviewed.
     pub fn reviewers(&self) -> BTreeSet<&Identity> { self.review.keys().chain(self.reviewed_whole.keys()).collect() }
 
+    /// Whether `who` is to review every file of the change, as its owners are. Whoever wrote it on
+    /// its forge is not: nothing there lets them review their own, which opening it endorsed.
+    pub fn reviews_every_file(&self, who: &Identity) -> bool {
+        self.owners.contains(who) && self.forge_author.as_ref() != Some(who)
+    }
+
     /// Owners who have not endorsed the change, since every owner is to approve it before it lands.
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
 

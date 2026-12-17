@@ -14,7 +14,7 @@ Of one person with agents, a partly adopted GitHub team, and a monorepo organisa
 
 Landing asks each owner to have reviewed every file at its current revision and to have endorsed, the author included. This is what the code does. Coverage by any one other reader, and endorsement alone, were both turned down.
 
-The exception is a forge account, which only endorses (below). `forge-sync.md` still lists as its intended end state that an owner must endorse but need not review each file; that holds only for forge accounts.
+The exception is a change's forge author, who owes no review of what they opened (below). `forge-sync.md` still lists as its intended end state that an owner must endorse but need not review each file.
 
 ### Landing always writes a merge commit
 
@@ -30,7 +30,7 @@ This means a mark naming its reviewer inside the action is acceptable, and log c
 
 ### Forge accounts stay separate and on the sidelines
 
-A forge account is its own identity and is not mapped to an email, by the forge's public email or by a file in the tree. It is used as little as possible: it owns what it opened or was requested on, and it endorses by approving. Whether a change may land is computed from the log alone and is the same on every device.
+A forge account is its own identity and is not mapped to an email, by the forge's public email or by a file in the tree. It owns what it opened or a person requested it on, and by approving it reviews every file as they then were and endorses. Whether a change may land is computed from the log alone and is the same on every device.
 
 ### There are no aliases
 
@@ -61,9 +61,9 @@ Review runs in two stages. First every owner reviews and endorses. Only then are
 
 A change is expected to have a second owner, so that someone other than its creator reviews it before the second stage. So the move to `all` happens on its own only when there are at least two owners; a lone owner who has reviewed and endorsed is told to add owners as the next step. Setting `all` by hand with one owner is a safeguard like any other, and can be allowed past, as a repository of one person will.
 
-### A forge account only endorses
+### A forge account reviews by approving
 
-An identity known only as a forge account is never asked to review files. It owns what it opened or was requested on, and the change waits for its approval, which is its endorsement. So someone who has never used Cabaret needs no mapping and no obligations, and the forge's own flow is all they see.
+An identity known only as a forge account reviews as anyone does, by the one means its forge gives it: an approval reviews every file as the commit it was made at had them, and endorses. A later commit leaves it files again. Whoever opened a pull request owes no review of it, since a forge lets nobody approve their own. So someone who has never used Cabaret meets what a change asks of them through the forge's own flow. This replaces "a forge account only endorses", which let a change pass review that a forge account had approved many commits ago.
 
 ### Roles are read from the tip
 
@@ -105,7 +105,7 @@ A command takes a landed change, archived or not, and creates the change that un
 
 ### Obligations are independent of `CODEOWNERS`
 
-Cabaret neither reads nor writes `CODEOWNERS`, which is one flat file with no roles and no hierarchy. A reviewer the forge requests, by `CODEOWNERS` or by hand, becomes an owner as a forge account, and so only endorses. Obligations name emails and roles, never forge accounts, so the two systems do not feed each other.
+Cabaret neither reads nor writes `CODEOWNERS`, which is one flat file with no roles and no hierarchy. A reviewer the forge requests, by `CODEOWNERS` or by hand, becomes an owner as a forge account. Obligations name emails and roles, never forge accounts, so the two systems do not feed each other.
 
 ### Committing is deliberate, and everything committed is pushed
 
