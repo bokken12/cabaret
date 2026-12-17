@@ -5,16 +5,8 @@ use std::{
     thread,
 };
 
-<<<<<<< review-verdict
 use cabaret_config::{ForgeCheck, ForgeCursor, ForgeSyncing, Scope, SyncedAt};
-use cabaret_forge::github::{CommitStatus, GitHub, Head, Merged, PullRequest, StatusState, Updated};
-||||||| base
-use cabaret_config::{ForgeCursor, ForgeSyncing, Scope, SyncedAt};
-use cabaret_forge::github::{GitHub, Merged, PullRequest, Updated};
-=======
-use cabaret_config::{ForgeCursor, ForgeSyncing, Scope, SyncedAt};
-use cabaret_forge::github::{GitHub, Merge, Merged, PullRequest, Updated};
->>>>>>> main
+use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
 use cabaret_transaction::{Branch, BranchOp, Status};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId,
