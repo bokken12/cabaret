@@ -18,9 +18,10 @@ use serde_json::json;
 /// cursor its page of events follows.
 pub const TIMELINE_QUERY: &str = include_str!("timeline.graphql");
 
+/// What GitHub answers a GraphQL request with: the `data` asked for, `errors`, or some of each.
 #[derive(Debug, Deserialize)]
-pub struct Response {
-    pub data: Option<Data>,
+pub struct Response<D = Data> {
+    pub data: Option<D>,
     #[serde(default)]
     pub errors: Vec<ResponseError>,
 }
@@ -30,12 +31,11 @@ pub struct ResponseError {
     pub message: String,
 }
 
-impl Response {
-    /// The pull request asked for, unless GitHub answered with errors instead.
-    pub fn pull_request(self) -> Result<PullRequest> {
-        let pull_request = self.data.and_then(|data| data.repository).and_then(|repository| repository.pull_request);
-        match pull_request {
-            Some(pull_request) if self.errors.is_empty() => Ok(pull_request),
+impl<D> Response<D> {
+    /// What `found` finds in the data, unless GitHub answered with errors instead.
+    fn found<T>(self, found: impl FnOnce(D) -> Option<T>) -> Result<T> {
+        match self.data.and_then(found) {
+            Some(found) if self.errors.is_empty() => Ok(found),
             _ => {
                 let messages: Vec<_> = self.errors.into_iter().map(|error| error.message).collect();
                 Err(format!("GitHub refused the query: {}", messages.join("; ")))?
@@ -44,15 +44,22 @@ impl Response {
     }
 }
 
+impl<P> Response<Data<P>> {
+    /// The pull request asked for, unless GitHub answered with errors instead.
+    pub fn pull_request(self) -> Result<P> {
+        self.found(|data| data.repository.and_then(|repository| repository.pull_request))
+    }
+}
+
 #[derive(Debug, Deserialize)]
-pub struct Data {
-    pub repository: Option<Repository>,
+pub struct Data<P = PullRequest> {
+    pub repository: Option<Repository<P>>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Repository {
-    pub pull_request: Option<PullRequest>,
+pub struct Repository<P = PullRequest> {
+    pub pull_request: Option<P>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -472,8 +479,40 @@ struct ListedRepository {
 }
 
 #[derive(Debug, Deserialize)]
-struct Merged {
+struct MergedCommit {
     sha: RevisionId,
+}
+
+/// What asking GitHub to merge a pull request came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Merged {
+    /// It was merged, leaving this commit in its base branch.
+    Commit(RevisionId),
+    /// It joined its base branch's merge queue, which merges it once its checks pass there, or
+    /// removes it.
+    Queued,
+}
+
+/// The query answered by a [`Queueing`]; takes `owner`, `name` and `number`.
+const QUEUEING_QUERY: &str = "query ($owner: String!, $name: String!, $number: Int!) { \
+     repository(owner: $owner, name: $name) { pullRequest(number: $number) { id isMergeQueueEnabled } } }";
+
+/// Takes `id` and `head`.
+const ENQUEUE_MUTATION: &str = "mutation ($id: ID!, $head: GitObjectID!) { \
+     enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { id } } }";
+
+/// Whether a pull request merges through a queue.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Queueing {
+    id: String,
+    is_merge_queue_enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Enqueued {
+    enqueue_pull_request: Option<IgnoredAny>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -585,9 +624,7 @@ impl GitHub {
                 "after": events.after,
                 "editsAfter": edits.after,
             });
-            let query = serde_json::to_vec(&json!({ "query": TIMELINE_QUERY, "variables": variables }))?;
-            let response: Response = self.request("POST", &format!("{API}/graphql"), Some(&query))?;
-            let mut pull_request = response.pull_request()?;
+            let mut pull_request = self.graphql::<Data>(TIMELINE_QUERY, &variables)?.pull_request()?;
             let more_events =
                 events.take(&mut pull_request.timeline_items.nodes, &pull_request.timeline_items.page_info)?;
             let more_edits =
@@ -645,11 +682,21 @@ impl GitHub {
     }
 
     /// Merge pull request `number` into its base branch by a merge commit with `title` over
-    /// `message`, returning that commit. GitHub refuses unless the pull request's head is `head`,
-    /// so nothing pushed since is merged unseen.
+    /// `message`. A base branch with a merge queue takes it only through the queue, which merges
+    /// as it is configured to and words the commit itself. GitHub refuses unless the pull
+    /// request's head is `head`, so nothing pushed since is merged unseen.
     // TODO-someday(joel): a repository that allows no merge commits refuses; it is to be asked
     // for a squash instead, and the caller told so.
-    pub fn merge(&self, number: u64, head: RevisionId, title: &str, message: &str) -> Result<RevisionId> {
+    // TODO-someday(joel): a queue refuses a pull request whose required checks have yet to pass;
+    // it is to be asked to merge once they do, as GitHub's auto-merge does.
+    pub fn merge(&self, number: u64, head: RevisionId, title: &str, message: &str) -> Result<Merged> {
+        let variables = json!({ "owner": self.owner, "name": self.name, "number": number });
+        let queueing: Queueing = self.graphql::<Data<Queueing>>(QUEUEING_QUERY, &variables)?.pull_request()?;
+        if queueing.is_merge_queue_enabled {
+            let variables = json!({ "id": queueing.id, "head": head.to_string() });
+            self.graphql::<Enqueued>(ENQUEUE_MUTATION, &variables)?.found(|enqueued| enqueued.enqueue_pull_request)?;
+            return Ok(Merged::Queued);
+        }
         let url = format!("{API}/repos/{}/{}/pulls/{number}/merge", self.owner, self.name);
         let fields = json!({
             "merge_method": "merge",
@@ -657,7 +704,13 @@ impl GitHub {
             "commit_title": title,
             "commit_message": message,
         });
-        Ok(self.request::<Merged>("PUT", &url, Some(&serde_json::to_vec(&fields)?))?.sha)
+        Ok(Merged::Commit(self.request::<MergedCommit>("PUT", &url, Some(&serde_json::to_vec(&fields)?))?.sha))
+    }
+
+    /// What GitHub answers the GraphQL `query` given `variables`.
+    fn graphql<D: DeserializeOwned>(&self, query: &str, variables: &serde_json::Value) -> Result<Response<D>> {
+        let body = serde_json::to_vec(&json!({ "query": query, "variables": variables }))?;
+        self.request("POST", &format!("{API}/graphql"), Some(&body))
     }
 
     /// What GitHub answers to `method` at `url`, sent with `body` if given.

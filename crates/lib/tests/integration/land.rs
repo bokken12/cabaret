@@ -9,7 +9,7 @@ use cabaret_lib::{
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id, short};
+use super::fixture::{Fixture, alice, bob, id, landed_into, short};
 
 fn shown(safeguards: impl IntoIterator<Item = Safeguard>) -> String {
     let shown: Vec<String> = safeguards.into_iter().map(|safeguard| safeguard.to_string()).collect();
@@ -33,7 +33,7 @@ fn land(fixture: &Fixture, change: &str) -> String { land_allowing(fixture, chan
 
 fn land_allowing(fixture: &Fixture, change: &str, allow: &BTreeSet<SafeguardKind>) -> String {
     match fixture.cabaret.land(&id(change), allow) {
-        Ok(parent) => format!("landed into {parent}"),
+        Ok(landing) => format!("landed into {}", landed_into(landing)),
         Err(Error::Refused(refused)) => format!("refused: {}", shown(refused)),
         Err(error) => format!("error: {error:?}"),
     }

@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use cabaret_lib::{Error, Identity, Pathspec, Reviewing, Scope, Tag, safeguard::SafeguardKind};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, carol, id};
+use super::fixture::{Fixture, alice, bob, carol, id, landed_into};
 
 const STORAGE: (&str, &str) = (".cabaret/roles/storage", "bob@example.com\ncarol@example.com\n");
 
@@ -45,7 +45,7 @@ fn mark(fixture: &mut Fixture, reviewer: &Identity, file: &str) -> String {
 
 fn land(fixture: &Fixture) -> String {
     match fixture.cabaret.land(&id("child"), &BTreeSet::new()) {
-        Ok(parent) => format!("landed into {parent}"),
+        Ok(landing) => format!("landed into {}", landed_into(landing)),
         Err(Error::Refused(refused)) => {
             format!("refused: {}", refused.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))
         }
@@ -268,7 +268,7 @@ fn role_including_itself_breaks_change_naming_roles_directory() {
 fn broken_change_lands_past_safeguard_asking_nobody() {
     let fixture = governed(&[UNKNOWN_ROLE]);
     let allow = BTreeSet::from([SafeguardKind::BrokenObligations]);
-    expect!["main"].assert_eq(&fixture.cabaret.land(&id("child"), &allow).unwrap().to_string());
+    expect!["main"].assert_eq(&landed_into(fixture.cabaret.land(&id("child"), &allow).unwrap()).to_string());
 }
 
 #[test]

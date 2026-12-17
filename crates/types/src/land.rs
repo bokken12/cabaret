@@ -13,6 +13,27 @@ pub struct Land {
     pub title: String,
 }
 
+/// What asking to land a change came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind"))]
+pub enum Landing {
+    /// It landed in `into`.
+    Landed { into: ChangeId },
+    /// Its forge queued it to land in `into`, and lands it or drops it later; a sync after
+    /// either learns of it.
+    Queued { into: ChangeId },
+}
+
+impl Landing {
+    /// This said of `change`, the one asked to land.
+    pub fn report(&self, change: &ChangeIdRef) -> String {
+        match self {
+            Self::Landed { into } => format!("landed {change} into {into}"),
+            Self::Queued { into } => format!("queued {change} to land into {into}"),
+        }
+    }
+}
+
 /// The lands a change's history holds, latest first.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lands {

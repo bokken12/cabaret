@@ -16,7 +16,7 @@ use std::{
 };
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Identity, Pathspec, Reviewing, RevisionId, TreeId,
+    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Identity, Landing, Pathspec, Reviewing, RevisionId, TreeId,
     log::{self, LogAction},
     safeguard::SafeguardKind,
 };
@@ -49,6 +49,14 @@ pub struct Fixture {
 }
 
 pub fn id(change: &str) -> ChangeId { change.parse().unwrap() }
+
+/// What `landing` landed into; nothing here has a forge to queue it.
+pub fn landed_into(landing: Landing) -> ChangeId {
+    match landing {
+        Landing::Landed { into } => into,
+        Landing::Queued { .. } => panic!("{landing:?} without a forge"),
+    }
+}
 
 fn tempdir() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::TempDir::new().unwrap();
