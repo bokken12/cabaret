@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangedFile, Demand, Error, FileDiff, Identity, Obligations, Part, Pathspec, RepoPath,
-    Result, RevisionId, Role, RoleName, Roles, Rule, SharedConfig, TreeId,
+    ChangeId, ChangeIdRef, ChangedFile, Demand, Error, FileDiff, Identity, Land, Lands, Obligations, Part, Pathspec,
+    RepoPath, Result, RevisionId, Role, RoleName, Roles, Rule, SharedConfig, TreeId,
 };
 use gix::{
     bstr::ByteSlice,
@@ -23,6 +23,8 @@ const CONFIG_FILE: &str = ".cabaret/config.toml";
 const OBLIGATIONS_FILE: &str = ".cabaret/obligations.toml";
 /// Holds a file per role, named for it, at the root alone.
 const ROLES_DIRECTORY: &str = ".cabaret/roles";
+/// How many lands a root tells of, whose whole history would otherwise be walked for them.
+const ROOT_LANDS: usize = 50;
 
 /// The files each person is still asked to review by obligations files, apart by whether a land
 /// waits for them.
@@ -86,6 +88,32 @@ impl<'txn> Branch<'txn> {
             bases.push(base(parent)?);
         }
         Ok(bases)
+    }
+
+    /// The changes landed in this branch since its bases, as its first parents tell of them: each
+    /// land is a commit naming its change in a `Change` trailer. A root has no base to stop at, so
+    /// tells of its latest [`ROOT_LANDS`] alone.
+    // TODO(joel): a change merged on the forge's own site is left out, its commit having no
+    // trailer; the land its log records could name it instead.
+    pub fn landed(&self, metadata: &Metadata<'_>) -> Result<Lands> {
+        let (hidden, limit) = match metadata.is_root() {
+            true => (Vec::new(), ROOT_LANDS),
+            false => (self.bases(metadata)?.into_iter().map(|base| base.0).collect(), usize::MAX),
+        };
+        let mut lands = Lands::default();
+        for info in self.txn.repo.rev_walk([self.tip.0]).first_parent_only().with_hidden(hidden).all()? {
+            let commit = info?.object()?;
+            let message = commit.decode()?;
+            let named = message.message_trailers().find(|trailer| trailer.token == "Change");
+            // Other tools write trailers too, so one that names no change is not a land.
+            let Some(change) = named.and_then(|trailer| trailer.value.to_str().ok()?.parse().ok()) else { continue };
+            if lands.latest.len() == limit {
+                lands.earlier = true;
+                break;
+            }
+            lands.latest.push(Land { change, title: message.message().summary().to_string() });
+        }
+        Ok(lands)
     }
 
     /// The revision this branch's diff is computed against.

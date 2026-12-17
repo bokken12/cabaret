@@ -210,7 +210,7 @@ impl Cabaret {
                 (Audience::Here, Some(workspace)) => CheckedOut::In(txn.workspace(workspace.to_ref())?.path()),
                 (Audience::Here, None) => CheckedOut::Nowhere,
             };
-            Ok(Page::show(
+            let mut page = Page::show(
                 change_id,
                 &change,
                 workspace,
@@ -218,7 +218,9 @@ impl Cabaret {
                 &txn.identity()?,
                 hints,
                 &behind(txn, change_id)?,
-            ))
+            );
+            page.append(Page::landed(&txn.branch(change_id)?.landed(txn.metadata(change_id)?)?));
+            Ok(page)
         })
     }
 

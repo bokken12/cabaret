@@ -1,0 +1,17 @@
+use crate::change_id::ChangeId;
+
+/// One land of a change into another, as the commit that landed it tells of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Land {
+    pub change: ChangeId,
+    /// The first line of the commit's message: the change's title then, or its id without one.
+    pub title: String,
+}
+
+/// The lands a change's history holds, latest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lands {
+    pub latest: Vec<Land>,
+    /// Whether earlier ones were left out.
+    pub earlier: bool,
+}

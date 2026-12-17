@@ -7,7 +7,7 @@ use std::{
 use cabaret_config::Hints;
 use cabaret_page::{CheckedOut, DiffView, Fold, Line, NextStep, Page, Segment, TabCounts, Tag, Target};
 use cabaret_types::{
-    ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, LineCounts, Reviewing, RevisionId,
+    ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, Land, Lands, LineCounts, Reviewing, RevisionId,
 };
 use expect_test::expect;
 use gix::objs::tree::EntryKind;
@@ -214,6 +214,22 @@ fn show_page_status_is_archived_else_permanent_else_open() {
     expect!["Endorsed by: (none)"].assert_eq(&status(false, true));
     expect!["Endorsed by: (none)"].assert_eq(&status(true, false));
     expect!["Endorsed by: (none)"].assert_eq(&status(true, true));
+}
+
+#[test]
+fn landed_changes_are_listed_by_id_and_title() {
+    let land = |change: &str, title: &str| Land { change: change.parse().unwrap(), title: title.to_owned() };
+    let landed = Lands { latest: vec![land("lexer", "Add the lexer"), land("untitled", "untitled")], earlier: true };
+    let page = Page::landed(&landed);
+    expect![[r#"
+
+        [Label|Landed:]
+        [ChangeId|lexer] Add the lexer => change:lexer
+        [ChangeId|untitled] => change:untitled
+        [Muted|(earlier ones not shown)]
+    "#]]
+    .assert_eq(&markup(&page));
+    expect![""].assert_eq(&markup(&Page::landed(&Lands::default())));
 }
 
 #[test]
