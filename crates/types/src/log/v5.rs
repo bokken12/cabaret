@@ -1,8 +1,7 @@
 //! The fifth format of log commit, which adds a change's record of what landed in it.
 
 use nonempty_collections::NEBTreeSet;
-use serde::{Deserialize, Serialize, Serializer};
-use strum::VariantNames;
+use serde::Deserialize;
 
 use crate::{
     Reviewing, RevisionId,
@@ -12,9 +11,8 @@ use crate::{
     repo_path::RepoPath,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, VariantNames)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
-#[strum(serialize_all = "kebab-case")]
 pub enum Action {
     AddOwner {
         owner: Identity,
@@ -41,7 +39,7 @@ pub enum Action {
     /// that was measured against, and `commit` what landed it in its parent.
     Land {
         revision: RevisionId,
-        #[serde(serialize_with = "serialize_bases", deserialize_with = "v3::deserialize_bases")]
+        #[serde(deserialize_with = "v3::deserialize_bases")]
         bases: NEBTreeSet<RevisionId>,
         commit: RevisionId,
     },
@@ -81,10 +79,6 @@ pub enum Action {
     Unendorse {
         endorser: Identity,
     },
-}
-
-fn serialize_bases<S: Serializer>(bases: &NEBTreeSet<RevisionId>, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.collect_seq(bases)
 }
 
 impl From<v4::Action> for Action {

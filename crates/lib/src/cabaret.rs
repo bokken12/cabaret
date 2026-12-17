@@ -1311,7 +1311,7 @@ fn review_safeguards<'txn>(
 /// obligations still ask them for. A forge account marks no files, so is not among them.
 fn left_to_review(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeMap<Identity, BTreeSet<RepoPath>>> {
     let mut left: BTreeMap<Identity, BTreeSet<RepoPath>> =
-        metadata.review.keys().map(|reviewer| (reviewer.clone(), BTreeSet::new())).collect();
+        metadata.reviewers().into_iter().map(|reviewer| (reviewer.clone(), BTreeSet::new())).collect();
     let asked = branch.asked(metadata)?;
     for (reviewer, files) in asked.block.into_iter().chain(asked.follow) {
         left.entry(reviewer).or_default().extend(files);
