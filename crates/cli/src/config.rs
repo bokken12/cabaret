@@ -1,4 +1,4 @@
-use cabaret_lib::{Cabaret, ForgeSyncing, Hints, Identity, Prefix, Result, Scope, Setting, SyncInterval};
+use cabaret_lib::{Cabaret, ForgeCheck, ForgeSyncing, Hints, Identity, Prefix, Result, Scope, Setting, SyncInterval};
 use clap::Subcommand;
 
 #[derive(Subcommand)]
@@ -25,6 +25,12 @@ pub enum ConfigCommand {
     ForgeSync {
         #[command(subcommand)]
         command: SettingCommand<ForgeSyncing>,
+    },
+    /// Whether syncing posts the review check on each of origin's pull requests: whether its
+    /// review lets its change land. False unless set: one device posts for everyone.
+    ForgeCheck {
+        #[command(subcommand)]
+        command: SettingCommand<ForgeCheck>,
     },
     /// Seconds between editors' background syncs with origin, 0 for never; 60 unless set.
     SyncInterval {
@@ -67,6 +73,7 @@ impl ConfigCommand {
             ConfigCommand::Identity { command } => command.run(cabaret),
             ConfigCommand::Prefix { command } => command.run(cabaret),
             ConfigCommand::ForgeSync { command } => command.run(cabaret),
+            ConfigCommand::ForgeCheck { command } => command.run(cabaret),
             ConfigCommand::Hints { command } => command.run(cabaret),
             ConfigCommand::SyncInterval { command } => command.run(cabaret),
         }

@@ -545,6 +545,153 @@ struct ComparedCommit {
     sha: RevisionId,
 }
 
+/// The context the review check is posted under, on the head of each pull request.
+pub const REVIEW_CHECK: &str = "cabaret/review";
+
+/// The query answered by an [`Open`]; takes `owner`, `name`, `context`, the status asked after,
+/// and `after`, the cursor its page of pull requests follows.
+pub const HEADS_QUERY: &str = include_str!("heads.graphql");
+
+/// What a commit status says of its commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusState {
+    Success,
+    Pending,
+    Failure,
+    Error,
+}
+
+impl StatusState {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Success => "success",
+            Self::Pending => "pending",
+            Self::Failure => "failure",
+            Self::Error => "error",
+        }
+    }
+}
+
+/// A commit status as posted: a state, and a line saying why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitStatus {
+    state: StatusState,
+    description: String,
+}
+
+impl CommitStatus {
+    /// The most characters GitHub takes as a status's description.
+    const DESCRIPTION: usize = 140;
+
+    /// `state` because of `description`, cut short where GitHub would refuse its length.
+    pub fn new(state: StatusState, description: &str) -> Self {
+        let description = match description.chars().count() > Self::DESCRIPTION {
+            true => description.chars().take(Self::DESCRIPTION - 1).chain(['…']).collect(),
+            false => description.to_owned(),
+        };
+        Self { state, description }
+    }
+}
+
+/// An open pull request's head, and what the review check last said of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Head {
+    pub head_ref_name: String,
+    /// Whether the head branch lives in a fork rather than beside the base.
+    pub is_cross_repository: bool,
+    pub commit: RevisionId,
+    /// `None` when nothing has been posted on `commit`.
+    pub status: Option<CommitStatus>,
+}
+
+/// A page of a repository's open pull requests.
+#[derive(Debug, Deserialize)]
+pub struct Open {
+    repository: Option<OpenRepository>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenRepository {
+    pull_requests: OpenPullRequests,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenPullRequests {
+    page_info: PageInfo,
+    nodes: Vec<OpenPullRequest>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenPullRequest {
+    head_ref_name: String,
+    is_cross_repository: bool,
+    commits: HeadCommits,
+}
+
+/// The last of a pull request's commits, which is its head.
+#[derive(Debug, Deserialize)]
+struct HeadCommits {
+    nodes: Vec<HeadCommitNode>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HeadCommitNode {
+    commit: HeadCommit,
+}
+
+#[derive(Debug, Deserialize)]
+struct HeadCommit {
+    oid: RevisionId,
+    status: Option<Statuses>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Statuses {
+    context: Option<Posted>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Posted {
+    state: String,
+    description: Option<String>,
+}
+
+impl Posted {
+    /// `None` for a state nothing here posts, which whatever is posted next replaces.
+    fn status(self) -> Option<CommitStatus> {
+        let state = match self.state.as_str() {
+            "SUCCESS" => StatusState::Success,
+            "PENDING" => StatusState::Pending,
+            "FAILURE" => StatusState::Failure,
+            "ERROR" => StatusState::Error,
+            _ => return None,
+        };
+        Some(CommitStatus { state, description: self.description.unwrap_or_default() })
+    }
+}
+
+impl Response<Open> {
+    /// The heads of the page of open pull requests asked for, and where the next page is, unless
+    /// GitHub answered with errors instead.
+    pub fn heads(self) -> Result<(Vec<Head>, PageInfo)> {
+        let page = self.found(|open| open.repository)?.pull_requests;
+        let heads = page.nodes.into_iter().map(|pull_request| {
+            let [head] = <[HeadCommitNode; 1]>::try_from(pull_request.commits.nodes)
+                .map_err(|_| format!("GitHub gave no one head of {}", pull_request.head_ref_name))?;
+            Ok(Head {
+                head_ref_name: pull_request.head_ref_name,
+                is_cross_repository: pull_request.is_cross_repository,
+                commit: head.commit.oid,
+                status: head.commit.status.and_then(|statuses| statuses.context).and_then(Posted::status),
+            })
+        });
+        Ok((heads.collect::<Result<_>>()?, page.page_info))
+    }
+}
+
 const API: &str = "https://api.github.com";
 /// What has been read of a connection that GitHub serves a page at a time.
 struct Page<Node> {
@@ -725,6 +872,28 @@ impl GitHub {
             "commit_message": message,
         });
         Ok(Merged::Commit(self.request::<MergedCommit>("PUT", &url, Some(&serde_json::to_vec(&fields)?))?.sha))
+    }
+
+    /// The head of every open pull request, each with what the review check last said of it.
+    pub fn heads(&self) -> Result<Vec<Head>> {
+        let mut heads = Page::default();
+        loop {
+            let variables =
+                json!({ "owner": self.owner, "name": self.name, "context": REVIEW_CHECK, "after": heads.after });
+            let (mut page, info) = self.graphql::<Open>(HEADS_QUERY, &variables)?.heads()?;
+            if !heads.take(&mut page, &info)? {
+                return Ok(heads.nodes);
+            }
+        }
+    }
+
+    /// Have the review check say `status` of `commit`.
+    pub fn post_review_check(&self, commit: RevisionId, status: &CommitStatus) -> Result<()> {
+        let url = format!("{API}/repos/{}/{}/statuses/{commit}", self.owner, self.name);
+        let fields =
+            json!({ "context": REVIEW_CHECK, "state": status.state.name(), "description": status.description });
+        self.request::<IgnoredAny>("POST", &url, Some(&serde_json::to_vec(&fields)?))?;
+        Ok(())
     }
 
     /// What GitHub answers the GraphQL `query` given `variables`.

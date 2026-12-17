@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use cabaret_forge::github::{GitHub, Response};
+use cabaret_forge::github::{CommitStatus, GitHub, Open, Response, StatusState};
 use cabaret_types::log;
 use expect_test::{Expect, expect};
 
@@ -256,4 +256,30 @@ fn queued() {
       {"action":"set-archived","archived":true}
 "#]],
     );
+}
+
+#[test]
+fn heads_of_open_pull_requests() {
+    let response: Response<Open> = serde_json::from_str(include_str!("github_responses/heads.json")).unwrap();
+    let (heads, page) = response.heads().unwrap();
+    let heads = heads.iter().fold(String::new(), |heads, head| heads + &format!("{head:?}\n"));
+    expect![[r#"
+        Head { head_ref_name: "never-checked", is_cross_repository: false, commit: RevisionId(Sha1(1111111111111111111111111111111111111111)), status: None }
+        Head { head_ref_name: "checked-by-others", is_cross_repository: false, commit: RevisionId(Sha1(2222222222222222222222222222222222222222)), status: None }
+        Head { head_ref_name: "waiting", is_cross_repository: false, commit: RevisionId(Sha1(3333333333333333333333333333333333333333)), status: Some(CommitStatus { state: Pending, description: "owners not yet endorsed: github:bob" }) }
+        Head { head_ref_name: "from-a-fork", is_cross_repository: true, commit: RevisionId(Sha1(4444444444444444444444444444444444444444)), status: None }
+    "#]]
+    .assert_eq(&heads);
+    assert!(page.has_next_page);
+}
+
+#[test]
+fn status_description_is_cut_to_what_github_takes() {
+    let short = CommitStatus::new(StatusState::Pending, &"é".repeat(140));
+    let long = CommitStatus::new(StatusState::Pending, &"é".repeat(141));
+    expect![[r#"
+        CommitStatus { state: Pending, description: "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé" }
+        CommitStatus { state: Pending, description: "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…" }
+    "#]]
+    .assert_eq(&format!("{short:?}\n{long:?}\n"));
 }
