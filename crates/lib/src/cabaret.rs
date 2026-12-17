@@ -525,6 +525,18 @@ impl Cabaret {
         self.land_recording(change_id, allow, false)
     }
 
+    /// What of review keeps `change_id` from landing into its one parent, whoever asks and whatever
+    /// they would allow; nothing once its review lets it land.
+    pub fn review_left(&self, change_id: &ChangeIdRef) -> Result<Vec<Safeguard>> {
+        self.store.query(|txn| {
+            let metadata = txn.metadata(change_id)?;
+            if metadata.archived {
+                Err(format!("{change_id} is archived"))?;
+            }
+            review_safeguards(txn, metadata, txn.branch(change_id)?, &landing_parent(txn, change_id)?)
+        })
+    }
+
     fn land_recording(
         &self,
         change_id: &ChangeIdRef,
@@ -551,21 +563,8 @@ impl Cabaret {
 
             txn.check_owner(change_id)?;
             txn.check_parents_fixed(child)?;
-            if let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(child, child_branch)?) {
-                txn.check(Safeguard::Unreviewed { reviewers });
-            }
-            let broken = child_branch.asked(child)?.broken;
-            if let Some(files) = NEBTreeSet::try_from_set(broken.into_keys().collect()) {
-                txn.check(Safeguard::BrokenObligations { files });
-            }
-            if let Some(owners) = NEBTreeSet::try_from_set(child.unendorsed()) {
-                txn.check(Safeguard::Unendorsed { owners });
-            }
-            // A root has no diff of its own to review.
-            if !parent_metadata.is_root()
-                && let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(parent_metadata, txn.branch(&parent_id)?)?)
-            {
-                txn.check(Safeguard::ParentUnreviewed { parent: parent_id.clone(), reviewers });
+            for safeguard in review_safeguards(txn, child, child_branch, &parent_id)? {
+                txn.check(safeguard);
             }
             if let Some(files) = NEBTreeSet::try_from_set(conflicts) {
                 txn.check(Safeguard::Conflicted { files });
@@ -1263,6 +1262,35 @@ fn unreviewed(metadata: &Metadata<'_>, branch: &Branch<'_>) -> Result<BTreeSet<I
     }
     reviewers.extend(branch.asked(metadata)?.block.into_keys());
     Ok(reviewers)
+}
+
+/// What of review keeps `child` from landing into `parent_id`: files its reviewers have left,
+/// obligations that cannot be read, owners yet to endorse, and review left of the parent itself.
+fn review_safeguards<'txn>(
+    txn: &'txn Transaction<'txn>,
+    child: &Metadata<'txn>,
+    child_branch: &Branch<'txn>,
+    parent_id: &ChangeIdRef,
+) -> Result<Vec<Safeguard>> {
+    let mut safeguards = Vec::new();
+    if let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(child, child_branch)?) {
+        safeguards.push(Safeguard::Unreviewed { reviewers });
+    }
+    let broken = child_branch.asked(child)?.broken;
+    if let Some(files) = NEBTreeSet::try_from_set(broken.into_keys().collect()) {
+        safeguards.push(Safeguard::BrokenObligations { files });
+    }
+    if let Some(owners) = NEBTreeSet::try_from_set(child.unendorsed()) {
+        safeguards.push(Safeguard::Unendorsed { owners });
+    }
+    let parent = txn.metadata(parent_id)?;
+    // A root has no diff of its own to review.
+    if !parent.is_root()
+        && let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(parent, txn.branch(parent_id)?)?)
+    {
+        safeguards.push(Safeguard::ParentUnreviewed { parent: parent_id.to_owned(), reviewers });
+    }
+    Ok(safeguards)
 }
 
 /// The files each reviewer of a change has left to review. Its reviewers are its owners, who

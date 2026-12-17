@@ -25,6 +25,7 @@ mod permanence;
 mod rebase;
 mod review;
 mod review_files;
+mod review_left;
 mod reviewing;
 mod sync;
 mod todos;
