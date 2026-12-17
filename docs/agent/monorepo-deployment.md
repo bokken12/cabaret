@@ -115,7 +115,7 @@ An approval at a commit marks every file the approver has review of, at that com
 - The server requests on GitHub whoever Cabaret is asking now: owners while the change is up for review by owners, then everyone its obligations ask. For `1 of` a set, it requests every member and withdraws the rest once one has reviewed.
 - Requests the server made never come back as ownership. GitHub records who made each request, which tells them apart.
 - Staged review stays: owners first, then the obliged. Code owners being asked after the owners is acceptable.
-- Someone other than the author reads every change. The minimum number of owners stays at Cabaret's default of two, and landing enforces it; today it only governs opening review to all. A pull request opened on GitHub with no reviewer has its author as sole owner, and the check says to add a reviewer. That reviewer becomes an owner, and their approval opens review to the obliged, whom the server then requests. Code owners are asked later than `CODEOWNERS` asks them, which is accepted.
+- Someone other than the author reads every change. The minimum number of owners stays at Cabaret's default of two, and landing enforces it, as a safeguard the check counts. A pull request opened on GitHub with no reviewer has its author as sole owner, and the check says to add a reviewer. That reviewer becomes an owner, and their approval opens review to the obliged, whom the server then requests. Code owners are asked later than `CODEOWNERS` asks them, which is accepted.
 - Bots and automated reviewers, such as Copilot, are ignored: requesting one makes it no owner.
 
 ### Identity

@@ -8,7 +8,7 @@ use crate::error::{Error, Result};
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct SharedConfig {
-    /// How many owners a change is to have before it goes up for review by all.
+    /// How many owners a change is to have before it goes up for review by all, or lands.
     #[serde(default = "two")]
     pub minimum_owners: NonZeroUsize,
 }

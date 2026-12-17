@@ -419,7 +419,7 @@ fn a_change_behind_its_parent_offers_to_rebase() {
 #[test]
 fn a_change_ready_to_land_offers_to() {
     let fixture = Fixture::new();
-    fixture.root("main", &[]);
+    fixture.solo_root("main", &[]);
     fixture.create("solo", "main", &alice());
     fixture.commit("solo", &[("one.txt", "one\n")]);
     fixture.mark_all("solo");

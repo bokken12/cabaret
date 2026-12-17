@@ -7,7 +7,7 @@ use super::fixture::{Fixture, alice, id};
 /// `child` on the root `main`, owned by alice, adding a file.
 fn child() -> Fixture {
     let fixture = Fixture::new();
-    fixture.root("main", &[("greeting.txt", "hello\n")]);
+    fixture.solo_root("main", &[("greeting.txt", "hello\n")]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
     fixture
@@ -68,4 +68,21 @@ fn says_nothing_of_a_head_its_branch_is_not_at() {
     expect!["None"].assert_eq(&format!("{:?}", fixture.cabaret.review_check(&id("child"), pushed).unwrap()));
     fixture.branch("logless", "main");
     check(&fixture, "logless", &expect!["None"]);
+}
+
+#[test]
+fn lone_owner_done_with_it_is_told_it_has_too_few() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.mark_all("child");
+    fixture.endorse("child");
+    check(
+        &fixture,
+        "child",
+        &expect![[
+            r#"Some(CommitStatus { state: Pending, description: "it has fewer owners (1) than the 2 it is to have" })"#
+        ]],
+    );
 }

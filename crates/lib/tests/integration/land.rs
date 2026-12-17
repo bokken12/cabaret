@@ -20,7 +20,7 @@ fn shown(safeguards: impl IntoIterator<Item = Safeguard>) -> String {
 /// has reviewed it.
 fn diverged() -> Fixture {
     let fixture = Fixture::new();
-    fixture.root("main", &[("shared.txt", "shared\n")]);
+    fixture.solo_root("main", &[("shared.txt", "shared\n")]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
     fixture.mark_all("child");
@@ -58,7 +58,7 @@ fn change_merged_into_parent_and_archived() {
           owners alice@example.com
           endorsers alice@example.com
           archived
-          reviewing owners
+          reviewing all
           title child
           base <fork>
           diff +child.txt
@@ -66,6 +66,7 @@ fn change_merged_into_parent_and_archived() {
     .assert_eq(&fixture.describe("child").replace(&fork, "<fork>"));
     expect![[r#"
         clean
+        .cabaret/config.toml "minimum-owners = 1\n"
         child.txt "child\n"
         main.txt "main\n"
         shared.txt "shared\n"
@@ -85,7 +86,7 @@ fn tip_commit(fixture: &Fixture, change: &str, names: &[(&str, RevisionId)]) -> 
 #[test]
 fn change_level_with_parent_lands_as_commit_of_its_own() {
     let fixture = Fixture::new();
-    fixture.root("main", &[("shared.txt", "shared\n")]);
+    fixture.solo_root("main", &[("shared.txt", "shared\n")]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
     fixture.cabaret.set_title(&id("child"), Some("Add child file".into())).unwrap();
@@ -174,7 +175,7 @@ fn dry_run_answers_as_landing_would_and_lands_nothing() {
 #[test]
 fn conflicts_into_root_refuse() {
     let fixture = Fixture::new();
-    fixture.root("main", &[("greeting.txt", "hello\n")]);
+    fixture.solo_root("main", &[("greeting.txt", "hello\n")]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
@@ -189,7 +190,7 @@ fn conflicts_into_root_refuse() {
 /// `child` conflicts with its parent `mid`, which sits on `main`.
 fn conflicting() -> Fixture {
     let fixture = Fixture::new();
-    fixture.root("main", &[("greeting.txt", "hello\n")]);
+    fixture.solo_root("main", &[("greeting.txt", "hello\n")]);
     fixture.create("mid", "main", &alice());
     fixture.create("child", "mid", &alice());
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
@@ -234,7 +235,7 @@ fn conflicts_committed_by_rebase_refuse_fast_forward() {
 #[test]
 fn conflicts_committed_by_rebase_into_root_refuse() {
     let fixture = Fixture::new();
-    fixture.root("main", &[("greeting.txt", "hello\n")]);
+    fixture.solo_root("main", &[("greeting.txt", "hello\n")]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
@@ -249,7 +250,7 @@ fn conflicts_committed_by_rebase_into_root_refuse() {
 #[test]
 fn change_adding_nothing_is_error() {
     let fixture = Fixture::new();
-    fixture.root("main", &[]);
+    fixture.solo_root("main", &[]);
     fixture.create("empty", "main", &alice());
     fixture.endorse("empty");
     expect!["error: empty adds nothing to main; archive it instead"].assert_eq(&land(&fixture, "empty"));
@@ -371,7 +372,7 @@ fn each_safeguard_needs_allowing() {
 #[test]
 fn unfixed_parents_refuse_unless_allowed() {
     let fixture = Fixture::new();
-    fixture.root("main", &[]);
+    fixture.solo_root("main", &[]);
     fixture.create("parent", "main", &alice());
     fixture.create("child", "parent", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
@@ -389,7 +390,7 @@ fn unfixed_parents_refuse_unless_allowed() {
 #[test]
 fn fixed_parents_land_past_archived_parent() {
     let fixture = Fixture::new();
-    fixture.root("main", &[]);
+    fixture.solo_root("main", &[]);
     fixture.create("parent", "main", &alice());
     fixture.create("child", "parent", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
@@ -411,7 +412,7 @@ fn landing_fixes_parents_of_children() {
           parents main
           owners alice@example.com
           title grandchild
-          base e0d18e9e
+          base 7375f870
           diff +grandchild.txt
     "#]]
     .assert_eq(&fixture.describe("grandchild"));
@@ -443,7 +444,7 @@ fn land_new(fixture: &Fixture, change: &str, parent: &str) {
 #[test]
 fn page_lists_changes_landed_since_bases_latest_first() {
     let fixture = Fixture::new();
-    fixture.root("main", &[("shared.txt", "shared\n")]);
+    fixture.solo_root("main", &[("shared.txt", "shared\n")]);
     land_new(&fixture, "early", "main");
     fixture.create("feature", "main", &alice());
     fixture.commit("feature", &[("feature.txt", "feature\n")]);
@@ -493,7 +494,7 @@ fn page_lists_changes_landed_since_bases_latest_first() {
 #[test]
 fn root_lists_only_its_latest_lands() {
     let fixture = Fixture::new();
-    fixture.root("main", &[("shared.txt", "shared\n")]);
+    fixture.solo_root("main", &[("shared.txt", "shared\n")]);
     for i in 0..51 {
         land_new(&fixture, &format!("change-{i}"), "main");
     }
@@ -507,4 +508,20 @@ fn root_lists_only_its_latest_lands() {
         ]
     "#]]
     .assert_debug_eq(&[lines[1], lines[50], lines[51]]);
+}
+
+#[test]
+fn fewer_owners_than_repository_asks_refuse_unless_allowed() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.mark_all("child");
+    fixture.endorse("child");
+    let land = |allow: &[SafeguardKind]| match fixture.cabaret.land(&id("child"), &allow.iter().copied().collect()) {
+        Ok(landing) => format!("landed into {}", landed_into(landing)),
+        Err(error) => format!("{error:?}"),
+    };
+    expect!["refused: it has fewer owners (1) than the 2 it is to have"].assert_eq(&land(&[]));
+    expect!["landed into main"].assert_eq(&land(&[SafeguardKind::FewOwners]));
 }

@@ -14,7 +14,7 @@ const STORAGE: (&str, &str) = (".cabaret/roles/storage", "bob@example.com\ncarol
 /// file. Alice has reviewed and endorsed it, and it is up for review by all.
 fn governed(governing: &[(&str, &str)]) -> Fixture {
     let fixture = Fixture::new();
-    fixture.root("main", governing);
+    fixture.solo_root("main", governing);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("db/schema.sql", "create\n"), ("docs/guide.md", "guide\n"), ("src/main.rs", "main\n")]);
     fixture.mark_all("child");
@@ -137,7 +137,7 @@ fn change_not_up_for_review_by_all_asks_nobody_obliged() {
         nothing waiting on bob@example.com
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
-    expect!["add owners"].assert_eq(&next_step(&fixture));
+    expect!["request review"].assert_eq(&next_step(&fixture));
     fixture.review_by_all("child");
     expect!["review by bob@example.com"].assert_eq(&next_step(&fixture));
     expect!["refused: files left to review by: bob@example.com"].assert_eq(&land(&fixture));
@@ -295,7 +295,7 @@ fn broken_change_is_drawn_blocked_for_owner_and_kept_from_others() {
 /// and endorsed it, and it is up for review by all.
 fn altering(governing: &[(&str, &str)], edits: &[(&str, &str)]) -> Fixture {
     let fixture = Fixture::new();
-    fixture.root("main", governing);
+    fixture.solo_root("main", governing);
     fixture.create("child", "main", &alice());
     fixture.commit("child", edits);
     fixture.mark_all("child");

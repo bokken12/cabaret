@@ -12,7 +12,7 @@ const BLOCKING: (&str, &str) =
 /// on the schema `child` adds.
 fn stack() -> Fixture {
     let fixture = Fixture::new();
-    fixture.root("main", &[BLOCKING]);
+    fixture.solo_root("main", &[BLOCKING]);
     fixture.create("mid", "main", &alice());
     fixture.commit("mid", &[("mid.txt", "mid\n")]);
     fixture.create("child", "mid", &alice());

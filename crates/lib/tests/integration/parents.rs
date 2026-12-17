@@ -133,7 +133,7 @@ fn fix_past_unlanded_parent_refuses_unless_allowed() {
 #[test]
 fn fix_past_landed_parent_keeps_base() {
     let fixture = Fixture::new();
-    fixture.root("main", &[]);
+    fixture.solo_root("main", &[]);
     fixture.create("parent", "main", &alice());
     fixture.commit("parent", &[("parent.txt", "parent\n")]);
     fixture.create("child", "parent", &alice());
@@ -148,7 +148,7 @@ fn fix_past_landed_parent_keeps_base() {
           parents main
           owners alice@example.com
           title child
-          base 4edb60ca
+          base 1fe3e313
           diff +child.txt
     "#]]
     .assert_eq(&fixture.describe("child"));

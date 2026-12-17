@@ -10,7 +10,7 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, alice, bob, carol, id, scene};
+use super::fixture::{Fixture, SOLO, alice, bob, carol, id, scene};
 
 fn next_step(fixture: &Fixture, change: &str) -> String {
     let page = fixture.cabaret.show_page(&id(change)).unwrap().to_string();
@@ -61,18 +61,19 @@ fn unreviewed_change_requests_review_until_up_for_it() {
 }
 
 #[test]
-fn change_its_lone_owner_is_done_with_adds_owners_until_up_for_review_by_all() {
+fn change_its_lone_owner_is_done_with_adds_owners_whoever_it_is_up_for_review_by() {
     let fixture = scene();
     fixture.mark_all("single");
     fixture.endorse("single");
     expect!["add owners"].assert_eq(&next_step(&fixture, "single"));
     fixture.review_by_all("single");
-    expect!["[!l] land into main"].assert_eq(&next_step(&fixture, "single"));
+    expect!["add owners"].assert_eq(&next_step(&fixture, "single"));
 }
 
 #[test]
 fn reviewed_change_awaits_endorsement() {
     let fixture = scene();
+    fixture.commit("single", &[SOLO]);
     fixture.mark_all("single");
     expect!["[!e] endorsement by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
     fixture.endorse("single");
@@ -86,6 +87,7 @@ fn reviewed_change_with_several_parents_waits_for_them_to_land() {
     fixture.cabaret.add_owner(&id("fork-join"), &alice()).unwrap();
     let allow = BTreeSet::from([SafeguardKind::RemovesOthers]);
     fixture.cabaret.remove_owner(&id("fork-join"), &carol(), &allow).unwrap();
+    fixture.commit("fork-join", &[SOLO]);
     fixture.mark_all("fork-join");
     fixture.endorse("fork-join");
     fixture.review_by_all("fork-join");
@@ -200,6 +202,7 @@ fn forge_event(fixture: &Fixture, change: &str, time: i64, action: LogAction) {
 #[test]
 fn change_in_its_forges_merge_queue_waits_there_until_dropped() {
     let fixture = scene();
+    fixture.commit("single", &[SOLO]);
     fixture.mark_all("single");
     fixture.endorse("single");
     fixture.review_by_all("single");

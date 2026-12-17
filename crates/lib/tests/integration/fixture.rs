@@ -30,6 +30,9 @@ use gix::{
 };
 use nonempty_collections::NEBTreeSet;
 
+/// The config file of a repository whose changes need one owner only.
+pub const SOLO: (&str, &str) = (".cabaret/config.toml", "minimum-owners = 1\n");
+
 pub fn alice() -> Identity { Identity("alice@example.com".into()) }
 pub fn bob() -> Identity { Identity("bob@example.com".into()) }
 pub fn carol() -> Identity { Identity("carol@example.com".into()) }
@@ -167,6 +170,13 @@ impl Fixture {
     pub fn root(&self, change: &str, files: Files) {
         let files = files.iter().map(|(path, content)| ((*path).into(), (*content).into())).collect();
         self.move_branch(change, self.commit_tree(write_tree(&self.repo, &files), &[]));
+    }
+
+    /// [`Self::root`] whose changes need one owner only, for tests of landing that are not about
+    /// how many own a change.
+    pub fn solo_root(&self, change: &str, files: Files) {
+        let files: Vec<_> = [SOLO].iter().chain(files).copied().collect();
+        self.root(change, &files);
     }
 
     /// A plain git branch at `parent`'s tip, with no log: someone else's work, made without cabaret.

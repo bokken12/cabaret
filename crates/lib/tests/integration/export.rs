@@ -13,7 +13,7 @@ use super::fixture::{Fixture, alice, bob, id};
 /// `child` and `other` on `main`, owned by alice, who the fixture acts as.
 fn child() -> Fixture {
     let fixture = Fixture::new();
-    fixture.root("main", &[("greeting.txt", "hello\n")]);
+    fixture.solo_root("main", &[("greeting.txt", "hello\n")]);
     fixture.create("other", "main", &alice());
     fixture.create("child", "main", &alice());
     fixture
