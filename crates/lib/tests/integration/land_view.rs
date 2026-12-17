@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, fmt::Write};
 
 use cabaret_lib::{
-    Identity, RevisionId,
+    ChangeAt, DiffView, Identity, RevisionId, Route, Target,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };
@@ -22,7 +22,7 @@ fn land(fixture: &Fixture, change: &str) -> RevisionId {
 /// `change` as the land that `commit` made left it: what of it was set then, and what it brought.
 fn at(fixture: &Fixture, change: &str, commit: RevisionId) -> String {
     let words = |items: Vec<String>| items.join(" ");
-    let snapshot = match fixture.cabaret.land_snapshot(&id(change), commit) {
+    let snapshot = match fixture.cabaret.snapshot(ChangeAt { change: &id(change), land: Some(commit) }) {
         Ok(snapshot) => snapshot,
         Err(error) => return format!("error: {error:?}\n").replace(&commit.to_string(), "<commit>"),
     };
@@ -43,7 +43,8 @@ fn at(fixture: &Fixture, change: &str, commit: RevisionId) -> String {
     if snapshot.permanent {
         writeln!(out, "permanent").unwrap();
     }
-    let diff = fixture.cabaret.land_diff(&id(change), commit, &[]).unwrap();
+    let diff =
+        fixture.cabaret.view_diff(ChangeAt { change: &id(change), land: Some(commit) }, DiffView::Diff, &[]).unwrap();
     assert_eq!(diff.tip, snapshot.tip);
     let files: Vec<String> = diff.files.iter().map(|diff| diff.file.path().to_string()).collect();
     writeln!(out, "diff {}", words(files)).unwrap();
@@ -72,7 +73,8 @@ fn land_shows_what_the_change_brought_however_its_parent_moves() {
         diff child.txt
     "#]]
     .assert_eq(&at(&fixture, "child", commit));
-    let diff = fixture.cabaret.land_diff(&id("child"), commit, &[]).unwrap();
+    let diff =
+        fixture.cabaret.view_diff(ChangeAt { change: &id("child"), land: Some(commit) }, DiffView::Diff, &[]).unwrap();
     let (before, after) = fixture.cabaret.sides(&diff.files[0]).unwrap();
     assert!(before.is_none());
     expect![[r#""child\n""#]].assert_eq(&format!("{:?}", String::from_utf8(after.unwrap().data.into()).unwrap()));
@@ -217,7 +219,8 @@ fn land_with_conflicts_shows_the_change_without_them() {
     ]);
     fixture.cabaret.land(&id("part"), &allow).unwrap();
     let commit = fixture.tip("feature");
-    let diff = fixture.cabaret.land_diff(&id("part"), commit, &[]).unwrap();
+    let diff =
+        fixture.cabaret.view_diff(ChangeAt { change: &id("part"), land: Some(commit) }, DiffView::Diff, &[]).unwrap();
     let (before, after) = fixture.cabaret.sides(&diff.files[0]).unwrap();
     let text = |file: Option<cabaret_lib::FileVersion>| String::from_utf8(file.unwrap().data.into()).unwrap();
     expect![[r#"("shared\n", "part's\n")"#]].assert_eq(&format!("{:?}", (text(before), text(after))));
@@ -265,4 +268,120 @@ fn commit_that_landed_nothing_of_the_change_is_an_error() {
         error: child never landed as <commit>
     "#]]
     .assert_eq(&at(&fixture, "child", other));
+}
+
+/// `page` with every hash cut short, since they differ from run to run.
+fn shown(fixture: &Fixture, route: &Route) -> String {
+    let page = fixture.cabaret.page(route).unwrap().to_string();
+    let hash = |word: &str| word.len() == 40 && word.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let line = |line: &str| {
+        let words: Vec<&str> =
+            line.split(' ').map(|word| if hash(word.trim_end_matches(',')) { "<hash>" } else { word }).collect();
+        words.join(" ").trim_end().to_owned()
+    };
+    page.lines().map(line).collect::<Vec<_>>().join("\n") + "\n"
+}
+
+#[test]
+fn pages_of_a_land_lead_through_what_landed_in_it() {
+    let fixture = rooted();
+    fixture.create("feature", "main", &alice());
+    fixture.commit("feature", &[("feature.txt", "feature\n")]);
+    fixture.create("part", "feature", &alice());
+    fixture.cabaret.set_title(&id("part"), Some("Add the part".into())).unwrap();
+    fixture.commit("part", &[("part.txt", "part\n")]);
+    let part = land(&fixture, "part");
+    fixture.cabaret.set_description(&id("feature"), Some("Built from parts.\n".into())).unwrap();
+    let feature = land(&fixture, "feature");
+    fixture.cabaret.unarchive(&id("feature"), &BTreeSet::new()).unwrap();
+    fixture.cabaret.set_title(&id("feature"), Some("Since renamed".into())).unwrap();
+
+    expect![[r#"
+        feature · as landed
+         ╭──────────┬────────────┬──────────────╮
+         │ overview │ [d] diff 2 │ [r] review 2 │
+        ─┘          └────────────┴──────────────┴─
+
+        Id: feature
+        Landed in: main
+        Landed at: <hash>
+        Owners: alice@example.com
+        Endorsed by: (none)
+        Tip: <hash>
+        Bases: <hash>
+
+        Built from parts.
+
+        Landed:
+        part Add the part
+    "#]]
+    .assert_eq(&shown(&fixture, &Route::Show { change: id("feature"), land: Some(feature) }));
+    expect![[r#"
+        feature · changed files · as landed
+         ╭──────────┬────────────┬──────────────╮
+         │ overview │ [d] diff 2 │ [r] review 2 │
+        ─┴──────────┘            └──────────────┴─
+
+        ○ feature.txt +1
+        ○ part.txt +1
+    "#]]
+    .assert_eq(&shown(&fixture, &Route::Files { view: DiffView::Diff, change: id("feature"), land: Some(feature) }));
+    expect![[r#"
+        Add the part · as landed
+         ╭──────────┬────────────┬──────────────╮
+         │ overview │ [d] diff 1 │ [r] review 1 │
+        ─┘          └────────────┴──────────────┴─
+
+        Id: part
+        Landed in: feature
+        Landed at: <hash>
+        Owners: alice@example.com
+        Endorsed by: (none)
+        Tip: <hash>
+        Bases: <hash>
+
+        (no description)
+    "#]]
+    .assert_eq(&shown(&fixture, &Route::Show { change: id("part"), land: Some(part) }));
+    let diff = fixture
+        .cabaret
+        .diff_page(ChangeAt { change: &id("part"), land: Some(part) }, DiffView::Diff, &[])
+        .unwrap()
+        .to_string();
+    expect![[r#"
+        Add the part · changed lines · as landed
+         ╭──────────┬────────────┬──────────────╮
+         │ overview │ [d] diff 1 │ [r] review 1 │
+        ─┴──────────┘            └──────────────┴─
+
+        part.txt +1
+        @@ -1,0 +1,1 @@
+        +part
+    "#]]
+    .assert_eq(&diff);
+    // The land leads to the part as it landed, from the feature as it landed.
+    let page = fixture.cabaret.page(&Route::Show { change: id("feature"), land: Some(feature) }).unwrap();
+    let leads = page.lines.iter().filter_map(|line| line.target.clone());
+    let lands: Vec<_> = leads.filter(|target| matches!(target, Target::Change { land: Some(_), .. })).collect();
+    assert_eq!(lands, [Target::Change { change: id("part"), context: false, land: Some(part) }]);
+}
+
+#[test]
+fn land_its_change_does_not_record_is_not_listed() {
+    let fixture = rooted();
+    fixture.create("recorded", "main", &alice());
+    fixture.commit("recorded", &[("recorded.txt", "recorded\n")]);
+    land(&fixture, "recorded");
+    fixture.create("unrecorded", "main", &alice());
+    fixture.commit("unrecorded", &[("unrecorded.txt", "unrecorded\n")]);
+    let before = fixture.log_head("unrecorded");
+    land(&fixture, "unrecorded");
+    // As a Cabaret from before logs recorded lands left it.
+    fixture.move_log("unrecorded", before);
+    let page = fixture.cabaret.show_page(&id("main")).unwrap().to_string();
+    expect![[r#"
+        Landed:
+        recorded
+    "#]]
+    .assert_eq(&page[page.find("Landed:").unwrap()..]);
 }

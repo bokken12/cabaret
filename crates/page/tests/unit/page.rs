@@ -7,7 +7,8 @@ use std::{
 use cabaret_config::Hints;
 use cabaret_page::{CheckedOut, DiffView, Fold, Line, NextStep, Page, Segment, TabCounts, Tag, Target};
 use cabaret_types::{
-    ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, Land, Lands, LineCounts, Reviewing, RevisionId,
+    ChangeAt, ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, Land, Lands, LineCounts, Reviewing,
+    RevisionId,
 };
 use expect_test::expect;
 use gix::objs::tree::EntryKind;
@@ -43,12 +44,17 @@ fn describe(target: &Target) -> String {
     let paths = |files: &[ChangedFile]| {
         files.iter().map(|file| file.paths().last().unwrap().to_string()).collect::<Vec<_>>().join(",")
     };
+    let at = |land: &Option<RevisionId>| land.map_or_else(String::new, |land| format!("@{}", &land.to_string()[..4]));
     match target {
-        Target::Change { change, context } => format!("{}:{change}", if *context { "context" } else { "change" }),
+        Target::Change { change, context, land } => {
+            format!("{}:{change}{}", if *context { "context" } else { "change" }, at(land))
+        }
         Target::Home { section } => format!("home:{section:?}"),
-        Target::Files { view, change } => format!("files:{}:{change}", format!("{view:?}").to_lowercase()),
-        Target::Diff { view, change, files } => {
-            format!("{}:{change}:{}", format!("{view:?}").to_lowercase(), paths(files))
+        Target::Files { view, change, land } => {
+            format!("files:{}:{change}{}", format!("{view:?}").to_lowercase(), at(land))
+        }
+        Target::Diff { view, change, land, files } => {
+            format!("{}:{change}{}:{}", format!("{view:?}").to_lowercase(), at(land), paths(files))
         }
         Target::Title { change } => format!("title:{change}"),
         Target::Description { change } => format!("description:{change}"),
@@ -218,14 +224,18 @@ fn show_page_status_is_archived_else_permanent_else_open() {
 
 #[test]
 fn landed_changes_are_listed_by_id_and_title() {
-    let land = |change: &str, title: &str| Land { change: change.parse().unwrap(), title: title.to_owned() };
+    let land = |change: &str, title: &str| Land {
+        change: change.parse().unwrap(),
+        commit: revision('c'),
+        title: title.to_owned(),
+    };
     let landed = Lands { latest: vec![land("lexer", "Add the lexer"), land("untitled", "untitled")], earlier: true };
     let page = Page::landed(&landed);
     expect![[r#"
 
         [Label|Landed:]
-        [ChangeId|lexer] Add the lexer => change:lexer
-        [ChangeId|untitled] => change:untitled
+        [ChangeId|lexer] Add the lexer => change:lexer@cccc
+        [ChangeId|untitled] => change:untitled@cccc
         [Muted|(earlier ones not shown)]
     "#]]
     .assert_eq(&markup(&page));
@@ -698,4 +708,49 @@ fn diff_folds_each_file_and_each_hunk() {
         [Muted|no changed files] <cursor>
     "#]]
     .assert_eq(&markup(&empty));
+}
+
+#[test]
+fn a_land_page_shows_the_change_as_it_landed_and_changes_nothing() {
+    let mut landed = ChangeSnapshot {
+        archived: true,
+        landed: Some(revision('c')),
+        ..snapshot(Some("Add the lexer"), Some("Tokens first."), &["alice@example.com"], &["trunk"])
+    };
+    landed.endorsers.insert(viewer());
+    let change = "lexer".parse::<ChangeId>().unwrap();
+    let at = ChangeAt { change: &change, land: Some(revision('c')) };
+    let mut page = Page::land(&change, &landed);
+    let counts = TabCounts { diff: 2, review: 0, workspace: CheckedOut::Hidden };
+    page.insert(1, Page::change_tabs(at, None, counts, Hints::Shown));
+    expect![[r#"
+        [Heading|Add the lexer][Muted| · as landed]
+        [Muted| ╭──────────┬────────────┬──────────────╮]
+        [Muted| │][Heading>change:lexer@cccc| overview ][Muted|│][>files:diff:lexer@cccc| [d] diff 2 ][Muted|│][Muted>files:review:lexer@cccc| [r] review 0 ][Muted|│]
+        [Muted|─┘          └────────────┴──────────────┴─]
+
+        [Label|Id:] [ChangeId>change:lexer|lexer]
+        [Label|Landed in:] [ChangeId>change:trunk|trunk]
+        [Label|Landed at:] [Revision|cccccccccccccccccccccccccccccccccccccccc]
+        [Label|Owners:] alice@example.com
+        [Label|Endorsed by:] alice@example.com
+        [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
+        [Label|Bases:] [Revision|1111111111111111111111111111111111111111]
+
+        Tokens first.
+    "#]].assert_eq(&markup(&page));
+}
+
+#[test]
+fn files_of_a_land_lead_to_their_diff_in_that_land() {
+    let change = "lexer".parse::<ChangeId>().unwrap();
+    let at = ChangeAt { change: &change, land: Some(revision('c')) };
+    let files = [ChangedFile::Added { path: "src/lexer.rs".parse().unwrap() }];
+    let page = Page::files(at, None, DiffView::Diff, &uncounted(&files));
+    expect![[r#"
+        [Heading|lexer][Muted| · changed files · as landed]
+
+        ○ [Added|src/lexer.rs] => diff:lexer@cccc:src/lexer.rs <cursor>
+    "#]]
+    .assert_eq(&markup(&page));
 }

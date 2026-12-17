@@ -1,9 +1,9 @@
 //! The pages as the web UI serves them: each a core page, with tags as classes, targets as
 //! links and folds as `<details>`.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
-use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, Target};
+use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, Target, safeguard::SafeguardKind};
 use cabaret_server::{
     app::App,
     auth::Auth,
@@ -274,15 +274,24 @@ fn pages_mark_what_keys_act_on() {
 fn every_view_parses_back_from_its_url() {
     let change = id("team/a&b=c+d");
     let path = |path: &str| path.parse().unwrap();
+    let land = Some("c".repeat(40).parse().unwrap());
     let views = [
         View::Page(Route::Home { section: HomeSection::Review }),
         View::Page(Route::Home { section: HomeSection::Owned }),
         View::Page(Route::Home { section: HomeSection::Workspaces }),
-        View::Page(Route::Show { change: change.clone() }),
-        View::Page(Route::Files { view: DiffView::Workspace, change: change.clone() }),
+        View::Page(Route::Show { change: change.clone(), land: None }),
+        View::Page(Route::Files { view: DiffView::Workspace, change: change.clone(), land: None }),
         View::Edit { change: change.clone(), field: Field::Description },
-        View::Diff { change: change.clone(), view: DiffView::Review, paths: vec![] },
-        View::Diff { change: change.clone(), view: DiffView::Diff, paths: vec![path("a b/ü.rs"), path("c?.rs")] },
+        View::Diff { change: change.clone(), land: None, view: DiffView::Review, paths: vec![] },
+        View::Diff {
+            change: change.clone(),
+            land: None,
+            view: DiffView::Diff,
+            paths: vec![path("a b/ü.rs"), path("c?.rs")],
+        },
+        View::Page(Route::Show { change: change.clone(), land }),
+        View::Page(Route::Files { view: DiffView::Diff, change: change.clone(), land }),
+        View::Diff { change: change.clone(), land, view: DiffView::Diff, paths: vec![path("a b/ü.rs")] },
     ];
     let mut urls = String::new();
     for view in views {
@@ -301,10 +310,74 @@ fn every_view_parses_back_from_its_url() {
         /edit?change=team%2Fa%26b%3Dc%2Bd&field=description
         /diff?change=team%2Fa%26b%3Dc%2Bd&view=review
         /diff?change=team%2Fa%26b%3Dc%2Bd&view=diff&path=a+b%2F%C3%BC.rs&path=c%3F.rs
+        /change?id=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc
+        /files?change=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc&view=diff
+        /diff?change=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc&view=diff&path=a+b%2F%C3%BC.rs
     "#]]
     .assert_eq(&urls);
     let renamed = ChangedFile::Renamed { from: path("old.rs"), path: path("new.rs") };
-    let target = Target::Diff { view: DiffView::Review, change, files: vec![renamed] };
+    let target = Target::Diff { view: DiffView::Review, change, land: None, files: vec![renamed] };
     expect!["/diff?change=team%2Fa%26b%3Dc%2Bd&view=review&path=old.rs&path=new.rs"]
         .assert_eq(&View::of(&target).unwrap().href());
+}
+
+/// A change lists what landed in it, each leading to itself as it landed: read there, with
+/// nothing to change, whatever the change has become since.
+#[test]
+fn landed_change_is_read_as_it_landed() {
+    let fixture = stack();
+    let allow = BTreeSet::from([SafeguardKind::ParentUnreviewed, SafeguardKind::Unreviewed, SafeguardKind::Unendorsed]);
+    fixture.cabaret.land(&id("behind"), &allow).unwrap();
+    let commit = fixture.tip("bottom");
+    fixture.cabaret.unarchive(&id("behind"), &BTreeSet::new()).unwrap();
+    fixture.cabaret.set_title(&id("behind"), Some("Since renamed".into())).unwrap();
+    let app = app(&fixture);
+    // The land's commit is made when the test runs.
+    let page =
+        |url: &str| page(&app, &url.replace("COMMIT", &commit.to_string())).replace(&commit.to_string(), "COMMIT");
+
+    let listed = page("/change?id=bottom");
+    expect![[r#"
+        <div class="line"><span class="label">Landed:</span></div>
+        <div class="line"><a href="/change?id=behind&amp;land=COMMIT"><span class="change-id">behind</span></a></div>
+    "#]]
+    .assert_eq(&listed[listed.find("<div class=\"line\"><span class=\"label\">Landed:").unwrap()..]);
+    expect![[r#"
+        <div class="line" data-cursor><span class="heading">behind</span><span class="muted"> · as landed</span></div>
+        <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=behind&amp;land=COMMIT">overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">[d] diff 1</a><a class="muted" data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">[r] review 0</a></nav>
+        <div class="line"></div>
+        <div class="line"><span class="label">Id:</span> <a class="change-id" href="/change?id=behind">behind</a></div>
+        <div class="line"><span class="label">Landed in:</span> <a class="change-id" href="/change?id=bottom">bottom</a></div>
+        <div class="line"><span class="label">Landed at:</span> <span class="revision">COMMIT</span></div>
+        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com</div>
+        <div class="line"><span class="label">Endorsed by:</span> alice@example.com</div>
+        <div class="line"><span class="label">Tip:</span> <span class="revision">a4337aac924efcf1282d4cd29906cf31f029d746</span></div>
+        <div class="line"><span class="label">Bases:</span> <span class="revision">6c7c3bfcbf6562b70911cba025cac8f993a37616</span></div>
+        <div class="line"></div>
+        <div class="line"><span class="muted">(no description)</span></div>
+    "#]].assert_eq(&page("/change?id=behind&land=COMMIT"));
+    expect![[r#"
+        <div class="line"><span class="heading">behind</span><span class="muted"> · changed files · as landed</span></div>
+        <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">overview</a><a class="showing" aria-current="page" data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">[d] diff 1</a><a class="muted" data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">[r] review 0</a></nav>
+        <div class="line"></div>
+        <div class="line" data-cursor><a href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">○ <span class="added">behind.txt</span><span class="added"> +1</span></a></div>
+    "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=diff"));
+    expect![[r#"
+        <div class="line" data-cursor><span class="heading">behind</span><span class="muted"> · unreviewed files · as landed</span></div>
+        <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">[d] diff 1</a><a class="showing" aria-current="page" data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">[r] review 0</a></nav>
+        <div class="line"></div>
+        <div class="line"><span class="muted">no unreviewed files</span></div>
+    "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=review"));
+    expect![[r#"
+        <div class="line"><span class="heading">behind</span><span class="muted"> · changed lines · as landed</span></div>
+        <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">overview</a><a class="showing" aria-current="page" data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">[d] diff 1</a><a class="muted" data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">[r] review 0</a></nav>
+        <div class="line"></div>
+        <details open>
+        <summary class="line" data-cursor><a href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt"><span class="added">behind.txt</span><span class="added"> +1</span></a></summary>
+        <details open>
+        <summary class="line"><span class="muted">@@ -1,0 +1,1 @@</span></summary>
+        <div class="line"><span class="added">+behind</span></div>
+        </details>
+        </details>
+    "#]].assert_eq(&page("/diff?change=behind&land=COMMIT&view=diff"));
 }

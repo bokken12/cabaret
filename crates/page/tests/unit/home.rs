@@ -45,7 +45,9 @@ fn check(nodes: &[(&str, bool, &str)], expect: &Expect) {
     let page = Page::graph(&graph).unwrap();
     expect.assert_eq(&page.to_string());
     for line in &page.lines {
-        let Some(Target::Change { change, context }) = &line.target else { panic!("a home row leads to its change") };
+        let Some(Target::Change { change, context, land: None }) = &line.target else {
+            panic!("a home row leads to its change")
+        };
         assert_eq!(*context, graph.nodes[change].detail.is_none(), "{change} is context exactly when unselected");
         let text: String = line.segments.iter().map(|segment| segment.text.as_str()).collect();
         assert!(text.contains(&change.to_string()), "{text:?} does not label {change}");

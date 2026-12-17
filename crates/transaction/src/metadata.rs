@@ -326,6 +326,14 @@ impl<'txn> Metadata<'txn> {
         Err(format!("{} never landed as {commit}", self.id))?
     }
 
+    /// Whether the log records a land of this change that `commit` made, so that
+    /// [`Self::at_land`] can read it.
+    pub fn records_land(&self, commit: RevisionId) -> Result<bool> {
+        let folded = self.commit.map(|head| folded(&self.txn.repo, head)).transpose()?.unwrap_or_default();
+        let mut actions = folded.iter().flat_map(|log_commit| &log_commit.actions);
+        Ok(actions.any(|action| matches!(action, LogAction::Land { commit: landed, .. } if *landed == commit)))
+    }
+
     /// This change as its forge change has it: what its forge events alone fold to, in the
     /// forge's own order. `None` when its log holds none, so no forge change is known for it.
     /// Where this differs from the change itself, a write here has yet to reach the forge.

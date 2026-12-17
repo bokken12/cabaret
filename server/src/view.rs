@@ -1,7 +1,7 @@
 //! What the web UI shows, and the URL of each: a URL is parsed into a [`View`] and a view links
 //! by its [`View::href`], so the two cannot drift apart.
 
-use cabaret_lib::{ChangeId, ChangedFile, DiffView, HomeSection, RepoPath, Route, Target};
+use cabaret_lib::{ChangeId, ChangedFile, DiffView, HomeSection, RepoPath, RevisionId, Route, Target};
 use form_urlencoded::Serializer;
 
 const SECTIONS: [(HomeSection, &str); 3] =
@@ -49,9 +49,11 @@ pub enum View {
         change: ChangeId,
         field: Field,
     },
-    /// The diffs of `paths` among the files `change`'s `view` diffs, all of them when empty.
+    /// The diffs of `paths` among the files `change`'s `view` diffs, all of them when empty; of
+    /// the change as it now is, or as the land that the commit `land` made left it.
     Diff {
         change: ChangeId,
+        land: Option<RevisionId>,
         view: DiffView,
         paths: Vec<RepoPath>,
     },
@@ -69,12 +71,20 @@ impl View {
             taken.into_iter().map(|(_, value)| value).collect()
         };
         let one = |values: Vec<String>| -> Option<String> { <[String; 1]>::try_from(values).ok().map(|[value]| value) };
+        // The land a change is shown as left by, when the URL names one.
+        let land = |values: Vec<String>| -> Option<Option<RevisionId>> {
+            match values.is_empty() {
+                true => Some(None),
+                false => Some(Some(one(values)?.parse().ok()?)),
+            }
+        };
         let view = match path {
             "/" => Self::Page(Route::Home { section: HomeSection::Review }),
             "/home" => Self::Page(Route::Home { section: parsed(&SECTIONS, &one(take("section"))?)? }),
-            "/change" => Self::Page(Route::Show { change: one(take("id"))?.parse().ok()? }),
+            "/change" => Self::Page(Route::Show { change: one(take("id"))?.parse().ok()?, land: land(take("land"))? }),
             "/files" => Self::Page(Route::Files {
                 change: one(take("change"))?.parse().ok()?,
+                land: land(take("land"))?,
                 view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
             }),
             "/edit" => {
@@ -82,6 +92,7 @@ impl View {
             }
             "/diff" => Self::Diff {
                 change: one(take("change"))?.parse().ok()?,
+                land: land(take("land"))?,
                 view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
                 paths: take("path").iter().map(|path| path.parse().ok()).collect::<Option<_>>()?,
             },
@@ -92,26 +103,36 @@ impl View {
 
     pub fn href(&self) -> String {
         let mut query = Serializer::new(String::new());
+        let landed = |query: &mut Serializer<String>, land: &Option<RevisionId>| {
+            if let Some(land) = land {
+                query.append_pair("land", &land.to_string());
+            }
+        };
         let path = match self {
             Self::Page(Route::Home { section: HomeSection::Review }) => return "/".to_owned(),
             Self::Page(Route::Home { section }) => {
                 query.append_pair("section", named(&SECTIONS, *section));
                 "/home"
             }
-            Self::Page(Route::Show { change }) => {
+            Self::Page(Route::Show { change, land }) => {
                 query.append_pair("id", &change.to_string());
+                landed(&mut query, land);
                 "/change"
             }
-            Self::Page(Route::Files { view, change }) => {
-                query.append_pair("change", &change.to_string()).append_pair("view", named(&DIFF_VIEWS, *view));
+            Self::Page(Route::Files { view, change, land }) => {
+                query.append_pair("change", &change.to_string());
+                landed(&mut query, land);
+                query.append_pair("view", named(&DIFF_VIEWS, *view));
                 "/files"
             }
             Self::Edit { change, field } => {
                 query.append_pair("change", &change.to_string()).append_pair("field", field.name());
                 "/edit"
             }
-            Self::Diff { change, view, paths } => {
-                query.append_pair("change", &change.to_string()).append_pair("view", named(&DIFF_VIEWS, *view));
+            Self::Diff { change, land, view, paths } => {
+                query.append_pair("change", &change.to_string());
+                landed(&mut query, land);
+                query.append_pair("view", named(&DIFF_VIEWS, *view));
                 for path in paths {
                     query.append_pair("path", path.as_ref());
                 }
@@ -124,11 +145,14 @@ impl View {
     /// The view `target` leads to; `None` for one that leads nowhere on the web.
     pub fn of(target: &Target) -> Option<Self> {
         Some(match target {
-            Target::Change { change, .. } => Self::Page(Route::Show { change: change.clone() }),
+            Target::Change { change, land, .. } => Self::Page(Route::Show { change: change.clone(), land: *land }),
             Target::Home { section } => Self::Page(Route::Home { section: *section }),
-            Target::Files { view, change } => Self::Page(Route::Files { view: *view, change: change.clone() }),
-            Target::Diff { view, change, files } => Self::Diff {
+            Target::Files { view, change, land } => {
+                Self::Page(Route::Files { view: *view, change: change.clone(), land: *land })
+            }
+            Target::Diff { view, change, land, files } => Self::Diff {
                 change: change.clone(),
+                land: *land,
                 view: *view,
                 // Both ends of a rename, which is only seen as one with its source in view.
                 paths: files.iter().flat_map(ChangedFile::paths).cloned().collect(),
@@ -158,15 +182,19 @@ impl View {
     }
 
     /// The view stepping out of this one leads to: from lines to their files, from files to
-    /// their change, and from a change to home.
+    /// their change, from a change as it landed to as it now is, and from that to home.
     pub fn up(&self) -> Option<Self> {
+        let show = |change: &ChangeId, land| Self::Page(Route::Show { change: change.clone(), land });
         match self {
             Self::Page(Route::Home { .. }) => None,
-            Self::Page(Route::Show { .. }) => Some(Self::Page(Route::Home { section: HomeSection::Review })),
-            Self::Page(Route::Files { change, .. }) | Self::Edit { change, .. } => {
-                Some(Self::Page(Route::Show { change: change.clone() }))
+            Self::Page(Route::Show { land: None, .. }) => {
+                Some(Self::Page(Route::Home { section: HomeSection::Review }))
             }
-            Self::Diff { change, view, .. } => Some(Self::Page(Route::Files { view: *view, change: change.clone() })),
+            Self::Page(Route::Show { change, land: Some(_) }) | Self::Edit { change, .. } => Some(show(change, None)),
+            Self::Page(Route::Files { change, land, .. }) => Some(show(change, *land)),
+            Self::Diff { change, land, view, .. } => {
+                Some(Self::Page(Route::Files { view: *view, change: change.clone(), land: *land }))
+            }
         }
     }
 
@@ -174,9 +202,11 @@ impl View {
     pub fn title(&self) -> String {
         match self {
             Self::Page(Route::Home { .. }) => "Home".to_owned(),
-            Self::Page(Route::Show { change } | Route::Files { change, .. })
+            Self::Page(Route::Show { change, land: Some(_) } | Route::Files { change, land: Some(_), .. })
+            | Self::Diff { change, land: Some(_), .. } => format!("{change} as landed"),
+            Self::Page(Route::Show { change, land: None } | Route::Files { change, land: None, .. })
             | Self::Edit { change, .. }
-            | Self::Diff { change, .. } => change.to_string(),
+            | Self::Diff { change, land: None, .. } => change.to_string(),
         }
     }
 }

@@ -188,7 +188,7 @@
       "editor/title": [
         {
           "command": "cabaret.mark",
-          "when": "resourceScheme == 'cabaret-blob' && cabaret.view != 'workspace'",
+          "when": "resourceScheme == 'cabaret-blob' && cabaret.view != 'workspace' && !cabaret.landed",
           "group": "navigation"
         }
       ]
@@ -207,7 +207,7 @@
       {
         "command": "cabaret.workspaceDiff",
         "key": "w",
-        "when": "editorTextFocus && (cabaret.page == 'home' || cabaret.page == 'show' || cabaret.page == 'diff' || cabaret.page == 'review') && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
+        "when": "editorTextFocus && (cabaret.page == 'home' || cabaret.page == 'show' || cabaret.page == 'diff' || cabaret.page == 'review') && !editorHasSelection && (!vim.active || vim.mode == 'Normal') && !cabaret.landed"
       },
       {
         "command": "cabaret.commitAll",
@@ -227,12 +227,12 @@
       {
         "command": "cabaret.mark",
         "key": "shift+1 m",
-        "when": "editorTextFocus && (cabaret.page == 'diff' || cabaret.page == 'review') && (!vim.active || vim.mode == 'Normal' || vim.mode == 'Visual' || vim.mode == 'VisualLine')"
+        "when": "editorTextFocus && (cabaret.page == 'diff' || cabaret.page == 'review') && (!vim.active || vim.mode == 'Normal' || vim.mode == 'Visual' || vim.mode == 'VisualLine') && !cabaret.landed"
       },
       {
         "command": "cabaret.mark",
         "key": "shift+1 m",
-        "when": "editorTextFocus && cabaret.page == 'file' && cabaret.view != 'workspace' && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
+        "when": "editorTextFocus && cabaret.page == 'file' && cabaret.view != 'workspace' && !editorHasSelection && (!vim.active || vim.mode == 'Normal') && !cabaret.landed"
       },
       {
         "command": "cabaret.refresh",
@@ -387,12 +387,12 @@
       {
         "command": "cabaret.editTitle",
         "key": "shift+1 t",
-        "when": "editorTextFocus && cabaret.page == 'show' && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
+        "when": "editorTextFocus && cabaret.page == 'show' && !editorHasSelection && (!vim.active || vim.mode == 'Normal') && !cabaret.landed"
       },
       {
         "command": "cabaret.editDescription",
         "key": "shift+1 d",
-        "when": "editorTextFocus && cabaret.page == 'show' && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
+        "when": "editorTextFocus && cabaret.page == 'show' && !editorHasSelection && (!vim.active || vim.mode == 'Normal') && !cabaret.landed"
       }
     ],
     "configuration": {

@@ -3,8 +3,8 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc, time::Duration};
 
 use cabaret_lib::{
-    Actor, Cabaret, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result, Reviewing, Route,
-    Target, safeguard::SafeguardKind,
+    Actor, Cabaret, ChangeAt, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result,
+    Reviewing, Route, Target, safeguard::SafeguardKind,
 };
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
@@ -246,28 +246,29 @@ impl Visit<'_> {
         // Read before the page, so that what a form marks reviewed is no newer than what was shown.
         let tip = match view {
             View::Page(Route::Home { .. }) => None,
-            View::Page(Route::Show { change } | Route::Files { change, .. })
-            | View::Edit { change, .. }
-            | View::Diff { change, .. } => Some(self.cabaret.snapshot(change)?.tip),
+            View::Page(Route::Show { change, land } | Route::Files { change, land, .. })
+            | View::Diff { change, land, .. } => Some(self.cabaret.snapshot(ChangeAt { change, land: *land })?.tip),
+            View::Edit { change, .. } => Some(self.cabaret.snapshot(change)?.tip),
         };
         let page = match view {
             View::Page(route) => self.cabaret.page(route)?,
-            View::Edit { change, .. } => self.cabaret.page(&Route::Show { change: change.clone() })?,
-            View::Diff { change, view, paths } => {
+            View::Edit { change, .. } => self.cabaret.page(&Route::Show { change: change.clone(), land: None })?,
+            View::Diff { change, land, view, paths } => {
                 let pathspecs: Vec<_> = paths.iter().map(cabaret_lib::Pathspec::literal).collect();
-                self.cabaret.diff_page(change, *view, &pathspecs)?
+                self.cabaret.diff_page(ChangeAt { change, land: *land }, *view, &pathspecs)?
             }
         };
         // Marking one file's diff leads on to the next left to review, as the editor does, and
         // any other marking to the list of what is left.
         let review = match view {
-            View::Diff { change, view: DiffView::Review, paths } if !paths.is_empty() => {
+            View::Diff { change, land: None, view: DiffView::Review, paths } if !paths.is_empty() => {
                 self.cabaret.view_files(change, DiffView::Review, &[])?
             }
             View::Page(_) | View::Edit { .. } | View::Diff { .. } => Vec::new(),
         };
         let mark = |target: &Target| -> Option<Submission> {
-            let Target::Diff { view: DiffView::Review, change, files } = target else { return None };
+            // What a land left unreviewed is only read.
+            let Target::Diff { view: DiffView::Review, change, land: None, files } = target else { return None };
             let paths = NEBTreeSet::try_from_set(files.iter().map(|file| file.path().clone()).collect())?;
             let after = review.iter().rposition(|file| files.contains(file)).and_then(|at| review.get(at + 1));
             let next = after.or_else(|| review.iter().find(|file| !files.contains(file)));
@@ -278,9 +279,10 @@ impl Visit<'_> {
                     Some(next) => View::of(&Target::Diff {
                         view: DiffView::Review,
                         change: change.clone(),
+                        land: None,
                         files: vec![next.clone()],
                     })?,
-                    None => View::Page(Route::Files { view: DiffView::Review, change: change.clone() }),
+                    None => View::Page(Route::Files { view: DiffView::Review, change: change.clone(), land: None }),
                 },
             })
         };
@@ -302,7 +304,7 @@ impl Visit<'_> {
                 return Ok(None);
             }
             let onto = behind.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-            let back = View::Page(Route::Show { change: change.clone() });
+            let back = View::Page(Route::Show { change: change.clone(), land: None });
             let rebase = Submission { action: Action::Rebase { change: change.clone() }, allow: BTreeSet::new(), back };
             Ok(Some(html::button(&rebase, &format!("Rebase onto {onto}"), Some("!r"))))
         };
@@ -322,8 +324,8 @@ impl Visit<'_> {
         };
         // What a change's page shows of it is changed where it stands.
         let metadata = match view {
-            View::Page(Route::Show { change }) | View::Edit { change, .. } => {
-                let back = View::Page(Route::Show { change: change.clone() });
+            View::Page(Route::Show { change, land: None }) | View::Edit { change, .. } => {
+                let back = View::Page(Route::Show { change: change.clone(), land: None });
                 let mut lines = Vec::new();
                 for target in page.lines.iter().filter_map(|line| line.target.as_ref()) {
                     lines.extend(self.controls(change, target, &back)?.map(|controls| (target.clone(), controls)));
@@ -342,7 +344,7 @@ impl Visit<'_> {
         };
         let mut body = notice.map_or_default(html::notice);
         body.push_str(&html::page(&page, &controls, &replacing));
-        if let View::Page(Route::Show { change }) = view {
+        if let View::Page(Route::Show { change, land: None }) = view {
             body.push_str(&self.change_actions(change, view)?);
         }
         self.document(&view.title(), view.up().as_ref(), &body)
@@ -356,7 +358,7 @@ impl Visit<'_> {
             Field::Title => (Action::SetTitle { change: change.clone(), title }, Entry::Line),
             Field::Description => (Action::SetDescription { change: change.clone(), description }, Entry::Text),
         };
-        let back = View::Page(Route::Show { change });
+        let back = View::Page(Route::Show { change, land: None });
         Ok(html::editor(&Submission { action, allow: BTreeSet::new(), back }, field.name(), entry))
     }
 
@@ -423,8 +425,10 @@ impl Visit<'_> {
                     .iter()
                     .map(|parent| {
                         let remove = submission(Action::RemoveParent { change: change(), parent: parent.clone() });
-                        let shown =
-                            html::link(&View::Page(Route::Show { change: parent.clone() }), &parent.to_string());
+                        let shown = html::link(
+                            &View::Page(Route::Show { change: parent.clone(), land: None }),
+                            &parent.to_string(),
+                        );
                         html::chip(&shown, Some((&remove, &format!("Remove {parent}"))))
                     })
                     .collect();
