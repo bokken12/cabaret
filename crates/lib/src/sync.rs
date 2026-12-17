@@ -347,10 +347,12 @@ impl Cabaret {
 
     /// Record `pull_request`'s history in the log of the change named for its head branch.
     /// `merge_base` is as [`PullRequest::events`] takes it. Where this is how the log learns of
-    /// its merge, review is carried into the parent as landing here carries it, which takes the
-    /// merge's revisions to be here. Returns whether the merge so learned of squashed the change.
-    // TODO-someday(joel): a failure between recording the merge and carrying review leaves it
-    // uncarried, the log by then knowing of the merge; one write of both would not.
+    /// its merge, the parent records it and review is carried into the parent, as landing here
+    /// does both, which takes the merge's revisions to be here. Returns whether the merge so learned of squashed the
+    /// change.
+    // TODO-someday(joel): a failure between recording the merge and telling the parent leaves it
+    // untold and review uncarried, the log by then knowing of the merge; one write of both
+    // would not.
     // TODO-someday(joel): two devices importing a merge before either has the other's log each
     // carry review, from what each then knows its reviewers to have left.
     pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
@@ -364,15 +366,16 @@ impl Cabaret {
         if landed(self)? != Some(merge.commit) {
             return Ok(false);
         }
-        self.carry_forge_review(&change_id, &pull_request.base_ref_name.parse::<ChangeId>()?, merge)?;
+        self.receive_forge_merge(&change_id, &pull_request.base_ref_name.parse::<ChangeId>()?, merge)?;
         Ok(merge.squashed)
     }
 
-    /// Carry review across the forge's `merge` of `change_id` into `parent_id`; see
-    /// [`carry_review`].
-    fn carry_forge_review(&self, change_id: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<()> {
+    /// Have `parent_id` record the forge's `merge` of `change_id` into it, and carry review
+    /// across it; see [`carry_review`].
+    fn receive_forge_merge(&self, change_id: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<()> {
         let logs = [change_id, parent_id];
         self.store.transact(&BTreeSet::new(), &logs, &[], &[], |txn, [child, parent], [], []| {
+            parent.received.insert(merge.commit, change_id.to_owned());
             // A root has no review to carry into.
             if parent.is_root() {
                 return Ok(());

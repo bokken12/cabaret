@@ -9,7 +9,7 @@ pub struct Land {
     pub change: ChangeId,
     /// The commit that landed it.
     pub commit: RevisionId,
-    /// The first line of that commit's message: the change's title then, or its id without one.
+    /// The change's title then, or its id without one.
     pub title: String,
 }
 
