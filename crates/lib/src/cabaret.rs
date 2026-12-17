@@ -16,7 +16,7 @@ use cabaret_transaction::{
 };
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity,
-    LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
+    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -501,22 +501,23 @@ impl Cabaret {
         })
     }
 
-    /// Merge `change_id` into its one parent and archive it unless it is permanent, returning the
-    /// parent. Conflicts landing in a root are errors, since a root is never searched for them:
-    /// rebase and resolve them first. Safeguards not in `allow` refuse, checked last so that
-    /// allowing them cannot run into an error. A change with a forge change is merged by the forge
-    /// instead, once the same has been weighed; see [`Self::land_through_forge`]. The change's
-    /// open children then have their parents fixed, which keeps their bases since it landed;
-    /// children this repository has yet to see are left to fix their own.
-    pub fn land(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<ChangeId> {
-        let parent = match self.forge_merge(change_id, allow)? {
+    /// Merge `change_id` into its one parent and archive it unless it is permanent. Conflicts landing in a root are
+    /// errors, since a root is never searched for them: rebase and resolve them first. Safeguards not in `allow`
+    /// refuse, checked last so that allowing them cannot run into an error. A change with a forge change is merged
+    /// by the forge instead, once the same has been weighed; see [`Self::land_through_forge`]. Once landed,
+    /// the change's open children have their parents fixed, which keeps their bases since it
+    /// landed; children this repository has yet to see are left to fix their own.
+    pub fn land(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Landing> {
+        let landing = match self.forge_merge(change_id, allow)? {
             Some(merge) => self.land_through_forge(&merge)?,
-            None => self.land_recording(change_id, allow, true)?,
+            None => Landing::Landed { into: self.land_recording(change_id, allow, true)? },
         };
-        for child in self.children(change_id)? {
-            self.fix_parents(&child, &BTreeSet::new())?;
+        if let Landing::Landed { .. } = landing {
+            for child in self.children(change_id)? {
+                self.fix_parents(&child, &BTreeSet::new())?;
+            }
         }
-        Ok(parent)
+        Ok(landing)
     }
 
     /// What [`Self::land`] would return, refuse or fail with, landing nothing.

@@ -144,7 +144,7 @@ impl Action {
                 cabaret.unendorse(change)?;
                 format!("withdrew endorsement of {change}")
             }
-            Self::Land { change } => format!("landed {change} into {}", cabaret.land(change, allow)?),
+            Self::Land { change } => cabaret.land(change, allow)?.report(change),
             Self::Rebase { change } => {
                 let Rebase { merged, conflicts, remaining } = cabaret.rebase(change, None, allow)?;
                 let ids = |ids: BTreeSet<ChangeId>| words(ids.iter().map(ToString::to_string).collect());

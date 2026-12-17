@@ -1604,7 +1604,10 @@ async function planLand(cabaret: Cabaret, changes: ChangeId[]): Promise<Plan | u
       if (land === undefined) {
         return { report: `did not land ${change}`, complete: false };
       }
-      const landed = `landed ${change} into ${land.done}`;
+      if (land.done.kind === "Queued") {
+        return { report: `queued ${change} to land into ${land.done.into}`, complete: true };
+      }
+      const landed = `landed ${change} into ${land.done.into}`;
       const workspace = doomed.get(change);
       if (!deleting || workspace === undefined || change === here) {
         return { report: landed, complete: true };

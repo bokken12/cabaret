@@ -6,9 +6,11 @@ use std::{
 };
 
 use cabaret_config::{ForgeCursor, ForgeSyncing, Scope, SyncedAt};
-use cabaret_forge::github::{GitHub, PullRequest, Updated};
+use cabaret_forge::github::{GitHub, Merged, PullRequest, Updated};
 use cabaret_transaction::{Branch, BranchOp, Status};
-use cabaret_types::{ChangeId, ChangeIdRef, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind};
+use cabaret_types::{
+    ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId, log::ForgeEvent, safeguard::SafeguardKind,
+};
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
 
 use crate::cabaret::{Cabaret, carry_review, land_message};
@@ -26,7 +28,8 @@ pub struct ForgeExport {
 }
 
 /// What landing a change that has a forge change asks of the forge: to merge it into `parent`
-/// while its head is still `revision`, by a merge commit with `title` over `message`.
+/// while its head is still `revision`, by a merge commit with `title` over `message`, or through
+/// `parent`'s merge queue where it has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForgeMerge {
     pub change: ChangeId,
@@ -72,10 +75,14 @@ impl Cabaret {
     /// Land a change by having the forge carry out `merge`. Syncing first gives origin the
     /// change as it is here, since the forge merges what origin has; syncing after imports the
     /// merge, which archives the change, records its land, and brings the parent's branch to it.
-    /// Review is then carried into the parent as landing here carries it.
-    // TODO-someday(joel): a change someone merges on the forge's own site carries no review into
-    // its parent, nobody having been there to say what the parent had left before.
-    pub fn land_through_forge(&self, merge: &ForgeMerge) -> Result<ChangeId> {
+    /// Review is then carried into the parent as landing here carries it. A forge that queues
+    /// the merge leaves all of that to the sync that imports what its queue made of it.
+    // TODO-someday(joel): a change someone merges on the forge's own site, or that a merge queue
+    // merges, carries no review into its parent, nobody having been there to say what the parent
+    // had left before.
+    // TODO-someday(joel): a queued change reads as ready to land until its merge is imported, and
+    // one its queue dropped says nothing of why.
+    pub fn land_through_forge(&self, merge: &ForgeMerge) -> Result<Landing> {
         let ForgeMerge { change, parent, revision, title, message } = merge;
         let github = github(&self.reloaded()?)?
             .ok_or_else(|| format!("{change} has a forge change, and nothing here reaches the forge to land it"))?;
@@ -91,7 +98,10 @@ impl Cabaret {
         let number = github
             .find(&change.to_string(), true)?
             .ok_or_else(|| format!("{change}'s forge change is not open, so the forge cannot land it"))?;
-        let commit = github.merge(number, *revision, title, message)?;
+        let commit = match github.merge(number, *revision, title, message)? {
+            Merged::Commit(commit) => commit,
+            Merged::Queued => return Ok(Landing::Queued { into: parent.clone() }),
+        };
         self.sync()?;
         let logs = [&**change, &**parent];
         let branches = [BranchOp::Update(parent), BranchOp::Update(change)];
@@ -109,7 +119,7 @@ impl Cabaret {
                     let before = Branch::new(txn, parent.clone(), before);
                     carry_review(child, child_branch, parent_log, &before, &Branch::new(txn, parent.clone(), commit))?;
                 }
-                Ok(parent.clone())
+                Ok(Landing::Landed { into: parent.clone() })
             },
         )
     }

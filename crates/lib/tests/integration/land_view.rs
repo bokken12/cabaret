@@ -10,12 +10,12 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::NEBTreeSet;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, alice, bob, id, landed_into};
 
 /// Land `change`, whoever has yet to review or endorse it, returning the commit that landed it.
 fn land(fixture: &Fixture, change: &str) -> RevisionId {
     let allow = BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::Unendorsed, SafeguardKind::ParentUnreviewed]);
-    let parent = fixture.cabaret.land(&id(change), &allow).unwrap();
+    let parent = landed_into(fixture.cabaret.land(&id(change), &allow).unwrap());
     fixture.snapshot(&parent.to_string()).tip
 }
 

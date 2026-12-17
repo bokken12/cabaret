@@ -304,8 +304,7 @@ impl ChangeCommand {
             }
             ChangeCommand::Land { change, dry_run: false, allow } => {
                 let change = or_current(change)?;
-                let parent = cabaret.land(&change, &BTreeSet::from_iter(allow))?;
-                println!("landed {change} into {parent}");
+                println!("{}", cabaret.land(&change, &BTreeSet::from_iter(allow))?.report(&change));
             }
             ChangeCommand::MakePermanent { change, undo, allow } => {
                 let change = or_current(change)?;

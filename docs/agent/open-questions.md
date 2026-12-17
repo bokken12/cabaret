@@ -292,7 +292,11 @@ Decided: the forge performs the land whenever the change has a forge change, wha
 - A repository that allows no merge commits refuses the merge. It is to be asked for what it does allow, and the squash said aloud.
 - A sync that fails after the forge has merged leaves the land to the next sync, and the review that landing carries into a parent is then not carried. Nor is it for a pull request merged on the forge's own site.
 - A change whose forge change is closed or merged, then reopened here, cannot land: export has yet to open another from the same branch.
-- A merge queue, or a merge the forge holds for required checks, is answered as a refusal.
+- A parent with a merge queue queues the land rather than making it (`Landing::Queued`), and a later sync imports the queue's merge as it does one made on the forge's own site. Until then the change still reads as ready to land, and one the queue dropped says nothing of why: the queue's own events (`AddedToMergeQueueEvent`, `RemovedFromMergeQueueEvent` and its reason) are to be imported, which takes a log action for them.
+- The queue's merge carries no review into the parent, as with any merge imported rather than made here. Carrying it on import, from what the merge was made onto, would cover both.
+- The queue words its merge commit itself, so it has no `Change:` trailer and the parent's page leaves the land out.
+- A queue refuses a pull request whose required checks have yet to pass, as does a plain merge the forge holds for them. Asking the forge to merge once they pass (GitHub's auto-merge) would answer both.
+- Enqueueing has only been checked against GitHub's schema, never run against a repository with a queue.
 
 ## Changes And Their Names
 

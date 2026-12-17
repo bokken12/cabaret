@@ -11,7 +11,7 @@ use std::{
 use cabaret_config::SyncInterval;
 use cabaret_page::{DiffView, Page, Route};
 use cabaret_types::{
-    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Pathspec, RepoPath, Result,
+    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Landing, Pathspec, RepoPath, Result,
     Reviewing, RevisionId, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
@@ -377,7 +377,7 @@ impl CabaretJs {
         &self,
         change: ChangeId,
         allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<ChangeId, Refused>> {
+    ) -> napi::Result<Either<Landing, Refused>> {
         self.blocking(move |cabaret| attempt(cabaret.land(&change, &allow))).await
     }
 

@@ -7,7 +7,7 @@ use cabaret_lib::{DiffView, Error, Identity, RevisionId, Scope, safeguard::Safeg
 use expect_test::expect;
 
 use super::{
-    fixture::{Fixture, alice, bob, id, short},
+    fixture::{Fixture, alice, bob, id, landed_into, short},
     view_diff::view_diff,
 };
 
@@ -37,7 +37,7 @@ fn left(fixture: &Fixture, change: &str) -> String {
 
 fn land(fixture: &Fixture, change: &str, allow: &[SafeguardKind]) -> String {
     match fixture.cabaret.land(&id(change), &allow.iter().copied().collect::<BTreeSet<_>>()) {
-        Ok(parent) => format!("landed into {parent}"),
+        Ok(landing) => format!("landed into {}", landed_into(landing)),
         Err(Error::Refused(refused)) => {
             format!("refused: {}", refused.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))
         }
