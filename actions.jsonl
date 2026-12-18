@@ -1,1 +1,7 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"f7e3498ccf5e028bdb30c50c56873e0798d65ea4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"f7e3498ccf5e028bdb30c50c56873e0798d65ea4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/branch.rs","revision":"f7e3498ccf5e028bdb30c50c56873e0798d65ea4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/lib.rs","revision":"f7e3498ccf5e028bdb30c50c56873e0798d65ea4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/metadata.rs","revision":"f7e3498ccf5e028bdb30c50c56873e0798d65ea4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/review.rs","revision":"f7e3498ccf5e028bdb30c50c56873e0798d65ea4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"f7e3498ccf5e028bdb30c50c56873e0798d65ea4"}
