@@ -391,7 +391,7 @@ impl Cabaret {
             if parent.is_root() {
                 return Ok(());
             }
-            carry_review(child, merge.revision, parent, merge.onto, merge.commit)
+            carry_review(child, parent, merge.onto)
         })
     }
 

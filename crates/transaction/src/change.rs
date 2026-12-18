@@ -239,14 +239,32 @@ pub struct Change<'txn> {
     pub(crate) txn: &'txn Transaction<'txn>,
     pub(crate) id: ChangeId,
     commit: Option<ObjectId>,
+<<<<<<< archive-tip
     /// The revision the change is at. An open change's is where its branch points: the local
     /// branch, or origin's as last fetched for a change with none here. An archived change's is
     /// what its archive recorded, whatever has become of its branch; one whose archive recorded
     /// none is at its branch as an open one is. `None` for a change with no branch at either
     /// and no such record, as one whose log alone was fetched, or one being created.
     // TODO(joel): every question of the branch fails on such a change only once asked, so what
+||||||| base
+    /// The revision the branch points at: the local branch, or origin's as last fetched for a
+    /// change with none here. `None` for a change with no branch at either, as one whose log
+    /// alone was fetched, or one being created.
+    // TODO(joel): every question of the branch fails on such a change only once asked, so what
+=======
+    /// The revision the branch points at: the local branch, or origin's as last fetched for a
+    /// change with none here. `None` for a change with no branch at either, as one whose log
+    /// alone was fetched, or one being created.
+    // DONE(joel): every question of the branch fails on such a change only once asked, so what
+>>>>>>> origin-tips
     // needs a branch without asking anything of it calls [`Self::tip`] only to fail; a change
     // that always has a branch would say so up front.
+    //
+    // joel: Agree, it seems like we should always require the tip to be there, re: our discussion about invariants
+    // earlier. Something without a tip is not a change.
+    //
+    // claude: `definite-tip`, up the stack, does that: this becomes a plain `RevisionId`, and a log with no tip
+    // loads as no change. It waits for `origin-tips` and `archive-tip`, which are what give every change one.
     pub(crate) tip: Option<RevisionId>,
     /// Where the local branch points, which only a change written to or checked out here has.
     /// An open change with one is at it; an archived change need not be.
@@ -521,8 +539,14 @@ impl<'txn> Change<'txn> {
     /// This change as its forge change has it: what its forge events alone fold to, in the
     /// forge's own order. `None` when its log holds none, so no forge change is known for it.
     /// Where this differs from the change itself, a write here has yet to reach the forge.
-    // TODO(joel): only the title, parents and description are the forge's; the branch, and all
+    // DONE(joel): only the title, parents and description are the forge's; the branch, and all
     // else a change answers, come along meaning nothing.
+    //
+    // joel: I'm not sure what this comment is getting at. Do you think the return type should be different?
+    //
+    // claude: Yes. Its two callers read only the title, parents and description, yet get a whole `Change` whose
+    // tip, review and owners are this change's or empty, not the forge's. A struct of those three fields would say
+    // what it is; `definite-tip` makes it one, where a tip that means nothing can no longer be passed off.
     pub fn forge(&self) -> Result<Option<Self>> {
         let Some(head) = self.commit else { return Ok(None) };
         let mut events: Vec<_> =
