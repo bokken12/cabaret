@@ -230,24 +230,12 @@ impl<'txn> Change<'txn> {
         operation: &str,
     ) -> Result<Option<BTreeSet<RepoPath>>> {
         let (txn, message) = (self.txn, format!("{operation}: merge {other} into {}", self.id));
-<<<<<<< origin-tips
-        let mut merged = self.side()?;
-        let conflicts = merged
-            .merge_by(&Side::new(txn, other.to_owned(), tip), |tree, parents| txn.commit(tree, parents, message))?;
-        // One that already contains `other` stays where it is read from.
-        if conflicts.is_some() {
-            self.set(merged.tip);
-        }
-||||||| base
-        let mut merged = self.side()?;
-        let conflicts = merged
-            .merge_by(&Side::new(txn, other.to_owned(), tip), |tree, parents| txn.commit(tree, parents, message))?;
-        self.tip = Some(merged.tip);
-=======
         let (mut merged, other) = (self.labeled()?, Labeled { label: other.to_owned(), revision: tip });
         let conflicts = merge_by(txn, &mut merged, &other, |tree, parents| txn.commit(tree, parents, message))?;
-        self.tip = Some(merged.revision);
->>>>>>> whole-change
+        // One that already contains `other` stays where it is read from.
+        if conflicts.is_some() {
+            self.set(merged.revision);
+        }
         Ok(conflicts)
     }
 
@@ -260,16 +248,8 @@ impl<'txn> Change<'txn> {
         if txn.is_predecessor(other.revision, landed.revision)? {
             Err(format!("{} adds nothing to {}; archive it instead", other.label, self.id))?;
         }
-<<<<<<< origin-tips
-        let conflicts = landed.merge_commit(&other, |tree, parents| txn.commit(tree, parents, message))?;
-        self.set(landed.tip);
-||||||| base
-        let conflicts = landed.merge_commit(&other, |tree, parents| txn.commit(tree, parents, message))?;
-        self.tip = Some(landed.tip);
-=======
         let conflicts = merge_commit(txn, &mut landed, &other, |tree, parents| txn.commit(tree, parents, message))?;
-        self.tip = Some(landed.revision);
->>>>>>> whole-change
+        self.set(landed.revision);
         Ok(conflicts)
     }
 }
