@@ -124,22 +124,32 @@ fn committed_tip<'txn>(txn: &'txn Transaction<'txn>, head: &Head) -> Result<Revi
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The independently lockable resources of a repository; each has its own directory of lock
-/// files, named by the change (metadata, branch) or workspace they belong to.
+/// files, named by the change or workspace they belong to. A change's lock covers both its log
+/// and its branch.
 #[derive(Clone, Copy, Debug)]
 enum Resource {
-    Metadata,
-    Branch,
+    Change,
     Workspace,
 }
 
 impl Resource {
     fn dir_name(self) -> &'static str {
         match self {
-            Resource::Metadata => "metadata",
-            Resource::Branch => "branch",
+            Resource::Change => "change",
             Resource::Workspace => "workspace",
         }
     }
+}
+
+/// `ids` as a set; a transaction holds one in-flight copy of each `kind` it declares.
+fn distinct<Id: Ord>(kind: &str, ids: impl IntoIterator<Item = Id>) -> Result<BTreeSet<Id>> {
+    let mut unique = BTreeSet::new();
+    for id in ids {
+        if !unique.insert(id) {
+            Err(format!("cannot declare the same {kind} twice"))?;
+        }
+    }
+    Ok(unique)
 }
 
 /// A repository together with the directory its transactions lock resources in.
@@ -162,20 +172,10 @@ impl Store {
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> { Ok(ThreadSafeRepository::discover(dir)?.into()) }
 
     /// Take the `resource` lock of each of `ids`, in a fixed order to avoid deadlock.
-    fn lock<Id: Ord + fmt::Display>(
-        &self,
-        resource: Resource,
-        ids: impl IntoIterator<Item = Id>,
-    ) -> Result<Vec<Marker>> {
-        let mut unique = BTreeSet::new();
-        for id in ids {
-            if !unique.insert(id) {
-                Err(format!("cannot lock the same {} twice", resource.dir_name()))?;
-            }
-        }
+    fn lock<Id: Ord + fmt::Display>(&self, resource: Resource, ids: BTreeSet<Id>) -> Result<Vec<Marker>> {
         let dir = self.locks.join(resource.dir_name());
-        let mut locks = Vec::with_capacity(unique.len());
-        for id in unique {
+        let mut locks = Vec::with_capacity(ids.len());
+        for id in ids {
             let mode = Fail::AfterDurationWithBackoff(LOCK_TIMEOUT);
             // TODO-someday(joel): sanitize string representation
             locks.push(Marker::acquire_to_hold_resource(
@@ -213,25 +213,18 @@ impl Store {
             &mut [Workspace<'txn>],
         ) -> Result<T>,
     {
-        // metadata, then workspaces, then branches, always, so two transactions cannot wait on
-        // each other
-        let mut locks = self.lock(Resource::Metadata, metadata_ids.iter().copied())?;
+        // workspaces, then changes, always, so two transactions cannot wait on each other
         let workspace_ids = workspace_ops.iter().map(WorkspaceOp::id).collect::<Result<Vec<_>>>()?;
-        locks.extend(self.lock(Resource::Workspace, workspace_ids.iter())?);
-        // A fast-forward writes a workspace's files under only the lock of the branch it holds,
+        let mut locks = self.lock(Resource::Workspace, distinct("workspace", workspace_ids.iter())?)?;
+        // A fast-forward writes a workspace's files under only the lock of the change it holds,
         // so touching a workspace takes that lock too. What it holds cannot change while its own
         // lock is held.
         let repo = self.repo.to_thread_local();
-        let mut held = Vec::new();
-        for op in workspace_ops {
-            if let Some(change) = op.held(&repo)?
-                && !branch_ops.iter().any(|op| *op.id() == *change)
-            {
-                held.push(change);
-            }
-        }
-        let branch_ids = branch_ops.iter().map(BranchOp::id).chain(held.iter().map(|change| &**change));
-        locks.extend(self.lock(Resource::Branch, branch_ids)?);
+        let held = workspace_ops.iter().map(|op| op.held(&repo)).collect::<Result<Vec<_>>>()?;
+        let mut change_ids = distinct("metadata", metadata_ids.iter().copied())?;
+        change_ids.extend(distinct("branch", branch_ops.iter().map(BranchOp::id))?);
+        change_ids.extend(held.iter().flatten().map(|change| &**change));
+        locks.extend(self.lock(Resource::Change, change_ids)?);
         // TODO(joel): retry on ref contention instead of surfacing it
         let txn = Transaction::new(repo, &self.actor, locks, allow);
 
@@ -381,8 +374,12 @@ impl Store {
         F: for<'txn> FnOnce(&'txn Metadata<'txn>) -> Result<Option<RefEdit>>,
     {
         let allow = BTreeSet::new();
-        let txn =
-            Transaction::new(self.repo.to_thread_local(), &self.actor, self.lock(Resource::Metadata, [id])?, &allow);
+        let txn = Transaction::new(
+            self.repo.to_thread_local(),
+            &self.actor,
+            self.lock(Resource::Change, BTreeSet::from([id]))?,
+            &allow,
+        );
         if let Some(edit) = f(txn.metadata(id)?)? {
             txn.repo.edit_reference(edit)?;
         }
