@@ -369,15 +369,8 @@ impl Fixture {
         let files = BTreeMap::from([
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
-            ("format".into(), log::LATEST.name().unwrap().into()),
+            ("format".into(), log::LATEST.name().into()),
         ]);
-        self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
-    }
-
-    /// A log commit storing `actions` as given and naming no format, as the first Cabarets wrote.
-    pub fn first_format_commit(&self, parents: &[RevisionId], seconds: i64, actions: &str) -> RevisionId {
-        let files =
-            BTreeMap::from([("actions.jsonl".into(), actions.into()), ("description.md".into(), String::new())]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
@@ -388,14 +381,15 @@ impl Fixture {
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
             ("forge-event".into(), event.into()),
-            ("format".into(), log::LATEST.name().unwrap().into()),
+            ("format".into(), log::LATEST.name().into()),
         ]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
-    /// A log commit naming `format` as how it is stored, as a later Cabaret might have written.
-    pub fn formatted_commit(&self, format: &str, parents: &[RevisionId], seconds: i64) -> RevisionId {
-        let files = BTreeMap::from([("format".into(), format.into())]);
+    /// A log commit naming `format` as how it is stored, as a later Cabaret might have written,
+    /// or naming none, as no Cabaret writes.
+    pub fn formatted_commit(&self, format: Option<&str>, parents: &[RevisionId], seconds: i64) -> RevisionId {
+        let files = format.map(|format| ("format".into(), format.into())).into_iter().collect();
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 

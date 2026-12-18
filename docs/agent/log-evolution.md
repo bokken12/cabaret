@@ -15,7 +15,7 @@ The refusal is allowed to be wide. Whatever operation meets an unreadable log co
 
 The unit of versioning is the **log commit**. It is the largest unit that can carry a version, because one log is a merge of commits written by different Cabarets at different times. A transformation across a whole log therefore cannot be a format change; it could only be a pass in the fold.
 
-- A log commit names its format in a `format` file in its tree. A commit with no such file is in the first format, which predates the file.
+- A log commit names its format in a `format` file in its tree. A commit with no such file is not a log commit, and is refused.
 - Each format has a module, `log::v1`, `log::v2` and so on, holding the types exactly as that format stores them. A format's module is frozen once any Cabaret has written it.
 - Each format after the first comes with a conversion from the format before it. Reading parses a commit in the format it names and converts forward until it reaches the latest.
 - Everything outside reading works only with the latest format's types. `LogAction` is the latest format's action.
@@ -48,4 +48,3 @@ This follows OCaml stable types as used at Jane Street: `Stable.V1`, `Stable.V2`
 - **Forge commits.** Importing a forge event is meant to write the identical commit on every device. Cabarets on different formats write different commits for the same event, and both are then folded. This is tolerated on the expectation that one dedicated importer does the importing at scale. Deduplicating by event id in the fold would close it.
 - **Fold semantics.** The order commits fold in and what each action does are not storage, so no format guards them. A format can be bumped to gate such a change, but the fold must then keep the old behaviour for commits in old formats.
 - **Unknown files.** A log commit holding a file Cabaret does not know is read as if the file were absent. Only `format` is checked.
-- **Cabarets from before the `format` file** ignore it, so they do not refuse later formats by name. They fail on the first action they cannot parse instead.
