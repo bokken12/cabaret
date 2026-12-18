@@ -120,7 +120,7 @@ impl Cabaret {
 
     // Change operations
 
-    pub fn changes(&self) -> Result<Vec<ChangeId>> { self.store.query(|txn| txn.changes()) }
+    pub fn changes(&self) -> Result<BTreeSet<ChangeId>> { self.store.query(|txn| txn.changes()) }
 
     /// The title of every change that has one.
     pub fn titles(&self) -> Result<BTreeMap<ChangeId, String>> {
@@ -557,8 +557,8 @@ impl Cabaret {
                 txn.check(Safeguard::Uncommitted { workspace });
             }
             if !record {
-                // Back where it was, so the transaction has nothing to write.
-                parent.move_to(before);
+                // Back as it was read, so the transaction has nothing to write.
+                parent.clone_from(txn.change(&parent_id)?);
                 return Ok(parent_id.clone());
             }
             let commit = parent.tip()?;

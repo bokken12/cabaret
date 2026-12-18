@@ -109,11 +109,26 @@ impl<'txn> Transaction<'txn> {
         Ok(self.workspaces.insert(workspace_id.into_owned(), Box::new(Workspace::load(self, workspace_id)?)))
     }
 
-    /// Every local branch is a change, whether or not anything has been logged about it.
-    pub fn changes(&self) -> Result<Vec<ChangeId>> {
-        let mut changes = Vec::new();
+    /// Every local branch is a change, whether or not anything has been logged about it. So is
+    /// each of origin's branches as last fetched that something is logged about; the rest of
+    /// those are other people's git branches.
+    pub fn changes(&self) -> Result<BTreeSet<ChangeId>> {
+        let mut changes = BTreeSet::new();
         for reference in self.repo.references()?.local_branches()? {
-            changes.push(reference?.name().shorten().to_str()?.parse()?);
+            changes.insert(reference?.name().shorten().to_str()?.parse()?);
+        }
+        let origin = "refs/remotes/origin/";
+        for reference in self.repo.references()?.prefixed(origin)? {
+            let reference = reference?;
+            // Origin's `HEAD` only names one of its branches.
+            if reference.target().try_id().is_none() {
+                continue;
+            }
+            let name = reference.name().as_bstr().to_str()?;
+            let id: ChangeId = name.strip_prefix(origin).expect("listed by this prefix").parse()?;
+            if self.repo.try_find_reference(&id.log_ref())?.is_some() {
+                changes.insert(id);
+            }
         }
         Ok(changes)
     }

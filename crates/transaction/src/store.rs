@@ -195,7 +195,8 @@ impl Store {
 
         // TODO(joel): reconsider this?
         // A change needs no insert: one without a log has nothing logged, and its first append
-        // creates the log; one without a branch is given it by [`Change::create`].
+        // creates the log; one without a branch is given it by [`Change::create`], and one
+        // without a local branch by the first move of its tip, or by being checked out.
         let mut changes = Vec::new();
         for id in change_ids {
             changes.push(txn.change(id)?.clone());
@@ -206,6 +207,16 @@ impl Store {
         }
 
         let out = f(&txn, &mut changes, &mut workspaces)?;
+
+        // A workspace's head names a local branch.
+        for (op, workspace) in workspace_ops.iter().zip(&workspaces) {
+            let held = |change: &&mut Change<'_>| workspace.change().is_some_and(|id| **id == *change.id());
+            if !matches!(op, WorkspaceOp::Delete { .. })
+                && let Some(change) = changes.iter_mut().find(held)
+            {
+                change.keep_local()?;
+            }
+        }
 
         txn.confirm()?;
 
@@ -223,7 +234,8 @@ impl Store {
         let mut created = Vec::new();
         let mut moved = Vec::new();
         for change in &changes {
-            let (tip, expected, message) = match (txn.change(change.id())?.tip, change.tip) {
+            let (tip, expected, message) = match (txn.change(change.id())?.local(), change.local()) {
+                // The first write here to a change, new or read at origin's until now.
                 (None, Some(tip)) => {
                     // Read afresh: `MustNotExist` passes a branch made meanwhile at this very tip.
                     if txn.repo.try_find_reference(&change.id().branch_ref())?.is_some() {
@@ -237,7 +249,7 @@ impl Store {
                     (tip, PreviousValue::MustExistAndMatch(Target::Object(before.0)), "cabaret: update")
                 }
                 (Some(_), Some(_)) | (None, None) => continue,
-                (Some(_), None) => unreachable!("a branch is never taken from a change"),
+                (Some(_), None) => unreachable!("a local branch is never taken from a change"),
             };
             edits.push(RefEdit {
                 change: RefChange::Update {

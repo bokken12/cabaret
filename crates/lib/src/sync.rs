@@ -121,9 +121,10 @@ impl Cabaret {
     /// forge what your changes say that it does not (see [`Self::export_forge`]) and whether
     /// each forge change's review lets it land (see [`Self::post_review_checks`]), and record
     /// when it began as [`SyncedAt`].
-    /// The synced branches are origin's default branch and those of unarchived changes with a
-    /// log; any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
-    /// apart from origin's, each with why, and the changes it found squashed.
+    /// The synced branches are origin's default branch and the local ones of unarchived changes
+    /// with a log; any other is fetched only as `refs/remotes/origin/*`, where a change with no
+    /// local branch is read. Returns the synced branches left apart from origin's, each with why,
+    /// and the changes it found squashed.
     pub fn sync(&self) -> Result<Synced> {
         let repo = self.store.repo.to_thread_local();
         let mut remote = repo.find_remote("origin")?;
@@ -156,7 +157,9 @@ impl Cabaret {
         }
         self.store.query(|txn| {
             for change_id in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
-                if !txn.change(&change_id)?.archived {
+                let change = txn.change(&change_id)?;
+                // One with no local branch is read at origin's, so has nothing to bring level.
+                if !change.archived && change.local().is_some() {
                     synced.insert(change_id);
                 }
             }
@@ -452,15 +455,17 @@ impl Cabaret {
     // and is merged; telling needs a record of the tip this repository last pushed.
     fn sync_branch(&self, change_id: &ChangeIdRef, seen: Option<RevisionId>) -> Result<bool> {
         let repo = self.store.repo.to_thread_local();
-        let local = repo.try_find_reference(&change_id.branch_ref())?.is_some();
-        let Some(origin) = repo.try_find_reference(&change_id.origin_branch_ref())? else { return Ok(local) };
+        let Some(origin) = repo.try_find_reference(&change_id.origin_branch_ref())? else {
+            return Ok(repo.try_find_reference(&change_id.branch_ref())?.is_some());
+        };
         let origin = RevisionId(origin.into_fully_peeled_id()?.detach());
-        if !local {
-            self.store.transact(&BTreeSet::new(), &[change_id], &[], |_txn, [change], []| change.create(origin))?;
-            return Ok(false);
-        }
         self.store.transact(&BTreeSet::new(), &[change_id], &[], |txn, [change], []| {
-            let tip = change.tip()?;
+            // Only the default branch is synced without a local branch, which it is to have
+            // from the first sync on.
+            let Some(tip) = change.local() else {
+                change.keep_local()?;
+                return Ok(false);
+            };
             if txn.is_predecessor(origin, tip)? {
                 return Ok(tip != origin);
             }

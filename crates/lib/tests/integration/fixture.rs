@@ -182,6 +182,17 @@ impl Fixture {
     /// A plain git branch at `parent`'s tip, with no log: someone else's work, made without cabaret.
     pub fn branch(&self, change: &str, parent: &str) { self.move_branch(change, self.tip(parent)); }
 
+    /// A local branch at the tip `change` is read at, as a git user's checkout of origin's makes.
+    pub fn track(&self, change: &str) { self.move_branch(change, self.tip(change)); }
+
+    pub fn has_branch(&self, change: &str) -> bool {
+        self.repo.try_find_reference(&id(change).branch_ref()).unwrap().is_some()
+    }
+
+    pub fn delete_branch(&self, change: &str) {
+        self.repo.find_reference(&id(change).branch_ref()).unwrap().delete().unwrap();
+    }
+
     /// Create `change` on `parent` owned by `owner`, through the real creation path.
     pub fn create(&self, change: &str, parent: &str, owner: &Identity) {
         self.cabaret.create(change, &NEBTreeSet::new(id(parent)), owner, &BTreeSet::new()).unwrap();
@@ -462,9 +473,7 @@ impl Fixture {
     pub fn state(&self) -> String {
         let head = self.repo.head_name().unwrap().expect("fixture HEAD is a branch");
         let mut out = format!("HEAD {}\n", head.shorten());
-        let mut changes = self.cabaret.changes().unwrap();
-        changes.sort();
-        for change in changes {
+        for change in self.cabaret.changes().unwrap() {
             out.push_str(&self.show(&change.to_string()));
         }
         out

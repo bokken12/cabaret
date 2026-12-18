@@ -18,7 +18,7 @@ use gix::{
     },
     objs::tree::{Entry, EntryKind},
     refs::{
-        Target,
+        FullName, Target,
         file::find::NotFound,
         transaction::{Change as RefChange, LogChange, PreviousValue, RefEdit, RefLog},
     },
@@ -223,12 +223,16 @@ pub struct Change<'txn> {
     pub(crate) txn: &'txn Transaction<'txn>,
     pub(crate) id: ChangeId,
     commit: Option<ObjectId>,
-    /// The revision the branch points at; `None` for a change with no branch here, as one whose
-    /// log alone was fetched, or one being created.
+    /// The revision the branch points at: the local branch, or origin's as last fetched for a
+    /// change with none here. `None` for a change with no branch at either, as one whose log
+    /// alone was fetched, or one being created.
     // TODO(joel): every question of the branch fails on such a change only once asked, so what
     // needs a branch without asking anything of it calls [`Self::tip`] only to fail; a change
     // that always has a branch would say so up front.
     pub(crate) tip: Option<RevisionId>,
+    /// Whether a local branch holds the tip, as it does only for a change written to or checked
+    /// out here.
+    local: bool,
     pub title: Option<String>,
     pub description: Option<String>,
     pub archived: bool,
@@ -269,13 +273,21 @@ impl<'txn> Change<'txn> {
     }
 
     /// A change with nothing logged, as read from `commit` before anything in it is applied,
-    /// its branch at `tip`.
-    pub fn new(txn: &'txn Transaction<'txn>, id: ChangeId, commit: Option<ObjectId>, tip: Option<RevisionId>) -> Self {
+    /// its branch at `tip`, which a local branch holds if `local`.
+    pub fn new(
+        txn: &'txn Transaction<'txn>,
+        id: ChangeId,
+        commit: Option<ObjectId>,
+        tip: Option<RevisionId>,
+        local: bool,
+    ) -> Self {
+        assert!(tip.is_some() || !local, "a local branch points somewhere");
         Self {
             txn,
             id,
             commit,
             tip,
+            local,
             title: None,
             description: None,
             archived: false,
@@ -306,24 +318,40 @@ impl<'txn> Change<'txn> {
         Ok(self.tip.ok_or_else(|| NotFound { name: self.id.branch_ref().as_bstr().to_owned() })?)
     }
 
+    /// Where the local branch points; `None` for a change read at origin's, or with no branch.
+    pub fn local(&self) -> Option<RevisionId> { self.tip.filter(|_| self.local) }
+
+    /// Have a local branch hold the tip, as checking the change out takes.
+    pub fn keep_local(&mut self) -> Result<()> {
+        self.tip()?;
+        self.local = true;
+        Ok(())
+    }
+
     /// This change as it would be with its branch at `tip`.
     pub fn at(&self, tip: RevisionId) -> Self { Self { tip: Some(tip), ..self.clone() } }
 
-    /// Start the branch at `tip`. A change whose branch exists is refused: gix's `MustNotExist`
-    /// lets a ref be rewritten to the value it already has, which would pass creating a change
-    /// twice off as a success.
+    /// Start the branch at `tip`. A change whose branch exists, here or on origin, is refused:
+    /// gix's `MustNotExist` lets a ref be rewritten to the value it already has, which would pass
+    /// creating a change twice off as a success.
     pub fn create(&mut self, tip: RevisionId) -> Result<()> {
         if self.tip.is_some() {
             Err(format!("{} already exists", self.id))?;
         }
-        self.tip = Some(tip);
+        self.set(tip);
         Ok(())
     }
 
     /// Move the branch to `tip`.
     pub fn move_to(&mut self, tip: RevisionId) {
         assert!(self.tip.is_some(), "only a branch that exists moves");
+        self.set(tip);
+    }
+
+    /// Only a local branch is written, so a tip set here is one's.
+    pub(crate) fn set(&mut self, tip: RevisionId) {
         self.tip = Some(tip);
+        self.local = true;
     }
 
     /// What `reviewer` has marked reviewed; nothing for one who never marked any.
@@ -377,19 +405,26 @@ impl<'txn> Change<'txn> {
         self.txn.maximal_changes(&candidates)
     }
 
-    /// Find `id`'s branch, fold its log and read its description, which is the head's file
-    /// whatever a forge event set it to along the way.
+    /// Find `id`'s branch, origin's as last fetched where there is none here, fold its log and
+    /// read its description, which is the head's file whatever a forge event set it to along the
+    /// way.
     pub fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
-        let tip = match txn.repo.try_find_reference(&id.branch_ref())? {
-            Some(mut branch) => Some(RevisionId(branch.peel_to_commit()?.id)),
-            None => None,
+        let branch = |name: FullName| -> Result<Option<RevisionId>> {
+            Ok(match txn.repo.try_find_reference(&name)? {
+                Some(mut branch) => Some(RevisionId(branch.peel_to_commit()?.id)),
+                None => None,
+            })
+        };
+        let (tip, local) = match branch(id.branch_ref())? {
+            Some(tip) => (Some(tip), true),
+            None => (branch(id.origin_branch_ref())?, false),
         };
         let Some(reference) = txn.repo.try_find_reference(&id.log_ref())? else {
-            return Ok(Change::new(txn, id.to_owned(), None, tip));
+            return Ok(Change::new(txn, id.to_owned(), None, tip, local));
         };
         let commit = reference.into_fully_peeled_id()?.detach();
         let tree = txn.repo.find_commit(commit)?.tree()?;
-        let mut change = Change::new(txn, id.to_owned(), Some(commit), tip);
+        let mut change = Change::new(txn, id.to_owned(), Some(commit), tip, local);
         for action in folded(&txn.repo, commit)?.iter().flat_map(|commit| &commit.actions) {
             change.apply(action);
         }
@@ -405,7 +440,7 @@ impl<'txn> Change<'txn> {
     /// events holding none.
     pub fn at_land(&self, commit: RevisionId) -> Result<Self> {
         let txn = self.txn;
-        let mut change = Change::new(txn, self.id.clone(), self.commit, None);
+        let mut change = Change::new(txn, self.id.clone(), self.commit, None, false);
         for log_commit in self.commit.map(|head| folded(&txn.repo, head)).transpose()?.into_iter().flatten() {
             if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
                 let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
@@ -446,7 +481,7 @@ impl<'txn> Change<'txn> {
             return Ok(None);
         }
         events.sort_by_key(|(id, commit)| commit.fold_order(*id));
-        let mut forge = Change::new(self.txn, self.id.clone(), self.commit, self.tip);
+        let mut forge = Change::new(self.txn, self.id.clone(), self.commit, self.tip, self.local);
         for action in events.iter().flat_map(|(_, commit)| &commit.actions) {
             forge.apply(action);
         }

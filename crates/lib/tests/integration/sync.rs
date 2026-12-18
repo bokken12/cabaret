@@ -1,8 +1,13 @@
 //! Syncing: exchanging logs with origin both ways, merging writes that did not see each other,
-//! and bringing the branches of origin's default branch and of open changes level either way.
+//! and bringing the default branch and the local branches of open changes level with origin's
+//! either way. A change neither written to nor checked out here has no local branch, and is read
+//! at origin's.
 
-use cabaret_lib::Cabaret;
+use std::collections::BTreeSet;
+
+use cabaret_lib::{Cabaret, WorkspaceId, safeguard::SafeguardKind};
 use expect_test::expect;
+use nonempty_collections::nebts;
 
 use super::fixture::{Fixture, alice, bob, carol, id, open_cabaret};
 
@@ -16,6 +21,11 @@ fn synced() -> (Fixture, Fixture) {
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     clone.checkout("main");
     (origin, clone)
+}
+
+/// Check `change` out in the main workspace.
+fn switch(fixture: &Fixture, change: &str) {
+    fixture.cabaret.workspace_switch(WorkspaceId::Main.to_ref(), &id(change), &BTreeSet::new()).unwrap();
 }
 
 /// Seen by an instance opened before the sync too, as an editor's long-lived one is.
@@ -74,6 +84,141 @@ fn takes_origin_logs_and_branches() {
           diff (empty)
     "#]]
     .assert_eq(&clone.describe("child"));
+}
+
+#[test]
+fn reads_change_with_no_local_branch_at_origin() {
+    let (origin, clone) = synced();
+    origin.commit("child", &[("child.txt", "child\n")]);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(clone.tip("child"), origin.tip("child"));
+    assert!(!clone.has_branch("child"));
+    expect![[r#"
+        child
+          parents main
+          owners alice@example.com
+          title child
+          base main
+          diff +child.txt
+    "#]]
+    .assert_eq(&clone.describe("child"));
+}
+
+/// A plain branch of origin's, with no log, is no change here.
+#[test]
+fn lists_logged_changes_with_no_local_branch() {
+    let (origin, clone) = synced();
+    origin.branch("plain", "main");
+    clone.cabaret.sync().unwrap();
+    expect![[r#"{"child", "main"}"#]].assert_eq(&format!("{:?}", clone.cabaret.changes().unwrap()));
+    expect![[r#"
+        Inbox
+        ○   child  add code
+
+        Outbox
+        ○   child  add code
+
+        Workspaces
+        ○   main  main
+
+        synced with origin just now
+    "#]]
+    .assert_eq(&clone.cabaret.home_page(&alice()).unwrap().to_string());
+}
+
+#[test]
+fn log_only_write_makes_no_branch() {
+    let (origin, clone) = synced();
+    clone.cabaret.set_title(&id("child"), Some("Retitled".into())).unwrap();
+    clone.cabaret.add_owner(&id("child"), &bob()).unwrap();
+    clone.cabaret.sync().unwrap();
+    assert!(!clone.has_branch("child"));
+    assert_eq!(origin.log_head("child"), clone.log_head("child"));
+}
+
+#[test]
+fn rebase_makes_branch_and_sync_pushes_it() {
+    let (origin, clone) = synced();
+    origin.commit("main", &[("main.txt", "main\n")]);
+    clone.cabaret.sync().unwrap();
+    let allow = BTreeSet::from([SafeguardKind::NonOwner]);
+    clone.cabaret.rebase(&id("child"), None, &allow).unwrap();
+    assert!(clone.has_branch("child"));
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(origin.tip("child"), clone.tip("child"));
+    assert_eq!(origin.tip("child"), origin.tip("main"));
+}
+
+/// A rebase that finds nothing to merge moves no tip.
+#[test]
+fn rebase_onto_parent_already_merged_makes_no_branch() {
+    let (_origin, clone) = synced();
+    let allow = BTreeSet::from([SafeguardKind::NonOwner]);
+    clone.cabaret.rebase(&id("child"), None, &allow).unwrap();
+    assert!(!clone.has_branch("child"));
+}
+
+#[test]
+fn land_makes_branch_of_parent_and_dry_run_does_not() {
+    let (origin, clone) = synced();
+    clone.create("grandchild", "child", &bob());
+    clone.commit("grandchild", &[("grandchild.txt", "grandchild\n")]);
+    let allow = BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::Unendorsed, SafeguardKind::FewOwners]);
+    clone.cabaret.land_dry_run(&id("grandchild"), &allow).unwrap();
+    assert!(!clone.has_branch("child"));
+    clone.cabaret.land(&id("grandchild"), &allow).unwrap();
+    assert!(clone.has_branch("child"));
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(origin.tip("child"), clone.tip("child"));
+}
+
+#[test]
+fn switching_workspace_makes_branch_at_origin() {
+    let (origin, clone) = synced();
+    switch(&clone, "child");
+    assert!(clone.has_branch("child"));
+    assert_eq!(clone.tip("child"), origin.tip("child"));
+}
+
+#[test]
+fn adding_workspace_makes_branch_at_origin() {
+    let (origin, clone) = synced();
+    clone.add_workspace("child");
+    assert!(clone.has_branch("child"));
+    assert_eq!(clone.tip("child"), origin.tip("child"));
+}
+
+#[test]
+fn syncs_own_branches_and_leaves_others_unmade() {
+    let (origin, clone) = synced();
+    clone.create("mine", "main", &bob());
+    clone.commit("mine", &[("mine.txt", "mine\n")]);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(origin.tip("mine"), clone.tip("mine"));
+    origin.commit("mine", &[("theirs.txt", "theirs\n")]);
+    origin.commit("child", &[("child.txt", "child\n")]);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert!(clone.has_branch("mine"));
+    assert_eq!(clone.tip("mine"), origin.tip("mine"));
+    assert!(!clone.has_branch("child"));
+}
+
+/// The name is taken, though by no branch here.
+#[test]
+fn creating_change_named_as_one_on_origin_is_an_error() {
+    let (_origin, clone) = synced();
+    let error = clone.cabaret.create("child", &nebts![id("main")], &bob(), &BTreeSet::new());
+    expect!["child already exists"].assert_eq(&format!("{:?}", error.unwrap_err()));
+}
+
+/// Nothing prunes what a fetch no longer finds, so the change stays as origin last had it.
+#[test]
+fn keeps_reading_branch_origin_deleted() {
+    let (origin, clone) = synced();
+    let before = origin.tip("child");
+    origin.delete_branch("child");
+    clone.cabaret.sync().unwrap();
+    assert_eq!(clone.tip("child"), before);
 }
 
 #[test]
@@ -154,6 +299,7 @@ fn syncing_again_changes_nothing() {
 #[test]
 fn fast_forwards_branches_behind_origin() {
     let (origin, clone) = synced();
+    clone.track("child");
     origin.commit("main", &[("main.txt", "main\n")]);
     origin.commit("child", &[("child.txt", "child\n")]);
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
@@ -228,9 +374,11 @@ fn merges_into_clean_workspace() {
     .assert_eq(&clone.worktree());
 }
 
-/// As [`synced`], but origin has since rewritten `child`, dropping a commit the clone had synced.
+/// As [`synced`], but the clone has a local branch for `child`, and origin has since rewritten
+/// it, dropping a commit the clone had synced.
 fn rewritten() -> (Fixture, Fixture) {
     let (origin, clone) = synced();
+    clone.track("child");
     origin.commit("child", &[("dropped.txt", "dropped\n")]);
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     origin.branch("child", "main");
@@ -304,7 +452,7 @@ fn leaves_archived_branches() {
 #[test]
 fn fast_forwards_clean_workspace() {
     let (origin, clone) = synced();
-    clone.checkout("child");
+    switch(&clone, "child");
     origin.commit("child", &[("child.txt", "child\n")]);
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     assert_eq!(clone.tip("child"), origin.tip("child"));
@@ -319,7 +467,7 @@ fn fast_forwards_clean_workspace() {
 #[test]
 fn leaves_workspace_with_uncommitted_changes_behind_origin() {
     let (origin, clone) = synced();
-    clone.checkout("child");
+    switch(&clone, "child");
     clone.write("greeting.txt", "hello, bob\n");
     let before = clone.tip("child");
     origin.commit("child", &[("child.txt", "child\n")]);

@@ -222,7 +222,10 @@ impl<'txn> Change<'txn> {
         let mut merged = self.side()?;
         let conflicts = merged
             .merge_by(&Side::new(txn, other.to_owned(), tip), |tree, parents| txn.commit(tree, parents, message))?;
-        self.tip = Some(merged.tip);
+        // One that already contains `other` stays where it is read from.
+        if conflicts.is_some() {
+            self.set(merged.tip);
+        }
         Ok(conflicts)
     }
 
@@ -236,7 +239,7 @@ impl<'txn> Change<'txn> {
             Err(format!("{} adds nothing to {}; archive it instead", other.id, self.id))?;
         }
         let conflicts = landed.merge_commit(&other, |tree, parents| txn.commit(tree, parents, message))?;
-        self.tip = Some(landed.tip);
+        self.set(landed.tip);
         Ok(conflicts)
     }
 }
