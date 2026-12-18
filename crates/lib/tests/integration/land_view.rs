@@ -366,6 +366,35 @@ fn pages_of_a_land_lead_through_what_landed_in_it() {
     assert_eq!(lands, [Target::Change { change: id("part"), context: false, land: Some(part) }]);
 }
 
+/// A log tells of its lands whether or not it still names a change.
+#[test]
+fn land_of_what_is_no_longer_a_change_is_still_shown() {
+    let fixture = rooted();
+    fixture.create("staging", "main", &alice());
+    fixture.cabaret.set_permanent(&id("staging"), true, &BTreeSet::new()).unwrap();
+    fixture.commit("staging", &[("one.txt", "one\n")]);
+    fixture.cabaret.set_title(&id("staging"), Some("First batch".into())).unwrap();
+    let landed = land(&fixture, "staging");
+    fixture.delete_branch("staging");
+    expect![[r#"{"staging"}"#]].assert_eq(&format!("{:?}", fixture.cabaret.orphans().unwrap()));
+
+    let page = fixture.cabaret.show_page(&id("main")).unwrap().to_string();
+    expect![[r#"
+        Landed:
+        staging First batch
+    "#]]
+    .assert_eq(&page[page.find("Landed:").unwrap()..]);
+    expect![[r#"
+        title First batch
+        parents main
+        owners alice@example.com
+        endorsers 
+        permanent
+        diff one.txt
+    "#]]
+    .assert_eq(&at(&fixture, "staging", landed));
+}
+
 #[test]
 fn land_its_change_does_not_record_is_not_listed() {
     let fixture = rooted();

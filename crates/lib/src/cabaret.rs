@@ -1206,12 +1206,12 @@ fn open_children<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) ->
 }
 
 /// `at`'s change: as committed, or as its land left it, its branch then at the tip that landed;
-/// see [`Change::at_land`].
+/// see [`Transaction::at_land`].
 fn viewed<'txn>(txn: &'txn Transaction<'txn>, at: ChangeAt<'_>) -> Result<Change<'txn>> {
-    let ChangeAt { change, land } = at;
-    let change = txn.change(change)?;
-    let Some(commit) = land else { return Ok(change.clone()) };
-    change.at_land(commit)
+    match at.land {
+        Some(commit) => txn.at_land(at.change, commit),
+        None => Ok(txn.change(at.change)?.clone()),
+    }
 }
 
 /// A land is checked out nowhere, whatever holds its change now.
