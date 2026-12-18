@@ -313,6 +313,15 @@ impl<'txn> Metadata<'txn> {
     /// Owners who have not endorsed the change, since every owner is to approve it before it lands.
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
 
+    /// The one parent this change lands into.
+    pub fn landing_parent(&self) -> Result<ChangeId> {
+        match self.parents.iter().collect::<Vec<_>>().as_slice() {
+            [] => Err(format!("{} cannot land while it has no parents", self.id))?,
+            [_, _, ..] => Err(format!("{} cannot land while it has multiple parents", self.id))?,
+            [parent] => Ok((*parent).clone()),
+        }
+    }
+
     /// What fixing the parents leaves: archived ones replaced by their own parents, and those
     /// already an ancestor of another dropped. An archived change's parents are what it landed
     /// into, so stay as they are.
