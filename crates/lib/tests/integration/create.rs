@@ -41,6 +41,18 @@ fn creating_an_archived_change_is_refused() {
     expect!["child already exists"].assert_eq(&format!("{error:?}"));
 }
 
+/// The log is of other commits than a change created under its name would have.
+#[test]
+fn creating_over_a_log_whose_branch_is_gone_is_refused() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("child", "main", &alice());
+    fixture.delete_branch("child");
+    let error = fixture.cabaret.create("child", &nebts![id("main")], &bob(), &BTreeSet::new()).unwrap_err();
+    expect!["child already exists"].assert_eq(&format!("{error:?}"));
+    assert!(!fixture.has_branch("child"));
+}
+
 #[test]
 fn creating_child_of_archived_change_refuses_unless_allowed() {
     let fixture = Fixture::new();

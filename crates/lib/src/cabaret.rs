@@ -398,15 +398,16 @@ impl Cabaret {
         let change_id = self.claim(name)?;
         let (first, rest) = parent_ids.nonempty_iter().next();
         let tip = self.store.query(|txn| txn.change(first)?.tip())?;
-        self.store.transact(allow, &[&change_id], &[], |txn, [change], []| {
-            change.create(tip)?;
+        self.store.create(allow, &change_id, &[], |txn, []| {
+            let mut change = Change::create(txn, change_id.clone(), tip);
             for parent_id in rest {
                 change.merge(txn.change(parent_id)?, "create")?;
             }
             change.title = Some(name.to_owned());
             change.parents = parent_ids.iter().cloned().collect();
             change.owners = BTreeSet::from([owner.clone()]);
-            txn.check_parents_fixed(change)
+            txn.check_parents_fixed(&change)?;
+            Ok(change)
         })?;
         Ok(change_id)
     }
@@ -426,8 +427,8 @@ impl Cabaret {
         let first = to_merge.next().ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
 
         let tip = self.store.query(|txn| txn.change(first)?.tip())?;
-        self.store.transact(allow, &[&change_id, child_id], &[], |txn, [change, child], []| {
-            change.create(tip)?;
+        self.store.create(allow, &change_id, &[child_id], |txn, [child]| {
+            let mut change = Change::create(txn, change_id.clone(), tip);
             for parent_id in to_merge {
                 change.merge(txn.change(parent_id)?, "create")?;
             }
@@ -435,7 +436,7 @@ impl Cabaret {
             change.parents.clone_from(&parents);
             change.owners = BTreeSet::from([owner.clone()]);
             child.parents = BTreeSet::from([change_id.clone()]);
-            Ok(())
+            Ok(change)
         })?;
         Ok(change_id)
     }

@@ -6,7 +6,7 @@ mod transaction;
 mod tree;
 mod workspace;
 
-pub use change::{Change, Landed, Queue, Reviewed};
+pub use change::{Change, ForgeChange, Landed, Queue, Reviewed};
 pub use review::{Asked, carry_review, open_to_all};
 pub use store::{Store, WorkspaceOp};
 pub use transaction::Transaction;
