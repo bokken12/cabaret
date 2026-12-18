@@ -681,17 +681,36 @@ impl<'txn> Change<'txn> {
             message.push_str("edit description\n");
         }
         let commit = txn.commit(tree, parents, message)?;
-        Ok(Some(self.edit(commit.0, "cabaret: metadata")))
+        let log = Log { txn, id: self.id.clone(), head: self.commit };
+        Ok(Some(log.edit(commit.0, "cabaret: metadata")))
+    }
+}
+
+/// A log as stored, unfolded: what joining commits written elsewhere works on.
+pub(crate) struct Log<'txn> {
+    txn: &'txn Transaction<'txn>,
+    id: ChangeId,
+    /// `None` before the first write.
+    head: Option<ObjectId>,
+}
+
+impl<'txn> Log<'txn> {
+    pub(crate) fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
+        let head = match txn.repo.try_find_reference(&id.log_ref())? {
+            Some(reference) => Some(reference.into_fully_peeled_id()?.detach()),
+            None => None,
+        };
+        Ok(Self { txn, id: id.to_owned(), head })
     }
 
-    /// The ref edit taking this change's log to one that has seen origin's, as last fetched:
+    /// The ref edit taking this log to one that has seen origin's, as last fetched:
     /// `None` when it already has, origin's itself when that has seen all of this one, else a
     /// merge of the two. The edit expects the commit this was read from, so a concurrent write
     /// fails rather than being overwritten.
-    pub fn merge_origin(&self) -> Result<Option<RefEdit>> {
+    pub(crate) fn merge_origin(&self) -> Result<Option<RefEdit>> {
         let repo = &self.txn.repo;
-        let other = repo.find_reference(&self.id().origin_log_ref())?.peel_to_id()?.detach();
-        let Some(local) = self.commit else { return Ok(Some(self.edit(other, "cabaret: sync"))) };
+        let other = repo.find_reference(&self.id.origin_log_ref())?.peel_to_id()?.detach();
+        let Some(local) = self.head else { return Ok(Some(self.edit(other, "cabaret: sync"))) };
         let ours = commits(repo, local)?;
         if ours.contains_key(&other) {
             return Ok(None);
@@ -756,7 +775,7 @@ impl<'txn> Change<'txn> {
         Ok(txn.commit(tree, vec![RevisionId(local), RevisionId(other)], "merge\n")?.0)
     }
 
-    /// The ref edit joining those of `events` this change's log does not yet hold to it, each as
+    /// The ref edit joining those of `events` this log does not yet hold to it, each as
     /// a commit of its own (see [`forge_commit`]) under one that takes no actions; `None` when it
     /// holds them all. The edit expects the commit this was read from, so a concurrent write
     /// fails rather than being overwritten.
@@ -766,9 +785,9 @@ impl<'txn> Change<'txn> {
     /// what was sent to it, which a write since must not lose to.
     // TODO-someday(joel): every log has held an empty description, so one cleared on the forge
     // stays as it is here; telling that from the forge saying back takes a record of what was sent.
-    pub fn import(&self, events: &[ForgeEvent]) -> Result<Option<RefEdit>> {
+    pub(crate) fn import(&self, events: &[ForgeEvent]) -> Result<Option<RefEdit>> {
         let repo = &self.txn.repo;
-        let log = match self.commit {
+        let log = match self.head {
             Some(head) => commits(repo, head)?,
             None => BTreeMap::new(),
         };
@@ -787,7 +806,11 @@ impl<'txn> Change<'txn> {
         if imported.is_empty() {
             return Ok(None);
         }
-        let mut description = self.description.as_deref().unwrap_or("");
+        let current = match self.head {
+            Some(commit) => description(repo, commit)?,
+            None => String::new(),
+        };
+        let mut description = current.as_str();
         if let Some((_, _, set)) = set {
             let blob = repo.write_blob(set)?.detach();
             if log.values().all(|commit| commit.description != Some(blob)) {
@@ -795,22 +818,22 @@ impl<'txn> Change<'txn> {
             }
         }
         let tree = write_tree(repo, "", description, None)?;
-        let parents = self.commit.map(RevisionId).into_iter().chain(imported).collect();
+        let parents = self.head.map(RevisionId).into_iter().chain(imported).collect();
         Ok(Some(self.edit(self.txn.commit(tree, parents, "import\n")?.0, "cabaret: import")))
     }
 
-    /// The edit moving this change's log ref from the commit this was read from to `new`.
+    /// The edit moving the log ref from the commit this was read from to `new`.
     fn edit(&self, new: ObjectId, message: &str) -> RefEdit {
         RefEdit {
             change: RefChange::Update {
                 log: LogChange { mode: RefLog::AndReference, force_create_reflog: false, message: message.into() },
-                expected: match self.commit {
+                expected: match self.head {
                     Some(previous) => PreviousValue::MustExistAndMatch(Target::Object(previous)),
                     None => PreviousValue::MustNotExist,
                 },
                 new: Target::Object(new),
             },
-            name: self.id().log_ref(),
+            name: self.id.log_ref(),
             deref: false,
         }
     }

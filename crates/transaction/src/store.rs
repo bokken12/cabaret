@@ -20,7 +20,7 @@ use gix::{
 };
 
 use crate::{
-    change::Change,
+    change::{Change, Log},
     transaction::Transaction,
     workspace::{Head, Workspace},
 };
@@ -344,12 +344,12 @@ impl Store {
     }
 
     // TODO(joel): think about this?
-    /// Move `id`'s log by the ref edit `f` makes of the change, if any. A transaction of its
-    /// own: such an edit joins log commits written elsewhere rather than taking actions now, so
-    /// no in-flight change can express it.
+    /// Move `id`'s log by the ref edit `f` makes of it, if any. A transaction of its own: such
+    /// an edit joins log commits written elsewhere rather than taking actions now, so no
+    /// in-flight change can express it.
     fn edit_log<F>(&self, id: &ChangeIdRef, f: F) -> Result<()>
     where
-        F: for<'txn> FnOnce(&'txn Change<'txn>) -> Result<Option<RefEdit>>,
+        F: for<'txn> FnOnce(&Log<'txn>) -> Result<Option<RefEdit>>,
     {
         let allow = BTreeSet::new();
         let txn = Transaction::new(
@@ -358,18 +358,18 @@ impl Store {
             self.lock(Resource::Change, BTreeSet::from([id]))?,
             &allow,
         );
-        if let Some(edit) = f(txn.change(id)?)? {
+        if let Some(edit) = f(&Log::load(&txn, id)?)? {
             txn.repo.edit_reference(edit)?;
         }
         Ok(())
     }
 
-    /// Bring `id`'s log up to date with origin's; see [`Change::merge_origin`].
-    pub fn merge_origin_log(&self, id: &ChangeIdRef) -> Result<()> { self.edit_log(id, |change| change.merge_origin()) }
+    /// Bring `id`'s log up to date with origin's.
+    pub fn merge_origin_log(&self, id: &ChangeIdRef) -> Result<()> { self.edit_log(id, |log| log.merge_origin()) }
 
-    /// Record in `id`'s log those of `events` it does not yet hold; see [`Change::import`].
+    /// Record in `id`'s log those of `events` it does not yet hold.
     pub fn import_forge_events(&self, id: &ChangeIdRef, events: &[ForgeEvent]) -> Result<()> {
-        self.edit_log(id, |change| change.import(events))
+        self.edit_log(id, |log| log.import(events))
     }
 
     pub fn update_change<T, F>(&self, allow: &BTreeSet<SafeguardKind>, id: &ChangeIdRef, f: F) -> Result<T>
