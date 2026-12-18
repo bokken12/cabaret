@@ -110,7 +110,7 @@ impl Change<'_> {
     pub fn unread_diffs(&self, review: Reviewed<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
         let tip = self.tip()?;
         let bases = self.parent_bases()?;
-        let unmarked = review.whole.unwrap_or(self.merged(bases.first().tip, &bases)?);
+        let unmarked = review.whole.unwrap_or(self.merged(bases.first().revision, &bases)?);
         let reviewed_at = |path: &RepoPath| review.files.get(path).copied().unwrap_or(unmarked);
         let mut files = Vec::new();
         for reviewed in review.files.values().copied().chain([unmarked]).collect::<BTreeSet<_>>() {
@@ -355,25 +355,25 @@ pub fn open_to_all(change: &mut Change<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Carry review across the land of `child`, its branch then at `child_tip`, into `parent`, whose
-/// branch the land moved from `before` to `landed`, so that nobody reads the child's work twice.
-/// It is carried for whoever reviews either change, by what they had left of each before the
-/// land, one who does not review a change having nothing left of it:
+/// Carry review across the land `child` records into `parent`, whose branch it moved from
+/// `before`, so that nobody reads the child's work twice. It is carried for whoever reviews
+/// either change, by what they had left of each before the land, one who does not review a
+/// change having nothing left of it:
 ///
 /// - Nothing left of the child, or nothing left of the parent: what the land brought them to review in the parent is
 ///   marked reviewed at the landed tip. Files they already had left of the parent stay left, and with them what the
 ///   child did to those files.
 /// - Something left of both: what they had left of the child is marked reviewed at its tip, since they will read it as
 ///   part of the parent.
-// TODO(joel for claude): it's a little surprising to me that we need to separately pass the tips as arguments when we
+// DONE(joel): it's a little surprising to me that we need to separately pass the tips as arguments when we
 // already pass the change?
-pub fn carry_review<'txn>(
-    child: &mut Change<'txn>,
-    child_tip: RevisionId,
-    parent: &mut Change<'txn>,
-    before: RevisionId,
-    landed: RevisionId,
-) -> Result<()> {
+//
+// claude: Two of the three were already in the change: the child's tip and the parent's landed one are what the
+// child's land records, so they are read from it now. The parent's tip before the land is recorded nowhere, and a
+// merge on the forge is of revisions the branches here need not be at, so that one is still passed.
+pub fn carry_review<'txn>(child: &mut Change<'txn>, parent: &mut Change<'txn>, before: RevisionId) -> Result<()> {
+    let land = child.landed.as_ref().expect("review is carried across a land");
+    let (child_tip, landed) = (land.revision, land.commit);
     let left_of_child = child.at(child_tip).left_to_review()?;
     let left_before = parent.at(before).left_to_review()?;
     let left_landed = parent.at(landed).left_to_review()?;

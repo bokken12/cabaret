@@ -231,6 +231,9 @@ pub struct Change<'txn> {
     //
     // joel: Agree, it seems like we should always require the tip to be there, re: our discussion about invariants
     // earlier. Something without a tip is not a change.
+    //
+    // claude: `definite-tip`, up the stack, does that: this becomes a plain `RevisionId`, and a log with no tip
+    // loads as no change. It waits for `origin-tips` and `archive-tip`, which are what give every change one.
     pub(crate) tip: Option<RevisionId>,
     pub title: Option<String>,
     pub description: Option<String>,
@@ -443,6 +446,10 @@ impl<'txn> Change<'txn> {
     // else a change answers, come along meaning nothing.
     //
     // joel: I'm not sure what this comment is getting at. Do you think the return type should be different?
+    //
+    // claude: Yes. Its two callers read only the title, parents and description, yet get a whole `Change` whose
+    // tip, review and owners are this change's or empty, not the forge's. A struct of those three fields would say
+    // what it is; `definite-tip` makes it one, where a tip that means nothing can no longer be passed off.
     pub fn forge(&self) -> Result<Option<Self>> {
         let Some(head) = self.commit else { return Ok(None) };
         let mut events: Vec<_> =
