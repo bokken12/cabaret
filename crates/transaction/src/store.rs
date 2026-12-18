@@ -256,7 +256,6 @@ impl Store {
         // Every log and branch lands in one ref transaction, so a partial write cannot be observed.
         let mut written = Vec::new();
         for change in &changes {
-<<<<<<< definite-tip
             written.push((txn.change(change.id())?, change));
         }
         // A created change is written against nothing logged and no branch.
@@ -268,21 +267,6 @@ impl Store {
         }
         let mut edits = Vec::new();
         for &(before, change) in &written {
-||||||| base
-            let before = txn.change(change.id())?;
-=======
-            written.push((txn.change(change.id())?, change));
-        }
-        // A created change is written against nothing logged and no branch.
-        let blank;
-        if let Some(change) = &created_change {
-            assert_eq!(Some(change.id()), creating, "only the change declared as created is");
-            blank = Change::new(&txn, change.id().to_owned(), None, change.tip, None);
-            written.push((&blank, change));
-        }
-        let mut edits = Vec::new();
-        for &(before, change) in &written {
->>>>>>> create-path
             // It is read at what its archive recorded, so a branch moved would go unseen.
             if before.archived && change.archived && before.tip != change.tip {
                 Err(format!("{} is archived, so stays where its archive left it", change.id()))?;
@@ -409,20 +393,10 @@ impl Store {
     }
 
     // TODO(joel): think about this?
-<<<<<<< definite-tip
     /// Move `id`'s log by the ref edit `f` makes of it, if any. A transaction of its own: such
     /// an edit joins log commits written elsewhere rather than taking actions now, so no
     /// in-flight change can express it. It asks for no change, which `id` may name only once
     /// the commits are joined.
-||||||| base
-    /// Move `id`'s log by the ref edit `f` makes of the change, if any. A transaction of its
-    /// own: such an edit joins log commits written elsewhere rather than taking actions now, so
-    /// no in-flight change can express it.
-=======
-    /// Move `id`'s log by the ref edit `f` makes of it, if any. A transaction of its own: such
-    /// an edit joins log commits written elsewhere rather than taking actions now, so no
-    /// in-flight change can express it.
->>>>>>> create-path
     fn edit_log<F>(&self, id: &ChangeIdRef, f: F) -> Result<()>
     where
         F: for<'txn> FnOnce(&Log<'txn>) -> Result<Option<RefEdit>>,
