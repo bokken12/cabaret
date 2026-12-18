@@ -30,8 +30,8 @@ const ROOT_LANDS: usize = 50;
 // claude: Agreed, it was `Branch` kept whole. All a merge needs beyond a revision is the name to label its conflicts
 // by, so this is now that pair alone, and merging is a function of two of them.
 //
-// joel: This shape looks better, but `Labeled` seems like far too general a name for something that seems to
-// mean a labeled revision in particular? We should either make this generic or give it a better name?
+// joel: This shape looks better, but `Labeled` seems like far too general a name for something that seems to mean a
+// labeled revision in particular? We should either make this generic or give it a better name?
 //
 // claude: Renamed `LabeledRevision`. Nothing else is labelled, so a generic `Labeled<T>` would have one use.
 /// A revision under the name a merge labels its conflicts by, which need be neither that change's
