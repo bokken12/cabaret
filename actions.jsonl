@@ -1,1 +1,14 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/transaction/src/store.rs","revision":"5877ebef5fa80b55020bdcd3965d1d868c0ff2d9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/workspace.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/import.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/branch.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/change.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/lib.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/review.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/transaction.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/change_snapshot.rs","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"c210c48d3b64b4c8e5882c8bb494e823eaae0ae7"}
