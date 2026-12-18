@@ -581,13 +581,19 @@ impl Cabaret {
                 parent.clone_from(txn.change(&parent_id)?);
                 return Ok(parent_id.clone());
             }
+<<<<<<< definite-tip
             let commit = parent.tip();
-            // A root has no review to carry into.
-            if !parent.is_root() {
-                carry_review(child, child_tip, parent, before, commit)?;
-            }
+||||||| base
+            let commit = parent.tip()?;
+=======
+            let commit = parent.tip()?;
             let bases = child.bases()?;
             child.landed = Some(Landed { revision: child_tip, bases, commit });
+>>>>>>> archive-tip
+            // A root has no review to carry into.
+            if !parent.is_root() {
+                carry_review(child, parent, before)?;
+            }
             parent.received.insert(commit, change_id.to_owned());
             if !child.permanent {
                 child.archive();

@@ -22,45 +22,77 @@ const CONFIG_FILE: &str = ".cabaret/config.toml";
 /// How many lands a root tells of, whose whole history would otherwise be walked for them.
 const ROOT_LANDS: usize = 50;
 
-/// One side of a merge: a revision under the name its conflicts are labeled by, which need be
-/// neither that change's tip nor any change's name.
+// DONE(joel): it's a little weird to need the renamed `Branch` here still. When we're e.g. computing the
+// parent bases, is the return type intuitively one side of a marge? That feels somehow like a holdover from the old
+// types which wasn't fully thought through. Maybe there is need for some representation of the side of a merge
+// conflict, but probably it wouldn't have exactly the same shape/uses as `Branch did?`
+//
+// claude: Agreed, it was `Branch` kept whole. All a merge needs beyond a revision is the name to label its conflicts
+// by, so this is now that pair alone, and merging is a function of two of them.
+/// A revision under the name a merge labels its conflicts by, which need be neither that change's
+/// tip nor any change's name.
 #[derive(Clone, Debug)]
-pub(crate) struct Side<'txn> {
-    txn: &'txn Transaction<'txn>,
-    id: ChangeId,
-    pub(crate) tip: RevisionId,
+pub(crate) struct Labeled {
+    label: ChangeId,
+    pub(crate) revision: RevisionId,
 }
 
 impl<'txn> Change<'txn> {
+<<<<<<< definite-tip
     fn side(&self) -> Side<'txn> { Side::new(self.txn, self.id.clone(), self.tip) }
+||||||| base
+    fn side(&self) -> Result<Side<'txn>> { Ok(Side::new(self.txn, self.id.clone(), self.tip()?)) }
+=======
+    fn labeled(&self) -> Result<Labeled> { Ok(Labeled { label: self.id.clone(), revision: self.tip()? }) }
+>>>>>>> archive-tip
 
     /// The revisions this change is measured against: the merge base with each of its parents,
     /// keeping only the maximal ones. A root is its own base, so presents no diff. So would a
     /// landed change, its parent holding all of it, so it stays measured against what its land
     /// recorded.
     pub fn bases(&self) -> Result<NEBTreeSet<RevisionId>> {
-        self.txn.maximal_revisions(&self.parent_bases()?.nonempty_iter().map(|base| base.tip).collect())
+        self.txn.maximal_revisions(&self.parent_bases()?.nonempty_iter().map(|base| base.revision).collect())
     }
 
-    /// The bases each as a side named for the parent it was taken from, in the order merges take
-    /// parents, so merging one in labels its side as merging that parent does. A landed change
-    /// names its own for itself, as it holds no conflict whose text its base must match.
-    pub(crate) fn parent_bases(&self) -> Result<NEVec<Side<'txn>>> {
+    /// The bases each labeled for the parent it was taken from, in the order merges take parents,
+    /// so merging one in labels its conflicts as merging that parent does. A landed change labels
+    /// its own for itself, as it holds no conflict whose text its base must match.
+    pub(crate) fn parent_bases(&self) -> Result<NEVec<Labeled>> {
         let txn = self.txn;
         if let Some(landed) = self.landed_at() {
-            return Ok(landed.bases.nonempty_iter().map(|&tip| Side::new(txn, self.id.clone(), tip)).collect());
+            return Ok(landed
+                .bases
+                .nonempty_iter()
+                .map(|&revision| Labeled { label: self.id.clone(), revision })
+                .collect());
         }
         let base = |parent: &ChangeId| {
+<<<<<<< definite-tip
             let tip = txn
                 .merge_base(self.tip, txn.change(parent)?.tip)?
+||||||| base
+            let tip = txn
+                .merge_base(self.tip()?, txn.change(parent)?.tip()?)?
+=======
+            let revision = txn
+                .merge_base(self.tip()?, txn.change(parent)?.tip()?)?
+>>>>>>> archive-tip
                 .ok_or_else(|| Error::from(format!("{} shares no history with {parent}", self.id)))?;
-            Ok::<_, Error>(Side::new(txn, parent.clone(), tip))
+            Ok::<_, Error>(Labeled { label: parent.clone(), revision })
         };
+<<<<<<< definite-tip
         // A parent that is no change has no tip, so what it lands into is measured against
         // until the parents are fixed.
         let parents = txn.existing(&self.parents)?;
         let mut parents = parents.iter();
         let Some(first) = parents.next() else { return Ok(NEVec::new(self.side())) };
+||||||| base
+        let mut parents = self.parents.iter();
+        let Some(first) = parents.next() else { return Ok(NEVec::new(self.side()?)) };
+=======
+        let mut parents = self.parents.iter();
+        let Some(first) = parents.next() else { return Ok(NEVec::new(self.labeled()?)) };
+>>>>>>> archive-tip
         let mut bases = NEVec::new(base(first)?);
         for parent in parents {
             bases.push(base(parent)?);
@@ -115,17 +147,18 @@ impl<'txn> Change<'txn> {
     /// The revision this change's diff is computed against.
     pub fn base(&self) -> Result<RevisionId> {
         let bases = self.parent_bases()?;
-        self.merged(bases.first().tip, &bases)
+        self.merged(bases.first().revision, &bases)
     }
 
     /// `start` with each of `bases` merged in as this change merges its parents, so that a
     /// conflict reads as it does in this change's own merges.
-    pub(crate) fn merged(&self, start: RevisionId, bases: &NEVec<Side<'txn>>) -> Result<RevisionId> {
-        let mut merged = Side::new(self.txn, self.id.clone(), start);
+    pub(crate) fn merged(&self, start: RevisionId, bases: &NEVec<Labeled>) -> Result<RevisionId> {
+        let txn = self.txn;
+        let mut merged = Labeled { label: self.id.clone(), revision: start };
         for base in bases {
-            merged.merge_by(base, |tree, parents| virtual_commit(&self.txn.repo, tree, parents))?;
+            merge_by(txn, &mut merged, base, |tree, parents| virtual_commit(&txn.repo, tree, parents))?;
         }
-        Ok(merged.tip)
+        Ok(merged.revision)
     }
 
     /// The file-level changes this change presents against its base, restricted to those
@@ -223,12 +256,21 @@ impl<'txn> Change<'txn> {
         operation: &str,
     ) -> Result<Option<BTreeSet<RepoPath>>> {
         let (txn, message) = (self.txn, format!("{operation}: merge {other} into {}", self.id));
+<<<<<<< definite-tip
         let mut merged = self.side();
         let conflicts = merged
             .merge_by(&Side::new(txn, other.to_owned(), tip), |tree, parents| txn.commit(tree, parents, message))?;
+||||||| base
+        let mut merged = self.side()?;
+        let conflicts = merged
+            .merge_by(&Side::new(txn, other.to_owned(), tip), |tree, parents| txn.commit(tree, parents, message))?;
+=======
+        let (mut merged, other) = (self.labeled()?, Labeled { label: other.to_owned(), revision: tip });
+        let conflicts = merge_by(txn, &mut merged, &other, |tree, parents| txn.commit(tree, parents, message))?;
+>>>>>>> archive-tip
         // One that already contains `other` stays where it is read from.
         if conflicts.is_some() {
-            self.set(merged.tip);
+            self.set(merged.revision);
         }
         Ok(conflicts)
     }
@@ -238,63 +280,73 @@ impl<'txn> Change<'txn> {
     /// contains has nothing to land: retiring it is archiving's job.
     pub fn land(&mut self, other: &Change<'txn>, message: String) -> Result<BTreeSet<RepoPath>> {
         let txn = self.txn;
+<<<<<<< definite-tip
         let (mut landed, other) = (self.side(), other.side());
         if txn.is_predecessor(other.tip, landed.tip)? {
             Err(format!("{} adds nothing to {}; archive it instead", other.id, self.id))?;
+||||||| base
+        let (mut landed, other) = (self.side()?, other.side()?);
+        if txn.is_predecessor(other.tip, landed.tip)? {
+            Err(format!("{} adds nothing to {}; archive it instead", other.id, self.id))?;
+=======
+        let (mut landed, other) = (self.labeled()?, other.labeled()?);
+        if txn.is_predecessor(other.revision, landed.revision)? {
+            Err(format!("{} adds nothing to {}; archive it instead", other.label, self.id))?;
+>>>>>>> archive-tip
         }
-        let conflicts = landed.merge_commit(&other, |tree, parents| txn.commit(tree, parents, message))?;
-        self.set(landed.tip);
+        let conflicts = merge_commit(txn, &mut landed, &other, |tree, parents| txn.commit(tree, parents, message))?;
+        self.set(landed.revision);
         Ok(conflicts)
     }
 }
 
-impl<'txn> Side<'txn> {
-    fn new(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId) -> Self { Self { txn, id, tip } }
-
-    /// [`Change::merge`], writing a merge commit with `commit`.
-    fn merge_by(
-        &mut self,
-        other: &Side<'txn>,
-        commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
-    ) -> Result<Option<BTreeSet<RepoPath>>> {
-        let txn = self.txn;
-        if txn.is_predecessor(other.tip, self.tip)? {
-            return Ok(None);
-        }
-        if txn.is_predecessor(self.tip, other.tip)? {
-            self.tip = other.tip;
-            return Ok(Some(BTreeSet::new()));
-        }
-        Ok(Some(self.merge_commit(other, commit)?))
+/// [`Change::merge`] of `other` into `ours`, which moves to the result, writing a merge commit
+/// with `commit`.
+fn merge_by(
+    txn: &Transaction<'_>,
+    ours: &mut Labeled,
+    other: &Labeled,
+    commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
+) -> Result<Option<BTreeSet<RepoPath>>> {
+    if txn.is_predecessor(other.revision, ours.revision)? {
+        return Ok(None);
     }
-
-    /// Commit the merge of `other` into this side with `commit`, returning the files left
-    /// conflicted.
-    fn merge_commit(
-        &mut self,
-        other: &Side<'txn>,
-        commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
-    ) -> Result<BTreeSet<RepoPath>> {
-        let txn = self.txn;
-        // Labels are forced rather than read from config so the committed conflict text is
-        // identical no matter whose clone performs the merge.
-        let repo = &txn.repo;
-        let labels =
-            Labels { ancestor: Some("base".into()), current: Some(self.id.as_bstr()), other: Some(other.id.as_bstr()) };
-        let mut merge = repo.merge_commits(self.tip, other.tip, labels, tree::merge_options(repo)?.into())?;
-        let tree = TreeId(merge.tree_merge.tree.write()?.detach());
-        let conflicts = merge
-            .tree_merge
-            .conflicts
-            .iter()
-            .filter(|conflict| conflict.is_unresolved(TreatAsUnresolved::default()))
-            .flat_map(|conflict| [&conflict.ours, &conflict.theirs])
-            .map(|change| RepoPath::from_bytes(change.location()))
-            .collect::<Result<_>>()?;
-
-        self.tip = commit(tree, vec![self.tip, other.tip])?;
-        Ok(conflicts)
+    if txn.is_predecessor(ours.revision, other.revision)? {
+        ours.revision = other.revision;
+        return Ok(Some(BTreeSet::new()));
     }
+    Ok(Some(merge_commit(txn, ours, other, commit)?))
+}
+
+/// Commit the merge of `other` into `ours`, which moves to it, with `commit`, returning the files
+/// left conflicted.
+fn merge_commit(
+    txn: &Transaction<'_>,
+    ours: &mut Labeled,
+    other: &Labeled,
+    commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
+) -> Result<BTreeSet<RepoPath>> {
+    // Labels are forced rather than read from config so the committed conflict text is
+    // identical no matter whose clone performs the merge.
+    let repo = &txn.repo;
+    let labels = Labels {
+        ancestor: Some("base".into()),
+        current: Some(ours.label.as_bstr()),
+        other: Some(other.label.as_bstr()),
+    };
+    let mut merge = repo.merge_commits(ours.revision, other.revision, labels, tree::merge_options(repo)?.into())?;
+    let tree = TreeId(merge.tree_merge.tree.write()?.detach());
+    let conflicts = merge
+        .tree_merge
+        .conflicts
+        .iter()
+        .filter(|conflict| conflict.is_unresolved(TreatAsUnresolved::default()))
+        .flat_map(|conflict| [&conflict.ours, &conflict.theirs])
+        .map(|change| RepoPath::from_bytes(change.location()))
+        .collect::<Result<_>>()?;
+
+    ours.revision = commit(tree, vec![ours.revision, other.revision])?;
+    Ok(conflicts)
 }
 
 /// A merge commit no branch holds, written from its `tree` and `parents` alone so that the same
