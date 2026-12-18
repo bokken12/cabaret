@@ -169,6 +169,7 @@ impl Store {
     ///
     /// A change that is only read is still declared: there is no read mode, and declaring it
     /// keeps its branch from moving underneath the transaction.
+    // TODO(joel for claude): why don't we need a `ChangeOp` or similar here?
     pub fn transact_<T, F>(
         &self,
         allow: &BTreeSet<SafeguardKind>,

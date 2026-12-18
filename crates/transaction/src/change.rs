@@ -223,12 +223,25 @@ pub struct Change<'txn> {
     pub(crate) txn: &'txn Transaction<'txn>,
     pub(crate) id: ChangeId,
     commit: Option<ObjectId>,
+<<<<<<< origin-tips
     /// The revision the branch points at: the local branch, or origin's as last fetched for a
     /// change with none here. `None` for a change with no branch at either, as one whose log
     /// alone was fetched, or one being created.
     // TODO(joel): every question of the branch fails on such a change only once asked, so what
+||||||| base
+    /// The revision the branch points at; `None` for a change with no branch here, as one whose
+    /// log alone was fetched, or one being created.
+    // TODO(joel): every question of the branch fails on such a change only once asked, so what
+=======
+    /// The revision the branch points at; `None` for a change with no branch here, as one whose
+    /// log alone was fetched, or one being created.
+    // DONE(joel): every question of the branch fails on such a change only once asked, so what
+>>>>>>> whole-change
     // needs a branch without asking anything of it calls [`Self::tip`] only to fail; a change
     // that always has a branch would say so up front.
+    //
+    // joel: Agree, it seems like we should always require the tip to be there, re: our discussion about invariants
+    // earlier. Something without a tip is not a change.
     pub(crate) tip: Option<RevisionId>,
     /// Whether a local branch holds the tip, as it does only for a change written to or checked
     /// out here.
@@ -471,8 +484,10 @@ impl<'txn> Change<'txn> {
     /// This change as its forge change has it: what its forge events alone fold to, in the
     /// forge's own order. `None` when its log holds none, so no forge change is known for it.
     /// Where this differs from the change itself, a write here has yet to reach the forge.
-    // TODO(joel): only the title, parents and description are the forge's; the branch, and all
+    // DONE(joel): only the title, parents and description are the forge's; the branch, and all
     // else a change answers, come along meaning nothing.
+    //
+    // joel: I'm not sure what this comment is getting at. Do you think the return type should be different?
     pub fn forge(&self) -> Result<Option<Self>> {
         let Some(head) = self.commit else { return Ok(None) };
         let mut events: Vec<_> =

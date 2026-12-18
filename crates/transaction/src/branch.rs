@@ -22,6 +22,10 @@ const CONFIG_FILE: &str = ".cabaret/config.toml";
 /// How many lands a root tells of, whose whole history would otherwise be walked for them.
 const ROOT_LANDS: usize = 50;
 
+// TODO(joel for claude): it's a little weird to need the renamed `Branch` here still. When we're e.g. computing the
+// parent bases, is the return type intuitively one side of a marge? That feels somehow like a holdover from the old
+// types which wasn't fully thought through. Maybe there is need for some representation of the side of a merge
+// conflict, but probably it wouldn't have exactly the same shape/uses as `Branch did?`
 /// One side of a merge: a revision under the name its conflicts are labeled by, which need be
 /// neither that change's tip nor any change's name.
 #[derive(Clone, Debug)]
