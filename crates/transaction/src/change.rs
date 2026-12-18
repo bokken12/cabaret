@@ -223,20 +223,10 @@ pub struct Change<'txn> {
     pub(crate) txn: &'txn Transaction<'txn>,
     pub(crate) id: ChangeId,
     commit: Option<ObjectId>,
-<<<<<<< origin-tips
     /// The revision the branch points at: the local branch, or origin's as last fetched for a
     /// change with none here. `None` for a change with no branch at either, as one whose log
     /// alone was fetched, or one being created.
-    // DONE(joel): every question of the branch fails on such a change only once asked, so what
-||||||| base
-    /// The revision the branch points at; `None` for a change with no branch here, as one whose
-    /// log alone was fetched, or one being created.
-    // DONE(joel): every question of the branch fails on such a change only once asked, so what
-=======
-    /// The revision the branch points at; `None` for a change with no branch here, as one whose
-    /// log alone was fetched, or one being created.
     // TODO-someday(joel): every question of the branch fails on such a change only once asked, so what
->>>>>>> whole-change
     // needs a branch without asking anything of it calls [`Self::tip`] only to fail; a change
     // that always has a branch would say so up front.
     //
