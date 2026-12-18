@@ -1,1 +1,9 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"86006eface3b687ef75f07d8e8c0ff67355058d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"86006eface3b687ef75f07d8e8c0ff67355058d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/create.rs","revision":"86006eface3b687ef75f07d8e8c0ff67355058d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"86006eface3b687ef75f07d8e8c0ff67355058d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"86006eface3b687ef75f07d8e8c0ff67355058d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/branch.rs","revision":"86006eface3b687ef75f07d8e8c0ff67355058d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/change.rs","revision":"86006eface3b687ef75f07d8e8c0ff67355058d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"86006eface3b687ef75f07d8e8c0ff67355058d7"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/transaction.rs","revision":"86006eface3b687ef75f07d8e8c0ff67355058d7"}
