@@ -183,6 +183,11 @@ impl Store {
     // workspace still needs its op, as an insert takes a path and a delete leaves nothing to compare. The cost is
     // that declaring a change that is to be created looks like declaring any other. `definite-tip` gives creating
     // its own entry on the store, since by then a change that does not exist cannot be loaded to be declared.
+    //
+    // joel: will revisit in definit-tip
+    //
+    // claude: `Store::create` is that entry, as of `create-path`: a change to be created is no longer declared
+    // among the rest.
     fn transact_<T, F>(
         &self,
         allow: &BTreeSet<SafeguardKind>,
