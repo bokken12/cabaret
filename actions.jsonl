@@ -1,1 +1,1 @@
-{"action":"set-title","title":"A change is somewhere: an open log with no branch is no change"}
+{"action":"add-parent","parent":"create-path"}
