@@ -1,4 +1,4 @@
-//! The first format of log commit, which names no format.
+//! The first format of log commit.
 
 use std::collections::BTreeSet;
 

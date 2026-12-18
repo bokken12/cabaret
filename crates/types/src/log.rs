@@ -21,19 +21,19 @@ pub enum Format {
 }
 
 impl Format {
-    /// The format of a log commit that names `name`, or none; `None` when this Cabaret knows no
-    /// such format, as of one a later Cabaret wrote.
-    pub fn named(name: Option<&str>) -> Option<Self> {
+    /// The format of a log commit that names `name`; `None` when this Cabaret knows no such
+    /// format, as of one a later Cabaret wrote.
+    pub fn named(name: &str) -> Option<Self> {
         match name {
-            None => Some(Self::V1),
-            Some(_) => None,
+            "v1" => Some(Self::V1),
+            _ => None,
         }
     }
 
-    /// What a commit of this format names it as; `None` for the first, which names none.
-    pub fn name(self) -> Option<&'static str> {
+    /// What a commit of this format names it as.
+    pub fn name(self) -> &'static str {
         match self {
-            Self::V1 => None,
+            Self::V1 => "v1",
         }
     }
 }

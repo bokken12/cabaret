@@ -63,12 +63,9 @@ impl LogCommit {
     fn read(repo: &Repository, id: ObjectId) -> Result<Self> {
         let commit = repo.find_commit(id)?;
         let tree = commit.tree()?;
-        let named = file(&tree, FORMAT_FILE)?;
-        let format = Format::named(named.as_deref()).ok_or_else(|| {
-            format!(
-                "log commit {id} is written in format {}, which takes a newer Cabaret than this one to read",
-                named.unwrap_or_default()
-            )
+        let named = file(&tree, FORMAT_FILE)?.ok_or_else(|| format!("log commit {id} has no {FORMAT_FILE}"))?;
+        let format = Format::named(&named).ok_or_else(|| {
+            format!("log commit {id} is written in format {named}, which takes a newer Cabaret than this one to read")
         })?;
         let text = file(&tree, ACTIONS_FILE)?.ok_or_else(|| format!("log commit {id} has no {ACTIONS_FILE}"))?;
         let actions = log::parse(format, &text)?;
@@ -150,8 +147,11 @@ fn write_tree(
     description: &str,
     forge_event: Option<&ForgeEventId>,
 ) -> Result<TreeId> {
-    let mut files = vec![(ACTIONS_FILE, actions.to_owned()), (DESCRIPTION_FILE, description.to_owned())];
-    files.extend(log::LATEST.name().map(|format| (FORMAT_FILE, format.to_owned())));
+    let mut files = vec![
+        (ACTIONS_FILE, actions.to_owned()),
+        (DESCRIPTION_FILE, description.to_owned()),
+        (FORMAT_FILE, log::LATEST.name().to_owned()),
+    ];
     files.extend(forge_event.map(|event| (FORGE_EVENT_FILE, event.to_string())));
     let mut entries = Vec::new();
     for (name, text) in files {

@@ -87,6 +87,7 @@ fn unreviewed_change_is_read_as_part_of_unreviewed_parent() {
         message "{\"action\":\"receive\",\"change\":\"child\",\"commit\":\"landed\"}\n"
         actions.jsonl "{\"action\":\"receive\",\"change\":\"child\",\"commit\":\"landed\"}\n"
         description.md ""
+        format "v1"
     "#]]
     .assert_eq(&wrote(&fixture, "mid", &[("landed", fixture.tip("mid"))]));
     expect!["[]"].assert_eq(&left(&fixture, "child"));
@@ -180,12 +181,14 @@ fn nothing_is_carried_into_root() {
         message "{\"action\":\"receive\",\"change\":\"mid\",\"commit\":\"landed\"}\n"
         actions.jsonl "{\"action\":\"receive\",\"change\":\"mid\",\"commit\":\"landed\"}\n"
         description.md ""
+        format "v1"
     "#]]
     .assert_eq(&wrote(&fixture, "main", &[("landed", fixture.tip("main"))]));
     expect![[r#"
         message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
         actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
         description.md ""
+        format "v1"
     "#]]
     .assert_eq(&wrote(&fixture, "mid", &[before[0], before[1], ("landed", fixture.tip("main"))]));
 }

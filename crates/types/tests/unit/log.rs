@@ -116,8 +116,8 @@ fn land_without_bases_does_not_parse() {
 
 #[test]
 fn formats_are_named_as_stored() {
-    assert_eq!(Format::named(None), Some(Format::V1));
-    assert_eq!(Format::named(Some("v2")), None);
+    assert_eq!(Format::named(Format::V1.name()), Some(Format::V1));
+    assert_eq!(Format::named("v2"), None);
     assert_eq!(log::LATEST, Format::V1);
 }
 

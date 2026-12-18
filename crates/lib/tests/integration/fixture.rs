@@ -366,29 +366,30 @@ impl Fixture {
 
     /// A log commit of `actions` on `parents` at `seconds`, as another device might have written.
     pub fn log_commit(&self, parents: &[RevisionId], seconds: i64, actions: &[LogAction]) -> RevisionId {
-        let mut files = BTreeMap::from([
+        let files = BTreeMap::from([
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
+            ("format".into(), log::LATEST.name().into()),
         ]);
-        files.extend(latest_format_file());
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
     /// A log commit recording the forge event `event` as `actions` at `seconds`, as importing it
     /// writes when `parents` is empty.
     pub fn forge_commit(&self, event: &str, parents: &[RevisionId], seconds: i64, actions: &[LogAction]) -> RevisionId {
-        let mut files = BTreeMap::from([
+        let files = BTreeMap::from([
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
             ("forge-event".into(), event.into()),
+            ("format".into(), log::LATEST.name().into()),
         ]);
-        files.extend(latest_format_file());
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
-    /// A log commit naming `format` as how it is stored, as a later Cabaret might have written.
-    pub fn formatted_commit(&self, format: &str, parents: &[RevisionId], seconds: i64) -> RevisionId {
-        let files = BTreeMap::from([("format".into(), format.into())]);
+    /// A log commit naming `format` as how it is stored, as a later Cabaret might have written,
+    /// or naming none, as no Cabaret writes.
+    pub fn formatted_commit(&self, format: Option<&str>, parents: &[RevisionId], seconds: i64) -> RevisionId {
+        let files = format.map(|format| ("format".into(), format.into())).into_iter().collect();
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
@@ -787,9 +788,4 @@ fn scene_state() {
           diff (empty)
     "#]]
     .assert_eq(&scene().state());
-}
-
-/// The file naming the latest format in a log commit, if that format names itself.
-fn latest_format_file() -> Option<(String, String)> {
-    log::LATEST.name().map(|format| ("format".into(), format.into()))
 }

@@ -15,7 +15,7 @@ The refusal is allowed to be wide. Whatever operation meets an unreadable log co
 
 The unit of versioning is the **log commit**. It is the largest unit that can carry a version, because one log is a merge of commits written by different Cabarets at different times. A transformation across a whole log therefore cannot be a format change; it could only be a pass in the fold.
 
-- A log commit names its format in a `format` file in its tree. A commit with no such file is in the first format, which names none.
+- A log commit names its format in a `format` file in its tree. A commit with no such file is not a log commit, and is refused.
 - Each format has a module, `log::v1`, `log::v2` and so on, holding the types exactly as that format stores them. A format's module is frozen once any Cabaret has written it.
 - Each format after the first comes with a conversion from the format before it. Reading parses a commit in the format it names and converts forward until it reaches the latest.
 - Everything outside reading works only with the latest format's types. `LogAction` is the latest format's action.
