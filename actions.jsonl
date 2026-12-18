@@ -1,1 +1,14 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/workspace.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/import.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/branch.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/change.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/lib.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/review.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/transaction.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/change_snapshot.rs","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"0fb527f129ddd3cdf91ce6b7b3161be4a9e969dd"}
