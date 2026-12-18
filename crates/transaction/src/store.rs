@@ -176,7 +176,7 @@ impl Store {
     ///
     /// `f` also returns the change named `creating`, when one is, built with [`Change::create`]:
     /// what does not exist cannot be declared.
-    // DONE(joel): why don't we need a `ChangeOp` or similar here?
+    // TODO-someday(joel): why don't we need a `ChangeOp` or similar here?
     //
     // claude: All `BranchOp` said beyond the id was "insert at this tip", which the closure now says itself with
     // `Change::create`; whether to create, move or leave the branch is read off how the change differs afterwards. A

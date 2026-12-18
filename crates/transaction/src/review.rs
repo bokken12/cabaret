@@ -364,12 +364,6 @@ pub fn open_to_all(change: &mut Change<'_>) -> Result<()> {
 ///   child did to those files.
 /// - Something left of both: what they had left of the child is marked reviewed at its tip, since they will read it as
 ///   part of the parent.
-// DONE(joel): it's a little surprising to me that we need to separately pass the tips as arguments when we
-// already pass the change?
-//
-// claude: Two of the three were already in the change: the child's tip and the parent's landed one are what the
-// child's land records, so they are read from it now. The parent's tip before the land is recorded nowhere, and a
-// merge on the forge is of revisions the branches here need not be at, so that one is still passed.
 pub fn carry_review<'txn>(child: &mut Change<'txn>, parent: &mut Change<'txn>, before: RevisionId) -> Result<()> {
     let land = child.landed.as_ref().expect("review is carried across a land");
     let (child_tip, landed) = (land.revision, land.commit);
