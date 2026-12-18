@@ -22,7 +22,7 @@ const CONFIG_FILE: &str = ".cabaret/config.toml";
 /// How many lands a root tells of, whose whole history would otherwise be walked for them.
 const ROOT_LANDS: usize = 50;
 
-// DONE(joel): it's a little weird to need the renamed `Branch` here still. When we're e.g. computing the
+// TODO(joel): it's a little weird to need the renamed `Branch` here still. When we're e.g. computing the
 // parent bases, is the return type intuitively one side of a marge? That feels somehow like a holdover from the old
 // types which wasn't fully thought through. Maybe there is need for some representation of the side of a merge
 // conflict, but probably it wouldn't have exactly the same shape/uses as `Branch did?`
@@ -31,6 +31,9 @@ const ROOT_LANDS: usize = 50;
 // by, so this is now that pair alone, and merging is a function of two of them.
 /// A revision under the name a merge labels its conflicts by, which need be neither that change's
 /// tip nor any change's name.
+///
+/// joel: This shape looks better, but `Labeled` seems like far too general a name for something that seems to mean a
+/// labeled revision in particular? We should either make this generic or give it a better name?
 #[derive(Clone, Debug)]
 pub(crate) struct Labeled {
     label: ChangeId,
