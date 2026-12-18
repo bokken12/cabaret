@@ -1,0 +1,3 @@
+Reading a change as one of its lands left it needs only its log, so `at_land` and `records_land` move from `Change` to `Log`, bodies unchanged, with `Transaction::at_land(id, commit)` for the lib.
+
+A parent's list of lands, and the page of a land, then keep a landed change that is no longer one (its branch deleted with no archive tip recorded), which `definite-tip` had dropped. Covered by `land_of_what_is_no_longer_a_change_is_still_shown`.
