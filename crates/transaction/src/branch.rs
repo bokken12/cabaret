@@ -43,15 +43,7 @@ pub(crate) struct LabeledRevision {
 }
 
 impl<'txn> Change<'txn> {
-<<<<<<< definite-tip
-    fn labeled(&self) -> Labeled { Labeled { label: self.id.clone(), revision: self.tip } }
-||||||| base
-    fn labeled(&self) -> Result<Labeled> { Ok(Labeled { label: self.id.clone(), revision: self.tip()? }) }
-=======
-    fn labeled(&self) -> Result<LabeledRevision> {
-        Ok(LabeledRevision { label: self.id.clone(), revision: self.tip()? })
-    }
->>>>>>> create-path
+    fn labeled(&self) -> LabeledRevision { LabeledRevision { label: self.id.clone(), revision: self.tip } }
 
     /// The revisions this change is measured against: the merge base with each of its parents,
     /// keeping only the maximal ones. A root is its own base, so presents no diff. So would a
@@ -247,13 +239,7 @@ impl<'txn> Change<'txn> {
         operation: &str,
     ) -> Result<Option<BTreeSet<RepoPath>>> {
         let (txn, message) = (self.txn, format!("{operation}: merge {other} into {}", self.id));
-<<<<<<< definite-tip
-        let (mut merged, other) = (self.labeled(), Labeled { label: other.to_owned(), revision: tip });
-||||||| base
-        let (mut merged, other) = (self.labeled()?, Labeled { label: other.to_owned(), revision: tip });
-=======
-        let (mut merged, other) = (self.labeled()?, LabeledRevision { label: other.to_owned(), revision: tip });
->>>>>>> create-path
+        let (mut merged, other) = (self.labeled(), LabeledRevision { label: other.to_owned(), revision: tip });
         let conflicts = merge_by(txn, &mut merged, &other, |tree, parents| txn.commit(tree, parents, message))?;
         // One that already contains `other` stays where it is read from.
         if conflicts.is_some() {

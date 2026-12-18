@@ -249,35 +249,8 @@ pub struct Change<'txn> {
     /// The revision the change is at. An open change's is where its branch points: the local
     /// branch, or origin's as last fetched for a change with none here. An archived change's is
     /// what its archive recorded, whatever has become of its branch; one whose archive recorded
-<<<<<<< definite-tip
     /// none is at its branch as an open one is. Every change is at one; see [`Self::load`].
-    // DONE(joel): every question of the branch fails on such a change only once asked, so what
-||||||| base
-    /// none is at its branch as an open one is. `None` for a change with no branch at either
-    /// and no such record, as one whose log alone was fetched, or one being created.
-    // DONE(joel): every question of the branch fails on such a change only once asked, so what
-=======
-    /// none is at its branch as an open one is. `None` for a change with no branch at either
-    /// and no such record, as one whose log alone was fetched, or one being created.
-    // TODO-someday(joel): every question of the branch fails on such a change only once asked, so what
->>>>>>> create-path
-    // needs a branch without asking anything of it calls [`Self::tip`] only to fail; a change
-    // that always has a branch would say so up front.
-    //
-    // joel: Agree, it seems like we should always require the tip to be there, re: our discussion about invariants
-    // earlier. Something without a tip is not a change.
-    //
-    // claude: `definite-tip`, up the stack, does that: this becomes a plain `RevisionId`, and a log with no tip
-    // loads as no change. It waits for `origin-tips` and `archive-tip`, which are what give every change one.
-<<<<<<< definite-tip
     pub(crate) tip: RevisionId,
-||||||| base
-    pub(crate) tip: Option<RevisionId>,
-=======
-    //
-    // joel: Yeah reasonable, I'll TODO-someday this then.
-    pub(crate) tip: Option<RevisionId>,
->>>>>>> create-path
     /// Where the local branch points, which only a change written to or checked out here has.
     /// An open change with one is at it; an archived change need not be.
     local: Option<RevisionId>,
