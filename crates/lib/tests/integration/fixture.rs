@@ -197,11 +197,6 @@ impl Fixture {
         self.repo.find_reference(&id(change).branch_ref()).unwrap().delete().unwrap();
     }
 
-    /// Forget origin's branch for `change` as last fetched, as pruning one origin has deleted would.
-    pub fn forget_origin_branch(&self, change: &str) {
-        self.repo.find_reference(&id(change).origin_branch_ref()).unwrap().delete().unwrap();
-    }
-
     /// Create `change` on `parent` owned by `owner`, through the real creation path.
     pub fn create(&self, change: &str, parent: &str, owner: &Identity) {
         self.cabaret.create(change, &NEBTreeSet::new(id(parent)), owner, &BTreeSet::new()).unwrap();

@@ -90,8 +90,6 @@ fn change_whose_branch_is_gone_everywhere_is_none_until_the_branch_is_back() {
 
     origin.delete_branch("child");
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
-    // Nothing prunes what a fetch no longer finds.
-    clone.forget_origin_branch("child");
     assert_orphaned(&origin, "child");
     assert_orphaned(&clone, "child");
     expect![[r#"
@@ -161,8 +159,6 @@ fn change_whose_head_the_forge_deleted_is_archived_once_its_merge_is_imported() 
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     origin.delete_branch("child");
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
-    // Nothing prunes what a fetch no longer finds.
-    clone.forget_origin_branch("child");
     assert_orphaned(&clone, "child");
 
     let merged = ForgeEvent {

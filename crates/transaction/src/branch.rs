@@ -15,7 +15,11 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 
-use crate::{change::Change, transaction::Transaction, tree};
+use crate::{
+    change::{Change, Log},
+    transaction::Transaction,
+    tree,
+};
 
 /// Where the root keeps what every device is to agree on.
 const CONFIG_FILE: &str = ".cabaret/config.toml";
@@ -107,8 +111,7 @@ impl<'txn> Change<'txn> {
                     change
                 }
             };
-            // What is no longer a change cannot be read as it landed.
-            let Some(landed) = self.txn.find(&change)? else { continue };
+            let landed = Log::load(self.txn, &change)?;
             if !landed.records_land(revision)? {
                 continue;
             }

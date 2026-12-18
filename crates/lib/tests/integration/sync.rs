@@ -211,14 +211,50 @@ fn creating_change_named_as_one_on_origin_is_an_error() {
     expect!["child already exists"].assert_eq(&format!("{:?}", error.unwrap_err()));
 }
 
-/// Nothing prunes what a fetch no longer finds, so the change stays as origin last had it.
+/// A change read at origin's branch is none once origin has no such branch.
 #[test]
-fn keeps_reading_branch_origin_deleted() {
+fn forgets_branch_origin_deleted() {
     let (origin, clone) = synced();
-    let before = origin.tip("child");
-    origin.delete_branch("child");
+    origin.branch("plain", "main");
     clone.cabaret.sync().unwrap();
-    assert_eq!(clone.tip("child"), before);
+    let tip = clone.tip("child");
+    origin.delete_branch("child");
+    origin.delete_branch("plain");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    expect!["no change is named child"].assert_eq(&format!("{:?}", clone.cabaret.snapshot(&id("child")).unwrap_err()));
+    expect!["no change is named plain"].assert_eq(&format!("{:?}", clone.cabaret.snapshot(&id("plain")).unwrap_err()));
+    expect![[r#"{"child"}"#]].assert_eq(&format!("{:?}", clone.cabaret.orphans().unwrap()));
+
+    origin.move_branch("child", tip);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(clone.tip("child"), tip);
+}
+
+/// Whoever holds the branch of an open change keeps the change: nothing tells a branch origin
+/// deleted from one never pushed.
+#[test]
+fn pushes_back_branch_origin_deleted_from_under_local_one() {
+    let (origin, clone) = synced();
+    clone.track("child");
+    let tip = clone.tip("child");
+    origin.delete_branch("child");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(origin.branch_tip("child"), Some(tip));
+    assert_eq!(clone.tip("child"), tip);
+}
+
+/// As a forge leaves a merged or closed head: archived, so not a branch to bring level.
+#[test]
+fn leaves_deleted_branch_of_archived_change_deleted() {
+    let (origin, clone) = synced();
+    clone.track("child");
+    let tip = clone.tip("child");
+    origin.archive("child");
+    origin.delete_branch("child");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(origin.branch_tip("child"), None);
+    assert!(clone.snapshot("child").archived);
+    assert_eq!(clone.tip("child"), tip);
 }
 
 #[test]

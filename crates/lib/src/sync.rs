@@ -13,7 +13,12 @@ use cabaret_types::{
     log::ForgeEvent,
     safeguard::{Safeguard, SafeguardKind},
 };
-use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
+use gix::{
+    bstr::{BStr, ByteSlice},
+    protocol::handshake::Ref,
+    refs::FullName,
+    remote::Direction,
+};
 
 use crate::cabaret::{Cabaret, land_message};
 
@@ -140,6 +145,13 @@ impl Cabaret {
             .connect(Direction::Fetch)?
             .prepare_fetch(gix::progress::Discard, options)?
             .receive(gix::progress::Discard, &gix::interrupt::IS_INTERRUPTED)?;
+        // A fetch leaves what origin no longer has as it last was, where a change would go on
+        // being read at a branch that is gone.
+        let found: BTreeSet<&BStr> =
+            fetched.ref_map.mappings.iter().filter_map(|mapping| mapping.local.as_ref()).map(AsRef::as_ref).collect();
+        for gone in seen.keys().filter(|branch| !found.contains(branch.as_bstr())) {
+            repo.find_reference(gone)?.delete()?;
+        }
 
         for change_id in changes_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
             self.store.merge_origin_log(&change_id)?;
@@ -261,7 +273,6 @@ impl Cabaret {
             return Ok(BTreeSet::new());
         }
         let Some(github) = github(&repo)? else { return Ok(BTreeSet::new()) };
-        let mut squashed = BTreeSet::new();
         let cursor = cabaret_config::get::<ForgeCursor>(&repo)?;
         let updated = github.updated(cursor.map(|cursor| cursor.0))?;
         // Asked of what listing says, which spares fetching a history only to skip it.
@@ -280,7 +291,8 @@ impl Cabaret {
             };
             Ok((pull_request, merge_base))
         })?;
-        for (pull_request, merge_base) in fetched {
+        let mut histories = Vec::new();
+        for (pull_request, merge_base) in &fetched {
             // An archive records the head as the change's tip, which origin's branches no longer
             // lead to once the head branch is deleted.
             // TODO(joel): a head origin no longer has fails the whole sync.
@@ -290,10 +302,9 @@ impl Cabaret {
                 // A squash leaves the head out of what the commit brings.
                 fetch_revision(&repo, merge.revision)?;
             }
-            if self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))? {
-                squashed.insert(pull_request.change()?);
-            }
+            histories.push((pull_request, merge_base.map(|(_, merge_base)| merge_base)));
         }
+        let squashed = self.import_pull_requests(&histories)?;
         // At or after rather than after: a pull request can change again within the second.
         if let Some(latest) = updated.iter().map(|pull_request| pull_request.at).max() {
             cabaret_config::set(&repo, Scope::Local, &ForgeCursor(latest))?;
@@ -355,17 +366,52 @@ impl Cabaret {
         Ok(pull_request.open || known)
     }
 
-    /// Record `pull_request`'s history in the log of the change named for its head branch.
-    /// `merge_base` is as [`PullRequest::events`] takes it. Where this is how the log learns of
-    /// its merge, the parent records it and review is carried into the parent, as landing here
-    /// does both, which takes the merge's revisions to be here. Returns whether the merge so learned of squashed the
-    /// change.
+    /// [`Self::import_pull_requests`] of one, returning whether it learned that its merge squashed
+    /// the change.
+    pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
+        Ok(!self.import_pull_requests(&[(pull_request, merge_base)])?.is_empty())
+    }
+
+    /// Record each pull request's history in the log of the change named for its head branch,
+    /// given with its merge base as [`PullRequest::events`] takes it. Where this is how a log
+    /// learns of its merge, the parent records it and review is carried into the parent, as
+    /// landing here does both, which takes the merge's revisions to be here. Every history is
+    /// recorded before any parent is told: a parent merged in turn, its branch deleted, is a
+    /// change only by the archive its own history records. Returns the changes whose merges so
+    /// learned of squashed them.
+    // TODO(joel): a parent that is no change even then, as one whose branch was deleted with
+    // no forge change of its own closed, is never told, and no review is carried into it; it
+    // lacks both should its branch come back.
+    pub fn import_pull_requests(
+        &self,
+        pull_requests: &[(&PullRequest, Option<RevisionId>)],
+    ) -> Result<BTreeSet<ChangeId>> {
+        let mut merges = Vec::new();
+        for (pull_request, merge_base) in pull_requests {
+            if let Some(merge) = self.record_pull_request(pull_request, *merge_base)? {
+                merges.push((pull_request.change()?, pull_request.base_ref_name.parse::<ChangeId>()?, merge));
+            }
+        }
+        let mut squashed = BTreeSet::new();
+        for (change_id, parent_id, merge) in merges {
+            if self.store.query(|txn| Ok(txn.find(&parent_id)?.is_some()))? {
+                self.receive_forge_merge(&change_id, &parent_id, merge)?;
+            }
+            if merge.squashed {
+                squashed.insert(change_id);
+            }
+        }
+        Ok(squashed)
+    }
+
+    /// Record `pull_request`'s history in its change's log, returning its merge where this is how
+    /// the log learns of it.
     // TODO-someday(joel): a failure between recording the merge and telling the parent leaves it
     // untold and review uncarried, the log by then knowing of the merge; one write of both
     // would not.
     // TODO-someday(joel): two devices importing a merge before either has the other's log each
     // carry review, from what each then knows its reviewers to have left.
-    pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
+    fn record_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<Option<Merge>> {
         let change_id = pull_request.change()?;
         let landed = |cabaret: &Self| {
             // The events may be what make it a change, as a merge whose head branch is gone does.
@@ -381,21 +427,21 @@ impl Cabaret {
         let lost =
             pull_request.approved().into_iter().filter(|commit| fetch_revision(&repo, *commit).is_err()).collect();
         self.store.import_forge_events(&change_id, &pull_request.events(merge_base, &lost)?)?;
-        let Some(merge) = pull_request.merge()?.filter(|merge| Some(merge.commit) != before) else { return Ok(false) };
-        if landed(self)? != Some(merge.commit) {
-            return Ok(false);
-        }
-        self.receive_forge_merge(&change_id, &pull_request.base_ref_name.parse::<ChangeId>()?, merge)?;
-        Ok(merge.squashed)
+        let Some(merge) = pull_request.merge()?.filter(|merge| Some(merge.commit) != before) else { return Ok(None) };
+        Ok((landed(self)? == Some(merge.commit)).then_some(merge))
     }
 
     /// Have `parent_id` record the forge's `merge` of `change_id` into it, and carry review
-    /// across it; see [`carry_review`].
+    /// across it into a parent still open; see [`carry_review`].
     fn receive_forge_merge(&self, change_id: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<()> {
         self.store.transact(&BTreeSet::new(), &[change_id, parent_id], &[], |_txn, [child, parent], []| {
             parent.received.insert(merge.commit, change_id.to_owned());
             // A root has no review to carry into.
-            if parent.is_root() {
+            // TODO(joel): nor is any carried into an archived parent, as one merged in turn
+            // before either merge was imported: it is measured as its own land left it, where
+            // nothing reads as left of it before this merge, so its reviewers read the child's
+            // work again in it.
+            if parent.is_root() || parent.archived {
                 return Ok(());
             }
             carry_review(child, parent, merge.onto)
@@ -469,6 +515,9 @@ impl Cabaret {
     fn sync_branch(&self, change_id: &ChangeIdRef, seen: Option<RevisionId>) -> Result<bool> {
         let repo = self.store.repo.to_thread_local();
         let Some(origin) = repo.try_find_reference(&change_id.origin_branch_ref())? else {
+            // TODO(joel): a branch deleted on origin under an open change is pushed back, reading
+            // as one never pushed; `seen` tells the two apart, but not whether the deletion was
+            // meant to end the change, which archiving says.
             return Ok(repo.try_find_reference(&change_id.branch_ref())?.is_some());
         };
         let origin = RevisionId(origin.into_fully_peeled_id()?.detach());

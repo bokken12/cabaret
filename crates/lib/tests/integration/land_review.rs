@@ -331,18 +331,61 @@ fn landed_change_reopened_is_measured_against_its_parent_again() {
 /// change's history then learns. Nothing here asked for the merge, as when a merge queue makes it or
 /// someone does on the forge's own site. Returns that history.
 fn merge_on_forge(fixture: &Fixture) -> PullRequest {
-    let (onto, revision) = (fixture.tip("mid"), fixture.tip("child"));
-    let commit = fixture.merge("mid", "child", &[]);
+    let (pull_request, onto) = merged_on_forge(fixture, "child", "mid");
+    fixture.cabaret.import_pull_request(&pull_request, Some(onto)).unwrap();
+    assert_eq!(fixture.snapshot("child").landed, Some(fixture.tip("mid")));
+    pull_request
+}
+
+/// Have the forge merge `head` into `base`, returning its forge change's history, yet to be
+/// imported, and what `base` was at.
+fn merged_on_forge(fixture: &Fixture, head: &str, base: &str) -> (PullRequest, RevisionId) {
+    let (onto, revision) = (fixture.tip(base), fixture.tip(head));
+    let commit = fixture.merge(base, head, &[]);
     let response = include_str!("../../../forge/tests/unit/github_responses/merged.json")
-        .replace("\"baseRefName\": \"main\"", "\"baseRefName\": \"mid\"")
-        .replace("land-merge", "child")
+        .replace("\"baseRefName\": \"main\"", &format!("\"baseRefName\": \"{base}\""))
+        .replace("land-merge", head)
         .replace("ecff322c3282dac2510273c494688eb1aceda18a", &onto.to_string())
         .replace("578710b716c3a9700a1c9e7f5c185699015ea811", &revision.to_string())
         .replace("5ae78b878b3994d76a4b723f5894aefbd9f7b833", &commit.to_string());
-    let pull_request = serde_json::from_str::<Response>(&response).unwrap().pull_request().unwrap();
-    fixture.cabaret.import_pull_request(&pull_request, Some(onto)).unwrap();
+    (serde_json::from_str::<Response>(&response).unwrap().pull_request().unwrap(), onto)
+}
+
+/// A forge deletes each head as it merges it, so by the time a stack merged from the top down
+/// is imported, the parent the top merged into has no branch.
+#[test]
+fn stack_merged_on_forge_with_its_heads_deleted_tells_each_parent() {
+    let fixture = stack();
+    review(&fixture, "child");
+    let (child, child_onto) = merged_on_forge(&fixture, "child", "mid");
+    let (mid, mid_onto) = merged_on_forge(&fixture, "mid", "main");
+    fixture.delete_branch("child");
+    fixture.delete_branch("mid");
+    expect![[r#"{"child", "mid"}"#]].assert_eq(&format!("{:?}", fixture.cabaret.orphans().unwrap()));
+
+    fixture.cabaret.import_pull_requests(&[(&child, Some(child_onto)), (&mid, Some(mid_onto))]).unwrap();
+    expect!["{}"].assert_eq(&format!("{:?}", fixture.cabaret.orphans().unwrap()));
+    // Review of the child is not carried into a parent already merged.
+    expect![[r#"["child.txt", "mid.txt"]"#]].assert_eq(&left(&fixture, "mid"));
+    let page = fixture.cabaret.show_page(&id("mid")).unwrap().to_string();
+    expect![[r#"
+        Landed:
+        child
+    "#]]
+    .assert_eq(&page[page.find("Landed:").unwrap()..]);
+}
+
+/// A parent whose branch is gone with nothing to archive it is no change to tell.
+#[test]
+fn merge_on_forge_into_what_is_no_change_tells_no_parent() {
+    let fixture = stack();
+    let (child, onto) = merged_on_forge(&fixture, "child", "mid");
+    let commit = fixture.tip("mid");
+    fixture.delete_branch("mid");
+    let before = fixture.log_head("mid");
+    fixture.cabaret.import_pull_request(&child, Some(onto)).unwrap();
     assert_eq!(fixture.snapshot("child").landed, Some(commit));
-    pull_request
+    assert_eq!(fixture.log_head("mid"), before);
 }
 
 #[test]

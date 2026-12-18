@@ -474,49 +474,6 @@ impl<'txn> Change<'txn> {
         Ok(Some(change))
     }
 
-    /// This change as the land that `commit` made left it: what its log folds to up to that
-    /// land, so with whatever was written without seeing the land yet folds before it, and its
-    /// branch at the tip that landed. It reads as archived even where the land left it open, so
-    /// that it stays measured against what the land recorded; see [`Self::landed_at`]. Its
-    /// description is the file as the latest of Cabaret's own writes folded by then had it, forge
-    /// events holding none.
-    pub fn at_land(&self, commit: RevisionId) -> Result<Self> {
-        let txn = self.txn;
-        let folded = self.commit.map(|head| folded(&txn.repo, head)).transpose()?.unwrap_or_default();
-        let land = |action: &LogAction| match action {
-            LogAction::Land { revision, commit: landed, .. } if *landed == commit => Some(*revision),
-            _ => None,
-        };
-        let revision = folded
-            .iter()
-            .flat_map(|log_commit| &log_commit.actions)
-            .find_map(land)
-            .ok_or_else(|| format!("{} never landed as {commit}", self.id))?;
-        let mut change = Change::new(txn, self.id.clone(), self.commit, revision, None);
-        for log_commit in &folded {
-            if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
-                let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
-                change.description = Some(text).filter(|text| !text.is_empty());
-            }
-            for action in &log_commit.actions {
-                change.apply(action);
-                if land(action).is_some() {
-                    change.archived = true;
-                    return Ok(change);
-                }
-            }
-        }
-        unreachable!("the land was found above")
-    }
-
-    /// Whether the log records a land of this change that `commit` made, so that
-    /// [`Self::at_land`] can read it.
-    pub fn records_land(&self, commit: RevisionId) -> Result<bool> {
-        let folded = self.commit.map(|head| folded(&self.txn.repo, head)).transpose()?.unwrap_or_default();
-        let mut actions = folded.iter().flat_map(|log_commit| &log_commit.actions);
-        Ok(actions.any(|action| matches!(action, LogAction::Land { commit: landed, .. } if *landed == commit)))
-    }
-
     /// This change as its forge change has it: what its forge events alone fold to, in the
     /// forge's own order. `None` when its log holds none, so no forge change is known for it.
     /// Where this differs from the change itself, a write here has yet to reach the forge.
@@ -681,7 +638,8 @@ impl<'txn> Change<'txn> {
 
 /// A log as stored, unfolded, which any name has whether or not it names a change: what joining
 /// commits written elsewhere works on, as those may be what make the name a change. Of what a
-/// log says it tells only the parents, so that a child lands through a name that is no change.
+/// log says it tells only the parents, so that a child lands through a name that is no change,
+/// and its change as a land left it, which stays so whatever became of the change.
 pub(crate) struct Log<'txn> {
     txn: &'txn Transaction<'txn>,
     id: ChangeId,
@@ -710,6 +668,49 @@ impl<'txn> Log<'txn> {
             }
         }
         Ok(parents)
+    }
+
+    /// The change as the land that `commit` made left it: what the log folds to up to that
+    /// land, so with whatever was written without seeing the land yet folds before it, and its
+    /// branch at the tip that landed. It reads as archived even where the land left it open, so
+    /// that it stays measured against what the land recorded; see [`Change::landed_at`]. Its
+    /// description is the file as the latest of Cabaret's own writes folded by then had it, forge
+    /// events holding none.
+    pub(crate) fn at_land(&self, commit: RevisionId) -> Result<Change<'txn>> {
+        let txn = self.txn;
+        let folded = self.head.map(|head| folded(&txn.repo, head)).transpose()?.unwrap_or_default();
+        let land = |action: &LogAction| match action {
+            LogAction::Land { revision, commit: landed, .. } if *landed == commit => Some(*revision),
+            _ => None,
+        };
+        let revision = folded
+            .iter()
+            .flat_map(|log_commit| &log_commit.actions)
+            .find_map(land)
+            .ok_or_else(|| format!("{} never landed as {commit}", self.id))?;
+        let mut change = Change::new(txn, self.id.clone(), self.head, revision, None);
+        for log_commit in &folded {
+            if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
+                let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
+                change.description = Some(text).filter(|text| !text.is_empty());
+            }
+            for action in &log_commit.actions {
+                change.apply(action);
+                if land(action).is_some() {
+                    change.archived = true;
+                    return Ok(change);
+                }
+            }
+        }
+        unreachable!("the land was found above")
+    }
+
+    /// Whether the log records a land of its change that `commit` made, so that
+    /// [`Self::at_land`] can read it.
+    pub(crate) fn records_land(&self, commit: RevisionId) -> Result<bool> {
+        let folded = self.head.map(|head| folded(&self.txn.repo, head)).transpose()?.unwrap_or_default();
+        let mut actions = folded.iter().flat_map(|log_commit| &log_commit.actions);
+        Ok(actions.any(|action| matches!(action, LogAction::Land { commit: landed, .. } if *landed == commit)))
     }
 
     /// The ref edit taking this log to one that has seen origin's, as last fetched:

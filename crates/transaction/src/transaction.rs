@@ -110,6 +110,12 @@ impl<'txn> Transaction<'txn> {
         Ok(self.changes.insert(change_id.to_owned(), Box::new(Change::load(self, change_id)?)).as_ref())
     }
 
+    /// `change_id` as the land that `commit` made left it, whether or not it still names a
+    /// change: what its log folds to up to that land.
+    pub fn at_land(&'txn self, change_id: &ChangeIdRef, commit: RevisionId) -> Result<Change<'txn>> {
+        Log::load(self, change_id)?.at_land(commit)
+    }
+
     /// `workspace_id`'s workspace as committed when first asked for.
     pub fn workspace(&'txn self, workspace_id: WorkspaceIdRef<'_>) -> Result<&'txn Workspace<'txn>> {
         if let Some(workspace) = self.workspaces.get(&workspace_id.into_owned()) {
