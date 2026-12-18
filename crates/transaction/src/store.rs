@@ -173,7 +173,6 @@ impl Store {
     ///
     /// A change that is only read is still declared: there is no read mode, and declaring it
     /// keeps its branch from moving underneath the transaction.
-<<<<<<< definite-tip
     ///
     /// `f` also returns the change named `creating`, when one is, built with [`Change::create`]:
     /// what does not exist cannot be declared.
@@ -185,18 +184,6 @@ impl Store {
     // that declaring a change that is to be created looks like declaring any other. `definite-tip` gives creating
     // its own entry on the store, since by then a change that does not exist cannot be loaded to be declared.
     fn transact_<T, F>(
-||||||| base
-    pub fn transact_<T, F>(
-=======
-    // DONE(joel): why don't we need a `ChangeOp` or similar here?
-    //
-    // claude: All `BranchOp` said beyond the id was "insert at this tip", which the closure now says itself with
-    // `Change::create`; whether to create, move or leave the branch is read off how the change differs afterwards. A
-    // workspace still needs its op, as an insert takes a path and a delete leaves nothing to compare. The cost is
-    // that declaring a change that is to be created looks like declaring any other. `definite-tip` gives creating
-    // its own entry on the store, since by then a change that does not exist cannot be loaded to be declared.
-    pub fn transact_<T, F>(
->>>>>>> archive-tip
         &self,
         allow: &BTreeSet<SafeguardKind>,
         change_ids: &[&ChangeIdRef],

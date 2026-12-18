@@ -38,13 +38,7 @@ pub(crate) struct Labeled {
 }
 
 impl<'txn> Change<'txn> {
-<<<<<<< definite-tip
-    fn side(&self) -> Side<'txn> { Side::new(self.txn, self.id.clone(), self.tip) }
-||||||| base
-    fn side(&self) -> Result<Side<'txn>> { Ok(Side::new(self.txn, self.id.clone(), self.tip()?)) }
-=======
-    fn labeled(&self) -> Result<Labeled> { Ok(Labeled { label: self.id.clone(), revision: self.tip()? }) }
->>>>>>> archive-tip
+    fn labeled(&self) -> Labeled { Labeled { label: self.id.clone(), revision: self.tip } }
 
     /// The revisions this change is measured against: the merge base with each of its parents,
     /// keeping only the maximal ones. A root is its own base, so presents no diff. So would a
@@ -67,32 +61,16 @@ impl<'txn> Change<'txn> {
                 .collect());
         }
         let base = |parent: &ChangeId| {
-<<<<<<< definite-tip
-            let tip = txn
-                .merge_base(self.tip, txn.change(parent)?.tip)?
-||||||| base
-            let tip = txn
-                .merge_base(self.tip()?, txn.change(parent)?.tip()?)?
-=======
             let revision = txn
-                .merge_base(self.tip()?, txn.change(parent)?.tip()?)?
->>>>>>> archive-tip
+                .merge_base(self.tip, txn.change(parent)?.tip)?
                 .ok_or_else(|| Error::from(format!("{} shares no history with {parent}", self.id)))?;
             Ok::<_, Error>(Labeled { label: parent.clone(), revision })
         };
-<<<<<<< definite-tip
         // A parent that is no change has no tip, so what it lands into is measured against
         // until the parents are fixed.
         let parents = txn.existing(&self.parents)?;
         let mut parents = parents.iter();
-        let Some(first) = parents.next() else { return Ok(NEVec::new(self.side())) };
-||||||| base
-        let mut parents = self.parents.iter();
-        let Some(first) = parents.next() else { return Ok(NEVec::new(self.side()?)) };
-=======
-        let mut parents = self.parents.iter();
-        let Some(first) = parents.next() else { return Ok(NEVec::new(self.labeled()?)) };
->>>>>>> archive-tip
+        let Some(first) = parents.next() else { return Ok(NEVec::new(self.labeled())) };
         let mut bases = NEVec::new(base(first)?);
         for parent in parents {
             bases.push(base(parent)?);
@@ -256,21 +234,11 @@ impl<'txn> Change<'txn> {
         operation: &str,
     ) -> Result<Option<BTreeSet<RepoPath>>> {
         let (txn, message) = (self.txn, format!("{operation}: merge {other} into {}", self.id));
-<<<<<<< definite-tip
-        let mut merged = self.side();
-        let conflicts = merged
-            .merge_by(&Side::new(txn, other.to_owned(), tip), |tree, parents| txn.commit(tree, parents, message))?;
-||||||| base
-        let mut merged = self.side()?;
-        let conflicts = merged
-            .merge_by(&Side::new(txn, other.to_owned(), tip), |tree, parents| txn.commit(tree, parents, message))?;
-=======
-        let (mut merged, other) = (self.labeled()?, Labeled { label: other.to_owned(), revision: tip });
+        let (mut merged, other) = (self.labeled(), Labeled { label: other.to_owned(), revision: tip });
         let conflicts = merge_by(txn, &mut merged, &other, |tree, parents| txn.commit(tree, parents, message))?;
->>>>>>> archive-tip
         // One that already contains `other` stays where it is read from.
         if conflicts.is_some() {
-            self.set(merged.revision);
+            self.move_to(merged.revision);
         }
         Ok(conflicts)
     }
@@ -280,22 +248,12 @@ impl<'txn> Change<'txn> {
     /// contains has nothing to land: retiring it is archiving's job.
     pub fn land(&mut self, other: &Change<'txn>, message: String) -> Result<BTreeSet<RepoPath>> {
         let txn = self.txn;
-<<<<<<< definite-tip
-        let (mut landed, other) = (self.side(), other.side());
-        if txn.is_predecessor(other.tip, landed.tip)? {
-            Err(format!("{} adds nothing to {}; archive it instead", other.id, self.id))?;
-||||||| base
-        let (mut landed, other) = (self.side()?, other.side()?);
-        if txn.is_predecessor(other.tip, landed.tip)? {
-            Err(format!("{} adds nothing to {}; archive it instead", other.id, self.id))?;
-=======
-        let (mut landed, other) = (self.labeled()?, other.labeled()?);
+        let (mut landed, other) = (self.labeled(), other.labeled());
         if txn.is_predecessor(other.revision, landed.revision)? {
             Err(format!("{} adds nothing to {}; archive it instead", other.label, self.id))?;
->>>>>>> archive-tip
         }
         let conflicts = merge_commit(txn, &mut landed, &other, |tree, parents| txn.commit(tree, parents, message))?;
-        self.set(landed.revision);
+        self.move_to(landed.revision);
         Ok(conflicts)
     }
 }
