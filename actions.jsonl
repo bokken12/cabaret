@@ -1,3 +1,1 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
-{"action":"add-parent","parent":"review-module"}
-{"action":"set-title","title":"change-lock"}
+{"action":"set-title","title":"A change's log and branch share one lock"}
