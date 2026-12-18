@@ -225,7 +225,7 @@ pub struct Change<'txn> {
     commit: Option<ObjectId>,
     /// The revision the branch points at; `None` for a change with no branch here, as one whose
     /// log alone was fetched, or one being created.
-    // DONE(joel): every question of the branch fails on such a change only once asked, so what
+    // TODO-someday(joel): every question of the branch fails on such a change only once asked, so what
     // needs a branch without asking anything of it calls [`Self::tip`] only to fail; a change
     // that always has a branch would say so up front.
     //
@@ -234,6 +234,8 @@ pub struct Change<'txn> {
     //
     // claude: `definite-tip`, up the stack, does that: this becomes a plain `RevisionId`, and a log with no tip
     // loads as no change. It waits for `origin-tips` and `archive-tip`, which are what give every change one.
+    //
+    // joel: Yeah reasonable, I'll TODO-someday this then.
     pub(crate) tip: Option<RevisionId>,
     pub title: Option<String>,
     pub description: Option<String>,
@@ -442,7 +444,7 @@ impl<'txn> Change<'txn> {
     /// This change as its forge change has it: what its forge events alone fold to, in the
     /// forge's own order. `None` when its log holds none, so no forge change is known for it.
     /// Where this differs from the change itself, a write here has yet to reach the forge.
-    // DONE(joel): only the title, parents and description are the forge's; the branch, and all
+    // TODO-someday(joel): only the title, parents and description are the forge's; the branch, and all
     // else a change answers, come along meaning nothing.
     //
     // joel: I'm not sure what this comment is getting at. Do you think the return type should be different?
@@ -450,6 +452,8 @@ impl<'txn> Change<'txn> {
     // claude: Yes. Its two callers read only the title, parents and description, yet get a whole `Change` whose
     // tip, review and owners are this change's or empty, not the forge's. A struct of those three fields would say
     // what it is; `definite-tip` makes it one, where a tip that means nothing can no longer be passed off.
+    //
+    // joel: That sounds reasonable. TODO-someday?
     pub fn forge(&self) -> Result<Option<Self>> {
         let Some(head) = self.commit else { return Ok(None) };
         let mut events: Vec<_> =
