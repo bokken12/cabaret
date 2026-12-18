@@ -119,10 +119,10 @@ fn land_recorded_in_log_of_landed_change() {
         log = log.replace(&revision.to_string(), &format!("<{name}>"));
     }
     expect![[r#"
-        message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
-        actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
+        message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
         description.md ""
-        format "v1"
+        format "v2"
     "#]].assert_eq(&log);
 }
 
@@ -415,7 +415,7 @@ fn each_safeguard_needs_allowing() {
 }
 
 #[test]
-fn unfixed_parents_refuse_unless_allowed() {
+fn archived_parent_takes_no_land_whatever_is_allowed() {
     let fixture = Fixture::new();
     fixture.solo_root("main", &[]);
     fixture.create("parent", "main", &alice());
@@ -424,8 +424,9 @@ fn unfixed_parents_refuse_unless_allowed() {
     fixture.mark_all("child");
     fixture.endorse("child");
     fixture.archive("parent");
-    expect!["refused: its parents need fixing, to main"].assert_eq(&land(&fixture, "child"));
-    expect!["landed into parent"].assert_eq(&land_allowing(
+    expect!["error: parent is archived, so nothing lands into it; fix the parents of child"]
+        .assert_eq(&land(&fixture, "child"));
+    expect!["error: parent is archived, so nothing lands into it; fix the parents of child"].assert_eq(&land_allowing(
         &fixture,
         "child",
         &BTreeSet::from([SafeguardKind::UnfixedParents]),

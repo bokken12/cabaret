@@ -36,6 +36,35 @@ const V1: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
 {"action":"unendorse","endorser":"alice@example.com"}
 "#;
 
+/// Every action as the second format stores it.
+const V2: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
+{"action":"add-parent","parent":"main"}
+{"action":"archive","tip":"0123456789abcdef0123456789abcdef01234567"}
+{"action":"dequeue","reason":"failed_checks"}
+{"action":"dequeue","reason":null}
+{"action":"endorse","endorser":"alice@example.com"}
+{"action":"enqueue"}
+{"action":"forget","reviewer":"alice@example.com","file":"src/greeting.txt"}
+{"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":["89abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba98"],"commit":"76543210fedcba9876543210fedcba9876543210"}
+{"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567"}
+{"action":"mark-all","reviewer":"github:alice","revision":"0123456789abcdef0123456789abcdef01234567"}
+{"action":"receive","change":"child","commit":"76543210fedcba9876543210fedcba9876543210"}
+{"action":"remove-owner","owner":"alice@example.com"}
+{"action":"remove-parent","parent":"main"}
+{"action":"set-description","description":"Greets the reader.\n"}
+{"action":"set-description","description":null}
+{"action":"set-forge-author","author":"github:alice"}
+{"action":"set-permanent","permanent":true}
+{"action":"set-permanent","permanent":false}
+{"action":"set-reviewing","reviewing":"none"}
+{"action":"set-reviewing","reviewing":"owners"}
+{"action":"set-reviewing","reviewing":"all"}
+{"action":"set-title","title":"Greet the reader"}
+{"action":"set-title","title":null}
+{"action":"unarchive"}
+{"action":"unendorse","endorser":"alice@example.com"}
+"#;
+
 /// Each line of `stored` over the action it is read as.
 fn check(format: Format, stored: &str, expected: &Expect) {
     let mut out = String::new();
@@ -78,9 +107,9 @@ fn v1_actions_parse() {
     {"action":"remove-parent","parent":"main"}
       RemoveParent { parent: "main" }
     {"action":"set-archived","archived":true}
-      SetArchived { archived: true }
+      ArchiveTipless
     {"action":"set-archived","archived":false}
-      SetArchived { archived: false }
+      Unarchive
     {"action":"set-description","description":"Greets the reader.\n"}
       SetDescription { description: Some("Greets the reader.\n") }
     {"action":"set-description","description":null}
@@ -108,6 +137,68 @@ fn v1_actions_parse() {
 }
 
 #[test]
+fn v2_actions_parse() {
+    check(
+        Format::V2,
+        V2,
+        &expect![[r#"
+        {"action":"add-owner","owner":"alice@example.com"}
+          AddOwner { owner: Identity("alice@example.com") }
+        {"action":"add-parent","parent":"main"}
+          AddParent { parent: "main" }
+        {"action":"archive","tip":"0123456789abcdef0123456789abcdef01234567"}
+          Archive { tip: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)) }
+        {"action":"dequeue","reason":"failed_checks"}
+          Dequeue { reason: Some("failed_checks") }
+        {"action":"dequeue","reason":null}
+          Dequeue { reason: None }
+        {"action":"endorse","endorser":"alice@example.com"}
+          Endorse { endorser: Identity("alice@example.com") }
+        {"action":"enqueue"}
+          Enqueue
+        {"action":"forget","reviewer":"alice@example.com","file":"src/greeting.txt"}
+          Forget { reviewer: Identity("alice@example.com"), file: "src/greeting.txt" }
+        {"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":["89abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba98"],"commit":"76543210fedcba9876543210fedcba9876543210"}
+          Land { revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), bases: {RevisionId(Sha1(89abcdef0123456789abcdef0123456789abcdef)), RevisionId(Sha1(fedcba9876543210fedcba9876543210fedcba98))}, commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)) }
+        {"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567"}
+          Mark { reviewer: Identity("alice@example.com"), file: "src/greeting.txt", revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)) }
+        {"action":"mark-all","reviewer":"github:alice","revision":"0123456789abcdef0123456789abcdef01234567"}
+          MarkAll { reviewer: Identity("github:alice"), revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)) }
+        {"action":"receive","change":"child","commit":"76543210fedcba9876543210fedcba9876543210"}
+          Receive { change: "child", commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)) }
+        {"action":"remove-owner","owner":"alice@example.com"}
+          RemoveOwner { owner: Identity("alice@example.com") }
+        {"action":"remove-parent","parent":"main"}
+          RemoveParent { parent: "main" }
+        {"action":"set-description","description":"Greets the reader.\n"}
+          SetDescription { description: Some("Greets the reader.\n") }
+        {"action":"set-description","description":null}
+          SetDescription { description: None }
+        {"action":"set-forge-author","author":"github:alice"}
+          SetForgeAuthor { author: Identity("github:alice") }
+        {"action":"set-permanent","permanent":true}
+          SetPermanent { permanent: true }
+        {"action":"set-permanent","permanent":false}
+          SetPermanent { permanent: false }
+        {"action":"set-reviewing","reviewing":"none"}
+          SetReviewing { reviewing: None }
+        {"action":"set-reviewing","reviewing":"owners"}
+          SetReviewing { reviewing: Owners }
+        {"action":"set-reviewing","reviewing":"all"}
+          SetReviewing { reviewing: All }
+        {"action":"set-title","title":"Greet the reader"}
+          SetTitle { title: Some("Greet the reader") }
+        {"action":"set-title","title":null}
+          SetTitle { title: None }
+        {"action":"unarchive"}
+          Unarchive
+        {"action":"unendorse","endorser":"alice@example.com"}
+          Unendorse { endorser: Identity("alice@example.com") }
+    "#]],
+    );
+}
+
+#[test]
 fn land_without_bases_does_not_parse() {
     let stored = r#"{"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":[],"commit":"76543210fedcba9876543210fedcba9876543210"}"#;
     let error = log::parse(Format::V1, stored).unwrap_err();
@@ -117,13 +208,22 @@ fn land_without_bases_does_not_parse() {
 #[test]
 fn formats_are_named_as_stored() {
     assert_eq!(Format::named(Format::V1.name()), Some(Format::V1));
-    assert_eq!(Format::named("v2"), None);
-    assert_eq!(log::LATEST, Format::V1);
+    assert_eq!(Format::named(Format::V2.name()), Some(Format::V2));
+    assert_eq!(Format::named("v3"), None);
+    assert_eq!(log::LATEST, Format::V2);
 }
 
 #[test]
 fn actions_render_as_latest_format_stores_them() {
-    assert_eq!(log::render(&log::parse(Format::V1, V1).unwrap()).unwrap(), V1);
+    assert_eq!(log::render(&log::parse(Format::V2, V2).unwrap()).unwrap(), V2);
+}
+
+#[test]
+fn tipless_archive_is_read_only_from_first_format() {
+    let error = log::render(&[LogAction::ArchiveTipless]).unwrap_err();
+    expect!["the enum variant Action::ArchiveTipless cannot be serialized"].assert_eq(&format!("{error:?}"));
+    assert!(log::parse(Format::V2, r#"{"action":"archive-tipless"}"#).is_err());
+    assert!(log::parse(Format::V2, r#"{"action":"set-archived","archived":true}"#).is_err());
 }
 
 #[test]
@@ -133,8 +233,10 @@ fn every_action_is_among_those_latest_format_stores() {
         action: String,
     }
     let stored: BTreeSet<String> =
-        V1.lines().map(|line| serde_json::from_str::<Tagged>(line).unwrap().action).collect();
-    assert_eq!(stored, LogAction::VARIANTS.iter().map(|name| (*name).to_owned()).collect());
+        V2.lines().map(|line| serde_json::from_str::<Tagged>(line).unwrap().action).collect();
+    let read_only = BTreeSet::from(["archive-tipless".to_owned()]);
+    let named: BTreeSet<String> = LogAction::VARIANTS.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(stored, &named - &read_only);
 }
 
 #[test]

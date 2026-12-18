@@ -241,7 +241,7 @@ fn squash_on_forge_shows_the_change_as_the_forge_merged_it() {
         time: i64::MAX / 2,
         actions: vec![
             LogAction::Land { revision, bases: NEBTreeSet::new(base), commit },
-            LogAction::SetArchived { archived: true },
+            LogAction::Archive { tip: revision },
         ],
     };
     fixture.cabaret.import_forge_events(&id("child"), &[merged]).unwrap();

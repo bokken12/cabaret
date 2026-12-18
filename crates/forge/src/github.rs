@@ -406,7 +406,13 @@ impl PullRequest {
                     false => asked_by_app.remove(login),
                 };
             }
-            let reading = Reading { author: author.as_ref(), land: land.as_ref(), lost, asked_by_app: &asked_by_app };
+            let reading = Reading {
+                author: author.as_ref(),
+                land: land.as_ref(),
+                head: self.head_ref_oid,
+                lost,
+                asked_by_app: &asked_by_app,
+            };
             events.extend(item.event(&reading)?);
         }
         for edit in edits.iter().rev().filter(|edit| edit.deleted_at.is_none()) {
@@ -434,6 +440,8 @@ struct Reading<'a> {
     author: Option<&'a Identity>,
     /// What its merge records.
     land: Option<&'a LogAction>,
+    /// The pull request's head as it now is.
+    head: RevisionId,
     /// The commits reviews were made of that origin no longer has.
     lost: &'a BTreeSet<RevisionId>,
     /// The logins an app, and no person since, has asked to review it by now.
@@ -443,7 +451,7 @@ struct Reading<'a> {
 impl TimelineItem {
     /// `None` for an event that changes nothing a change records.
     fn event(&self, reading: &Reading<'_>) -> Result<Option<ForgeEvent>> {
-        let &Reading { author, land, lost, asked_by_app } = reading;
+        let &Reading { author, land, head, lost, asked_by_app } = reading;
         let by_app = |actor: &Option<Actor>| actor.as_ref().is_some_and(Actor::is_bot);
         let (id, at, actor, actions) = match self {
             Self::RenamedTitleEvent { id, created_at, actor, current_title, .. } => {
@@ -500,15 +508,17 @@ impl TimelineItem {
                 let reviewing = LogAction::SetReviewing { reviewing: reviewing(true) };
                 (id, created_at, actor, unendorse.into_iter().chain([reviewing]).collect())
             }
-            Self::ReopenedEvent { id, created_at, actor } => {
-                (id, created_at, actor, vec![LogAction::SetArchived { archived: false }])
-            }
+            Self::ReopenedEvent { id, created_at, actor } => (id, created_at, actor, vec![LogAction::Unarchive]),
             Self::MergedEvent { id, created_at, actor, .. } => {
-                let archive = LogAction::SetArchived { archived: true };
+                // The head stays as it was merged, which is the revision the land records.
+                let archive = LogAction::Archive { tip: head };
                 (id, created_at, actor, land.cloned().into_iter().chain([archive]).collect())
             }
             Self::ClosedEvent { id, created_at, actor } => {
-                (id, created_at, actor, vec![LogAction::SetArchived { archived: true }])
+                // TODO(joel): the head as it now is rather than as it was closed at, so that a
+                // push to a closed pull request has devices importing either side of it record
+                // different archives of the one event.
+                (id, created_at, actor, vec![LogAction::Archive { tip: head }])
             }
             Self::AddedToMergeQueueEvent { id, created_at, actor } => (id, created_at, actor, vec![LogAction::Enqueue]),
             // A queue that merges a pull request removes it too, which the merge says better.

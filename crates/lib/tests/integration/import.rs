@@ -45,7 +45,7 @@ fn joins_events_to_log_keeping_description() {
         message "import\n"
         actions.jsonl ""
         description.md "Described."
-        format "v1"
+        format "v2"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
@@ -54,7 +54,7 @@ fn joins_events_to_log_keeping_description() {
         actions.jsonl "{\"action\":\"set-title\",\"title\":\"Renamed on forge\"}\n"
         description.md ""
         forge-event "renamed-1"
-        format "v1"
+        format "v2"
     "#]]
     .assert_eq(&fixture.metadata_at(event));
     expect![[r#"Some("Renamed on forge")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").title));
@@ -126,10 +126,16 @@ fn branches() -> Fixture {
     fixture
 }
 
+/// [`retargeted`] with its head where `fixture` has `rebase-outcome`: closing archives the
+/// change at the head, which a sync fetches before importing.
+fn retargeted_in(fixture: &Fixture) -> PullRequest {
+    PullRequest { head_ref_oid: fixture.tip("rebase-outcome"), ..retargeted() }
+}
+
 #[test]
 fn pull_request_history_becomes_change_of_its_head_branch() {
     let fixture = branches();
-    fixture.cabaret.import_pull_request(&retargeted(), None).unwrap();
+    fixture.cabaret.import_pull_request(&retargeted_in(&fixture), None).unwrap();
     expect![[r#"
         rebase-outcome
           parents main
@@ -156,7 +162,7 @@ fn closed_pull_request_is_imported_only_into_log_already_there() {
     assert!(!fixture.cabaret.imports(&closed).unwrap());
     fixture.cabaret.set_title(&id("rebase-outcome"), Some("Titled here".into())).unwrap();
     assert!(fixture.cabaret.imports(&closed).unwrap());
-    fixture.cabaret.import_pull_request(&retargeted(), None).unwrap();
+    fixture.cabaret.import_pull_request(&retargeted_in(&fixture), None).unwrap();
     expect![[r#"Some("Report a conflicted rebase as its outcome, not a failure")"#]]
         .assert_eq(&format!("{:?}", fixture.snapshot("rebase-outcome").title));
 }
@@ -178,7 +184,7 @@ fn description_set_on_forge_replaces_one_here() {
         message "import\n"
         actions.jsonl ""
         description.md "Edited on forge.\n"
-        format "v1"
+        format "v2"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
@@ -187,7 +193,7 @@ fn description_set_on_forge_replaces_one_here() {
         actions.jsonl "{\"action\":\"set-description\",\"description\":\"Edited on forge.\\n\"}\n"
         description.md ""
         forge-event "edited-1"
-        format "v1"
+        format "v2"
     "#]]
     .assert_eq(&fixture.metadata_at(event));
 }
@@ -246,7 +252,7 @@ fn merge_on_forge_records_land_leaving_review_to_do() {
         time: 20,
         actions: vec![
             LogAction::Land { revision, bases: NEBTreeSet::new(base), commit },
-            LogAction::SetArchived { archived: true },
+            LogAction::Archive { tip: revision },
         ],
     };
     fixture.cabaret.import_forge_events(&id("child"), &[merged]).unwrap();
@@ -284,4 +290,28 @@ fn merge_commit_on_forge_is_not_squash() {
     fixture.branch("land-merge", "main");
     assert!(!says_squashed(&fixture, include_str!("../../../forge/tests/unit/github_responses/merged.json")));
     assert!(fixture.snapshot("land-merge").archived);
+}
+
+#[test]
+fn closing_on_forge_archives_at_the_head_and_reopening_reads_the_branch_again() {
+    let fixture = child();
+    let head = fixture.commit("child", &[("child.txt", "child\n")]);
+    let event = |event: &str, time, action| ForgeEvent {
+        id: event.parse().unwrap(),
+        author: Identity("github:carol".into()),
+        time,
+        actions: vec![action],
+    };
+    fixture
+        .cabaret
+        .import_forge_events(&id("child"), &[event("closed-1", 20, LogAction::Archive { tip: head })])
+        .unwrap();
+    let pushed = fixture.commit("child", &[("later.txt", "later\n")]);
+    let snapshot = fixture.snapshot("child");
+    assert!(snapshot.archived);
+    assert_eq!(snapshot.tip, head);
+    fixture.cabaret.import_forge_events(&id("child"), &[event("reopened-1", 30, LogAction::Unarchive)]).unwrap();
+    let snapshot = fixture.snapshot("child");
+    assert!(!snapshot.archived);
+    assert_eq!(snapshot.tip, pushed);
 }

@@ -278,6 +278,10 @@ impl Cabaret {
             Ok((pull_request, merge_base))
         })?;
         for (pull_request, merge_base) in fetched {
+            // An archive records the head as the change's tip, which origin's branches no longer
+            // lead to once the head branch is deleted.
+            // TODO(joel): a head origin no longer has fails the whole sync.
+            fetch_revision(&repo, pull_request.head_ref_oid)?;
             if let Some((merge, _)) = merge_base {
                 fetch_revision(&repo, merge.commit)?;
                 // A squash leaves the head out of what the commit brings.

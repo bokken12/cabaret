@@ -59,6 +59,10 @@ impl WorkspaceOp<'_> {
     }
 }
 
+/// The revision a workspace holding `change` has checked out: that of its local branch, which
+/// the tip of a change archived elsewhere need not be.
+fn held_at(change: &Change<'_>) -> Result<RevisionId> { change.local().map_or_else(|| change.tip(), Ok) }
+
 /// The revision `workspace`'s head is at as the transaction leaves it. Its change must be
 /// declared, or it could move underneath the checkout, and must not be checked out elsewhere,
 /// which git refuses too.
@@ -75,7 +79,7 @@ fn checkout_tip(workspace: &Workspace<'_>, changes: &[Change<'_>]) -> Result<Rev
             {
                 Err(format!("{id} is already checked out in workspace {holder}"))?;
             }
-            change.tip()
+            held_at(change)
         }
     }
 }
@@ -84,7 +88,7 @@ fn checkout_tip(workspace: &Workspace<'_>, changes: &[Change<'_>]) -> Result<Rev
 fn committed_tip<'txn>(txn: &'txn Transaction<'txn>, head: &Head) -> Result<RevisionId> {
     match head {
         Head::Detached(revision) => Ok(*revision),
-        Head::Change(id) => txn.change(id)?.tip(),
+        Head::Change(id) => held_at(txn.change(id)?),
     }
 }
 
@@ -229,7 +233,12 @@ impl Store {
         // Every log and branch lands in one ref transaction, so a partial write cannot be observed.
         let mut edits = Vec::new();
         for change in &changes {
-            edits.extend(change.write_since(txn.change(change.id())?)?);
+            let before = txn.change(change.id())?;
+            // It is read at what its archive recorded, so a branch moved would go unseen.
+            if before.archived && change.archived && before.tip != change.tip {
+                Err(format!("{} is archived, so stays where its archive left it", change.id()))?;
+            }
+            edits.extend(change.write_since(before)?);
         }
         let mut created = Vec::new();
         let mut moved = Vec::new();

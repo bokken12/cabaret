@@ -262,7 +262,7 @@ fn writes_that_did_not_see_each_other_merge() {
         message "merge\n"
         actions.jsonl ""
         description.md "Described at origin."
-        format "v1"
+        format "v2"
     "#]]
     .assert_eq(&clone.metadata("child"));
 }
@@ -442,11 +442,69 @@ fn leaves_plain_branches() {
 fn leaves_archived_branches() {
     let (origin, clone) = synced();
     let before = origin.tip("child");
-    clone.commit("child", &[("child.txt", "child\n")]);
+    let archived = clone.commit("child", &[("child.txt", "child\n")]);
     clone.archive("child");
     clone.cabaret.sync().unwrap();
     assert!(origin.snapshot("child").archived);
-    assert_eq!(origin.tip("child"), before);
+    assert_eq!(origin.branch_tip("child"), Some(before));
+    // The log brings the tip its archive recorded.
+    assert_eq!(origin.tip("child"), archived);
+}
+
+#[test]
+fn clone_reads_archived_change_whose_branch_is_gone() {
+    let origin = Fixture::bare();
+    origin.root("main", &[("greeting.txt", "hello\n")]);
+    origin.create("child", "main", &alice());
+    let tip = origin.commit("child", &[("child.txt", "child\n")]);
+    origin.archive("child");
+    origin.delete_branch("child");
+    let clone = Fixture::with_origin(&origin);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert!(!clone.has_branch("child"));
+    assert_eq!(clone.tip("child"), tip);
+    assert_eq!(clone.text(tip, "child.txt").as_deref(), Some("child\n"));
+    let files = clone.cabaret.changed_files(&id("child"), &[]).unwrap();
+    expect![[r#"["child.txt"]"#]]
+        .assert_eq(&format!("{:?}", files.iter().map(|file| file.path().to_string()).collect::<Vec<_>>()));
+}
+
+#[test]
+fn unarchiving_change_whose_branch_is_gone_pushes_it_back() {
+    let origin = Fixture::bare();
+    origin.root("main", &[("greeting.txt", "hello\n")]);
+    origin.create("child", "main", &alice());
+    let tip = origin.commit("child", &[("child.txt", "child\n")]);
+    origin.archive("child");
+    origin.delete_branch("child");
+    let clone = Fixture::with_origin(&origin);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    clone.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    assert_eq!(clone.branch_tip("child"), Some(tip));
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(origin.branch_tip("child"), Some(tip));
+    assert!(!origin.snapshot("child").archived);
+}
+
+/// A workspace holds the local branch, which an archive made elsewhere leaves where it was.
+#[test]
+fn workspace_of_change_archived_elsewhere_switches_from_its_branch() {
+    let (origin, clone) = synced();
+    switch(&clone, "child");
+    clone.write("child.txt", "one\n");
+    clone.cabaret.commit(&id("child"), &[], &BTreeSet::new()).unwrap();
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    let archived = origin.commit("child", &[("child.txt", "two\n")]);
+    origin.archive("child");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(clone.tip("child"), archived);
+    assert_ne!(clone.branch_tip("child"), Some(archived));
+    switch(&clone, "main");
+    expect![[r#"
+        clean
+        greeting.txt "hello\n"
+    "#]]
+    .assert_eq(&clone.worktree());
 }
 
 #[test]

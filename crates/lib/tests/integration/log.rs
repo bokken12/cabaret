@@ -84,10 +84,10 @@ fn a_log_commit_must_take_what_it_refers_to_as_a_parent() {
 #[test]
 fn log_commit_in_later_format_takes_newer_cabaret_to_read() {
     let fixture = child();
-    let later = fixture.formatted_commit(Some("v2"), &[fixture.log_head("child")], 10);
+    let later = fixture.formatted_commit(Some("v3"), &[fixture.log_head("child")], 10);
     fixture.move_log("child", later);
     let error = fixture.cabaret.snapshot(&id("child")).unwrap_err();
-    expect!["log commit LATER is written in format v2, which takes a newer Cabaret than this one to read"]
+    expect!["log commit LATER is written in format v3, which takes a newer Cabaret than this one to read"]
         .assert_eq(&format!("{error:?}").replace(&later.to_string(), "LATER"));
 }
 

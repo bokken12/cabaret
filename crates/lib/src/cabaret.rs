@@ -537,6 +537,11 @@ impl Cabaret {
             if child.archived {
                 Err(format!("{change_id} is archived"))?;
             }
+            // Asked here, as a dry run makes no write to be refused. With its one parent open, a
+            // change's parents need no fixing.
+            if parent.archived {
+                Err(format!("{parent_id} is archived, so nothing lands into it; fix the parents of {change_id}"))?;
+            }
             let landed = parent.land(child, land_message(change_id, child))?;
             let conflicts: BTreeSet<RepoPath> = child.conflicted_files()?.into_iter().chain(landed).collect();
             if !conflicts.is_empty() && parent.is_root() {
@@ -544,7 +549,6 @@ impl Cabaret {
             }
 
             txn.check_owner(change_id)?;
-            txn.check_parents_fixed(child)?;
             for safeguard in txn.review_safeguards(child, &parent_id)? {
                 txn.check(safeguard);
             }
@@ -570,7 +574,7 @@ impl Cabaret {
             child.landed = Some(Landed { revision: child_tip, bases, commit });
             parent.received.insert(commit, change_id.to_owned());
             if !child.permanent {
-                child.archived = true;
+                child.archive()?;
             }
             Ok(parent_id.clone())
         })
@@ -632,8 +636,7 @@ impl Cabaret {
             if change.permanent {
                 txn.check(Safeguard::Permanent);
             }
-            change.archived = true;
-            Ok(())
+            change.archive()
         })
     }
 
@@ -642,7 +645,7 @@ impl Cabaret {
             if !change.archived {
                 return Ok(());
             }
-            change.archived = false;
+            change.unarchive()?;
             txn.check_parents_fixed(change)
         })
     }

@@ -162,7 +162,7 @@ impl Fixture {
         RevisionId(self.repo.write_object(&commit).unwrap().detach())
     }
 
-    fn move_branch(&self, change: &str, revision: RevisionId) {
+    pub fn move_branch(&self, change: &str, revision: RevisionId) {
         self.repo.reference(id(change).branch_ref(), revision.0, PreviousValue::Any, "fixture").unwrap();
     }
 
@@ -185,9 +185,13 @@ impl Fixture {
     /// A local branch at the tip `change` is read at, as a git user's checkout of origin's makes.
     pub fn track(&self, change: &str) { self.move_branch(change, self.tip(change)); }
 
-    pub fn has_branch(&self, change: &str) -> bool {
-        self.repo.try_find_reference(&id(change).branch_ref()).unwrap().is_some()
+    /// Where the local branch of `change` points, whatever the change itself is at.
+    pub fn branch_tip(&self, change: &str) -> Option<RevisionId> {
+        let branch = self.repo.try_find_reference(&id(change).branch_ref()).unwrap();
+        branch.map(|mut branch| RevisionId(branch.peel_to_commit().unwrap().id))
     }
+
+    pub fn has_branch(&self, change: &str) -> bool { self.branch_tip(change).is_some() }
 
     pub fn delete_branch(&self, change: &str) {
         self.repo.find_reference(&id(change).branch_ref()).unwrap().delete().unwrap();
@@ -393,6 +397,16 @@ impl Fixture {
             ("description.md".into(), String::new()),
             ("forge-event".into(), event.into()),
             ("format".into(), log::LATEST.name().into()),
+        ]);
+        self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
+    }
+
+    /// A log commit of the first format storing `actions`, as an earlier Cabaret wrote.
+    pub fn first_format_commit(&self, parents: &[RevisionId], seconds: i64, actions: &str) -> RevisionId {
+        let files = BTreeMap::from([
+            ("actions.jsonl".into(), actions.into()),
+            ("description.md".into(), String::new()),
+            ("format".into(), "v1".into()),
         ]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
