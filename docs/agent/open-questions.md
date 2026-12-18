@@ -265,7 +265,7 @@ Decided: obligations are read from the tip, and whoever a change alters the obli
 
 Reviewing a stack whose lower changes were edited showed many conflicts in the review diffs, more than felt warranted. Not yet investigated. What is known:
 
-- A reviewer's left side is their last reviewed revision with the bases merged in (`Branch::unread_diffs`), so a conflict between that revision and a parent's new work is written into the left side as markers. The diff then reads as the removal of marker blocks, whether or not the rebase that followed met the same conflict.
+- A reviewer's left side is their last reviewed revision with the bases merged in (`Change::unread_diffs`), so a conflict between that revision and a parent's new work is written into the left side as markers. The diff then reads as the removal of marker blocks, whether or not the rebase that followed met the same conflict.
 - A rebase commits its conflicts, so a reviewer who marks between the rebase and its resolution reads markers on either side.
 - The stack in question had its bottom change rewrite types that every change above extended, so those conflicts were real ones.
 

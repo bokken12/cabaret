@@ -1,7 +1,7 @@
-//! What Cabaret knows about a change beyond where its branch points. Stored behind a ref as a
-//! graph of commits each holding one write's actions, see [`cabaret_types::log`], beside the
+//! A change, and what Cabaret knows about it beyond where its branch points. Stored behind a ref
+//! as a graph of commits each holding one write's actions, see [`cabaret_types::log`], beside the
 //! description as a file of its own so git merges edits to it; both are facts about storage
-//! rather than about the metadata.
+//! rather than about the change.
 
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 
@@ -19,6 +19,7 @@ use gix::{
     objs::tree::{Entry, EntryKind},
     refs::{
         Target,
+        file::find::NotFound,
         transaction::{Change as RefChange, LogChange, PreviousValue, RefEdit, RefLog},
     },
 };
@@ -192,7 +193,7 @@ fn description(repo: &Repository, id: ObjectId) -> Result<String> {
 pub struct Landed {
     /// The change's tip then.
     pub revision: RevisionId,
-    /// What that tip was then measured against, see [`Branch::bases`](crate::branch::Branch::bases).
+    /// What that tip was then measured against, see [`Change::bases`].
     pub bases: NEBTreeSet<RevisionId>,
     /// The commit that landed it in its parent.
     pub commit: RevisionId,
@@ -216,12 +217,18 @@ pub struct Reviewed<'a> {
     pub files: &'a BTreeMap<RepoPath, RevisionId>,
 }
 
-/// A change's metadata as of one instant: everything about it except where its branch points.
+/// A change as of one instant: what its log folds to, and where its branch points.
 #[derive(Clone, Debug)]
-pub struct Metadata<'txn> {
-    txn: &'txn Transaction<'txn>,
-    id: ChangeId,
+pub struct Change<'txn> {
+    pub(crate) txn: &'txn Transaction<'txn>,
+    pub(crate) id: ChangeId,
     commit: Option<ObjectId>,
+    /// The revision the branch points at; `None` for a change with no branch here, as one whose
+    /// log alone was fetched, or one being created.
+    // TODO(joel): every question of the branch fails on such a change only once asked, so what
+    // needs a branch without asking anything of it calls [`Self::tip`] only to fail; a change
+    // that always has a branch would say so up front.
+    pub(crate) tip: Option<RevisionId>,
     pub title: Option<String>,
     pub description: Option<String>,
     pub archived: bool,
@@ -251,23 +258,24 @@ pub struct Metadata<'txn> {
     pub received: BTreeMap<RevisionId, ChangeId>,
 }
 
-impl<'txn> Metadata<'txn> {
+impl<'txn> Change<'txn> {
     /// Whether the change lands into nothing, as a trunk does.
     pub fn is_root(&self) -> bool { self.parents.is_empty() }
 
-    /// The land the change is archived by, given the `tip` of its branch: its latest, while it
-    /// stays archived where that landed it. One reopened or committed to since is a change like
-    /// any other again.
-    pub fn landed_at(&self, tip: RevisionId) -> Option<&Landed> {
-        self.landed.as_ref().filter(|landed| self.archived && landed.revision == tip)
+    /// The land the change is archived by: its latest, while it stays archived with its branch
+    /// where that landed it. One reopened or committed to since is a change like any other again.
+    pub fn landed_at(&self) -> Option<&Landed> {
+        self.landed.as_ref().filter(|landed| self.archived && Some(landed.revision) == self.tip)
     }
 
-    /// Empty metadata, as read from `commit` before anything in it is applied.
-    pub fn new(txn: &'txn Transaction<'txn>, id: ChangeId, commit: Option<ObjectId>) -> Self {
+    /// A change with nothing logged, as read from `commit` before anything in it is applied,
+    /// its branch at `tip`.
+    pub fn new(txn: &'txn Transaction<'txn>, id: ChangeId, commit: Option<ObjectId>, tip: Option<RevisionId>) -> Self {
         Self {
             txn,
             id,
             commit,
+            tip,
             title: None,
             description: None,
             archived: false,
@@ -291,6 +299,32 @@ impl<'txn> Metadata<'txn> {
 
     /// The commit this state was read from; `None` before the change's first write.
     pub fn commit(&self) -> Option<ObjectId> { self.commit }
+
+    /// The revision the branch points at. A change with no branch here fails as finding its
+    /// branch does.
+    pub fn tip(&self) -> Result<RevisionId> {
+        Ok(self.tip.ok_or_else(|| NotFound { name: self.id.branch_ref().as_bstr().to_owned() })?)
+    }
+
+    /// This change as it would be with its branch at `tip`.
+    pub fn at(&self, tip: RevisionId) -> Self { Self { tip: Some(tip), ..self.clone() } }
+
+    /// Start the branch at `tip`. A change whose branch exists is refused: gix's `MustNotExist`
+    /// lets a ref be rewritten to the value it already has, which would pass creating a change
+    /// twice off as a success.
+    pub fn create(&mut self, tip: RevisionId) -> Result<()> {
+        if self.tip.is_some() {
+            Err(format!("{} already exists", self.id))?;
+        }
+        self.tip = Some(tip);
+        Ok(())
+    }
+
+    /// Move the branch to `tip`.
+    pub fn move_to(&mut self, tip: RevisionId) {
+        assert!(self.tip.is_some(), "only a branch that exists moves");
+        self.tip = Some(tip);
+    }
 
     /// What `reviewer` has marked reviewed; nothing for one who never marked any.
     pub fn reviewed(&self, reviewer: &Identity) -> Reviewed<'_> {
@@ -333,7 +367,7 @@ impl<'txn> Metadata<'txn> {
         let mut candidates = BTreeSet::new();
         let mut frontier: Vec<_> = self.parents.iter().cloned().collect();
         while let Some(candidate_id) = frontier.pop() {
-            let candidate = self.txn.metadata(&candidate_id)?;
+            let candidate = self.txn.change(&candidate_id)?;
             if candidate.archived {
                 frontier.extend(candidate.parents.iter().cloned());
             } else {
@@ -343,40 +377,48 @@ impl<'txn> Metadata<'txn> {
         self.txn.maximal_changes(&candidates)
     }
 
-    /// Fold `id`'s log and read its description, which is the head's file whatever a forge event
-    /// set it to along the way.
+    /// Find `id`'s branch, fold its log and read its description, which is the head's file
+    /// whatever a forge event set it to along the way.
     pub fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
+        let tip = match txn.repo.try_find_reference(&id.branch_ref())? {
+            Some(mut branch) => Some(RevisionId(branch.peel_to_commit()?.id)),
+            None => None,
+        };
         let Some(reference) = txn.repo.try_find_reference(&id.log_ref())? else {
-            return Ok(Metadata::new(txn, id.to_owned(), None));
+            return Ok(Change::new(txn, id.to_owned(), None, tip));
         };
         let commit = reference.into_fully_peeled_id()?.detach();
         let tree = txn.repo.find_commit(commit)?.tree()?;
-        let mut metadata = Metadata::new(txn, id.to_owned(), Some(commit));
+        let mut change = Change::new(txn, id.to_owned(), Some(commit), tip);
         for action in folded(&txn.repo, commit)?.iter().flat_map(|commit| &commit.actions) {
-            metadata.apply(action);
+            change.apply(action);
         }
-        metadata.description = file(&tree, DESCRIPTION_FILE)?.filter(|text| !text.is_empty());
-        Ok(metadata)
+        change.description = file(&tree, DESCRIPTION_FILE)?.filter(|text| !text.is_empty());
+        Ok(change)
     }
 
     /// This change as the land that `commit` made left it: what its log folds to up to that
-    /// land, so with whatever was written without seeing the land yet folds before it. It reads
-    /// as archived even where the land left it open, so that it stays measured against what the
-    /// land recorded; see [`Self::landed_at`]. Its description is the file as the latest of
-    /// Cabaret's own writes folded by then had it, forge events holding none.
+    /// land, so with whatever was written without seeing the land yet folds before it, and its
+    /// branch at the tip that landed. It reads as archived even where the land left it open, so
+    /// that it stays measured against what the land recorded; see [`Self::landed_at`]. Its
+    /// description is the file as the latest of Cabaret's own writes folded by then had it, forge
+    /// events holding none.
     pub fn at_land(&self, commit: RevisionId) -> Result<Self> {
         let txn = self.txn;
-        let mut metadata = Metadata::new(txn, self.id.clone(), self.commit);
+        let mut change = Change::new(txn, self.id.clone(), self.commit, None);
         for log_commit in self.commit.map(|head| folded(&txn.repo, head)).transpose()?.into_iter().flatten() {
             if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
                 let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
-                metadata.description = Some(text).filter(|text| !text.is_empty());
+                change.description = Some(text).filter(|text| !text.is_empty());
             }
             for action in &log_commit.actions {
-                metadata.apply(action);
-                if matches!(action, LogAction::Land { commit: landed, .. } if *landed == commit) {
-                    metadata.archived = true;
-                    return Ok(metadata);
+                change.apply(action);
+                if let LogAction::Land { revision, commit: landed, .. } = action
+                    && *landed == commit
+                {
+                    change.archived = true;
+                    change.tip = Some(*revision);
+                    return Ok(change);
                 }
             }
         }
@@ -394,6 +436,8 @@ impl<'txn> Metadata<'txn> {
     /// This change as its forge change has it: what its forge events alone fold to, in the
     /// forge's own order. `None` when its log holds none, so no forge change is known for it.
     /// Where this differs from the change itself, a write here has yet to reach the forge.
+    // TODO(joel): only the title, parents and description are the forge's; the branch, and all
+    // else a change answers, come along meaning nothing.
     pub fn forge(&self) -> Result<Option<Self>> {
         let Some(head) = self.commit else { return Ok(None) };
         let mut events: Vec<_> =
@@ -402,7 +446,7 @@ impl<'txn> Metadata<'txn> {
             return Ok(None);
         }
         events.sort_by_key(|(id, commit)| commit.fold_order(*id));
-        let mut forge = Metadata::new(self.txn, self.id.clone(), self.commit);
+        let mut forge = Change::new(self.txn, self.id.clone(), self.commit, self.tip);
         for action in events.iter().flat_map(|(_, commit)| &commit.actions) {
             forge.apply(action);
         }

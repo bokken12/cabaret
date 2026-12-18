@@ -15,58 +15,49 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 
-use crate::{metadata::Metadata, transaction::Transaction, tree};
+use crate::{change::Change, transaction::Transaction, tree};
 
 /// Where the root keeps what every device is to agree on.
 const CONFIG_FILE: &str = ".cabaret/config.toml";
 /// How many lands a root tells of, whose whole history would otherwise be walked for them.
 const ROOT_LANDS: usize = 50;
 
+/// One side of a merge: a revision under the name its conflicts are labeled by, which need be
+/// neither that change's tip nor any change's name.
 #[derive(Clone, Debug)]
-pub struct Branch<'txn> {
+pub(crate) struct Side<'txn> {
     txn: &'txn Transaction<'txn>,
     id: ChangeId,
-    /// The revision the branch points at.
-    pub tip: RevisionId,
+    pub(crate) tip: RevisionId,
 }
 
-impl<'txn> Branch<'txn> {
-    pub fn new(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId) -> Self { Self { txn, id, tip } }
+impl<'txn> Change<'txn> {
+    fn side(&self) -> Result<Side<'txn>> { Ok(Side::new(self.txn, self.id.clone(), self.tip()?)) }
 
-    pub fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
-        let tip = RevisionId(txn.repo.find_reference(&id.branch_ref())?.peel_to_commit()?.id);
-        Ok(Self::new(txn, id.to_owned(), tip))
+    /// The revisions this change is measured against: the merge base with each of its parents,
+    /// keeping only the maximal ones. A root is its own base, so presents no diff. So would a
+    /// landed change, its parent holding all of it, so it stays measured against what its land
+    /// recorded.
+    pub fn bases(&self) -> Result<NEBTreeSet<RevisionId>> {
+        self.txn.maximal_revisions(&self.parent_bases()?.nonempty_iter().map(|base| base.tip).collect())
     }
 
-    pub fn txn(&self) -> &'txn Transaction<'txn> { self.txn }
-
-    pub fn id(&self) -> &ChangeIdRef { &self.id }
-
-    /// The revisions this branch is measured against, given its change's `metadata`: the merge
-    /// base with each of its parents, keeping only the maximal ones. A root is its own base, so
-    /// presents no diff. So would a landed change, its parent holding all of it, so it stays
-    /// measured against what its land recorded.
-    pub fn bases(&self, metadata: &Metadata<'_>) -> Result<NEBTreeSet<RevisionId>> {
-        self.txn.maximal_revisions(&self.parent_bases(metadata)?.nonempty_iter().map(|base| base.tip).collect())
-    }
-
-    /// The bases each as a branch of the parent it was taken from, in the order merges take
+    /// The bases each as a side named for the parent it was taken from, in the order merges take
     /// parents, so merging one in labels its side as merging that parent does. A landed change
     /// names its own for itself, as it holds no conflict whose text its base must match.
-    pub(crate) fn parent_bases(&self, metadata: &Metadata<'_>) -> Result<NEVec<Branch<'txn>>> {
-        assert_eq!(metadata.id(), self.id(), "a branch is measured by its own change's metadata");
+    pub(crate) fn parent_bases(&self) -> Result<NEVec<Side<'txn>>> {
         let txn = self.txn;
-        if let Some(landed) = metadata.landed_at(self.tip) {
-            return Ok(landed.bases.nonempty_iter().map(|&tip| Branch::new(txn, self.id.clone(), tip)).collect());
+        if let Some(landed) = self.landed_at() {
+            return Ok(landed.bases.nonempty_iter().map(|&tip| Side::new(txn, self.id.clone(), tip)).collect());
         }
         let base = |parent: &ChangeId| {
             let tip = txn
-                .merge_base(self.tip, txn.branch(parent)?.tip)?
+                .merge_base(self.tip()?, txn.change(parent)?.tip()?)?
                 .ok_or_else(|| Error::from(format!("{} shares no history with {parent}", self.id)))?;
-            Ok::<_, Error>(Branch::new(txn, parent.clone(), tip))
+            Ok::<_, Error>(Side::new(txn, parent.clone(), tip))
         };
-        let mut parents = metadata.parents.iter();
-        let Some(first) = parents.next() else { return Ok(NEVec::new(self.clone())) };
+        let mut parents = self.parents.iter();
+        let Some(first) = parents.next() else { return Ok(NEVec::new(self.side()?)) };
         let mut bases = NEVec::new(base(first)?);
         for parent in parents {
             bases.push(base(parent)?);
@@ -74,23 +65,23 @@ impl<'txn> Branch<'txn> {
         Ok(bases)
     }
 
-    /// The changes landed in this branch since its bases, as its first parents tell of them: each
-    /// land is a commit that `metadata` records as one, or failing that names its change in a
+    /// The changes landed in this change since its bases, as its first parents tell of them: each
+    /// land is a commit that its log records as one, or failing that names its change in a
     /// `Change` trailer, as lands from before changes recorded what landed in them do. Either
     /// way that change's log records it as a land of it. One the log does not record is left
     /// out, as there is no reading the change as it left it: those from before logs recorded
     /// lands, and those of a change whose log was never fetched. Each is titled as it landed. A
     /// root has no base to stop at, so tells of its latest [`ROOT_LANDS`] alone.
-    pub fn landed(&self, metadata: &Metadata<'_>) -> Result<Lands> {
-        let (hidden, limit) = match metadata.is_root() {
+    pub fn lands(&self) -> Result<Lands> {
+        let (hidden, limit) = match self.is_root() {
             true => (Vec::new(), ROOT_LANDS),
-            false => (self.bases(metadata)?.into_iter().map(|base| base.0).collect(), usize::MAX),
+            false => (self.bases()?.into_iter().map(|base| base.0).collect(), usize::MAX),
         };
         let mut lands = Lands::default();
-        for info in self.txn.repo.rev_walk([self.tip.0]).first_parent_only().with_hidden(hidden).all()? {
+        for info in self.txn.repo.rev_walk([self.tip()?.0]).first_parent_only().with_hidden(hidden).all()? {
             let commit = info?.object()?;
             let revision = RevisionId(commit.id);
-            let change = match metadata.received.get(&revision) {
+            let change = match self.received.get(&revision) {
                 Some(change) => change.clone(),
                 None => {
                     let message = commit.decode()?;
@@ -103,7 +94,7 @@ impl<'txn> Branch<'txn> {
                     change
                 }
             };
-            let landed = self.txn.metadata(&change)?;
+            let landed = self.txn.change(&change)?;
             if !landed.records_land(revision)? {
                 continue;
             }
@@ -117,56 +108,56 @@ impl<'txn> Branch<'txn> {
         Ok(lands)
     }
 
-    /// The revision this branch's diff is computed against.
-    pub fn base(&self, metadata: &Metadata<'_>) -> Result<RevisionId> {
-        let bases = self.parent_bases(metadata)?;
+    /// The revision this change's diff is computed against.
+    pub fn base(&self) -> Result<RevisionId> {
+        let bases = self.parent_bases()?;
         self.merged(bases.first().tip, &bases)
     }
 
-    /// `start` with each of `bases` merged in as this branch merges its parents, so that a
-    /// conflict reads as it does in this branch's own merges.
-    pub(crate) fn merged(&self, start: RevisionId, bases: &NEVec<Branch<'txn>>) -> Result<RevisionId> {
-        let mut merged = Branch::new(self.txn, self.id.clone(), start);
+    /// `start` with each of `bases` merged in as this change merges its parents, so that a
+    /// conflict reads as it does in this change's own merges.
+    pub(crate) fn merged(&self, start: RevisionId, bases: &NEVec<Side<'txn>>) -> Result<RevisionId> {
+        let mut merged = Side::new(self.txn, self.id.clone(), start);
         for base in bases {
             merged.merge_by(base, |tree, parents| virtual_commit(&self.txn.repo, tree, parents))?;
         }
         Ok(merged.tip)
     }
 
-    /// The file-level changes this branch presents against its base, restricted to those
+    /// The file-level changes this change presents against its base, restricted to those
     /// matching `pathspecs` (all when empty).
-    pub fn changed_files(&self, metadata: &Metadata<'_>, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        self.changed_files_from(self.base(metadata)?, pathspecs)
+    pub fn changed_files(&self, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
+        self.changed_files_from(self.base()?, pathspecs)
     }
 
-    /// The repository's config as this branch's tip has it.
+    /// The repository's config as this change's tip has it.
     pub fn config(&self) -> Result<SharedConfig> {
-        let tip = self.txn.repo.find_commit(self.tip.0)?.tree()?;
+        let tip = self.txn.repo.find_commit(self.tip()?.0)?.tree()?;
         let path: RepoPath = CONFIG_FILE.parse().expect("the config file is a path");
         let Some(text) = text(&tip, &path)? else { return Ok(SharedConfig::default()) };
         Ok(text?.parse::<SharedConfig>().map_err(|error| format!("{CONFIG_FILE}: {error:?}"))?)
     }
 
     /// The files whose tip holds conflict markers, as a conflicting [`Self::merge`] commits them
-    /// until resolved, among those written by the revisions exclusive to this branch: any
+    /// until resolved, among those written by the revisions exclusive to this change: any
     /// conflict older than those came from a parent, and is that parent's to resolve. A root is
     /// never conflicted, since landing refuses conflicts.
-    pub fn conflicted_files(&self, parents: &BTreeSet<ChangeId>) -> Result<BTreeSet<RepoPath>> {
-        if parents.is_empty() {
+    pub fn conflicted_files(&self) -> Result<BTreeSet<RepoPath>> {
+        let (txn, tip) = (self.txn, self.tip()?);
+        if self.parents.is_empty() {
             return Ok(BTreeSet::new());
         }
-        let txn = self.txn;
         let mut parent_tips = Vec::new();
-        for parent in parents {
-            parent_tips.push(txn.branch(parent)?.tip.0);
+        for parent in &self.parents {
+            parent_tips.push(txn.change(parent)?.tip()?.0);
         }
         let mut written = BTreeSet::new();
-        for info in txn.repo.rev_walk([self.tip.0]).with_hidden(parent_tips).all()? {
+        for info in txn.repo.rev_walk([tip.0]).with_hidden(parent_tips).all()? {
             written.extend(self.written_files(RevisionId(info?.id))?);
         }
 
         let marker = format!("{} ", "<".repeat(Conflict::DEFAULT_MARKER_SIZE.into()));
-        let tip = txn.repo.find_commit(self.tip.0)?.tree()?;
+        let tip = txn.repo.find_commit(tip.0)?.tree()?;
         let mut conflicted = BTreeSet::new();
         for path in written {
             // A deleted file holds nothing.
@@ -200,7 +191,7 @@ impl<'txn> Branch<'txn> {
     pub(crate) fn changed_files_from(&self, base: RevisionId, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
         let repo = &self.txn.repo;
         let base = repo.find_commit(base.0)?.tree()?;
-        let tip = repo.find_commit(self.tip.0)?.tree()?;
+        let tip = repo.find_commit(self.tip()?.0)?.tree()?;
         tree::changed_files(repo, Some(&base), &tip, pathspecs)
     }
 
@@ -212,18 +203,51 @@ impl<'txn> Branch<'txn> {
     // conflicts are resolved in the same way across multiple machines, and thus that we should not allow users to vary
     // or set custom merge drivers.
 
-    /// Merge `other` into this branch as part of `operation`, which names the commit: `None`
-    /// when it already contains `other`, else the files left conflicted. A branch with nothing
+    /// Merge `other` into this change as part of `operation`, which names the commit: `None`
+    /// when it already contains `other`, else the files left conflicted. A change with nothing
     /// of its own fast-forwards instead.
-    pub fn merge(&mut self, other: &Branch<'txn>, operation: &str) -> Result<Option<BTreeSet<RepoPath>>> {
-        let (txn, message) = (self.txn, format!("{operation}: merge {} into {}", other.id, self.id));
-        self.merge_by(other, |tree, parents| txn.commit(tree, parents, message))
+    pub fn merge(&mut self, other: &Change<'txn>, operation: &str) -> Result<Option<BTreeSet<RepoPath>>> {
+        self.merge_at(other.id(), other.tip()?, operation)
     }
 
-    /// [`Self::merge`], writing a merge commit with `commit`.
+    /// [`Self::merge`] of `tip` under the name `other`, which need be no change's: origin's
+    /// branch is merged so.
+    pub fn merge_at(
+        &mut self,
+        other: &ChangeIdRef,
+        tip: RevisionId,
+        operation: &str,
+    ) -> Result<Option<BTreeSet<RepoPath>>> {
+        let (txn, message) = (self.txn, format!("{operation}: merge {other} into {}", self.id));
+        let mut merged = self.side()?;
+        let conflicts = merged
+            .merge_by(&Side::new(txn, other.to_owned(), tip), |tree, parents| txn.commit(tree, parents, message))?;
+        self.tip = Some(merged.tip);
+        Ok(conflicts)
+    }
+
+    /// Land `other` into this change as a commit of its own with `message`, so that this change's
+    /// first parents list what landed in it, returning the files left conflicted. One it already
+    /// contains has nothing to land: retiring it is archiving's job.
+    pub fn land(&mut self, other: &Change<'txn>, message: String) -> Result<BTreeSet<RepoPath>> {
+        let txn = self.txn;
+        let (mut landed, other) = (self.side()?, other.side()?);
+        if txn.is_predecessor(other.tip, landed.tip)? {
+            Err(format!("{} adds nothing to {}; archive it instead", other.id, self.id))?;
+        }
+        let conflicts = landed.merge_commit(&other, |tree, parents| txn.commit(tree, parents, message))?;
+        self.tip = Some(landed.tip);
+        Ok(conflicts)
+    }
+}
+
+impl<'txn> Side<'txn> {
+    fn new(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId) -> Self { Self { txn, id, tip } }
+
+    /// [`Change::merge`], writing a merge commit with `commit`.
     fn merge_by(
         &mut self,
-        other: &Branch<'txn>,
+        other: &Side<'txn>,
         commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
     ) -> Result<Option<BTreeSet<RepoPath>>> {
         let txn = self.txn;
@@ -237,22 +261,11 @@ impl<'txn> Branch<'txn> {
         Ok(Some(self.merge_commit(other, commit)?))
     }
 
-    /// Land `other` into this branch as a commit of its own with `message`, so that this branch's
-    /// first parents list what landed in it, returning the files left conflicted. One it already
-    /// contains has nothing to land: retiring it is archiving's job.
-    pub fn land(&mut self, other: &Branch<'txn>, message: String) -> Result<BTreeSet<RepoPath>> {
-        let txn = self.txn;
-        if txn.is_predecessor(other.tip, self.tip)? {
-            Err(format!("{} adds nothing to {}; archive it instead", other.id, self.id))?;
-        }
-        self.merge_commit(other, |tree, parents| txn.commit(tree, parents, message))
-    }
-
-    /// Commit the merge of `other` into this branch with `commit`, returning the files left
+    /// Commit the merge of `other` into this side with `commit`, returning the files left
     /// conflicted.
     fn merge_commit(
         &mut self,
-        other: &Branch<'txn>,
+        other: &Side<'txn>,
         commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
     ) -> Result<BTreeSet<RepoPath>> {
         let txn = self.txn;

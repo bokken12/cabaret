@@ -6,13 +6,13 @@ use crate::{
 };
 
 /// A change's state as of some instant, detached from any transaction. A change is a
-/// [`ChangeId`] with two independently written resources behind it, its `Metadata` and its
-/// `Branch`; this is the two read together for showing.
+/// [`ChangeId`] with two independently written resources behind it, its log and its
+/// branch; this is the two read together for showing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct ChangeSnapshot {
     pub tip: RevisionId,
-    /// What the tip is measured against; see `Branch::bases`.
+    /// What the tip is measured against; see `Change::bases`.
     pub bases: BTreeSet<RevisionId>,
     pub title: Option<String>,
     pub description: Option<String>,
@@ -25,6 +25,6 @@ pub struct ChangeSnapshot {
     pub endorsers: BTreeSet<Identity>,
     pub parents: BTreeSet<ChangeId>,
     pub review: BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>,
-    /// Where the change is checked out; see `Branch::workspace`.
+    /// Where the change is checked out; see `Change::workspace`.
     pub workspace: Option<WorkspaceId>,
 }
