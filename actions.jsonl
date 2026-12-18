@@ -1,3 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"1509fd60eb3f0fbda8981c47a955b9d2ed83e635"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/locking.rs","revision":"1509fd60eb3f0fbda8981c47a955b9d2ed83e635"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"1509fd60eb3f0fbda8981c47a955b9d2ed83e635"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
