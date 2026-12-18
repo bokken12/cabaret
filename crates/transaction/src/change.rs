@@ -239,24 +239,12 @@ pub struct Change<'txn> {
     pub(crate) txn: &'txn Transaction<'txn>,
     pub(crate) id: ChangeId,
     commit: Option<ObjectId>,
-<<<<<<< archive-tip
     /// The revision the change is at. An open change's is where its branch points: the local
     /// branch, or origin's as last fetched for a change with none here. An archived change's is
     /// what its archive recorded, whatever has become of its branch; one whose archive recorded
     /// none is at its branch as an open one is. `None` for a change with no branch at either
     /// and no such record, as one whose log alone was fetched, or one being created.
-    // TODO(joel): every question of the branch fails on such a change only once asked, so what
-||||||| base
-    /// The revision the branch points at: the local branch, or origin's as last fetched for a
-    /// change with none here. `None` for a change with no branch at either, as one whose log
-    /// alone was fetched, or one being created.
-    // TODO(joel): every question of the branch fails on such a change only once asked, so what
-=======
-    /// The revision the branch points at: the local branch, or origin's as last fetched for a
-    /// change with none here. `None` for a change with no branch at either, as one whose log
-    /// alone was fetched, or one being created.
     // DONE(joel): every question of the branch fails on such a change only once asked, so what
->>>>>>> origin-tips
     // needs a branch without asking anything of it calls [`Self::tip`] only to fail; a change
     // that always has a branch would say so up front.
     //
