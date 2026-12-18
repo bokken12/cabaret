@@ -15,7 +15,10 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
-use crate::{change::Change, workspace::Workspace};
+use crate::{
+    change::{Change, Log},
+    workspace::Workspace,
+};
 
 // TODO-someday(joel): impl !Send + !Sync for TransactionContext
 // TODO-someday(joel): rename `TransactionContext` -> `Transaction`?
@@ -25,7 +28,8 @@ use crate::{change::Change, workspace::Workspace};
 pub struct Transaction<'txn> {
     pub repo: Repository,
     actor: &'txn Actor,
-    changes: FrozenBTreeMap<ChangeId, Box<Change<'txn>>>,
+    /// `None` for a name that is no change.
+    changes: FrozenBTreeMap<ChangeId, Box<Option<Change<'txn>>>>,
     workspaces: FrozenBTreeMap<WorkspaceId, Box<Workspace<'txn>>>,
     // TODO-someday(jm): remove `allowed_safeguards`?
     allowed_safeguards: &'txn BTreeSet<SafeguardKind>,
@@ -95,10 +99,15 @@ impl<'txn> Transaction<'txn> {
 
     /// `change_id` as committed when first asked for.
     pub fn change(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Change<'txn>> {
+        Ok(self.find(change_id)?.ok_or_else(|| format!("no change is named {change_id}"))?)
+    }
+
+    /// [`Self::change`], or `None` when `change_id` names no change; see [`Change::load`].
+    pub fn find(&'txn self, change_id: &ChangeIdRef) -> Result<Option<&'txn Change<'txn>>> {
         if let Some(change) = self.changes.get(change_id) {
-            return Ok(change);
+            return Ok(change.as_ref());
         }
-        Ok(self.changes.insert(change_id.to_owned(), Box::new(Change::load(self, change_id)?)))
+        Ok(self.changes.insert(change_id.to_owned(), Box::new(Change::load(self, change_id)?)).as_ref())
     }
 
     /// `workspace_id`'s workspace as committed when first asked for.
@@ -133,13 +142,35 @@ impl<'txn> Transaction<'txn> {
         Ok(changes)
     }
 
-    /// `change_id` and every change it lands through.
+    /// What `change_id` lands into, as its log says even where it names no change.
+    pub(crate) fn parents(&'txn self, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
+        match self.find(change_id)? {
+            Some(change) => Ok(change.parents.clone()),
+            None => Log::load(self, change_id)?.parents(),
+        }
+    }
+
+    /// The changes among `ids`. A name that is no change stands for what its log lands it into,
+    /// so that its children are measured as landing through it, as through an archived parent.
+    pub fn existing(&'txn self, ids: &BTreeSet<ChangeId>) -> Result<BTreeSet<ChangeId>> {
+        let mut existing = BTreeSet::new();
+        let mut frontier: Vec<_> = ids.iter().cloned().collect();
+        while let Some(id) = frontier.pop() {
+            match self.find(&id)? {
+                Some(_) => drop(existing.insert(id)),
+                None => frontier.extend(self.parents(&id)?),
+            }
+        }
+        Ok(existing)
+    }
+
+    /// `change_id` and every name it lands through, whether or not each names a change.
     pub fn ancestors(&'txn self, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
         let mut ancestors = BTreeSet::new();
         let mut frontier = vec![change_id.to_owned()];
         while let Some(id) = frontier.pop() {
             if ancestors.insert(id.clone()) {
-                frontier.extend(self.change(&id)?.parents.iter().cloned());
+                frontier.extend(self.parents(&id)?);
             }
         }
         Ok(ancestors)
@@ -250,7 +281,7 @@ impl<'txn> Transaction<'txn> {
 
     pub fn snapshot_of(change: &Change<'txn>) -> Result<ChangeSnapshot> {
         Ok(ChangeSnapshot {
-            tip: change.tip()?,
+            tip: change.tip(),
             bases: change.bases()?.into(),
             title: change.title.clone(),
             description: change.description.clone(),

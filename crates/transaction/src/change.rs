@@ -19,7 +19,6 @@ use gix::{
     objs::tree::{Entry, EntryKind},
     refs::{
         FullName, Target,
-        file::find::NotFound,
         transaction::{Change as RefChange, LogChange, PreviousValue, RefEdit, RefLog},
     },
 };
@@ -233,6 +232,14 @@ pub struct Reviewed<'a> {
     pub files: &'a BTreeMap<RepoPath, RevisionId>,
 }
 
+/// What a change's forge change says of it; see [`Change::forge`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForgeChange {
+    pub title: Option<String>,
+    pub parents: BTreeSet<ChangeId>,
+    pub description: Option<String>,
+}
+
 /// A change as of one instant: what its log folds to, and where its branch points.
 #[derive(Clone, Debug)]
 pub struct Change<'txn> {
@@ -242,12 +249,17 @@ pub struct Change<'txn> {
     /// The revision the change is at. An open change's is where its branch points: the local
     /// branch, or origin's as last fetched for a change with none here. An archived change's is
     /// what its archive recorded, whatever has become of its branch; one whose archive recorded
-    /// none is at its branch as an open one is. `None` for a change with no branch at either
-    /// and no such record, as one whose log alone was fetched, or one being created.
-    // TODO(joel): every question of the branch fails on such a change only once asked, so what
+    /// none is at its branch as an open one is. Every change is at one; see [`Self::load`].
+    // DONE(joel): every question of the branch fails on such a change only once asked, so what
     // needs a branch without asking anything of it calls [`Self::tip`] only to fail; a change
     // that always has a branch would say so up front.
-    pub(crate) tip: Option<RevisionId>,
+    //
+    // joel: Agree, it seems like we should always require the tip to be there, re: our discussion about invariants
+    // earlier. Something without a tip is not a change.
+    //
+    // claude: `definite-tip`, up the stack, does that: this becomes a plain `RevisionId`, and a log with no tip
+    // loads as no change. It waits for `origin-tips` and `archive-tip`, which are what give every change one.
+    pub(crate) tip: RevisionId,
     /// Where the local branch points, which only a change written to or checked out here has.
     /// An open change with one is at it; an archived change need not be.
     local: Option<RevisionId>,
@@ -289,7 +301,7 @@ impl<'txn> Change<'txn> {
     /// The land the change is archived by: its latest, while it stays archived where that landed
     /// it. One reopened or committed to since is a change like any other again.
     pub fn landed_at(&self) -> Option<&Landed> {
-        self.landed.as_ref().filter(|landed| self.archived && Some(landed.revision) == self.tip)
+        self.landed.as_ref().filter(|landed| self.archived && landed.revision == self.tip)
     }
 
     /// A change with nothing logged, as read from `commit` before anything in it is applied,
@@ -298,10 +310,9 @@ impl<'txn> Change<'txn> {
         txn: &'txn Transaction<'txn>,
         id: ChangeId,
         commit: Option<ObjectId>,
-        tip: Option<RevisionId>,
+        tip: RevisionId,
         local: Option<RevisionId>,
     ) -> Self {
-        assert!(tip.is_some() || local.is_none(), "a change with a local branch is somewhere");
         Self {
             txn,
             id,
@@ -332,29 +343,23 @@ impl<'txn> Change<'txn> {
     /// The commit this state was read from; `None` before the change's first write.
     pub fn commit(&self) -> Option<ObjectId> { self.commit }
 
-    /// The revision the change is at. One with none fails as finding its branch does.
-    pub fn tip(&self) -> Result<RevisionId> {
-        Ok(self.tip.ok_or_else(|| NotFound { name: self.id.branch_ref().as_bstr().to_owned() })?)
+    /// A change named `id` that is yet to be, at `tip` with nothing logged; see
+    /// [`Store::create`](crate::Store::create).
+    pub fn create(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId) -> Self {
+        Self::new(txn, id, None, tip, Some(tip))
     }
+
+    /// The revision the change is at.
+    pub fn tip(&self) -> RevisionId { self.tip }
 
     /// Where the local branch points; `None` for a change with none.
     pub fn local(&self) -> Option<RevisionId> { self.local }
 
     /// Have the change's local branch, as checking it out takes: one with none gets it at the tip.
-    pub fn keep_local(&mut self) -> Result<()> {
-        self.local = Some(match self.local {
-            Some(local) => local,
-            None => self.tip()?,
-        });
-        Ok(())
-    }
+    pub fn keep_local(&mut self) { self.local = Some(self.local.unwrap_or(self.tip)); }
 
     /// Archive the change where it is, which it then stays at.
-    pub fn archive(&mut self) -> Result<()> {
-        self.tip()?;
-        self.archived = true;
-        Ok(())
-    }
+    pub fn archive(&mut self) { self.archived = true; }
 
     /// Open the change again, at its branch as any open change is. One with no branch left, here
     /// or on origin, gets a local one back where its archive left it.
@@ -367,35 +372,21 @@ impl<'txn> Change<'txn> {
             None => branch(&self.txn.repo, &self.id.origin_branch_ref())?,
         };
         match branch {
-            Some(tip) => self.tip = Some(tip),
-            None => self.local = self.tip,
+            Some(tip) => self.tip = tip,
+            None => self.local = Some(self.tip),
         }
         Ok(())
     }
 
     /// This change as it would be with its branch at `tip`.
-    pub fn at(&self, tip: RevisionId) -> Self { Self { tip: Some(tip), ..self.clone() } }
-
-    /// Start the branch at `tip`. A change whose branch exists, here or on origin, is refused:
-    /// gix's `MustNotExist` lets a ref be rewritten to the value it already has, which would pass
-    /// creating a change twice off as a success.
-    pub fn create(&mut self, tip: RevisionId) -> Result<()> {
-        if self.tip.is_some() {
-            Err(format!("{} already exists", self.id))?;
-        }
-        self.set(tip);
-        Ok(())
-    }
+    pub fn at(&self, tip: RevisionId) -> Self { Self { tip, ..self.clone() } }
 
     /// Move the branch to `tip`.
-    pub fn move_to(&mut self, tip: RevisionId) {
-        assert!(self.tip.is_some(), "only a branch that exists moves");
-        self.set(tip);
-    }
+    pub fn move_to(&mut self, tip: RevisionId) { self.set(tip); }
 
     /// Only a local branch is written, so a tip set here is one's.
     pub(crate) fn set(&mut self, tip: RevisionId) {
-        self.tip = Some(tip);
+        self.tip = tip;
         self.local = Some(tip);
     }
 
@@ -429,9 +420,9 @@ impl<'txn> Change<'txn> {
         }
     }
 
-    /// What fixing the parents leaves: archived ones replaced by their own parents, and those
-    /// already an ancestor of another dropped. An archived change's parents are what it landed
-    /// into, so stay as they are.
+    /// What fixing the parents leaves: archived ones, and those that are no change, replaced by
+    /// their own parents, and those already an ancestor of another dropped. An archived change's
+    /// parents are what it landed into, so stay as they are.
     pub fn fixed_parents(&self) -> Result<BTreeSet<ChangeId>> {
         if self.archived {
             return Ok(self.parents.clone());
@@ -440,11 +431,9 @@ impl<'txn> Change<'txn> {
         let mut candidates = BTreeSet::new();
         let mut frontier: Vec<_> = self.parents.iter().cloned().collect();
         while let Some(candidate_id) = frontier.pop() {
-            let candidate = self.txn.change(&candidate_id)?;
-            if candidate.archived {
-                frontier.extend(candidate.parents.iter().cloned());
-            } else {
-                candidates.insert(candidate_id);
+            match self.txn.find(&candidate_id)? {
+                Some(candidate) if !candidate.archived => drop(candidates.insert(candidate_id)),
+                Some(_) | None => frontier.extend(self.txn.parents(&candidate_id)?),
             }
         }
         self.txn.maximal_changes(&candidates)
@@ -454,16 +443,21 @@ impl<'txn> Change<'txn> {
     /// read its description, which is the head's file whatever a forge event set it to along the
     /// way. One its log leaves archived is at the tip the archive recorded, if it did, rather
     /// than at its branch.
-    pub fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
+    ///
+    /// `None` when `id` names no change: a change is what has a tip so found. A log left with
+    /// neither a branch nor a tip its archive recorded is no change, though it is kept, so that
+    /// the change is back as it was once its branch is.
+    // TODO(joel): a branch made with git under the name of such a log takes the log for its own,
+    // review and all, whatever its commits; only creating a change under the name is refused.
+    pub fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Option<Self>> {
         let local = branch(&txn.repo, &id.branch_ref())?;
         let branch = match local {
             Some(local) => Some(local),
             None => branch(&txn.repo, &id.origin_branch_ref())?,
         };
-        let Some(reference) = txn.repo.try_find_reference(&id.log_ref())? else {
-            return Ok(Change::new(txn, id.to_owned(), None, branch, local));
+        let Some(commit) = Log::load(txn, id)?.head else {
+            return Ok(branch.map(|tip| Change::new(txn, id.to_owned(), None, tip, local)));
         };
-        let commit = reference.into_fully_peeled_id()?.detach();
         let tree = txn.repo.find_commit(commit)?.tree()?;
         let folded = folded(&txn.repo, commit)?;
         let actions = || folded.iter().flat_map(|commit| &commit.actions);
@@ -474,12 +468,13 @@ impl<'txn> Change<'txn> {
             LogAction::Unarchive => None,
             _ => archived_at,
         });
-        let mut change = Change::new(txn, id.to_owned(), Some(commit), archived_at.or(branch), local);
+        let Some(tip) = archived_at.or(branch) else { return Ok(None) };
+        let mut change = Change::new(txn, id.to_owned(), Some(commit), tip, local);
         for action in actions() {
             change.apply(action);
         }
         change.description = file(&tree, DESCRIPTION_FILE)?.filter(|text| !text.is_empty());
-        Ok(change)
+        Ok(Some(change))
     }
 
     /// This change as the land that `commit` made left it: what its log folds to up to that
@@ -490,24 +485,31 @@ impl<'txn> Change<'txn> {
     /// events holding none.
     pub fn at_land(&self, commit: RevisionId) -> Result<Self> {
         let txn = self.txn;
-        let mut change = Change::new(txn, self.id.clone(), self.commit, None, None);
-        for log_commit in self.commit.map(|head| folded(&txn.repo, head)).transpose()?.into_iter().flatten() {
+        let folded = self.commit.map(|head| folded(&txn.repo, head)).transpose()?.unwrap_or_default();
+        let land = |action: &LogAction| match action {
+            LogAction::Land { revision, commit: landed, .. } if *landed == commit => Some(*revision),
+            _ => None,
+        };
+        let revision = folded
+            .iter()
+            .flat_map(|log_commit| &log_commit.actions)
+            .find_map(land)
+            .ok_or_else(|| format!("{} never landed as {commit}", self.id))?;
+        let mut change = Change::new(txn, self.id.clone(), self.commit, revision, None);
+        for log_commit in &folded {
             if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
                 let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
                 change.description = Some(text).filter(|text| !text.is_empty());
             }
             for action in &log_commit.actions {
                 change.apply(action);
-                if let LogAction::Land { revision, commit: landed, .. } = action
-                    && *landed == commit
-                {
+                if land(action).is_some() {
                     change.archived = true;
-                    change.tip = Some(*revision);
                     return Ok(change);
                 }
             }
         }
-        Err(format!("{} never landed as {commit}", self.id))?
+        unreachable!("the land was found above")
     }
 
     /// Whether the log records a land of this change that `commit` made, so that
@@ -521,9 +523,15 @@ impl<'txn> Change<'txn> {
     /// This change as its forge change has it: what its forge events alone fold to, in the
     /// forge's own order. `None` when its log holds none, so no forge change is known for it.
     /// Where this differs from the change itself, a write here has yet to reach the forge.
-    // TODO(joel): only the title, parents and description are the forge's; the branch, and all
+    // DONE(joel): only the title, parents and description are the forge's; the branch, and all
     // else a change answers, come along meaning nothing.
-    pub fn forge(&self) -> Result<Option<Self>> {
+    //
+    // joel: I'm not sure what this comment is getting at. Do you think the return type should be different?
+    //
+    // claude: Yes. Its two callers read only the title, parents and description, yet get a whole `Change` whose
+    // tip, review and owners are this change's or empty, not the forge's. A struct of those three fields would say
+    // what it is; `definite-tip` makes it one, where a tip that means nothing can no longer be passed off.
+    pub fn forge(&self) -> Result<Option<ForgeChange>> {
         let Some(head) = self.commit else { return Ok(None) };
         let mut events: Vec<_> =
             commits(&self.txn.repo, head)?.into_iter().filter(|(_, commit)| commit.forge_event.is_some()).collect();
@@ -535,7 +543,7 @@ impl<'txn> Change<'txn> {
         for action in events.iter().flat_map(|(_, commit)| &commit.actions) {
             forge.apply(action);
         }
-        Ok(Some(forge))
+        Ok(Some(ForgeChange { title: forge.title, parents: forge.parents, description: forge.description }))
     }
 
     fn apply(&mut self, action: &LogAction) {
@@ -617,7 +625,7 @@ impl<'txn> Change<'txn> {
         }
         if self.archived != before.archived {
             actions.push(match self.archived {
-                true => LogAction::Archive { tip: self.tip.expect("a change is archived at a tip") },
+                true => LogAction::Archive { tip: self.tip },
                 false => LogAction::Unarchive,
             });
         }
@@ -669,17 +677,52 @@ impl<'txn> Change<'txn> {
             message.push_str("edit description\n");
         }
         let commit = txn.commit(tree, parents, message)?;
-        Ok(Some(self.edit(commit.0, "cabaret: metadata")))
+        let log = Log { txn, id: self.id.clone(), head: self.commit };
+        Ok(Some(log.edit(commit.0, "cabaret: metadata")))
+    }
+}
+
+/// A log as stored, unfolded, which any name has whether or not it names a change: what joining
+/// commits written elsewhere works on, as those may be what make the name a change. Of what a
+/// log says it tells only the parents, so that a child lands through a name that is no change.
+pub(crate) struct Log<'txn> {
+    txn: &'txn Transaction<'txn>,
+    id: ChangeId,
+    /// `None` before the first write.
+    head: Option<ObjectId>,
+}
+
+impl<'txn> Log<'txn> {
+    pub(crate) fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
+        let head = match txn.repo.try_find_reference(&id.log_ref())? {
+            Some(reference) => Some(reference.into_fully_peeled_id()?.detach()),
+            None => None,
+        };
+        Ok(Self { txn, id: id.to_owned(), head })
     }
 
-    /// The ref edit taking this change's log to one that has seen origin's, as last fetched:
+    /// What the log says its change lands into.
+    pub(crate) fn parents(&self) -> Result<BTreeSet<ChangeId>> {
+        let folded = self.head.map(|head| folded(&self.txn.repo, head)).transpose()?.unwrap_or_default();
+        let mut parents = BTreeSet::new();
+        for action in folded.iter().flat_map(|commit| &commit.actions) {
+            match action {
+                LogAction::AddParent { parent } => drop(parents.insert(parent.clone())),
+                LogAction::RemoveParent { parent } => drop(parents.remove(parent)),
+                _ => {}
+            }
+        }
+        Ok(parents)
+    }
+
+    /// The ref edit taking this log to one that has seen origin's, as last fetched:
     /// `None` when it already has, origin's itself when that has seen all of this one, else a
     /// merge of the two. The edit expects the commit this was read from, so a concurrent write
     /// fails rather than being overwritten.
-    pub fn merge_origin(&self) -> Result<Option<RefEdit>> {
+    pub(crate) fn merge_origin(&self) -> Result<Option<RefEdit>> {
         let repo = &self.txn.repo;
-        let other = repo.find_reference(&self.id().origin_log_ref())?.peel_to_id()?.detach();
-        let Some(local) = self.commit else { return Ok(Some(self.edit(other, "cabaret: sync"))) };
+        let other = repo.find_reference(&self.id.origin_log_ref())?.peel_to_id()?.detach();
+        let Some(local) = self.head else { return Ok(Some(self.edit(other, "cabaret: sync"))) };
         let ours = commits(repo, local)?;
         if ours.contains_key(&other) {
             return Ok(None);
@@ -744,7 +787,7 @@ impl<'txn> Change<'txn> {
         Ok(txn.commit(tree, vec![RevisionId(local), RevisionId(other)], "merge\n")?.0)
     }
 
-    /// The ref edit joining those of `events` this change's log does not yet hold to it, each as
+    /// The ref edit joining those of `events` this log does not yet hold to it, each as
     /// a commit of its own (see [`forge_commit`]) under one that takes no actions; `None` when it
     /// holds them all. The edit expects the commit this was read from, so a concurrent write
     /// fails rather than being overwritten.
@@ -754,9 +797,9 @@ impl<'txn> Change<'txn> {
     /// what was sent to it, which a write since must not lose to.
     // TODO-someday(joel): every log has held an empty description, so one cleared on the forge
     // stays as it is here; telling that from the forge saying back takes a record of what was sent.
-    pub fn import(&self, events: &[ForgeEvent]) -> Result<Option<RefEdit>> {
+    pub(crate) fn import(&self, events: &[ForgeEvent]) -> Result<Option<RefEdit>> {
         let repo = &self.txn.repo;
-        let log = match self.commit {
+        let log = match self.head {
             Some(head) => commits(repo, head)?,
             None => BTreeMap::new(),
         };
@@ -775,7 +818,11 @@ impl<'txn> Change<'txn> {
         if imported.is_empty() {
             return Ok(None);
         }
-        let mut description = self.description.as_deref().unwrap_or("");
+        let current = match self.head {
+            Some(commit) => description(repo, commit)?,
+            None => String::new(),
+        };
+        let mut description = current.as_str();
         if let Some((_, _, set)) = set {
             let blob = repo.write_blob(set)?.detach();
             if log.values().all(|commit| commit.description != Some(blob)) {
@@ -783,22 +830,22 @@ impl<'txn> Change<'txn> {
             }
         }
         let tree = write_tree(repo, "", description, None)?;
-        let parents = self.commit.map(RevisionId).into_iter().chain(imported).collect();
+        let parents = self.head.map(RevisionId).into_iter().chain(imported).collect();
         Ok(Some(self.edit(self.txn.commit(tree, parents, "import\n")?.0, "cabaret: import")))
     }
 
-    /// The edit moving this change's log ref from the commit this was read from to `new`.
+    /// The edit moving the log ref from the commit this was read from to `new`.
     fn edit(&self, new: ObjectId, message: &str) -> RefEdit {
         RefEdit {
             change: RefChange::Update {
                 log: LogChange { mode: RefLog::AndReference, force_create_reflog: false, message: message.into() },
-                expected: match self.commit {
+                expected: match self.head {
                     Some(previous) => PreviousValue::MustExistAndMatch(Target::Object(previous)),
                     None => PreviousValue::MustNotExist,
                 },
                 new: Target::Object(new),
             },
-            name: self.id().log_ref(),
+            name: self.id.log_ref(),
             deref: false,
         }
     }

@@ -37,11 +37,7 @@ impl Cabaret {
     }
 
     pub fn workspace_holding(&self, change_id: &ChangeIdRef) -> Result<Option<WorkspaceId>> {
-        self.store.query(|txn| {
-            let change = txn.change(change_id)?;
-            change.tip()?;
-            change.workspace()
-        })
+        self.store.query(|txn| txn.change(change_id)?.workspace())
     }
 
     /// The workspace holding `change_id`, which the operations on a change's files need.
@@ -84,10 +80,7 @@ impl Cabaret {
             &BTreeSet::new(),
             &[change_id],
             &[WorkspaceOp::Insert { path: &path, head: Head::Change(change_id.to_owned()) }],
-            |_txn, [change], [_workspace]| {
-                change.tip()?;
-                Ok(())
-            },
+            |_txn, [_change], [_workspace]| Ok(()),
         )?;
         Ok(path)
     }
@@ -145,7 +138,7 @@ impl Cabaret {
             let mut archived = Vec::new();
             for workspace in txn.workspaces()? {
                 if let Some(change) = txn.workspace(workspace.to_ref())?.change()
-                    && txn.change(change)?.archived
+                    && txn.find(change)?.is_some_and(|held| held.archived)
                 {
                     archived.push((workspace, change.clone()));
                 }
@@ -190,8 +183,7 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
         let update = [WorkspaceOp::Update { id: workspace_id }];
-        self.store.transact(allow, &[change_id], &update, |txn, [to], [workspace]| {
-            to.tip()?;
+        self.store.transact(allow, &[change_id], &update, |txn, [_to], [workspace]| {
             // Untracked files are left where they are, so only changes to tracked ones are at risk.
             if workspace.status()? == Status::Modified {
                 txn.check(Safeguard::Uncommitted { workspace: workspace_id.into_owned() });

@@ -197,6 +197,11 @@ impl Fixture {
         self.repo.find_reference(&id(change).branch_ref()).unwrap().delete().unwrap();
     }
 
+    /// Forget origin's branch for `change` as last fetched, as pruning one origin has deleted would.
+    pub fn forget_origin_branch(&self, change: &str) {
+        self.repo.find_reference(&id(change).origin_branch_ref()).unwrap().delete().unwrap();
+    }
+
     /// Create `change` on `parent` owned by `owner`, through the real creation path.
     pub fn create(&self, change: &str, parent: &str, owner: &Identity) {
         self.cabaret.create(change, &NEBTreeSet::new(id(parent)), owner, &BTreeSet::new()).unwrap();
@@ -274,6 +279,9 @@ impl Fixture {
         fs::write(&hook, format!("#!/bin/sh\n[ \"$1\" != refs/heads/{change} ]\n")).unwrap();
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     }
+
+    /// Accept pushes to every branch again; see [`Self::protect`].
+    pub fn unprotect(&self) { fs::remove_file(self.repo.git_dir().join("hooks/update")).unwrap(); }
 
     /// Point HEAD at `change` and materialize its tip in the worktree and index.
     pub fn checkout(&self, change: &str) { self.populate(&self.repo, change); }

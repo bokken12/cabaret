@@ -22,6 +22,8 @@ use cabaret_types::{
 use jiff::ZonedDateTime;
 use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
+use crate::sync::changes_under;
+
 /// Marks a project directory, one holding the bare repository `.bare` beside one workspace per
 /// change, as the repository's own: git commands work from it and nothing else shares it.
 const GITFILE: &str = "gitdir: ./.bare\n";
@@ -121,6 +123,20 @@ impl Cabaret {
     // Change operations
 
     pub fn changes(&self) -> Result<BTreeSet<ChangeId>> { self.store.query(|txn| txn.changes()) }
+
+    /// The names with a log that are no change, each having neither a branch, here or on origin,
+    /// nor a tip its archive recorded; one is a change again, as it was, once its branch is back.
+    pub fn orphans(&self) -> Result<BTreeSet<ChangeId>> {
+        self.store.query(|txn| {
+            let mut orphans = BTreeSet::new();
+            for id in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
+                if txn.find(&id)?.is_none() {
+                    orphans.insert(id);
+                }
+            }
+            Ok(orphans)
+        })
+    }
 
     /// The title of every change that has one.
     pub fn titles(&self) -> Result<BTreeMap<ChangeId, String>> {
@@ -330,7 +346,7 @@ impl Cabaret {
         };
         self.store.query(|txn| {
             let change = viewed(txn, at)?;
-            let tip = change.tip()?;
+            let tip = change.tip();
             let files = match view {
                 DiffView::Diff => diffs(&change, pathspecs)?,
                 DiffView::Review => change.review_diffs(&txn.identity()?, pathspecs)?,
@@ -358,7 +374,7 @@ impl Cabaret {
     pub fn tree_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
         self.store.query(|txn| {
             let mut todos = Vec::new();
-            txn.each_file(txn.change(change_id)?.tip()?, |path, file| {
+            txn.each_file(txn.change(change_id)?.tip(), |path, file| {
                 todos.extend(Todo::added(&path, None, Some(&file)));
                 Ok(())
             })?;
@@ -397,16 +413,17 @@ impl Cabaret {
     ) -> Result<ChangeId> {
         let change_id = self.claim(name)?;
         let (first, rest) = parent_ids.nonempty_iter().next();
-        let tip = self.store.query(|txn| txn.change(first)?.tip())?;
-        self.store.transact(allow, &[&change_id], &[], |txn, [change], []| {
-            change.create(tip)?;
+        let tip = self.store.query(|txn| Ok(txn.change(first)?.tip()))?;
+        self.store.create(allow, &change_id, &[], |txn, []| {
+            let mut change = Change::create(txn, change_id.clone(), tip);
             for parent_id in rest {
                 change.merge(txn.change(parent_id)?, "create")?;
             }
             change.title = Some(name.to_owned());
             change.parents = parent_ids.iter().cloned().collect();
             change.owners = BTreeSet::from([owner.clone()]);
-            txn.check_parents_fixed(change)
+            txn.check_parents_fixed(&change)?;
+            Ok(change)
         })?;
         Ok(change_id)
     }
@@ -425,9 +442,9 @@ impl Cabaret {
         let mut to_merge = parents.iter();
         let first = to_merge.next().ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
 
-        let tip = self.store.query(|txn| txn.change(first)?.tip())?;
-        self.store.transact(allow, &[&change_id, child_id], &[], |txn, [change, child], []| {
-            change.create(tip)?;
+        let tip = self.store.query(|txn| Ok(txn.change(first)?.tip()))?;
+        self.store.create(allow, &change_id, &[child_id], |txn, [child]| {
+            let mut change = Change::create(txn, change_id.clone(), tip);
             for parent_id in to_merge {
                 change.merge(txn.change(parent_id)?, "create")?;
             }
@@ -435,7 +452,7 @@ impl Cabaret {
             change.parents.clone_from(&parents);
             change.owners = BTreeSet::from([owner.clone()]);
             child.parents = BTreeSet::from([change_id.clone()]);
-            Ok(())
+            Ok(change)
         })?;
         Ok(change_id)
     }
@@ -452,7 +469,7 @@ impl Cabaret {
         let workspace_id = self.workspace_of(change_id)?;
         let workspaces = [WorkspaceOp::Update { id: workspace_id.to_ref() }];
         self.store.transact(allow, &[change_id], &workspaces, |txn, [change], [workspace]| {
-            let tip = change.tip()?;
+            let tip = change.tip();
             if change.archived {
                 Err(format!("{change_id} is archived"))?;
             }
@@ -484,8 +501,7 @@ impl Cabaret {
     pub fn discard(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<()> {
         let workspace_id = self.workspace_of(change_id)?;
         let workspaces = [WorkspaceOp::Update { id: workspace_id.to_ref() }];
-        self.store.transact(&BTreeSet::new(), &[change_id], &workspaces, |_txn, [change], [workspace]| {
-            change.tip()?;
+        self.store.transact(&BTreeSet::new(), &[change_id], &workspaces, |_txn, [_change], [workspace]| {
             // The workspace was found before its lock was taken, so it may have switched since.
             if workspace.change().is_none_or(|held| **held != *change_id) {
                 Err(format!("{change_id} is no longer checked out in workspace {workspace_id}"))?;
@@ -533,7 +549,7 @@ impl Cabaret {
         let parent_id = self.store.query(|txn| txn.change(change_id)?.landing_parent())?;
         // The child is declared so its branch cannot move between the merge and the archive.
         self.store.transact(allow, &[change_id, &parent_id], &[], |txn, [child, parent], []| {
-            let (before, child_tip) = (parent.tip()?, child.tip()?);
+            let (before, child_tip) = (parent.tip(), child.tip());
             if child.archived {
                 Err(format!("{change_id} is archived"))?;
             }
@@ -565,7 +581,7 @@ impl Cabaret {
                 parent.clone_from(txn.change(&parent_id)?);
                 return Ok(parent_id.clone());
             }
-            let commit = parent.tip()?;
+            let commit = parent.tip();
             // A root has no review to carry into.
             if !parent.is_root() {
                 carry_review(child, child_tip, parent, before, commit)?;
@@ -574,7 +590,7 @@ impl Cabaret {
             child.landed = Some(Landed { revision: child_tip, bases, commit });
             parent.received.insert(commit, change_id.to_owned());
             if !child.permanent {
-                child.archive()?;
+                child.archive();
             }
             Ok(parent_id.clone())
         })
@@ -591,8 +607,7 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<Rebase> {
         self.store.transact(allow, &[change_id], &[], |txn, [change], []| {
-            change.tip()?;
-            let targets = rebase_targets(change, onto)?;
+            let targets = rebase_targets(txn, change, onto)?;
             txn.check_owner(change_id)?;
             txn.check_parents_fixed(change)?;
             if let Some(files) = NEBTreeSet::try_from_set(change.conflicted_files()?) {
@@ -601,7 +616,7 @@ impl Cabaret {
             for target in &targets {
                 let parent = txn.change(target)?;
                 // A parent already merged in brings nothing, conflicts included.
-                if txn.is_predecessor(parent.tip()?, change.tip()?)? {
+                if txn.is_predecessor(parent.tip(), change.tip())? {
                     continue;
                 }
                 if let Some(files) = NEBTreeSet::try_from_set(parent.conflicted_files()?) {
@@ -636,7 +651,8 @@ impl Cabaret {
             if change.permanent {
                 txn.check(Safeguard::Permanent);
             }
-            change.archive()
+            change.archive();
+            Ok(())
         })
     }
 
@@ -781,7 +797,7 @@ impl Cabaret {
         head: Option<RevisionId>,
     ) -> Result<BTreeSet<RepoPath>> {
         self.store.update_change(&BTreeSet::new(), change_id, |txn, change| {
-            let revision = head.unwrap_or(change.tip()?);
+            let revision = head.unwrap_or(change.tip());
             let you = txn.identity()?;
             let left: Vec<ChangedFile> = change.review_diffs(&you, &[])?.into_iter().map(|diff| diff.file).collect();
             let review = change.review.entry(you).or_default();
@@ -870,7 +886,7 @@ impl Cabaret {
             txn.check_owner(change_id)?;
             if permanent {
                 let mut impermanent = BTreeSet::new();
-                for parent_id in &change.parents {
+                for parent_id in &txn.existing(&change.parents)? {
                     let parent = txn.change(parent_id)?;
                     // A root never lands, so is as permanent as a change gets.
                     if !parent.permanent && !parent.is_root() {
@@ -956,7 +972,6 @@ impl Cabaret {
             let mut outbox = BTreeMap::new();
             let mut blocked = BTreeSet::new();
             for (id, change) in &changes {
-                change.tip()?;
                 let owner = change.owners.contains(viewer);
                 let pending = owner && !change.archived;
                 let step = if pending { next_step(txn, id, viewer)? } else { None };
@@ -1143,16 +1158,17 @@ fn behind<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result
     stale(txn, &change.parents, change)
 }
 
-/// Those of `parents` whose tip `change` has yet to take in.
+/// Those of `parents` whose tip `change` has yet to take in; one that is no change has none.
 fn stale<'txn>(
     txn: &'txn Transaction<'txn>,
     parents: &BTreeSet<ChangeId>,
     change: &Change<'txn>,
 ) -> Result<BTreeSet<ChangeId>> {
-    let tip = change.tip()?;
     let mut stale = BTreeSet::new();
     for parent in parents {
-        if !txn.is_predecessor(txn.change(parent)?.tip()?, tip)? {
+        if let Some(found) = txn.find(parent)?
+            && !txn.is_predecessor(found.tip(), change.tip())?
+        {
             stale.insert(parent.clone());
         }
     }
@@ -1194,10 +1210,7 @@ fn open_children<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) ->
 fn viewed<'txn>(txn: &'txn Transaction<'txn>, at: ChangeAt<'_>) -> Result<Change<'txn>> {
     let ChangeAt { change, land } = at;
     let change = txn.change(change)?;
-    let Some(commit) = land else {
-        change.tip()?;
-        return Ok(change.clone());
-    };
+    let Some(commit) = land else { return Ok(change.clone()) };
     change.at_land(commit)
 }
 
@@ -1240,7 +1253,7 @@ fn added_todos<'txn>(txn: &'txn Transaction<'txn>, change: &Change<'_>) -> Resul
 }
 
 fn diffs(change: &Change<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
-    let (base, tip) = (change.base()?, change.tip()?);
+    let (base, tip) = (change.base()?, change.tip());
     let files = change.changed_files(pathspecs)?;
     Ok(files.into_iter().map(|file| FileDiff::new(file, base, tip)).collect())
 }
@@ -1253,13 +1266,26 @@ pub fn land_message(change_id: &ChangeIdRef, change: &Change<'_>) -> String {
     format!("{title}\n\n{}Change: {change_id}\n", description.collect::<String>())
 }
 
-/// The parents rebasing onto `onto`, or onto every parent when `None`, merges in.
-fn rebase_targets(change: &Change<'_>, onto: Option<&ChangeIdRef>) -> Result<BTreeSet<ChangeId>> {
+/// The parents rebasing onto `onto`, or onto every parent when `None`, merges in: every parent
+/// that is a change, the rest having nothing to merge in until the parents are fixed.
+fn rebase_targets<'txn>(
+    txn: &'txn Transaction<'txn>,
+    change: &Change<'txn>,
+    onto: Option<&ChangeIdRef>,
+) -> Result<BTreeSet<ChangeId>> {
     let change_id = change.id();
     let parents = &change.parents;
     Ok(match onto {
         None if parents.is_empty() => Err(format!("{change_id} has no parents to rebase onto"))?,
-        None => parents.clone(),
+        None => {
+            let mut targets = BTreeSet::new();
+            for parent in parents {
+                if txn.find(parent)?.is_some() {
+                    targets.insert(parent.clone());
+                }
+            }
+            targets
+        }
         Some(onto) if parents.contains(onto) => BTreeSet::from([onto.to_owned()]),
         Some(onto) => Err(format!("{onto} is not a parent of {change_id}"))?,
     })

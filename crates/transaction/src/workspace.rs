@@ -238,7 +238,7 @@ impl<'txn> Workspace<'txn> {
         let (disk, mut merge) = merge_local_changes(&repo, from, change)?;
         let merged = repo.find_tree(merge.tree.write()?.detach())?;
         let (written, _) = self.write_paths(&repo, &disk, &merged)?;
-        write_index(&repo, &repo.find_commit(change.tip()?)?.tree()?, &written)
+        write_index(&repo, &repo.find_commit(change.tip())?.tree()?, &written)
     }
 
     /// The files that differ between HEAD's tree and what is on disk at the paths `pathspecs`
@@ -432,7 +432,7 @@ fn merge_local_changes<'repo>(
     change: &Change<'_>,
 ) -> Result<(Tree<'repo>, gix::merge::tree::Outcome<'repo>)> {
     let from = repo.find_commit(from)?.tree_id()?;
-    let to = repo.find_commit(change.tip()?)?.tree_id()?;
+    let to = repo.find_commit(change.tip())?.tree_id()?;
     let disk = repo.find_tree(disk_tree(repo, &[])?.0.0)?;
     let labels =
         Labels { ancestor: Some("base".into()), current: Some("local".into()), other: Some(change.id().as_bstr()) };

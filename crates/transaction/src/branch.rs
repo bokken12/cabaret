@@ -32,7 +32,7 @@ pub(crate) struct Side<'txn> {
 }
 
 impl<'txn> Change<'txn> {
-    fn side(&self) -> Result<Side<'txn>> { Ok(Side::new(self.txn, self.id.clone(), self.tip()?)) }
+    fn side(&self) -> Side<'txn> { Side::new(self.txn, self.id.clone(), self.tip) }
 
     /// The revisions this change is measured against: the merge base with each of its parents,
     /// keeping only the maximal ones. A root is its own base, so presents no diff. So would a
@@ -52,12 +52,15 @@ impl<'txn> Change<'txn> {
         }
         let base = |parent: &ChangeId| {
             let tip = txn
-                .merge_base(self.tip()?, txn.change(parent)?.tip()?)?
+                .merge_base(self.tip, txn.change(parent)?.tip)?
                 .ok_or_else(|| Error::from(format!("{} shares no history with {parent}", self.id)))?;
             Ok::<_, Error>(Side::new(txn, parent.clone(), tip))
         };
-        let mut parents = self.parents.iter();
-        let Some(first) = parents.next() else { return Ok(NEVec::new(self.side()?)) };
+        // A parent that is no change has no tip, so what it lands into is measured against
+        // until the parents are fixed.
+        let parents = txn.existing(&self.parents)?;
+        let mut parents = parents.iter();
+        let Some(first) = parents.next() else { return Ok(NEVec::new(self.side())) };
         let mut bases = NEVec::new(base(first)?);
         for parent in parents {
             bases.push(base(parent)?);
@@ -78,7 +81,7 @@ impl<'txn> Change<'txn> {
             false => (self.bases()?.into_iter().map(|base| base.0).collect(), usize::MAX),
         };
         let mut lands = Lands::default();
-        for info in self.txn.repo.rev_walk([self.tip()?.0]).first_parent_only().with_hidden(hidden).all()? {
+        for info in self.txn.repo.rev_walk([self.tip.0]).first_parent_only().with_hidden(hidden).all()? {
             let commit = info?.object()?;
             let revision = RevisionId(commit.id);
             let change = match self.received.get(&revision) {
@@ -94,7 +97,8 @@ impl<'txn> Change<'txn> {
                     change
                 }
             };
-            let landed = self.txn.change(&change)?;
+            // What is no longer a change cannot be read as it landed.
+            let Some(landed) = self.txn.find(&change)? else { continue };
             if !landed.records_land(revision)? {
                 continue;
             }
@@ -132,7 +136,7 @@ impl<'txn> Change<'txn> {
 
     /// The repository's config as this change's tip has it.
     pub fn config(&self) -> Result<SharedConfig> {
-        let tip = self.txn.repo.find_commit(self.tip()?.0)?.tree()?;
+        let tip = self.txn.repo.find_commit(self.tip.0)?.tree()?;
         let path: RepoPath = CONFIG_FILE.parse().expect("the config file is a path");
         let Some(text) = text(&tip, &path)? else { return Ok(SharedConfig::default()) };
         Ok(text?.parse::<SharedConfig>().map_err(|error| format!("{CONFIG_FILE}: {error:?}"))?)
@@ -143,13 +147,13 @@ impl<'txn> Change<'txn> {
     /// conflict older than those came from a parent, and is that parent's to resolve. A root is
     /// never conflicted, since landing refuses conflicts.
     pub fn conflicted_files(&self) -> Result<BTreeSet<RepoPath>> {
-        let (txn, tip) = (self.txn, self.tip()?);
+        let (txn, tip) = (self.txn, self.tip);
         if self.parents.is_empty() {
             return Ok(BTreeSet::new());
         }
         let mut parent_tips = Vec::new();
-        for parent in &self.parents {
-            parent_tips.push(txn.change(parent)?.tip()?.0);
+        for parent in &txn.existing(&self.parents)? {
+            parent_tips.push(txn.change(parent)?.tip.0);
         }
         let mut written = BTreeSet::new();
         for info in txn.repo.rev_walk([tip.0]).with_hidden(parent_tips).all()? {
@@ -191,7 +195,7 @@ impl<'txn> Change<'txn> {
     pub(crate) fn changed_files_from(&self, base: RevisionId, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
         let repo = &self.txn.repo;
         let base = repo.find_commit(base.0)?.tree()?;
-        let tip = repo.find_commit(self.tip()?.0)?.tree()?;
+        let tip = repo.find_commit(self.tip.0)?.tree()?;
         tree::changed_files(repo, Some(&base), &tip, pathspecs)
     }
 
@@ -207,7 +211,7 @@ impl<'txn> Change<'txn> {
     /// when it already contains `other`, else the files left conflicted. A change with nothing
     /// of its own fast-forwards instead.
     pub fn merge(&mut self, other: &Change<'txn>, operation: &str) -> Result<Option<BTreeSet<RepoPath>>> {
-        self.merge_at(other.id(), other.tip()?, operation)
+        self.merge_at(other.id(), other.tip, operation)
     }
 
     /// [`Self::merge`] of `tip` under the name `other`, which need be no change's: origin's
@@ -219,7 +223,7 @@ impl<'txn> Change<'txn> {
         operation: &str,
     ) -> Result<Option<BTreeSet<RepoPath>>> {
         let (txn, message) = (self.txn, format!("{operation}: merge {other} into {}", self.id));
-        let mut merged = self.side()?;
+        let mut merged = self.side();
         let conflicts = merged
             .merge_by(&Side::new(txn, other.to_owned(), tip), |tree, parents| txn.commit(tree, parents, message))?;
         // One that already contains `other` stays where it is read from.
@@ -234,7 +238,7 @@ impl<'txn> Change<'txn> {
     /// contains has nothing to land: retiring it is archiving's job.
     pub fn land(&mut self, other: &Change<'txn>, message: String) -> Result<BTreeSet<RepoPath>> {
         let txn = self.txn;
-        let (mut landed, other) = (self.side()?, other.side()?);
+        let (mut landed, other) = (self.side(), other.side());
         if txn.is_predecessor(other.tip, landed.tip)? {
             Err(format!("{} adds nothing to {}; archive it instead", other.id, self.id))?;
         }

@@ -106,11 +106,7 @@ fn archived_change_stays_at_its_tip_whatever_its_branch() {
 fn change_without_a_branch_is_not_archived() {
     let fixture = stacked();
     fixture.delete_branch("child");
-    expect![[r#"error: The ref partially named "refs/heads/child" could not be found"#]].assert_eq(&archive(
-        &fixture,
-        "child",
-        &BTreeSet::new(),
-    ));
+    expect!["error: no change is named child"].assert_eq(&archive(&fixture, "child", &BTreeSet::new()));
 }
 
 #[test]

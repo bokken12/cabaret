@@ -108,7 +108,7 @@ impl Change<'_> {
     /// that revision with the bases merged in as a rebase would, so only what has changed since
     /// remains to read. Files are keyed by where they end up.
     pub fn unread_diffs(&self, review: Reviewed<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
-        let tip = self.tip()?;
+        let tip = self.tip();
         let bases = self.parent_bases()?;
         let unmarked = review.whole.unwrap_or(self.merged(bases.first().tip, &bases)?);
         let reviewed_at = |path: &RepoPath| review.files.get(path).copied().unwrap_or(unmarked);
@@ -131,7 +131,7 @@ impl Change<'_> {
     // TODO-someday(joel): cache by tip, bases and marks; home asks this of every change up for
     // review by all.
     pub fn asked(&self) -> Result<Asked> {
-        let tip = self.txn().repo.find_commit(self.tip()?.0)?.tree()?;
+        let tip = self.txn().repo.find_commit(self.tip().0)?.tree()?;
         let mut asked = Asked::default();
         let mut obligations: BTreeMap<Option<RepoPath>, Option<Obligations>> = BTreeMap::new();
         let mut governed = Vec::new();
@@ -301,7 +301,6 @@ impl<'txn> Transaction<'txn> {
         if change.archived {
             Err(format!("{change_id} is archived"))?;
         }
-        change.tip()?;
         self.review_safeguards(change, &change.landing_parent()?)
     }
 
