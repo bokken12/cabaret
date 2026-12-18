@@ -343,10 +343,26 @@ impl<'txn> Change<'txn> {
     /// The commit this state was read from; `None` before the change's first write.
     pub fn commit(&self) -> Option<ObjectId> { self.commit }
 
+<<<<<<< definite-tip
     /// A change named `id` that is yet to be, at `tip` with nothing logged; see
     /// [`Store::create`](crate::Store::create).
     pub fn create(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId) -> Self {
         Self::new(txn, id, None, tip, Some(tip))
+||||||| base
+    /// The revision the change is at. One with none fails as finding its branch does.
+    pub fn tip(&self) -> Result<RevisionId> {
+        Ok(self.tip.ok_or_else(|| NotFound { name: self.id.branch_ref().as_bstr().to_owned() })?)
+=======
+    /// A change named `id` that is yet to be, at `tip` with nothing logged; see
+    /// [`Store::create`](crate::Store::create).
+    pub fn create(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId) -> Self {
+        Self::new(txn, id, None, Some(tip), Some(tip))
+    }
+
+    /// The revision the change is at. One with none fails as finding its branch does.
+    pub fn tip(&self) -> Result<RevisionId> {
+        Ok(self.tip.ok_or_else(|| NotFound { name: self.id.branch_ref().as_bstr().to_owned() })?)
+>>>>>>> create-path
     }
 
     /// The revision the change is at.
@@ -379,9 +395,30 @@ impl<'txn> Change<'txn> {
     }
 
     /// This change as it would be with its branch at `tip`.
+<<<<<<< definite-tip
     pub fn at(&self, tip: RevisionId) -> Self { Self { tip, ..self.clone() } }
 
     /// Move the branch to `tip`. Only a local branch is written, so a tip set here is one's.
+||||||| base
+    pub fn at(&self, tip: RevisionId) -> Self { Self { tip: Some(tip), ..self.clone() } }
+
+    /// Start the branch at `tip`. A change whose branch exists, here or on origin, is refused:
+    /// gix's `MustNotExist` lets a ref be rewritten to the value it already has, which would pass
+    /// creating a change twice off as a success.
+    pub fn create(&mut self, tip: RevisionId) -> Result<()> {
+        if self.tip.is_some() {
+            Err(format!("{} already exists", self.id))?;
+        }
+        self.set(tip);
+        Ok(())
+    }
+
+    /// Move the branch to `tip`.
+=======
+    pub fn at(&self, tip: RevisionId) -> Self { Self { tip: Some(tip), ..self.clone() } }
+
+    /// Move the branch to `tip`.
+>>>>>>> create-path
     pub fn move_to(&mut self, tip: RevisionId) {
         self.tip = tip;
         self.local = Some(tip);
@@ -674,6 +711,7 @@ impl<'txn> Change<'txn> {
             message.push_str("edit description\n");
         }
         let commit = txn.commit(tree, parents, message)?;
+<<<<<<< definite-tip
         let log = Log { txn, id: self.id.clone(), head: self.commit };
         Ok(Some(log.edit(commit.0, "cabaret: metadata")))
     }
@@ -710,6 +748,30 @@ impl<'txn> Log<'txn> {
             }
         }
         Ok(parents)
+||||||| base
+        Ok(Some(self.edit(commit.0, "cabaret: metadata")))
+=======
+        let log = Log { txn, id: self.id.clone(), head: self.commit };
+        Ok(Some(log.edit(commit.0, "cabaret: metadata")))
+    }
+}
+
+/// A log as stored, unfolded: what joining commits written elsewhere works on.
+pub(crate) struct Log<'txn> {
+    txn: &'txn Transaction<'txn>,
+    id: ChangeId,
+    /// `None` before the first write.
+    head: Option<ObjectId>,
+}
+
+impl<'txn> Log<'txn> {
+    pub(crate) fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
+        let head = match txn.repo.try_find_reference(&id.log_ref())? {
+            Some(reference) => Some(reference.into_fully_peeled_id()?.detach()),
+            None => None,
+        };
+        Ok(Self { txn, id: id.to_owned(), head })
+>>>>>>> create-path
     }
 
     /// The ref edit taking this log to one that has seen origin's, as last fetched:
