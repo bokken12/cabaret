@@ -7,7 +7,7 @@ use std::{
 
 use cabaret_config::{ForgeCheck, ForgeCursor, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
-use cabaret_transaction::{Branch, BranchOp, Status};
+use cabaret_transaction::{Status, carry_review};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId,
     log::ForgeEvent,
@@ -15,7 +15,7 @@ use cabaret_types::{
 };
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
 
-use crate::cabaret::{Cabaret, carry_review, land_message, review_left};
+use crate::cabaret::{Cabaret, land_message};
 
 /// A forge change as its change says it should be, where it is not yet so: edited to match where
 /// it `exists`, else opened. An untitled change titles it by its id, as forge changes cannot go
@@ -54,20 +54,21 @@ pub struct Synced {
 }
 
 impl Cabaret {
-    /// What landing `change_id` would ask of the forge; `None` when it has no forge change, so
+    /// What landing `changeid` would ask of the forge; `None` when it has no forge change, so
     /// lands here. Whatever would keep it from landing here keeps it from landing there.
-    pub fn forge_merge(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Option<ForgeMerge>> {
-        if self.store.query(|txn| Ok(txn.metadata(change_id)?.forge()?.is_none()))? {
+    pub fn forge_merge(&self, changeid: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Option<ForgeMerge>> {
+        if self.store.query(|txn| Ok(txn.change(changeid)?.forge()?.is_none()))? {
             return Ok(None);
         }
-        let parent = self.land_dry_run(change_id, allow)?;
+        let parent = self.land_dry_run(changeid, allow)?;
         self.store.query(|txn| {
-            let message = land_message(change_id, txn.metadata(change_id)?);
+            let change = txn.change(changeid)?;
+            let message = land_message(change);
             let (title, message) = message.split_once("\n\n").expect("a land's message has a trailer under its title");
             Ok(Some(ForgeMerge {
-                change: change_id.to_owned(),
+                change: changeid.to_owned(),
                 parent,
-                revision: txn.branch(change_id)?.tip,
+                revision: change.tip()?,
                 title: title.to_owned(),
                 message: message.to_owned(),
             }))
@@ -87,7 +88,7 @@ impl Cabaret {
             Err(format!("{change} is apart from origin, so the forge cannot land it: {reason}"))?;
         }
         self.store.query(|txn| {
-            if txn.branch(change)?.tip != *revision {
+            if txn.change(change)?.tip()? != *revision {
                 Err(format!("syncing brought {change} commits from origin; land it again once they are reviewed"))?;
             }
             Ok(())
@@ -105,7 +106,7 @@ impl Cabaret {
         };
         self.sync()?;
         self.store.query(|txn| {
-            if txn.metadata(change)?.landed.as_ref().is_none_or(|landed| landed.commit != commit) {
+            if txn.change(change)?.landed.as_ref().is_none_or(|landed| landed.commit != commit) {
                 Err(format!("the forge landed {change} as {commit}, which syncing has yet to record; sync again"))?;
             }
             Ok(Landing::Landed { into: parent.clone() })
@@ -140,8 +141,8 @@ impl Cabaret {
             .prepare_fetch(gix::progress::Discard, options)?
             .receive(gix::progress::Discard, &gix::interrupt::IS_INTERRUPTED)?;
 
-        for change_id in changes_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
-            self.store.merge_origin_log(&change_id)?;
+        for changeid in changes_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
+            self.store.merge_origin_log(&changeid)?;
         }
         let mut squashed = self.import_forge()?;
 
@@ -155,9 +156,9 @@ impl Cabaret {
             }
         }
         self.store.query(|txn| {
-            for change_id in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
-                if !txn.metadata(&change_id)?.archived {
-                    synced.insert(change_id);
+            for changeid in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
+                if !txn.change(&changeid)?.archived {
+                    synced.insert(changeid);
                 }
             }
             Ok(())
@@ -165,12 +166,12 @@ impl Cabaret {
 
         let mut refspecs = vec![format!("{logs}:{logs}")];
         let mut apart = BTreeMap::new();
-        for change_id in synced {
-            match self.sync_branch(&change_id, seen.get(&change_id.origin_branch_ref()).copied()) {
-                Ok(true) => refspecs.push(format!("{0}:{0}", change_id.branch_ref())),
+        for changeid in synced {
+            match self.sync_branch(&changeid, seen.get(&changeid.origin_branch_ref()).copied()) {
+                Ok(true) => refspecs.push(format!("{0}:{0}", changeid.branch_ref())),
                 Ok(false) => {}
                 Err(error) => {
-                    apart.insert(change_id, format!("{error:?}"));
+                    apart.insert(changeid, format!("{error:?}"));
                 }
             }
         }
@@ -192,15 +193,17 @@ impl Cabaret {
         Ok(Synced { apart, squashed })
     }
 
-    /// What the review check says of `change_id`'s forge change, whose head is `head`: whether
-    /// its review lets it land, and what of it does not. `None` when nothing here can say: the
-    /// change has no log, or its branch is not at `head`, so that its review is of other commits.
-    pub fn review_check(&self, change_id: &ChangeIdRef, head: RevisionId) -> Result<Option<CommitStatus>> {
+    /// What the review check says of `changeid`'s forge change, whose head is `head`: whether
+    /// its review lets it land, and what of it does not. `None` when nothing here can say:
+    /// nothing is logged of the change, or its branch is not at `head`, so that its review is of
+    /// other commits.
+    pub fn review_check(&self, changeid: &ChangeIdRef, head: RevisionId) -> Result<Option<CommitStatus>> {
         self.store.query(|txn| {
-            if txn.repo.try_find_reference(&change_id.log_ref())?.is_none() || txn.branch(change_id)?.tip != head {
+            let change = txn.change(changeid)?;
+            if !change.logged() || change.branch() != Some(head) {
                 return Ok(None);
             }
-            Ok(Some(match review_left(txn, change_id) {
+            Ok(Some(match change.review_left() {
                 Ok(left) if left.is_empty() => CommitStatus::new(StatusState::Success, "reviewed and endorsed"),
                 Ok(left) => {
                     // Broken obligations are a fault in the change; anything else waits on people.
@@ -340,8 +343,8 @@ impl Cabaret {
         if pull_request.is_cross_repository {
             return Ok(false);
         }
-        let change_id: ChangeId = pull_request.head_ref_name.parse()?;
-        let known = self.store.repo.to_thread_local().try_find_reference(&change_id.log_ref())?.is_some();
+        let changeid: ChangeId = pull_request.head_ref_name.parse()?;
+        let known = self.store.repo.to_thread_local().try_find_reference(&changeid.log_ref())?.is_some();
         Ok(pull_request.open || known)
     }
 
@@ -356,9 +359,9 @@ impl Cabaret {
     // TODO-someday(joel): two devices importing a merge before either has the other's log each
     // carry review, from what each then knows its reviewers to have left.
     pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
-        let change_id = pull_request.change()?;
+        let changeid = pull_request.change()?;
         let landed = |cabaret: &Self| {
-            cabaret.store.query(|txn| Ok(txn.metadata(&change_id)?.landed.as_ref().map(|landed| landed.commit)))
+            cabaret.store.query(|txn| Ok(txn.change(&changeid)?.landed.as_ref().map(|landed| landed.commit)))
         };
         let before = landed(self)?;
         // A commit origin's branches no longer lead to, as after a force push, may be gone from it;
@@ -366,28 +369,25 @@ impl Cabaret {
         let repo = self.store.repo.to_thread_local();
         let lost =
             pull_request.approved().into_iter().filter(|commit| fetch_revision(&repo, *commit).is_err()).collect();
-        self.store.import_forge_events(&change_id, &pull_request.events(merge_base, &lost)?)?;
+        self.store.import_forge_events(&changeid, &pull_request.events(merge_base, &lost)?)?;
         let Some(merge) = pull_request.merge()?.filter(|merge| Some(merge.commit) != before) else { return Ok(false) };
         if landed(self)? != Some(merge.commit) {
             return Ok(false);
         }
-        self.receive_forge_merge(&change_id, &pull_request.base_ref_name.parse::<ChangeId>()?, merge)?;
+        self.receive_forge_merge(&changeid, &pull_request.base_ref_name.parse::<ChangeId>()?, merge)?;
         Ok(merge.squashed)
     }
 
-    /// Have `parent_id` record the forge's `merge` of `change_id` into it, and carry review
+    /// Have `parent_id` record the forge's `merge` of `changeid` into it, and carry review
     /// across it; see [`carry_review`].
-    fn receive_forge_merge(&self, change_id: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<()> {
-        let logs = [change_id, parent_id];
-        self.store.transact(&BTreeSet::new(), &logs, &[], &[], |txn, [child, parent], [], []| {
-            parent.received.insert(merge.commit, change_id.to_owned());
+    fn receive_forge_merge(&self, changeid: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<()> {
+        self.store.transact(&BTreeSet::new(), &[changeid, parent_id], &[], |_txn, [child, parent], []| {
+            parent.received.insert(merge.commit, changeid.to_owned());
             // A root has no review to carry into.
             if parent.is_root() {
                 return Ok(());
             }
-            let branch = |id: &ChangeIdRef, tip| Branch::new(txn, id.to_owned(), tip);
-            let (before, landed) = (branch(parent_id, merge.onto), branch(parent_id, merge.commit));
-            carry_review(child, &branch(change_id, merge.revision), parent, &before, &landed)
+            carry_review(child, merge.revision, parent, merge.onto, merge.commit)
         })
     }
 
@@ -399,25 +399,25 @@ impl Cabaret {
         self.store.query(|txn| {
             let you = txn.identity()?;
             let mut exports = Vec::new();
-            for change in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
-                let metadata = txn.metadata(&change)?;
+            for id in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
+                let change = txn.change(&id)?;
                 // TODO-someday(joel): a change with several parents has no one branch to be its base.
-                let [parent] = metadata.parents.iter().collect::<Vec<_>>()[..] else { continue };
-                if metadata.archived || !metadata.owners.contains(&you) {
+                let [parent] = change.parents.iter().collect::<Vec<_>>()[..] else { continue };
+                if change.archived || !change.owners.contains(&you) {
                     continue;
                 }
-                let title = metadata.title.clone().unwrap_or_else(|| change.to_string());
-                let forge = metadata.forge()?;
+                let title = change.title.clone().unwrap_or_else(|| id.to_string());
+                let forge = change.forge()?;
                 let behind = match &forge {
                     None => {
-                        metadata.reviewing != Reviewing::None
+                        change.reviewing != Reviewing::None
                             // A forge change must add something to its parent.
-                            && !txn.is_predecessor(txn.branch(&change)?.tip, txn.branch(parent)?.tip)?
+                            && !txn.is_predecessor(change.tip()?, txn.change(parent)?.tip()?)?
                     }
                     Some(forge) => {
                         forge.title.as_ref() != Some(&title)
-                            || forge.parents != metadata.parents
-                            || forge.description != metadata.description
+                            || forge.parents != change.parents
+                            || forge.description != change.description
                     }
                 };
                 if behind {
@@ -425,8 +425,8 @@ impl Cabaret {
                         exists: forge.is_some(),
                         title,
                         parent: parent.clone(),
-                        description: metadata.description.clone(),
-                        change,
+                        description: change.description.clone(),
+                        change: id,
                     });
                 }
             }
@@ -434,13 +434,13 @@ impl Cabaret {
         })
     }
 
-    /// Record in `change_id`'s log those of `events`, from its forge change's history, that it
+    /// Record in `changeid`'s log those of `events`, from its forge change's history, that it
     /// does not yet hold.
-    pub fn import_forge_events(&self, change_id: &ChangeIdRef, events: &[ForgeEvent]) -> Result<()> {
-        self.store.import_forge_events(change_id, events)
+    pub fn import_forge_events(&self, changeid: &ChangeIdRef, events: &[ForgeEvent]) -> Result<()> {
+        self.store.import_forge_events(changeid, events)
     }
 
-    /// Bring `change_id`'s branch level with origin's as last fetched, returning whether origin's
+    /// Bring `changeid`'s branch level with origin's as last fetched, returning whether origin's
     /// is then behind and so wants pushing. A branch origin is ahead of fast-forwards. One that
     /// both have committed to takes origin's by a merge, committed with any conflicts as a rebase
     /// commits them. One whose history origin rewrote follows it when origin's branch as `seen`
@@ -453,24 +453,24 @@ impl Cabaret {
     // record of our own.
     // TODO-someday(joel): a local branch rewritten with git reads as one both have committed to,
     // and is merged; telling needs a record of the tip this repository last pushed.
-    fn sync_branch(&self, change_id: &ChangeIdRef, seen: Option<RevisionId>) -> Result<bool> {
+    fn sync_branch(&self, changeid: &ChangeIdRef, seen: Option<RevisionId>) -> Result<bool> {
         let repo = self.store.repo.to_thread_local();
-        let local = repo.try_find_reference(&change_id.branch_ref())?.is_some();
-        let Some(origin) = repo.try_find_reference(&change_id.origin_branch_ref())? else { return Ok(local) };
+        let Some(origin) = repo.try_find_reference(&changeid.origin_branch_ref())? else {
+            return Ok(repo.try_find_reference(&changeid.branch_ref())?.is_some());
+        };
         let origin = RevisionId(origin.into_fully_peeled_id()?.detach());
-        if !local {
-            let insert = BranchOp::Insert { id: change_id, tip: origin };
-            self.store.transact(&BTreeSet::new(), &[], &[insert], &[], |_txn, [], [_branch], []| Ok(()))?;
-            return Ok(false);
-        }
-        self.store.transact(&BTreeSet::new(), &[], &[BranchOp::Update(change_id)], &[], |txn, [], [branch], []| {
-            if txn.is_predecessor(origin, branch.tip)? {
-                return Ok(branch.tip != origin);
+        self.store.update_change(&BTreeSet::new(), changeid, |txn, change| {
+            let Some(tip) = change.branch() else {
+                change.create(origin)?;
+                return Ok(false);
+            };
+            if txn.is_predecessor(origin, tip)? {
+                return Ok(tip != origin);
             }
-            let behind = txn.is_predecessor(branch.tip, origin)?;
+            let behind = txn.is_predecessor(tip, origin)?;
             let rewritten = match seen {
                 Some(seen) if !behind && !txn.is_predecessor(seen, origin)? => {
-                    if !txn.is_predecessor(branch.tip, seen)? {
+                    if !txn.is_predecessor(tip, seen)? {
                         Err(
                             "origin rewrote its history, and this branch has commits origin never had; fix it with git",
                         )?;
@@ -479,20 +479,19 @@ impl Cabaret {
                 }
                 _ => false,
             };
-            if let Some(workspace) = branch.workspace()?
+            if let Some(workspace) = change.workspace()?
                 && txn.workspace(workspace.to_ref())?.status()? != Status::Clean
             {
                 // TODO-someday(joel): offer syncing as the next step of a change left behind.
                 Err(format!("behind origin: workspace {workspace} has uncommitted changes"))?;
             }
             if rewritten {
-                branch.tip = origin;
+                change.move_to(origin);
                 return Ok(false);
             }
             // TODO-someday(joel): two repositories merging the same pair write different commits,
             // and so merge once more; a commit written from its parents alone would be the same.
-            let theirs = Branch::new(txn, format!("origin/{change_id}").parse()?, origin);
-            branch.merge(&theirs, "sync")?;
+            change.merge_at(&format!("origin/{changeid}").parse::<ChangeId>()?, origin, "sync")?;
             Ok(!behind)
         })
     }
