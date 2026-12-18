@@ -1,2 +1,14 @@
-{"action":"endorse","endorser":"me+claude@joel.place"}
-{"action":"set-reviewing","reviewing":"owners"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/workspace.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/archive.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/existence.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mod.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/branch.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/change.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/review.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/transaction.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/pages.rs","revision":"ee605b747e35c69220e498800c2e7ef70af83fd1"}
