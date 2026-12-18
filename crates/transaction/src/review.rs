@@ -365,6 +365,8 @@ pub fn open_to_all(change: &mut Change<'_>) -> Result<()> {
 ///   child did to those files.
 /// - Something left of both: what they had left of the child is marked reviewed at its tip, since they will read it as
 ///   part of the parent.
+// TODO(joel for claude): it's a little surprising to me that we need to separately pass the tips as arguments when we
+// already pass the change?
 pub fn carry_review<'txn>(
     child: &mut Change<'txn>,
     child_tip: RevisionId,
