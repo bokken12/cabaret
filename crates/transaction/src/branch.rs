@@ -29,16 +29,23 @@ const ROOT_LANDS: usize = 50;
 //
 // claude: Agreed, it was `Branch` kept whole. All a merge needs beyond a revision is the name to label its conflicts
 // by, so this is now that pair alone, and merging is a function of two of them.
+//
+// joel: This shape looks better, but `LabeledRevision` seems like far too general a name for something that seems to
+// mean a labeled revision in particular? We should either make this generic or give it a better name?
+//
+// claude: Renamed `LabeledRevision`. Nothing else is labelled, so a generic `LabeledRevision<T>` would have one use.
 /// A revision under the name a merge labels its conflicts by, which need be neither that change's
 /// tip nor any change's name.
 #[derive(Clone, Debug)]
-pub(crate) struct Labeled {
+pub(crate) struct LabeledRevision {
     label: ChangeId,
     pub(crate) revision: RevisionId,
 }
 
 impl<'txn> Change<'txn> {
-    fn labeled(&self) -> Result<Labeled> { Ok(Labeled { label: self.id.clone(), revision: self.tip()? }) }
+    fn labeled(&self) -> Result<LabeledRevision> {
+        Ok(LabeledRevision { label: self.id.clone(), revision: self.tip()? })
+    }
 
     /// The revisions this change is measured against: the merge base with each of its parents,
     /// keeping only the maximal ones. A root is its own base, so presents no diff. So would a
@@ -51,20 +58,20 @@ impl<'txn> Change<'txn> {
     /// The bases each labeled for the parent it was taken from, in the order merges take parents,
     /// so merging one in labels its conflicts as merging that parent does. A landed change labels
     /// its own for itself, as it holds no conflict whose text its base must match.
-    pub(crate) fn parent_bases(&self) -> Result<NEVec<Labeled>> {
+    pub(crate) fn parent_bases(&self) -> Result<NEVec<LabeledRevision>> {
         let txn = self.txn;
         if let Some(landed) = self.landed_at() {
             return Ok(landed
                 .bases
                 .nonempty_iter()
-                .map(|&revision| Labeled { label: self.id.clone(), revision })
+                .map(|&revision| LabeledRevision { label: self.id.clone(), revision })
                 .collect());
         }
         let base = |parent: &ChangeId| {
             let revision = txn
                 .merge_base(self.tip()?, txn.change(parent)?.tip()?)?
                 .ok_or_else(|| Error::from(format!("{} shares no history with {parent}", self.id)))?;
-            Ok::<_, Error>(Labeled { label: parent.clone(), revision })
+            Ok::<_, Error>(LabeledRevision { label: parent.clone(), revision })
         };
         let mut parents = self.parents.iter();
         let Some(first) = parents.next() else { return Ok(NEVec::new(self.labeled()?)) };
@@ -126,9 +133,9 @@ impl<'txn> Change<'txn> {
 
     /// `start` with each of `bases` merged in as this change merges its parents, so that a
     /// conflict reads as it does in this change's own merges.
-    pub(crate) fn merged(&self, start: RevisionId, bases: &NEVec<Labeled>) -> Result<RevisionId> {
+    pub(crate) fn merged(&self, start: RevisionId, bases: &NEVec<LabeledRevision>) -> Result<RevisionId> {
         let txn = self.txn;
-        let mut merged = Labeled { label: self.id.clone(), revision: start };
+        let mut merged = LabeledRevision { label: self.id.clone(), revision: start };
         for base in bases {
             merge_by(txn, &mut merged, base, |tree, parents| virtual_commit(&txn.repo, tree, parents))?;
         }
@@ -230,7 +237,7 @@ impl<'txn> Change<'txn> {
         operation: &str,
     ) -> Result<Option<BTreeSet<RepoPath>>> {
         let (txn, message) = (self.txn, format!("{operation}: merge {other} into {}", self.id));
-        let (mut merged, other) = (self.labeled()?, Labeled { label: other.to_owned(), revision: tip });
+        let (mut merged, other) = (self.labeled()?, LabeledRevision { label: other.to_owned(), revision: tip });
         let conflicts = merge_by(txn, &mut merged, &other, |tree, parents| txn.commit(tree, parents, message))?;
         // One that already contains `other` stays where it is read from.
         if conflicts.is_some() {
@@ -258,8 +265,8 @@ impl<'txn> Change<'txn> {
 /// with `commit`.
 fn merge_by(
     txn: &Transaction<'_>,
-    ours: &mut Labeled,
-    other: &Labeled,
+    ours: &mut LabeledRevision,
+    other: &LabeledRevision,
     commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
 ) -> Result<Option<BTreeSet<RepoPath>>> {
     if txn.is_predecessor(other.revision, ours.revision)? {
@@ -276,8 +283,8 @@ fn merge_by(
 /// left conflicted.
 fn merge_commit(
     txn: &Transaction<'_>,
-    ours: &mut Labeled,
-    other: &Labeled,
+    ours: &mut LabeledRevision,
+    other: &LabeledRevision,
     commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
 ) -> Result<BTreeSet<RepoPath>> {
     // Labels are forced rather than read from config so the committed conflict text is
