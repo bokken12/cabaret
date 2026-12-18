@@ -532,23 +532,7 @@ impl<'txn> Change<'txn> {
     /// This change as its forge change has it: what its forge events alone fold to, in the
     /// forge's own order. `None` when its log holds none, so no forge change is known for it.
     /// Where this differs from the change itself, a write here has yet to reach the forge.
-    // TODO-someday(joel): only the title, parents and description are the forge's; the branch, and all
-    // else a change answers, come along meaning nothing.
-    //
-    // joel: I'm not sure what this comment is getting at. Do you think the return type should be different?
-    //
-    // claude: Yes. Its two callers read only the title, parents and description, yet get a whole `Change` whose
-    // tip, review and owners are this change's or empty, not the forge's. A struct of those three fields would say
-    // what it is; `definite-tip` makes it one, where a tip that means nothing can no longer be passed off.
-<<<<<<< create-path
     pub fn forge(&self) -> Result<Option<ForgeChange>> {
-||||||| base
-    pub fn forge(&self) -> Result<Option<Self>> {
-=======
-    //
-    // joel: That sounds reasonable. TODO-someday?
-    pub fn forge(&self) -> Result<Option<Self>> {
->>>>>>> log-handle
         let Some(head) = self.commit else { return Ok(None) };
         let mut events: Vec<_> =
             commits(&self.txn.repo, head)?.into_iter().filter(|(_, commit)| commit.forge_event.is_some()).collect();
