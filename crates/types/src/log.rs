@@ -7,15 +7,10 @@ use crate::{ForgeEventId, RevisionId, TimestampS, error::Result, identity::Ident
 
 // TODO-someday(joel): move log to its own crate?
 mod v1;
-mod v2;
-mod v3;
-mod v4;
-mod v5;
-mod v6;
 
 /// An action as the latest format stores it, which is how everything but reading older formats
 /// knows it.
-pub use v6::Action as LogAction;
+pub use v1::Action as LogAction;
 
 /// How a log commit is stored. Logs last as long as their repository, so a format never changes
 /// once a Cabaret has written it: storing anything differently takes a new one, read by
@@ -23,11 +18,6 @@ pub use v6::Action as LogAction;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     V1,
-    V2,
-    V3,
-    V4,
-    V5,
-    V6,
 }
 
 impl Format {
@@ -36,11 +26,6 @@ impl Format {
     pub fn named(name: Option<&str>) -> Option<Self> {
         match name {
             None => Some(Self::V1),
-            Some("v2") => Some(Self::V2),
-            Some("v3") => Some(Self::V3),
-            Some("v4") => Some(Self::V4),
-            Some("v5") => Some(Self::V5),
-            Some("v6") => Some(Self::V6),
             Some(_) => None,
         }
     }
@@ -49,11 +34,6 @@ impl Format {
     pub fn name(self) -> Option<&'static str> {
         match self {
             Self::V1 => None,
-            Self::V2 => Some("v2"),
-            Self::V3 => Some("v3"),
-            Self::V4 => Some("v4"),
-            Self::V5 => Some("v5"),
-            Self::V6 => Some("v6"),
         }
     }
 }
@@ -83,12 +63,6 @@ pub struct ForgeEvent {
     pub actions: Vec<LogAction>,
 }
 
-/// An action of the fourth format or an earlier one, as the latest stores it.
-fn from_v4(action: impl Into<v4::Action>) -> LogAction { LogAction::from(v5::Action::from(action.into())) }
-
-/// An action of the third format or an earlier one, as the latest stores it.
-fn from_v3(action: impl Into<v3::Action>) -> LogAction { from_v4(v4::Action::from(action.into())) }
-
 /// One value per line of `text`, each a JSON object.
 fn lines<T: DeserializeOwned>(text: &str) -> Result<Vec<T>> {
     text.lines().map(|line| Ok(serde_json::from_str(line)?)).collect()
@@ -97,17 +71,12 @@ fn lines<T: DeserializeOwned>(text: &str) -> Result<Vec<T>> {
 /// The actions a log commit of `format` stores as `text`, in the order they were taken.
 pub fn parse(format: Format, text: &str) -> Result<Vec<LogAction>> {
     match format {
-        Format::V1 => Ok(lines::<v1::Action>(text)?.into_iter().map(v2::Action::from).map(from_v3).collect()),
-        Format::V2 => Ok(lines::<v2::Action>(text)?.into_iter().map(from_v3).collect()),
-        Format::V3 => Ok(lines::<v3::Action>(text)?.into_iter().map(from_v3).collect()),
-        Format::V4 => Ok(lines::<v4::Action>(text)?.into_iter().map(from_v4).collect()),
-        Format::V5 => Ok(lines::<v5::Action>(text)?.into_iter().map(LogAction::from).collect()),
-        Format::V6 => lines(text),
+        Format::V1 => lines(text),
     }
 }
 
 /// The format [`render`] writes.
-pub const LATEST: Format = Format::V6;
+pub const LATEST: Format = Format::V1;
 
 /// `actions` as the latest format stores them: one JSON object per line.
 pub fn render(actions: &[LogAction]) -> Result<String> {

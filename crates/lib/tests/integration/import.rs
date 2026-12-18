@@ -45,7 +45,6 @@ fn joins_events_to_log_keeping_description() {
         message "import\n"
         actions.jsonl ""
         description.md "Described."
-        format "v6"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
@@ -54,7 +53,6 @@ fn joins_events_to_log_keeping_description() {
         actions.jsonl "{\"action\":\"set-title\",\"title\":\"Renamed on forge\"}\n"
         description.md ""
         forge-event "renamed-1"
-        format "v6"
     "#]]
     .assert_eq(&fixture.metadata_at(event));
     expect![[r#"Some("Renamed on forge")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").title));
@@ -178,7 +176,6 @@ fn description_set_on_forge_replaces_one_here() {
         message "import\n"
         actions.jsonl ""
         description.md "Edited on forge.\n"
-        format "v6"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
@@ -187,7 +184,6 @@ fn description_set_on_forge_replaces_one_here() {
         actions.jsonl "{\"action\":\"set-description\",\"description\":\"Edited on forge.\\n\"}\n"
         description.md ""
         forge-event "edited-1"
-        format "v6"
     "#]]
     .assert_eq(&fixture.metadata_at(event));
 }

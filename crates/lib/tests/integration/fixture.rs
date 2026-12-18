@@ -366,30 +366,23 @@ impl Fixture {
 
     /// A log commit of `actions` on `parents` at `seconds`, as another device might have written.
     pub fn log_commit(&self, parents: &[RevisionId], seconds: i64, actions: &[LogAction]) -> RevisionId {
-        let files = BTreeMap::from([
+        let mut files = BTreeMap::from([
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
-            ("format".into(), log::LATEST.name().unwrap().into()),
         ]);
-        self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
-    }
-
-    /// A log commit storing `actions` as given and naming no format, as the first Cabarets wrote.
-    pub fn first_format_commit(&self, parents: &[RevisionId], seconds: i64, actions: &str) -> RevisionId {
-        let files =
-            BTreeMap::from([("actions.jsonl".into(), actions.into()), ("description.md".into(), String::new())]);
+        files.extend(latest_format_file());
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
     /// A log commit recording the forge event `event` as `actions` at `seconds`, as importing it
     /// writes when `parents` is empty.
     pub fn forge_commit(&self, event: &str, parents: &[RevisionId], seconds: i64, actions: &[LogAction]) -> RevisionId {
-        let files = BTreeMap::from([
+        let mut files = BTreeMap::from([
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
             ("forge-event".into(), event.into()),
-            ("format".into(), log::LATEST.name().unwrap().into()),
         ]);
+        files.extend(latest_format_file());
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
@@ -794,4 +787,9 @@ fn scene_state() {
           diff (empty)
     "#]]
     .assert_eq(&scene().state());
+}
+
+/// The file naming the latest format in a log commit, if that format names itself.
+fn latest_format_file() -> Option<(String, String)> {
+    log::LATEST.name().map(|format| ("format".into(), format.into()))
 }

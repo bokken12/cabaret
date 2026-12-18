@@ -20,7 +20,6 @@ fn description_is_a_file_beside_the_log() {
         message "edit description\n"
         actions.jsonl ""
         description.md "What it does.\n\nAnd why.\n"
-        format "v6"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     assert_eq!(fixture.snapshot("child").description.as_deref(), Some("What it does.\n\nAnd why.\n"));
@@ -42,7 +41,6 @@ fn clearing_leaves_the_file_empty() {
         message "edit description\n"
         actions.jsonl ""
         description.md ""
-        format "v6"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     assert_eq!(fixture.snapshot("child").description, None);
@@ -57,7 +55,6 @@ fn a_log_edit_carries_the_description_along() {
         message "{\"action\":\"set-title\",\"title\":\"Titled\"}\n"
         actions.jsonl "{\"action\":\"set-title\",\"title\":\"Titled\"}\n"
         description.md "Described."
-        format "v6"
     "#]]
     .assert_eq(&fixture.metadata("child"));
 }
