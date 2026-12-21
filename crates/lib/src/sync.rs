@@ -9,7 +9,7 @@ use cabaret_config::{ForgeCheck, ForgeCursor, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId,
-    log::ForgeEvent,
+    log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
@@ -108,7 +108,7 @@ impl Cabaret {
         };
         self.sync()?;
         self.store.query(|txn| {
-            if txn.standing(change)?.landed != Some(commit) {
+            if txn.logged(change)?.landed.as_ref().map(|landed| landed.commit) != Some(commit) {
                 Err(format!("the forge landed {change} as {commit}, which syncing has yet to record; sync again"))?;
             }
             Ok(Landing::Landed { into: parent.clone() })
@@ -159,7 +159,7 @@ impl Cabaret {
         }
         self.store.query(|txn| {
             for change_id in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
-                if !txn.standing(&change_id)?.archived {
+                if !txn.logged(&change_id)?.archived {
                     synced.insert(change_id);
                 }
             }
@@ -360,7 +360,9 @@ impl Cabaret {
     // carry review, from what each then knows its reviewers to have left.
     pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
         let change_id = pull_request.change()?;
-        let landed = |cabaret: &Self| cabaret.store.query(|txn| Ok(txn.standing(&change_id)?.landed));
+        let landed = |cabaret: &Self| {
+            cabaret.store.query(|txn| Ok(txn.logged(&change_id)?.landed.as_ref().map(|landed| landed.commit)))
+        };
         let before = landed(self)?;
         // A commit origin's branches no longer lead to, as after a force push, may be gone from it;
         // one that cannot be had is taken for gone, its review being of what the change no longer is.
@@ -383,7 +385,7 @@ impl Cabaret {
         let logs =
             [ChangeOp::Log { id: change_id, tip: merge.revision }, ChangeOp::Log { id: parent_id, tip: merge.commit }];
         self.store.transact(&BTreeSet::new(), &logs, |_txn, [child, parent]| {
-            parent.received.insert(merge.commit, change_id.to_owned());
+            parent.record(LogAction::Receive { change: change_id.to_owned(), commit: merge.commit });
             // A root has no review to carry into.
             if parent.is_root() {
                 return Ok(());

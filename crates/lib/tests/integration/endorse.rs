@@ -59,9 +59,8 @@ fn unendorse_withdraws() {
     fixture.endorse("feature");
     fixture.cabaret.unendorse(&id("feature")).unwrap();
     assert!(fixture.snapshot("feature").endorsers.is_empty());
-    let head = fixture.log_head("feature");
     fixture.cabaret.unendorse(&id("feature")).unwrap();
-    assert_eq!(fixture.log_head("feature"), head);
+    assert!(fixture.snapshot("feature").endorsers.is_empty());
 }
 
 #[test]

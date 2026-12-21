@@ -14,7 +14,9 @@ use cabaret_page::{
 };
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity,
-    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff, reading_order,
+    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
+    log::LogAction,
+    reading_order,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -22,7 +24,7 @@ use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
 use crate::{
     review::carry_review,
-    transaction::{Change, ChangeOp, Landed, Queue, Status, Store, Transaction, pathspec_search},
+    transaction::{Change, ChangeOp, Queue, Status, Store, Transaction, pathspec_search},
 };
 
 /// Marks a project directory, one holding the bare repository `.bare` beside one workspace per
@@ -324,9 +326,11 @@ impl Cabaret {
             for parent_id in rest {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
             }
-            change.title = Some(name.to_owned());
-            change.parents = parent_ids.iter().cloned().collect();
-            change.owners = BTreeSet::from([owner.clone()]);
+            change.record(LogAction::SetTitle { title: Some(name.to_owned()) });
+            for parent in parent_ids {
+                change.record(LogAction::AddParent { parent: parent.clone() });
+            }
+            change.record(LogAction::AddOwner { owner: owner.clone() });
             change.check_parents_fixed()
         })?;
         Ok(change_id)
@@ -352,10 +356,10 @@ impl Cabaret {
             for parent_id in to_merge {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
             }
-            change.title = Some(name.to_owned());
-            change.parents.clone_from(&parents);
-            change.owners = BTreeSet::from([owner.clone()]);
-            child.parents = BTreeSet::from([change_id.clone()]);
+            change.record(LogAction::SetTitle { title: Some(name.to_owned()) });
+            change.set_parents(&parents);
+            change.record(LogAction::AddOwner { owner: owner.clone() });
+            child.set_parents(&BTreeSet::from([change_id.clone()]));
             Ok(())
         })?;
         Ok(change_id)
@@ -470,15 +474,16 @@ impl Cabaret {
                 parent.tip = before;
                 return Ok(parent_id.clone());
             }
+            // Before review is carried, which is no part of the change as the land left it.
+            let bases = child.bases()?;
+            child.record(LogAction::Land { revision: child.tip, bases, commit: parent.tip });
+            parent.record(LogAction::Receive { change: change_id.to_owned(), commit: parent.tip });
             // A root has no review to carry into.
             if !parent.is_root() {
                 carry_review(child, parent, before)?;
             }
-            let bases = child.bases()?;
-            child.landed = Some(Landed { revision: child.tip, bases, commit: parent.tip });
-            parent.received.insert(parent.tip, change_id.to_owned());
             if !child.permanent {
-                child.archived = true;
+                child.record(LogAction::SetArchived { archived: true });
             }
             parent.follow()?;
             Ok(parent_id.clone())
@@ -540,7 +545,7 @@ impl Cabaret {
             if change.permanent {
                 txn.check(Safeguard::Permanent);
             }
-            change.archived = true;
+            change.record(LogAction::SetArchived { archived: true });
             Ok(())
         })
     }
@@ -550,14 +555,14 @@ impl Cabaret {
             if !change.archived {
                 return Ok(());
             }
-            change.archived = false;
+            change.record(LogAction::SetArchived { archived: false });
             change.check_parents_fixed()
         })
     }
 
     pub fn add_owner(&self, change_id: &ChangeIdRef, owner: &Identity) -> Result<()> {
         self.store.update(&BTreeSet::new(), change_id, |_txn, change| {
-            change.owners.insert(owner.clone());
+            change.record(LogAction::AddOwner { owner: owner.clone() });
             Ok(())
         })
     }
@@ -569,9 +574,10 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
         self.store.update(allow, change_id, |txn, change| {
-            if !change.owners.remove(owner) {
+            if !change.owners.contains(owner) {
                 return Ok(());
             }
+            change.record(LogAction::RemoveOwner { owner: owner.clone() });
             if *owner != txn.identity()? {
                 txn.check(Safeguard::RemovesOthers { owners: nebts![owner.clone()] });
             }
@@ -600,7 +606,7 @@ impl Cabaret {
             if owners.is_empty() {
                 txn.check(Safeguard::Ownerless);
             }
-            change.owners.clone_from(owners);
+            change.set_owners(owners);
             Ok(())
         })
     }
@@ -614,9 +620,10 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
         self.store.update(allow, change_id, |txn, change| {
-            if !change.parents.insert(parent_id.to_owned()) {
+            if change.parents.contains(parent_id) {
                 return Ok(());
             }
+            change.record(LogAction::AddParent { parent: parent_id.to_owned() });
             if parent_id == change_id {
                 Err(format!("{change_id} cannot be its own parent"))?;
             }
@@ -645,9 +652,10 @@ impl Cabaret {
     ) -> Result<()> {
         self.store.update(allow, change_id, |txn, change| {
             let before = change.base()?;
-            if !change.parents.remove(parent_id) {
+            if !change.parents.contains(parent_id) {
                 return Ok(());
             }
+            change.record(LogAction::RemoveParent { parent: parent_id.to_owned() });
             if change.base()? != before {
                 txn.check(Safeguard::BaseMoves { removed: nebts![parent_id.to_owned()] });
             }
@@ -665,7 +673,8 @@ impl Cabaret {
         self.store.update(allow, change_id, |txn, change| {
             let before = change.base()?;
             let fixed = change.fixed_parents()?;
-            let unfixed = std::mem::replace(&mut change.parents, fixed);
+            let unfixed = change.parents.clone();
+            change.set_parents(&fixed);
             if change.base()? != before {
                 let removed = NEBTreeSet::try_from_set(&unfixed - &change.parents)
                     .expect("fixing moves the base only by removing parents");
@@ -689,7 +698,6 @@ impl Cabaret {
             let revision = head.unwrap_or(change.tip);
             let you = txn.identity()?;
             let left: Vec<ChangedFile> = change.review_diffs(&you, &[])?.into_iter().map(|diff| diff.file).collect();
-            let review = change.review.entry(you).or_default();
             let mut files = BTreeSet::new();
             let mut unmatched = Vec::new();
             for pathspec in pathspecs {
@@ -698,7 +706,9 @@ impl Cabaret {
                 let mut matched = BTreeSet::new();
                 matched
                     .extend(left.iter().filter(|file| file.paths().any(&mut included)).map(|file| file.path().clone()));
-                matched.extend(review.keys().filter(|path| included(path)).cloned());
+                matched.extend(
+                    change.review.get(&you).into_iter().flat_map(BTreeMap::keys).filter(|path| included(path)).cloned(),
+                );
                 if matched.is_empty() {
                     unmatched.push(format!("'{}'", pathspec.0.path()));
                 }
@@ -710,7 +720,9 @@ impl Cabaret {
                     unmatched.join(", ")
                 ))?;
             }
-            review.extend(files.iter().map(|file| (file.clone(), revision)));
+            for file in &files {
+                change.record(LogAction::Mark { reviewer: you.clone(), file: file.clone(), revision });
+            }
             Ok(files)
         })
     }
@@ -724,9 +736,10 @@ impl Cabaret {
             if !change.review_diffs(&you, &[])?.is_empty() {
                 txn.check(Safeguard::Unreviewed { reviewers: NEBTreeSet::new(you.clone()) });
             }
-            if change.endorsers.insert(you.clone()) {
+            if !change.endorsers.contains(&you) {
+                change.record(LogAction::Endorse { endorser: you.clone() });
                 if change.reviewing == Reviewing::None && change.owners.contains(&you) {
-                    change.reviewing = Reviewing::Owners;
+                    change.record(LogAction::SetReviewing { reviewing: Reviewing::Owners });
                 }
                 change.open_to_all()?;
             }
@@ -736,14 +749,14 @@ impl Cabaret {
 
     pub fn unendorse(&self, change_id: &ChangeIdRef) -> Result<()> {
         self.store.update(&BTreeSet::new(), change_id, |txn, change| {
-            change.endorsers.remove(&txn.identity()?);
+            change.record(LogAction::Unendorse { endorser: txn.identity()? });
             Ok(())
         })
     }
 
     pub fn set_title(&self, change_id: &ChangeIdRef, title: Option<String>) -> Result<()> {
         self.store.update(&BTreeSet::new(), change_id, |_txn, change| {
-            change.title = title;
+            change.record(LogAction::SetTitle { title });
             Ok(())
         })
     }
@@ -754,7 +767,7 @@ impl Cabaret {
     pub fn set_description(&self, change_id: &ChangeIdRef, description: Option<String>) -> Result<()> {
         let description = description.map(|text| text.replace("\r\n", "\n")).filter(|text| !text.is_empty());
         self.store.update(&BTreeSet::new(), change_id, |_txn, change| {
-            change.description = description;
+            change.describe(description);
             Ok(())
         })
     }
@@ -776,7 +789,7 @@ impl Cabaret {
             if permanent {
                 let mut impermanent = BTreeSet::new();
                 for parent_id in &change.parents {
-                    let parent = txn.standing(parent_id)?;
+                    let parent = txn.logged(parent_id)?;
                     // A root never lands, so is as permanent as a change gets.
                     if !parent.permanent && !parent.parents.is_empty() {
                         impermanent.insert(parent_id.clone());
@@ -786,7 +799,7 @@ impl Cabaret {
                     txn.check(Safeguard::ImpermanentParents { parents });
                 }
             }
-            change.permanent = permanent;
+            change.record(LogAction::SetPermanent { permanent });
             Ok(())
         })
     }
@@ -808,7 +821,7 @@ impl Cabaret {
                     txn.check(Safeguard::FewOwners { owners: change.owners.len(), minimum });
                 }
             }
-            change.reviewing = reviewing;
+            change.record(LogAction::SetReviewing { reviewing });
             Ok(())
         })
     }

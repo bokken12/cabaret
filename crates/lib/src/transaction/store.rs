@@ -131,14 +131,10 @@ impl Store {
 
         txn.confirm()?;
 
-        // TODO(joel): this post-processing winds up feeling a little awkward. Maybe it'd be cleaner if operations
-        // directly described the log entries they wanted to insert into the log rather than creating these
-        // mutable representations and then checking what mutated within them?
-
         // Every log and branch lands in one ref transaction, so a partial write cannot be observed.
         let mut edits = Vec::new();
         for ((op, before), change) in ops.iter().zip(&before).zip(&changes) {
-            edits.extend(change.write_since(before)?);
+            edits.extend(change.write()?);
             let (expected, message) = match op {
                 ChangeOp::Insert { .. } => (PreviousValue::MustNotExist, "cabaret: create"),
                 _ if change.tip == before.tip => continue,

@@ -26,8 +26,7 @@ mod store;
 mod tree;
 mod workspace;
 
-use change::Standing;
-pub use change::{Change, Landed, Queue};
+pub use change::{Change, Logged, Queue};
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
 pub use workspace::{Status, Workspace};
@@ -44,6 +43,7 @@ pub struct Transaction<'txn> {
     pub repo: Repository,
     actor: &'txn Actor,
     changes: FrozenBTreeMap<ChangeId, Box<Change<'txn>>>,
+    logs: FrozenBTreeMap<ChangeId, Box<Logged>>,
     tips: RefCell<BTreeMap<ChangeId, RevisionId>>,
     workspaces: FrozenBTreeMap<WorkspaceId, Box<Workspace<'txn>>>,
     // TODO-someday(jm): remove `allowed_safeguards`?
@@ -70,6 +70,7 @@ impl<'txn> Transaction<'txn> {
             repo,
             actor,
             changes: FrozenBTreeMap::new(),
+            logs: FrozenBTreeMap::new(),
             tips: RefCell::new(BTreeMap::new()),
             workspaces: FrozenBTreeMap::new(),
             allowed_safeguards,
@@ -118,7 +119,7 @@ impl<'txn> Transaction<'txn> {
     }
 
     /// `change_id` as committed when first asked for. Its whole log is folded for this; see
-    /// [`Self::tip`] for its tip alone.
+    /// [`Self::tip`] for its tip alone, and [`Self::logged`] for one that may have no branch.
     pub fn change(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Change<'txn>> {
         if let Some(change) = self.changes.get(change_id) {
             return Ok(change);
@@ -136,18 +137,12 @@ impl<'txn> Transaction<'txn> {
         Ok(tip)
     }
 
-    /// Where `change_id` stands, though it may have no branch.
-    pub fn standing(&'txn self, change_id: &ChangeIdRef) -> Result<Standing> {
-        if self.repo.try_find_reference(&change_id.branch_ref())?.is_none() {
-            return Standing::load(self, change_id);
+    /// What `change_id`'s log said of it when first asked for.
+    pub fn logged(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Logged> {
+        if let Some(logged) = self.logs.get(change_id) {
+            return Ok(logged);
         }
-        let change = self.change(change_id)?;
-        Ok(Standing {
-            parents: change.parents.clone(),
-            archived: change.archived,
-            permanent: change.permanent,
-            landed: change.landed.as_ref().map(|landed| landed.commit),
-        })
+        Ok(self.logs.insert(change_id.to_owned(), Box::new(Logged::load(&self.repo, change_id)?)))
     }
 
     /// `workspace_id`'s workspace as committed when first asked for.
@@ -173,7 +168,7 @@ impl<'txn> Transaction<'txn> {
         let mut frontier = vec![change_id.to_owned()];
         while let Some(id) = frontier.pop() {
             if ancestors.insert(id.clone()) {
-                frontier.extend(self.standing(&id)?.parents);
+                frontier.extend(self.logged(&id)?.parents.iter().cloned());
             }
         }
         Ok(ancestors)
