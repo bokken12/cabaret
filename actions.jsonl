@@ -1,2 +1,8 @@
-{"action":"endorse","endorser":"me+claude@joel.place"}
-{"action":"set-reviewing","reviewing":"owners"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"8fcefcfacc554f45dcd231aee9753221354231bd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agents.md","revision":"8fcefcfacc554f45dcd231aee9753221354231bd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/conflicts.md","revision":"8fcefcfacc554f45dcd231aee9753221354231bd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/home.md","revision":"8fcefcfacc554f45dcd231aee9753221354231bd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/identity.md","revision":"8fcefcfacc554f45dcd231aee9753221354231bd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/review.md","revision":"8fcefcfacc554f45dcd231aee9753221354231bd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/roles.md","revision":"8fcefcfacc554f45dcd231aee9753221354231bd"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/terminology.md","revision":"8fcefcfacc554f45dcd231aee9753221354231bd"}
