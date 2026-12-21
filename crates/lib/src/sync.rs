@@ -434,7 +434,15 @@ impl Cabaret {
     /// Have `parent_id` record the forge's `merge` of `change_id` into it, and carry review
     /// across it into a parent still open; see [`carry_review`].
     fn receive_forge_merge(&self, change_id: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<()> {
+<<<<<<< record-actions
         self.store.transact(&BTreeSet::new(), &[change_id, parent_id], &[], |_txn, [child, parent], []| {
+||||||| base
+        let logs = [change_id, parent_id];
+        self.store.transact(&BTreeSet::new(), &logs, &[], &[], |txn, [child, parent], [], []| {
+=======
+        let logs = [change_id, parent_id];
+        self.store.transact(&BTreeSet::new(), &logs, &[], |txn, [child, parent], []| {
+>>>>>>> origin/record-actions
             parent.received.insert(merge.commit, change_id.to_owned());
             // A root has no review to carry into.
             // TODO(joel): nor is any carried into an archived parent, as one merged in turn
@@ -521,6 +529,7 @@ impl Cabaret {
             return Ok(repo.try_find_reference(&change_id.branch_ref())?.is_some());
         };
         let origin = RevisionId(origin.into_fully_peeled_id()?.detach());
+<<<<<<< record-actions
         self.store.transact(&BTreeSet::new(), &[change_id], &[], |txn, [change], []| {
             // Only the default branch is synced without a local branch, which it is to have
             // from the first sync on.
@@ -530,6 +539,25 @@ impl Cabaret {
             };
             if txn.is_predecessor(origin, tip)? {
                 return Ok(tip != origin);
+||||||| base
+        if !local {
+            let insert = BranchOp::Insert { id: change_id, tip: origin };
+            self.store.transact(&BTreeSet::new(), &[], &[insert], &[], |_txn, [], [_branch], []| Ok(()))?;
+            return Ok(false);
+        }
+        self.store.transact(&BTreeSet::new(), &[], &[BranchOp::Update(change_id)], &[], |txn, [], [branch], []| {
+            if txn.is_predecessor(origin, branch.tip)? {
+                return Ok(branch.tip != origin);
+=======
+        if !local {
+            let insert = BranchOp::Insert { id: change_id, tip: origin };
+            self.store.transact(&BTreeSet::new(), &[], &[insert], |_txn, [], [_branch]| Ok(()))?;
+            return Ok(false);
+        }
+        self.store.transact(&BTreeSet::new(), &[], &[BranchOp::Update(change_id)], |txn, [], [branch]| {
+            if txn.is_predecessor(origin, branch.tip)? {
+                return Ok(branch.tip != origin);
+>>>>>>> origin/record-actions
             }
             let behind = txn.is_predecessor(tip, origin)?;
             let rewritten = match seen {

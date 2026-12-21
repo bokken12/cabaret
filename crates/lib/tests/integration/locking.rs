@@ -1,8 +1,20 @@
+<<<<<<< record-actions
 //! Transactions lock each change they write, log and branch alike, so two writing the same one
 //! run one after the other. A workspace's files are guarded by the lock of the change it holds,
 //! which fast-forwards write under.
+||||||| base
+//! Transactions lock each metadata and branch they write, so two writing the same one run one
+//! after the other while the metadata and branch of one change stay independent. A workspace's
+//! files are guarded by the lock of the branch it holds, which fast-forwards write under.
+=======
+//! Transactions lock each metadata and branch they write, so two writing the same one run one
+//! after the other while the metadata and branch of one change stay independent. A workspace has
+//! no lock of its own: its files and HEAD are guarded by the lock of the branch it holds.
+>>>>>>> origin/record-actions
 
 use std::{collections::BTreeSet, thread, time::Duration};
+
+use cabaret_types::WorkspaceId;
 
 use super::fixture::{Fixture, alice, id};
 
@@ -69,6 +81,7 @@ fn branch_writes_of_other_changes_are_not_held_up() {
     assert_eq!(fixture.tip("child"), fixture.tip("main"));
 }
 
+<<<<<<< record-actions
 // TODO(joel): fix
 // #[test]
 // fn switch_waits_for_change_it_leaves() {
@@ -85,6 +98,40 @@ fn branch_writes_of_other_changes_are_not_held_up() {
 //     });
 //     assert_eq!(fixture.snapshot("child").workspace, Some(WorkspaceId::Main));
 // }
+||||||| base
+// TODO(joel): fix
+// #[test]
+// fn switch_waits_for_branch_it_leaves() {
+//     let fixture = parent_and_child();
+//     fixture.checkout("main");
+//     let lock = fixture.hold_lock("branch", "main");
+//     thread::scope(|scope| {
+//         let switch = scope
+//             .spawn(|| fixture.cabaret.workspace_switch(WorkspaceId::Main.to_ref(), &id("child"), &BTreeSet::new()));
+//         thread::sleep(Duration::from_millis(500));
+//         assert!(!switch.is_finished(), "the switch ran despite the held lock");
+//         drop(lock);
+//         switch.join().unwrap().unwrap();
+//     });
+//     assert_eq!(fixture.snapshot("child").workspace, Some(WorkspaceId::Main));
+// }
+=======
+#[test]
+fn switch_waits_for_branch_it_leaves() {
+    let fixture = parent_and_child();
+    fixture.checkout("main");
+    let lock = fixture.hold_lock("branch", "main");
+    thread::scope(|scope| {
+        let switch = scope
+            .spawn(|| fixture.cabaret.workspace_switch(WorkspaceId::Main.to_ref(), &id("child"), &BTreeSet::new()));
+        thread::sleep(Duration::from_millis(500));
+        assert!(!switch.is_finished(), "the switch ran despite the held lock");
+        drop(lock);
+        switch.join().unwrap().unwrap();
+    });
+    assert_eq!(fixture.snapshot("child").workspace, Some(WorkspaceId::Main));
+}
+>>>>>>> origin/record-actions
 
 #[test]
 fn discard_waits_for_change_of_workspace() {

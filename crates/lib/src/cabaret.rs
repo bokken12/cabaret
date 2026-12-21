@@ -11,9 +11,17 @@ use cabaret_page::{
     CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeStatus, LastSync, NextStep, Page, Route,
     TabCounts, WorkspaceState,
 };
+<<<<<<< record-actions
 use cabaret_transaction::{
     Change, Landed, Queue, Status, Store, Transaction, WorkspaceOp, carry_review, open_to_all, pathspec_search,
 };
+||||||| base
+use cabaret_transaction::{
+    Branch, BranchOp, Landed, Metadata, Queue, Status, Store, Transaction, WorkspaceOp, pathspec_search,
+};
+=======
+use cabaret_transaction::{Branch, BranchOp, Landed, Metadata, Queue, Status, Store, Transaction, pathspec_search};
+>>>>>>> origin/record-actions
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity,
     Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
@@ -413,9 +421,19 @@ impl Cabaret {
     ) -> Result<ChangeId> {
         let change_id = self.claim(name)?;
         let (first, rest) = parent_ids.nonempty_iter().next();
+<<<<<<< record-actions
         let tip = self.store.query(|txn| Ok(txn.change(first)?.tip()))?;
         self.store.create(allow, &change_id, &[], |txn, []| {
             let mut change = Change::create(txn, change_id.clone(), tip);
+||||||| base
+        let tip = self.store.query(|txn| Ok(txn.branch(first)?.tip))?;
+        let branches = [BranchOp::Insert { id: &change_id, tip }];
+        self.store.transact(allow, &[&change_id], &branches, &[], |txn, [metadata], [branch], []| {
+=======
+        let tip = self.store.query(|txn| Ok(txn.branch(first)?.tip))?;
+        let branches = [BranchOp::Insert { id: &change_id, tip }];
+        self.store.transact(allow, &[&change_id], &branches, |txn, [metadata], [branch]| {
+>>>>>>> origin/record-actions
             for parent_id in rest {
                 change.merge(txn.change(parent_id)?, "create")?;
             }
@@ -442,9 +460,19 @@ impl Cabaret {
         let mut to_merge = parents.iter();
         let first = to_merge.next().ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
 
+<<<<<<< record-actions
         let tip = self.store.query(|txn| Ok(txn.change(first)?.tip()))?;
         self.store.create(allow, &change_id, &[child_id], |txn, [child]| {
             let mut change = Change::create(txn, change_id.clone(), tip);
+||||||| base
+        let tip = self.store.query(|txn| Ok(txn.branch(first)?.tip))?;
+        let branches = [BranchOp::Insert { id: &change_id, tip }];
+        self.store.transact(allow, &[&change_id, child_id], &branches, &[], |txn, [change, child], [branch], []| {
+=======
+        let tip = self.store.query(|txn| Ok(txn.branch(first)?.tip))?;
+        let branches = [BranchOp::Insert { id: &change_id, tip }];
+        self.store.transact(allow, &[&change_id, child_id], &branches, |txn, [change, child], [branch]| {
+>>>>>>> origin/record-actions
             for parent_id in to_merge {
                 change.merge(txn.change(parent_id)?, "create")?;
             }
@@ -466,16 +494,25 @@ impl Cabaret {
         pathspecs: &[Pathspec],
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<RevisionId> {
+<<<<<<< record-actions
         let workspace_id = self.workspace_of(change_id)?;
         let workspaces = [WorkspaceOp::Update { id: workspace_id.to_ref() }];
         self.store.transact(allow, &[change_id], &workspaces, |txn, [change], [workspace]| {
             let tip = change.tip();
             if change.archived {
+||||||| base
+        let workspace_id = self.workspace_of(change_id)?;
+        let branches = [BranchOp::Update(change_id)];
+        let workspaces = [WorkspaceOp::Update { id: workspace_id.to_ref() }];
+        self.store.transact(allow, &[], &branches, &workspaces, |txn, [], [branch], [workspace]| {
+            if txn.metadata(change_id)?.archived {
+=======
+        let branches = [BranchOp::Update(change_id)];
+        self.store.transact(allow, &[], &branches, |txn, [], [branch]| {
+            let workspace = branch.checked_out()?;
+            if txn.metadata(change_id)?.archived {
+>>>>>>> origin/record-actions
                 Err(format!("{change_id} is archived"))?;
-            }
-            // The workspace was found before its lock was taken, so it may have switched since.
-            if workspace.change().is_none_or(|held| **held != *change_id) {
-                Err(format!("{change_id} is no longer checked out in workspace {workspace_id}"))?;
             }
             // The index is only staged once nothing refuses, so a refusal leaves the workspace be.
             let tree = workspace.saved_tree(pathspecs)?;
@@ -499,6 +536,7 @@ impl Cabaret {
     /// Drop what `change_id`'s workspace has on disk at the paths `pathspecs` match, all when
     /// empty, putting them back as the change's tip has them.
     pub fn discard(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<()> {
+<<<<<<< record-actions
         let workspace_id = self.workspace_of(change_id)?;
         let workspaces = [WorkspaceOp::Update { id: workspace_id.to_ref() }];
         self.store.transact(&BTreeSet::new(), &[change_id], &workspaces, |_txn, [_change], [workspace]| {
@@ -507,6 +545,23 @@ impl Cabaret {
                 Err(format!("{change_id} is no longer checked out in workspace {workspace_id}"))?;
             }
             workspace.discard(pathspecs)
+||||||| base
+        let workspace_id = self.workspace_of(change_id)?;
+        let branches = [BranchOp::Update(change_id)];
+        let workspaces = [WorkspaceOp::Update { id: workspace_id.to_ref() }];
+        self.store.transact(&BTreeSet::new(), &[], &branches, &workspaces, |_txn, [], [_branch], [workspace]| {
+            // The workspace was found before its lock was taken, so it may have switched since.
+            if workspace.change().is_none_or(|held| **held != *change_id) {
+                Err(format!("{change_id} is no longer checked out in workspace {workspace_id}"))?;
+            }
+            workspace.discard(pathspecs)
+=======
+        let branches = [BranchOp::Update(change_id)];
+        self.store.transact(&BTreeSet::new(), &[], &branches, |txn, [], [branch]| {
+            let (workspace_id, pathspecs) = (branch.checked_out()?.id().into_owned(), pathspecs.to_vec());
+            txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.discard(&pathspecs));
+            Ok(())
+>>>>>>> origin/record-actions
         })
     }
 
@@ -546,10 +601,24 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
         record: bool,
     ) -> Result<ChangeId> {
+<<<<<<< record-actions
         let parent_id = self.store.query(|txn| txn.change(change_id)?.landing_parent())?;
         // The child is declared so its branch cannot move between the merge and the archive.
         self.store.transact(allow, &[change_id, &parent_id], &[], |txn, [child, parent], []| {
             let (before, child_tip) = (parent.tip(), child.tip());
+||||||| base
+        let parent_id = self.store.query(|txn| landing_parent(txn, change_id))?;
+        // The child's branch is declared so it cannot move between the merge and the archive.
+        let branches = [BranchOp::Update(&parent_id), BranchOp::Update(change_id)];
+        let logs = [change_id, &parent_id];
+        self.store.transact(allow, &logs, &branches, &[], |txn, [child, parent_log], [parent, child_branch], []| {
+=======
+        let parent_id = self.store.query(|txn| landing_parent(txn, change_id))?;
+        // The child's branch is declared so it cannot move between the merge and the archive.
+        let branches = [BranchOp::Update(&parent_id), BranchOp::Update(change_id)];
+        let logs = [change_id, &parent_id];
+        self.store.transact(allow, &logs, &branches, |txn, [child, parent_log], [parent, child_branch]| {
+>>>>>>> origin/record-actions
             if child.archived {
                 Err(format!("{change_id} is archived"))?;
             }
@@ -606,8 +675,18 @@ impl Cabaret {
         onto: Option<&ChangeIdRef>,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<Rebase> {
+<<<<<<< record-actions
         self.store.transact(allow, &[change_id], &[], |txn, [change], []| {
             let targets = rebase_targets(txn, change, onto)?;
+||||||| base
+        self.store.transact(allow, &[], &[BranchOp::Update(change_id)], &[], |txn, [], [branch], []| {
+            let metadata = txn.metadata(change_id)?;
+            let targets = rebase_targets(metadata, onto)?;
+=======
+        self.store.transact(allow, &[], &[BranchOp::Update(change_id)], |txn, [], [branch]| {
+            let metadata = txn.metadata(change_id)?;
+            let targets = rebase_targets(metadata, onto)?;
+>>>>>>> origin/record-actions
             txn.check_owner(change_id)?;
             txn.check_parents_fixed(change)?;
             if let Some(files) = NEBTreeSet::try_from_set(change.conflicted_files()?) {
