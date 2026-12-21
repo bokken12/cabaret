@@ -10,7 +10,7 @@ The first priority for most people should be performing their code review obliga
 
 ### Owned
 
-Changes of which you are an owner are those which you are expected to shepherd to release. These might include changes that are still in progress, or where you need to take steps like fulfilling TODOs or rebasing after other changes were landed into the parent.
+Changes of which you are an owner are those which you are expected to shepherd to release. These might include changes that are still in progress, or where you need to take steps like fulfilling CRs or rebasing after other changes were landed into the parent.
 
 ### Workspaces
 

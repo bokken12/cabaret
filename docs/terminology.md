@@ -72,9 +72,10 @@ Tentative: I'm going to call this "land". If this turns out badly, my second cho
 
 What should signify an inline comment needing to be addressed?
 
-- Iron uses "CR"
+- Iron uses "CR", and "XCR" once it has been addressed and awaits its author's confirmation
+- "TODO" is more universally acknowledged, but already marks ordinary work left for later, which shouldn't hold up review
 
-honestly I kind of like "TODO"? It's longer, but feels more universally acknowledged - and in general I prefer to avoid acronyms?
+Decided: "CR" and "XCR", as in Iron.
 
 ## The landing page
 
@@ -84,7 +85,7 @@ What should one call the page surveying your reviews, changes, and workspaces?
 - Graphite calls this "inbox"
 - Gerrit has a "dashboard" with an "attention set"
 
-because I want to reclaim "TODO" in place of "CR", I need a new name. I'm thinking "home", although I could be persuaded to "inbox"
+"todo" would read as a list of CRs, so I need a new name. I'm thinking "home", although I could be persuaded to "inbox"
 
 ## Working trees
 

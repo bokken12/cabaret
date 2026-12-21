@@ -8,7 +8,7 @@ For each change x user, review state can be represented as a map of
 
 representing the latest version they have reviewed for each file in the change.
 
-TODO(joel): Iron records both base and tip. I believe this is largely unnecessary / perhaps a mistake, but could be valuable in non-append-only scenarios. Consider this later.
+CR(joel): Iron records both base and tip. I believe this is largely unnecessary / perhaps a mistake, but could be valuable in non-append-only scenarios. Consider this later.
 
 ## Visualization
 
