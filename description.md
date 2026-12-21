@@ -1,0 +1,3 @@
+Reading, folding, joining and writing log commits moves from metadata.rs to log.rs, as free functions over a change's log ref. Metadata keeps what the actions amount to. No behavior changes.
+
+Joining origin's log and importing forge events no longer load a Metadata first: they need only the log's head. `import` reads the current description from that head's file, which is the value `Metadata.description` held.
