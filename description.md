@@ -1,0 +1,1 @@
+Move what reads obligations and role files out of branch.rs, and the reading of a tree's text into tree.rs. No behavior changes.
