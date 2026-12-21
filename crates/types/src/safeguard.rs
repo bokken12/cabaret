@@ -52,6 +52,8 @@ pub enum Safeguard {
     Unendorsed { owners: NEBTreeSet<Identity> },
     /// Fixing the parents would change them: some are archived, or already an ancestor of another.
     UnfixedParents { fixed: BTreeSet<ChangeId> },
+    /// Submodules of a workspace hold commits on no remote, which deleting it would lose.
+    UnpushedSubmodules { submodules: NEBTreeSet<RepoPath> },
     /// Review obligations have not been satisfied, so it is not ready to land.
     Unreviewed { reviewers: NEBTreeSet<Identity> },
 }
@@ -93,6 +95,7 @@ impl fmt::Display for Safeguard {
                 true => f.write_str("its parents need fixing, to none"),
                 false => write!(f, "its parents need fixing, to {}", joined(fixed)),
             },
+            Self::UnpushedSubmodules { submodules } => write!(f, "unpushed commits in {}", joined(submodules)),
             Self::Unreviewed { reviewers } => write!(f, "files left to review by: {}", joined(reviewers)),
         }
     }

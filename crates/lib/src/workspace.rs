@@ -147,12 +147,7 @@ impl Cabaret {
         }
         self.transact_workspace(allow, workspace_id, None, |txn, workspace| {
             let workspace_id = workspace_id.into_owned();
-            match workspace.status()? {
-                Status::Clean => (),
-                Status::Untracked | Status::Modified => {
-                    txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
-                }
-            }
+            workspace.check_delete()?;
             txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.delete());
             Ok(())
         })
@@ -179,9 +174,7 @@ impl Cabaret {
                 if !held.archived {
                     Err(format!("{change} is no longer archived"))?;
                 }
-                if txn.workspace(workspace.to_ref())?.status()? != Status::Clean {
-                    txn.check(Safeguard::Uncommitted { workspace: workspace.clone() });
-                }
+                txn.workspace(workspace.to_ref())?.check_delete()?;
                 let workspace = workspace.clone();
                 txn.defer(move |txn| txn.workspace(workspace.to_ref())?.delete());
                 Ok(())

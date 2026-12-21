@@ -23,6 +23,7 @@ mod change;
 mod log;
 mod obligations;
 mod store;
+mod submodule;
 mod tree;
 mod workspace;
 
