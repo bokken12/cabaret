@@ -1158,6 +1158,8 @@ fn stale<'txn>(txn: &'txn Transaction<'txn>, change: &Change<'txn>) -> Result<BT
     Ok(stale)
 }
 
+// TODO(joel for claude): doesn't the change have the txn within it? why pass both? Same question about stale and
+// similar?
 /// The step that brings `change` up to date with its parents that have moved on, if any have.
 fn catching_up<'txn>(txn: &'txn Transaction<'txn>, change: &Change<'txn>) -> Result<Option<NextStep>> {
     let stale = stale(txn, change)?;
