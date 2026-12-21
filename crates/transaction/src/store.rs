@@ -235,9 +235,9 @@ impl Store {
         if committed {
             txn.repo.edit_references(edits)?;
         }
-        // Workspaces are written once the branches have moved: a failed transaction leaves them
-        // behind rather than ahead of it.
-        let write_workspaces = || -> Result<()> {
+        // Nothing below can be undone or refused: the refs are written. Workspaces follow them
+        // here, so that a failed transaction leaves them behind rather than ahead of it.
+        let follow_up = || -> Result<()> {
             txn.run_deferred()?;
             for (workspace, tip) in born {
                 workspace.populate(tip)?;
@@ -249,9 +249,9 @@ impl Store {
             }
             Ok(())
         };
-        match write_workspaces() {
-            Err(error) if committed => Err(format!("recorded, but a workspace was left behind: {error:?}"))?,
-            written => written?,
+        match follow_up() {
+            Err(error) if committed => Err(format!("recorded, but what follows it failed: {error:?}"))?,
+            followed => followed?,
         }
         Ok(out)
     }
