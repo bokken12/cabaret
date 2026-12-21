@@ -1,3 +1,1 @@
-{"action":"add-owner","owner":"me@joel.place"}
-{"action":"add-parent","parent":"submodule-read"}
-{"action":"set-title","title":"submodule-workspaces"}
+{"action":"set-title","title":"Workspaces keep their submodules checked out"}
