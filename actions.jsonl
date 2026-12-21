@@ -1,3 +1,1 @@
-{"action":"add-owner","owner":"me@joel.place"}
-{"action":"add-parent","parent":"main"}
-{"action":"set-title","title":"drop-workspace-lock"}
+{"action":"set-title","title":"Guard a workspace by the lock of the branch it holds alone"}
