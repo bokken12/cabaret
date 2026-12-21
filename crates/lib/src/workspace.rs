@@ -13,22 +13,6 @@ use gix::bstr::ByteSlice;
 
 use crate::cabaret::Cabaret;
 
-/// `workspace_id`'s workspace, which must still hold `held`. A workspace's files and HEAD are
-/// guarded by the lock of the branch it holds, and what it holds is read before that lock can
-/// be taken, so it may have switched since.
-// TODO-someday(joel): a workspace with a detached HEAD holds no branch, so nothing guards it
-pub(crate) fn still_holding<'txn>(
-    txn: &'txn Transaction<'txn>,
-    workspace_id: WorkspaceIdRef<'_>,
-    held: Option<&ChangeIdRef>,
-) -> Result<&'txn Workspace<'txn>> {
-    let workspace = txn.workspace(workspace_id)?;
-    if workspace.change().map(|change| &**change) != held {
-        Err(format!("workspace {workspace_id} was switched meanwhile; try again"))?;
-    }
-    Ok(workspace)
-}
-
 /// What [`Cabaret::workspace_prune`] did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Prune {
@@ -52,9 +36,27 @@ impl Cabaret {
         })
     }
 
-    /// The change `workspace_id` has checked out, `None` when HEAD is detached.
-    fn workspace_held(&self, workspace_id: WorkspaceIdRef<'_>) -> Result<Option<ChangeId>> {
-        self.store.query(|txn| Ok(txn.workspace(workspace_id)?.change().cloned()))
+    /// Run `f` on `workspace_id`'s workspace under the lock of the branch it holds, which guards
+    /// its files and HEAD, and that of `also`. Which lock to take is only known by reading what
+    /// the workspace holds, so it may have switched by the time the lock is held.
+    // TODO-someday(joel): a workspace with a detached HEAD holds no branch, so nothing guards it
+    fn transact_workspace<T>(
+        &self,
+        allow: &BTreeSet<SafeguardKind>,
+        workspace_id: WorkspaceIdRef<'_>,
+        also: Option<&ChangeIdRef>,
+        f: impl for<'txn> FnOnce(&'txn Transaction<'txn>, &'txn Workspace<'txn>) -> Result<T>,
+    ) -> Result<T> {
+        let held = self.store.query(|txn| Ok(txn.workspace(workspace_id)?.change().cloned()))?;
+        let branches: BTreeSet<&ChangeIdRef> = held.as_deref().into_iter().chain(also).collect();
+        let branches: Vec<_> = branches.into_iter().map(BranchOp::Update).collect();
+        self.store.transact_(allow, &[], &branches, |txn, _, _| {
+            let workspace = txn.workspace(workspace_id)?;
+            if workspace.change() != held.as_ref() {
+                Err(format!("workspace {workspace_id} was switched meanwhile; try again"))?;
+            }
+            f(txn, workspace)
+        })
     }
 
     pub fn workspace_holding(&self, change_id: &ChangeIdRef) -> Result<Option<WorkspaceId>> {
@@ -138,11 +140,9 @@ impl Cabaret {
         if workspace_id == WorkspaceIdRef::Main {
             Err("the main workspace cannot be removed")?;
         }
-        let held = self.workspace_held(workspace_id)?;
-        let branches: Vec<_> = held.iter().map(|held| BranchOp::Update(held)).collect();
-        self.store.transact_(allow, &[], &branches, |txn, _, _| {
+        self.transact_workspace(allow, workspace_id, None, |txn, workspace| {
             let workspace_id = workspace_id.into_owned();
-            match still_holding(txn, workspace_id.to_ref(), held.as_deref())?.status()? {
+            match workspace.status()? {
                 Status::Clean => (),
                 Status::Untracked | Status::Modified => {
                     txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
@@ -156,12 +156,12 @@ impl Cabaret {
 
     pub fn workspace_prune(&self) -> Result<Prune> {
         let archived = self.store.query(|txn| {
-            let mut archived = Vec::new();
+            let mut archived = BTreeMap::new();
             for workspace in txn.workspaces()? {
                 if let Some(change) = txn.workspace(workspace.to_ref())?.change()
                     && txn.metadata(change)?.archived
                 {
-                    archived.push((workspace, change.clone()));
+                    archived.insert(workspace, change.clone());
                 }
             }
             Ok(archived)
@@ -169,8 +169,10 @@ impl Cabaret {
         let mut prune = Prune::default();
         for (workspace, change) in archived {
             let branches = [BranchOp::Update(&change)];
-            let removed = self.store.transact(&BTreeSet::new(), &[&change], &branches, |txn, [metadata], [_branch]| {
-                still_holding(txn, workspace.to_ref(), Some(&change))?;
+            let removed = self.store.transact(&BTreeSet::new(), &[&change], &branches, |txn, [metadata], [branch]| {
+                if branch.workspace()?.as_ref() != Some(&workspace) {
+                    Err(format!("{change} is no longer checked out here"))?;
+                }
                 if !metadata.archived {
                     Err(format!("{change} is no longer archived"))?;
                 }
@@ -198,14 +200,10 @@ impl Cabaret {
         change_id: &ChangeIdRef,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        let held = self.workspace_held(workspace_id)?;
-        // The branch it leaves and the one it takes up, which may be the same.
-        let branches: BTreeSet<&ChangeIdRef> = held.as_deref().into_iter().chain([change_id]).collect();
-        let branches: Vec<_> = branches.into_iter().map(BranchOp::Update).collect();
-        self.store.transact_(allow, &[], &branches, |txn, _, _| {
+        self.transact_workspace(allow, workspace_id, Some(change_id), |txn, workspace| {
             let (workspace_id, change_id) = (workspace_id.into_owned(), change_id.to_owned());
             // Untracked files are left where they are, so only changes to tracked ones are at risk.
-            if still_holding(txn, workspace_id.to_ref(), held.as_deref())?.status()? == Status::Modified {
+            if workspace.status()? == Status::Modified {
                 txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
             }
             let drop_local_changes = txn.allows(&SafeguardKind::Uncommitted);

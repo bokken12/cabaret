@@ -452,10 +452,9 @@ impl Cabaret {
         pathspecs: &[Pathspec],
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<RevisionId> {
-        let workspace_id = self.workspace_of(change_id)?;
         let branches = [BranchOp::Update(change_id)];
         self.store.transact(allow, &[], &branches, |txn, [], [branch]| {
-            let workspace = crate::workspace::still_holding(txn, workspace_id.to_ref(), Some(change_id))?;
+            let workspace = branch.checked_out()?;
             if txn.metadata(change_id)?.archived {
                 Err(format!("{change_id} is archived"))?;
             }
@@ -483,11 +482,9 @@ impl Cabaret {
     /// Drop what `change_id`'s workspace has on disk at the paths `pathspecs` match, all when
     /// empty, putting them back as the change's tip has them.
     pub fn discard(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<()> {
-        let workspace_id = self.workspace_of(change_id)?;
         let branches = [BranchOp::Update(change_id)];
-        self.store.transact(&BTreeSet::new(), &[], &branches, |txn, [], [_branch]| {
-            crate::workspace::still_holding(txn, workspace_id.to_ref(), Some(change_id))?;
-            let (workspace_id, pathspecs) = (workspace_id.clone(), pathspecs.to_vec());
+        self.store.transact(&BTreeSet::new(), &[], &branches, |txn, [], [branch]| {
+            let (workspace_id, pathspecs) = (branch.checked_out()?.id().into_owned(), pathspecs.to_vec());
             txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.discard(&pathspecs));
             Ok(())
         })

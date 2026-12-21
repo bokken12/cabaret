@@ -578,7 +578,15 @@ fn prune_empty_dirs(workdir: &Path, mut dir: &Path) {
     }
 }
 
-impl Branch<'_> {
+impl<'txn> Branch<'txn> {
+    /// The workspace with this change checked out, which it must have. Under the branch's lock
+    /// no other transaction can switch or remove it.
+    pub fn checked_out(&self) -> Result<&'txn Workspace<'txn>> {
+        let workspace =
+            self.workspace()?.ok_or_else(|| format!("{} is not checked out in any workspace", self.id()))?;
+        self.txn().workspace(workspace.to_ref())
+    }
+
     /// The workspace with this change checked out, if any.
     pub fn workspace(&self) -> Result<Option<WorkspaceId>> {
         let txn = self.txn();
