@@ -32,21 +32,6 @@ use gix::{
 
 use crate::{branch::Branch, transaction::Transaction, tree};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Head {
-    Change(ChangeId),
-    Detached(RevisionId),
-}
-
-impl Head {
-    fn checked_out(workspace_repo: &Repository) -> Result<Self> {
-        Ok(match workspace_repo.head_name()? {
-            Some(name) => Head::Change(name.shorten().to_str()?.parse()?),
-            None => Head::Detached(RevisionId(workspace_repo.head_id()?.detach())),
-        })
-    }
-}
-
 /// A workspace as a transaction first saw it: where it is and what it has checked out. A
 /// transaction's body only reads it; what writes its files or HEAD is deferred until the refs
 /// are written, see [`Transaction::defer`].
@@ -54,12 +39,16 @@ pub struct Workspace<'txn> {
     txn: &'txn Transaction<'txn>,
     id: WorkspaceId,
     path: PathBuf,
-    head: Head,
+    change: Option<ChangeId>,
 }
 
 impl fmt::Debug for Workspace<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Workspace").field("id", &self.id).field("path", &self.path).field("head", &self.head).finish()
+        f.debug_struct("Workspace")
+            .field("id", &self.id)
+            .field("path", &self.path)
+            .field("change", &self.change)
+            .finish()
     }
 }
 
@@ -75,20 +64,18 @@ pub enum Status {
 impl<'txn> Workspace<'txn> {
     pub fn load(txn: &'txn Transaction<'txn>, id: WorkspaceIdRef<'_>) -> Result<Self> {
         let repo = open(&txn.repo, id)?;
-        let head = Head::checked_out(&repo)?;
+        let change = match repo.head_name()? {
+            Some(name) => Some(name.shorten().to_str()?.parse()?),
+            None => None,
+        };
         let path = repo.workdir().ok_or_else(|| format!("workspace {id} has no working directory"))?.to_owned();
-        Ok(Self { txn, id: id.into_owned(), path, head })
+        Ok(Self { txn, id: id.into_owned(), path, change })
     }
 
     pub fn id(&self) -> WorkspaceIdRef<'_> { self.id.to_ref() }
 
     /// The change checked out here, or `None` when HEAD is detached.
-    pub fn change(&self) -> Option<&ChangeId> {
-        match &self.head {
-            Head::Change(id) => Some(id),
-            Head::Detached(_) => None,
-        }
-    }
+    pub fn change(&self) -> Option<&ChangeId> { self.change.as_ref() }
 
     /// The working directory, which may be missing if it was moved or deleted outside git.
     pub fn path(&self) -> &Path { &self.path }
@@ -145,23 +132,18 @@ impl<'txn> Workspace<'txn> {
         Ok(())
     }
 
-    /// Check out `to` in place of what is held. Local changes are refused rather than carried
-    /// over, or those to tracked files dropped when `drop_local_changes`.
-    pub fn switch(&self, to: &Branch<'_>, drop_local_changes: bool) -> Result<()> {
+    /// Check out `to` in place of what is held, dropping local changes to tracked files and
+    /// leaving untracked ones be. Whether those changes may go is for the caller to have settled.
+    pub fn switch(&self, to: &Branch<'_>) -> Result<()> {
         if self.change().is_some_and(|held| **held == *to.id()) {
             return Ok(());
         }
         if let Some(holder) = to.workspace()? {
             Err(format!("{} is already checked out in workspace {holder}", to.id()))?;
         }
-        if drop_local_changes {
-            self.discard_tracked()?;
-        }
+        self.discard_tracked()?;
         let repo = self.repo()?;
         let from = repo.head_commit()?.tree()?;
-        if status(&repo, &from)? == Status::Modified {
-            Err(format!("workspace {} has local changes", self.id))?;
-        }
         self.write_files(&repo, &from, &repo.find_commit(to.tip)?.tree()?)?;
         repo.edit_reference(RefEdit {
             change: RefChange::Update {
@@ -186,21 +168,15 @@ impl<'txn> Workspace<'txn> {
     }
 
     /// Delete git's record of the working directory and then the directory, as `git worktree
-    /// remove` does. Only a workspace holding nothing of its own goes unless `drop_local_changes`:
-    /// local changes and untracked files alike are lost. The record goes first, so a tool writing
+    /// remove` does, along with whatever local changes and untracked files it holds: whether
+    /// those may go is for the caller to have settled. The record goes first, so a tool writing
     /// into the directory mid-removal leaves a stray directory rather than a workspace missing
     /// its files.
-    pub fn delete(&self, drop_local_changes: bool) -> Result<()> {
+    pub fn delete(&self) -> Result<()> {
         if self.id == WorkspaceId::Main {
             Err("the main workspace cannot be removed")?;
         }
         let repo = self.repo()?;
-        match status(&repo, &repo.head_commit()?.tree()?)? {
-            _ if drop_local_changes => {}
-            Status::Modified => Err(format!("workspace {} has local changes", self.id))?,
-            Status::Untracked => Err(format!("workspace {} has untracked files", self.id))?,
-            Status::Clean => {}
-        }
         fs::remove_dir_all(repo.git_dir())?;
         fs::remove_dir_all(&self.path).map_err(|error| {
             format!("workspace {} is removed, but deleting {} failed: {error}", self.id, self.path.display()).into()

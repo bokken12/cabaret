@@ -148,8 +148,7 @@ impl Cabaret {
                     txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
                 }
             }
-            let drop_local_changes = txn.allows(&SafeguardKind::Uncommitted);
-            txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.delete(drop_local_changes));
+            txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.delete());
             Ok(())
         })
     }
@@ -176,8 +175,11 @@ impl Cabaret {
                 if !metadata.archived {
                     Err(format!("{change} is no longer archived"))?;
                 }
+                if txn.workspace(workspace.to_ref())?.status()? != Status::Clean {
+                    txn.check(Safeguard::Uncommitted { workspace: workspace.clone() });
+                }
                 let workspace = workspace.clone();
-                txn.defer(move |txn| txn.workspace(workspace.to_ref())?.delete(false));
+                txn.defer(move |txn| txn.workspace(workspace.to_ref())?.delete());
                 Ok(())
             });
             match removed {
@@ -206,10 +208,7 @@ impl Cabaret {
             if workspace.status()? == Status::Modified {
                 txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
             }
-            let drop_local_changes = txn.allows(&SafeguardKind::Uncommitted);
-            txn.defer(move |txn| {
-                txn.workspace(workspace_id.to_ref())?.switch(txn.branch(&change_id)?, drop_local_changes)
-            });
+            txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.switch(txn.branch(&change_id)?));
             Ok(())
         })
     }
