@@ -47,20 +47,6 @@ impl Head {
     }
 }
 
-/// The change `workspace` has checked out, read outside any transaction; `None` when HEAD is
-/// detached or the workspace is yet to be made.
-pub(crate) fn held(repo: &Repository, workspace: WorkspaceIdRef<'_>) -> Result<Option<ChangeId>> {
-    if let WorkspaceIdRef::Linked(id) = workspace
-        && repo.worktree_proxy_by_id(id)?.is_none()
-    {
-        return Ok(None);
-    }
-    Ok(match Head::checked_out(&open(repo, workspace)?)? {
-        Head::Change(change) => Some(change),
-        Head::Detached(_) => None,
-    })
-}
-
 /// A workspace as a transaction first saw it: where it is and what it has checked out. A
 /// transaction's body only reads it; what writes its files or HEAD is deferred until the refs
 /// are written, see [`Transaction::defer`].
@@ -122,7 +108,8 @@ impl<'txn> Workspace<'txn> {
         // Canonical, as a linked workspace reaches its common dir through `..` segments that
         // stop resolving once that workspace is removed.
         let common_dir = fs::canonicalize(txn.repo.common_dir())?;
-        let admin = common_dir.join("worktrees").join(gix::path::from_bstr(id.as_bstr())?);
+        let worktrees = common_dir.join("worktrees");
+        let admin = worktrees.join(gix::path::from_bstr(id.as_bstr())?);
         if admin.exists() {
             Err(format!("workspace {id} already exists"))?;
         }
@@ -130,7 +117,9 @@ impl<'txn> Workspace<'txn> {
         if path.read_dir()?.next().is_some() {
             Err(format!("{} is not empty", path.display()))?;
         }
-        fs::create_dir_all(&admin)?;
+        fs::create_dir_all(&worktrees)?;
+        // No lock covers a workspace yet to be made, so making its record is what claims the id.
+        fs::create_dir(&admin).map_err(|error| format!("workspace {id} already exists: {error}"))?;
         fs::write(admin.join("commondir"), "../..\n")?;
         fs::write(admin.join("gitdir"), format!("{}\n", path.join(".git").display()))?;
         fs::write(admin.join("HEAD"), format!("ref: {}\n", branch.id().branch_ref().as_bstr()))?;

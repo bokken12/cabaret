@@ -402,7 +402,7 @@ impl Cabaret {
         let (first, rest) = parent_ids.nonempty_iter().next();
         let tip = self.store.query(|txn| Ok(txn.branch(first)?.tip))?;
         let branches = [BranchOp::Insert { id: &change_id, tip }];
-        self.store.transact(allow, &[&change_id], &branches, &[], |txn, [metadata], [branch]| {
+        self.store.transact(allow, &[&change_id], &branches, |txn, [metadata], [branch]| {
             for parent_id in rest {
                 branch.merge(txn.branch(parent_id)?, "create")?;
             }
@@ -430,7 +430,7 @@ impl Cabaret {
 
         let tip = self.store.query(|txn| Ok(txn.branch(first)?.tip))?;
         let branches = [BranchOp::Insert { id: &change_id, tip }];
-        self.store.transact(allow, &[&change_id, child_id], &branches, &[], |txn, [change, child], [branch]| {
+        self.store.transact(allow, &[&change_id, child_id], &branches, |txn, [change, child], [branch]| {
             for parent_id in to_merge {
                 branch.merge(txn.branch(parent_id)?, "create")?;
             }
@@ -454,14 +454,10 @@ impl Cabaret {
     ) -> Result<RevisionId> {
         let workspace_id = self.workspace_of(change_id)?;
         let branches = [BranchOp::Update(change_id)];
-        self.store.transact(allow, &[], &branches, &[workspace_id.to_ref()], |txn, [], [branch]| {
-            let workspace = txn.workspace(workspace_id.to_ref())?;
+        self.store.transact(allow, &[], &branches, |txn, [], [branch]| {
+            let workspace = crate::workspace::still_holding(txn, workspace_id.to_ref(), Some(change_id))?;
             if txn.metadata(change_id)?.archived {
                 Err(format!("{change_id} is archived"))?;
-            }
-            // The workspace was found before its lock was taken, so it may have switched since.
-            if workspace.change().is_none_or(|held| **held != *change_id) {
-                Err(format!("{change_id} is no longer checked out in workspace {workspace_id}"))?;
             }
             // The index is only staged once nothing refuses, so a refusal leaves the workspace be.
             let tree = workspace.saved_tree(pathspecs)?;
@@ -489,11 +485,8 @@ impl Cabaret {
     pub fn discard(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<()> {
         let workspace_id = self.workspace_of(change_id)?;
         let branches = [BranchOp::Update(change_id)];
-        self.store.transact(&BTreeSet::new(), &[], &branches, &[workspace_id.to_ref()], |txn, [], [_branch]| {
-            // The workspace was found before its lock was taken, so it may have switched since.
-            if txn.workspace(workspace_id.to_ref())?.change().is_none_or(|held| **held != *change_id) {
-                Err(format!("{change_id} is no longer checked out in workspace {workspace_id}"))?;
-            }
+        self.store.transact(&BTreeSet::new(), &[], &branches, |txn, [], [_branch]| {
+            crate::workspace::still_holding(txn, workspace_id.to_ref(), Some(change_id))?;
             let (workspace_id, pathspecs) = (workspace_id.clone(), pathspecs.to_vec());
             txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.discard(&pathspecs));
             Ok(())
@@ -540,7 +533,7 @@ impl Cabaret {
         // The child's branch is declared so it cannot move between the merge and the archive.
         let branches = [BranchOp::Update(&parent_id), BranchOp::Update(change_id)];
         let logs = [change_id, &parent_id];
-        self.store.transact(allow, &logs, &branches, &[], |txn, [child, parent_log], [parent, child_branch]| {
+        self.store.transact(allow, &logs, &branches, |txn, [child, parent_log], [parent, child_branch]| {
             if child.archived {
                 Err(format!("{change_id} is archived"))?;
             }
@@ -596,7 +589,7 @@ impl Cabaret {
         onto: Option<&ChangeIdRef>,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<Rebase> {
-        self.store.transact(allow, &[], &[BranchOp::Update(change_id)], &[], |txn, [], [branch]| {
+        self.store.transact(allow, &[], &[BranchOp::Update(change_id)], |txn, [], [branch]| {
             let metadata = txn.metadata(change_id)?;
             let targets = rebase_targets(metadata, onto)?;
             txn.check_owner(change_id)?;
