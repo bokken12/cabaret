@@ -163,7 +163,7 @@ impl Cabaret {
             let mut archived = BTreeMap::new();
             for workspace in txn.workspaces()? {
                 if let Some(change) = txn.workspace(workspace.to_ref())?.change()
-                    && txn.standing(change)?.archived
+                    && txn.logged(change)?.archived
                 {
                     archived.insert(workspace, change.clone());
                 }

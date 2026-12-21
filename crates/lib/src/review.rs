@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cabaret_types::{FileDiff, Identity, Pathspec, RepoPath, Result, Reviewing, RevisionId, safeguard::Safeguard};
+use cabaret_types::{
+    FileDiff, Identity, Pathspec, RepoPath, Result, Reviewing, RevisionId, log::LogAction, safeguard::Safeguard,
+};
 use nonempty_collections::NEBTreeSet;
 
 use crate::transaction::Change;
@@ -124,7 +126,7 @@ impl Change<'_> {
                 return Ok(());
             }
         }
-        self.reviewing = Reviewing::All;
+        self.record(LogAction::SetReviewing { reviewing: Reviewing::All });
         Ok(())
     }
 }
@@ -153,9 +155,9 @@ pub fn carry_review<'txn>(child: &mut Change<'txn>, parent: &mut Change<'txn>, b
             true => (&mut *parent, left_landed - left_before),
             false => (&mut *child, left_of_child.clone()),
         };
-        if !files.is_empty() {
-            let revision = change.tip;
-            change.review.entry(reviewer.clone()).or_default().extend(files.into_iter().map(|file| (file, revision)));
+        let revision = change.tip;
+        for file in files {
+            change.record(LogAction::Mark { reviewer: reviewer.clone(), file, revision });
         }
     }
     Ok(())

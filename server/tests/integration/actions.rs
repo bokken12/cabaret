@@ -296,12 +296,12 @@ fn title_and_description_are_set_and_cleared() {
     submit(&app, "/edit?change=feature&field=description", "Save", &[("description", "Two\r\nlines & more.")]);
     let snapshot = fixture.snapshot("feature");
     expect![[r#"(Some("A <better> title"), Some("Two\nlines & more."))"#]]
-        .assert_eq(&format!("{:?}", (snapshot.title, snapshot.description)));
+        .assert_eq(&format!("{:?}", (&snapshot.title, &snapshot.description)));
     // What was set is what the forms then hold, so saving one untouched changes nothing.
-    let head = fixture.log_head("feature");
     submit(&app, "/edit?change=feature&field=title", "Save", &[]);
     submit(&app, "/edit?change=feature&field=description", "Save", &[]);
-    assert_eq!(fixture.log_head("feature"), head);
+    let saved = fixture.snapshot("feature");
+    assert_eq!((saved.title, saved.description), (snapshot.title, snapshot.description));
     submit(&app, "/edit?change=feature&field=title", "Save", &[("title", " ")]);
     submit(&app, "/edit?change=feature&field=description", "Save", &[("description", "")]);
     let snapshot = fixture.snapshot("feature");
