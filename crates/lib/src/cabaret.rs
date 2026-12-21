@@ -282,7 +282,7 @@ impl Cabaret {
     /// then line order. They are searched for anew each time, so there is nothing kept to fall
     /// out of date.
     pub fn added_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
-        self.store.query(|txn| added_todos(txn, txn.change(change_id)?))
+        self.store.query(|txn| added_todos(txn.change(change_id)?))
     }
 
     /// The `TODO`s of every kind anywhere in the files `change_id` has at its tip, searched for
@@ -323,7 +323,7 @@ impl Cabaret {
             change.title = Some(name.to_owned());
             change.parents = parent_ids.iter().cloned().collect();
             change.owners = BTreeSet::from([owner.clone()]);
-            txn.check_parents_fixed(change)
+            change.check_parents_fixed()
         })?;
         Ok(change_id)
     }
@@ -449,7 +449,7 @@ impl Cabaret {
             }
 
             txn.check_owner(change_id)?;
-            txn.check_parents_fixed(child)?;
+            child.check_parents_fixed()?;
             for safeguard in review_safeguards(child, txn.change(&parent_id)?)? {
                 txn.check(safeguard);
             }
@@ -494,7 +494,7 @@ impl Cabaret {
         self.store.update(allow, change_id, |txn, change| {
             let targets = rebase_targets(change, onto)?;
             txn.check_owner(change_id)?;
-            txn.check_parents_fixed(change)?;
+            change.check_parents_fixed()?;
             if let Some(files) = NEBTreeSet::try_from_set(change.conflicted_files()?) {
                 txn.check(Safeguard::Conflicted { files });
             }
@@ -542,12 +542,12 @@ impl Cabaret {
     }
 
     pub fn unarchive(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
-        self.store.update(allow, change_id, |txn, change| {
+        self.store.update(allow, change_id, |_txn, change| {
             if !change.archived {
                 return Ok(());
             }
             change.archived = false;
-            txn.check_parents_fixed(change)
+            change.check_parents_fixed()
         })
     }
 
@@ -619,7 +619,7 @@ impl Cabaret {
             if txn.ancestors(parent_id)?.contains(change_id) {
                 Err(format!("{parent_id} descends from {change_id}, so it cannot be its parent"))?;
             }
-            txn.check_parents_fixed(change)?;
+            change.check_parents_fixed()?;
             let parents = NEBTreeSet::try_from_set(change.parents.clone()).expect("a parent was just added");
             let (first, rest) = parents.nonempty_iter().next();
             let mut common = txn.ancestors(first)?;
@@ -878,7 +878,7 @@ impl Cabaret {
                     (None, None) => None,
                 };
                 // Those of a change no longer open went with it, or were dropped.
-                let mut todos = if change.archived { Vec::new() } else { added_todos(txn, change)? };
+                let mut todos = if change.archived { Vec::new() } else { added_todos(change)? };
                 todos.retain(|todo| todo.kind == TodoKind::Now);
                 let asking = todos.iter().filter(|todo| todo.asks(viewer, &change.owners)).count();
                 if status.is_some() || asking > 0 {
@@ -1109,7 +1109,7 @@ fn next_step<'txn>(
     }
     // Parents keep moving, so catching up with them waits behind what `viewer` has to do
     // themselves, but goes ahead of waiting on others, who are then spared reviewing twice.
-    let catch_up = || catching_up(txn, change);
+    let catch_up = || catching_up(change);
     let unendorsed = NEBTreeSet::try_from_set(change.unendorsed());
     let yours = unendorsed.clone().filter(|owners| owners.contains(viewer));
     match (NEBTreeSet::try_from_set(unreviewed), yours) {
@@ -1144,11 +1144,12 @@ fn next_step<'txn>(
 /// The parents of `change_id` that have moved on since it last took them in, none once archived.
 fn behind<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
     let change = txn.change(change_id)?;
-    if change.archived { Ok(BTreeSet::new()) } else { stale(txn, change) }
+    if change.archived { Ok(BTreeSet::new()) } else { stale(change) }
 }
 
 /// Those of `change`'s parents whose tip it has yet to take in.
-fn stale<'txn>(txn: &'txn Transaction<'txn>, change: &Change<'txn>) -> Result<BTreeSet<ChangeId>> {
+fn stale(change: &Change<'_>) -> Result<BTreeSet<ChangeId>> {
+    let txn = change.txn();
     let mut stale = BTreeSet::new();
     for parent in &change.parents {
         if !txn.is_predecessor(txn.tip(parent)?, change.tip)? {
@@ -1158,14 +1159,14 @@ fn stale<'txn>(txn: &'txn Transaction<'txn>, change: &Change<'txn>) -> Result<BT
     Ok(stale)
 }
 
-// TODO(joel for claude): doesn't the change have the txn within it? why pass both? Same question about stale and
+// DONE(joel): doesn't the change have the txn within it? why pass both? Same question about stale and
 // similar?
 /// The step that brings `change` up to date with its parents that have moved on, if any have.
-fn catching_up<'txn>(txn: &'txn Transaction<'txn>, change: &Change<'txn>) -> Result<Option<NextStep>> {
-    let stale = stale(txn, change)?;
+fn catching_up(change: &Change<'_>) -> Result<Option<NextStep>> {
+    let stale = stale(change)?;
     let mut conflicted = BTreeSet::new();
     for parent in &stale {
-        if !txn.change(parent)?.conflicted_files()?.is_empty() {
+        if !change.txn().change(parent)?.conflicted_files()?.is_empty() {
             conflicted.insert(parent.clone());
         }
     }
@@ -1396,10 +1397,10 @@ fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<F
 
 /// The `TODO`s of every kind on the lines `change` adds from its base to its tip, in file then
 /// line order.
-fn added_todos<'txn>(txn: &'txn Transaction<'txn>, change: &Change<'txn>) -> Result<Vec<Todo>> {
+fn added_todos(change: &Change<'_>) -> Result<Vec<Todo>> {
     let mut todos = Vec::new();
     for diff in diffs(change, &[])? {
-        let (before, after) = sides(txn, &diff)?;
+        let (before, after) = sides(change.txn(), &diff)?;
         todos.extend(Todo::added(diff.file.path(), before.as_ref(), after.as_ref()));
     }
     Ok(todos)

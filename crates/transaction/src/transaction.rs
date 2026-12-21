@@ -87,15 +87,6 @@ impl<'txn> Transaction<'txn> {
         Ok(())
     }
 
-    /// Parents in need of fixing make for a base and a landing target the change does not mean.
-    pub fn check_parents_fixed(&self, change: &Change<'txn>) -> Result<()> {
-        let fixed = change.fixed_parents()?;
-        if fixed != change.parents {
-            self.check(Safeguard::UnfixedParents { fixed });
-        }
-        Ok(())
-    }
-
     pub fn confirm(&self) -> Result<()> {
         let refused = self.violated_safeguards.iter().cloned().collect();
         if let Some(refused) = NEVec::try_from_vec(refused) {

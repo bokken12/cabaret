@@ -6,6 +6,7 @@ use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, Identity, Land, Lands, Pathspec, RepoPath,
     Result, Reviewing, RevisionId, SharedConfig, TreeId,
     log::{LogAction, render},
+    safeguard::Safeguard,
 };
 use gix::{
     ObjectId,
@@ -219,7 +220,7 @@ impl<'txn> Change<'txn> {
 
     pub fn id(&self) -> &ChangeIdRef { &self.id }
 
-    pub(crate) fn txn(&self) -> &'txn Transaction<'txn> { self.txn }
+    pub fn txn(&self) -> &'txn Transaction<'txn> { self.txn }
 
     /// Whether the change lands into nothing, as a trunk does.
     pub fn is_root(&self) -> bool { self.parents.is_empty() }
@@ -310,6 +311,15 @@ impl<'txn> Change<'txn> {
             }
         }
         self.txn.maximal_changes(&candidates)
+    }
+
+    /// Parents in need of fixing make for a base and a landing target the change does not mean.
+    pub fn check_parents_fixed(&self) -> Result<()> {
+        let fixed = self.fixed_parents()?;
+        if fixed != self.parents {
+            self.txn.check(Safeguard::UnfixedParents { fixed });
+        }
+        Ok(())
     }
 
     fn apply(&mut self, action: &LogAction) {
