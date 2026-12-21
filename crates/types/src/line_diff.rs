@@ -84,6 +84,13 @@ impl Hunks {
         Self::Text(hunks.consume().expect("collecting hunks in memory cannot fail"))
     }
 
+    /// The lines added, as text; none for a binary file.
+    pub fn added(&self) -> String {
+        let Self::Text(hunks) = self else { return String::new() };
+        let added = hunks.iter().flat_map(|hunk| &hunk.lines).filter(|(change, _)| *change == LineChange::Added);
+        added.map(|(_, line)| line.to_string()).collect()
+    }
+
     pub fn counts(&self) -> LineCounts {
         let Self::Text(hunks) = self else { return LineCounts::Binary };
         let count = |change| {

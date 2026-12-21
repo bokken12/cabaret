@@ -296,12 +296,12 @@ fn a_diff_page_targets_each_file() {
     expect![[r#"
         [Heading|Tidy the parser][Muted| · changed files]
 
-        ○ [Renamed|b.rs][Muted| ← moved from a.rs] => diff:change:b.rs <cursor>
+        ◌ [Label|src/] => diff:change:src/new.rs,src/old.rs,src/lib.rs
+        ├─○ [Added|new.rs] => diff:change:src/new.rs <cursor>
+        ├─○ [Deleted|old.rs] => diff:change:src/old.rs
+        ╰─○ [Modified|lib.rs] => diff:change:src/lib.rs
+        ○ [Renamed|b.rs][Muted| ← moved from a.rs] => diff:change:b.rs
         ○ [Copied|d.rs][Muted| ← copied from c.rs] => diff:change:d.rs
-        ◌ [Label|src/] => diff:change:src/lib.rs,src/new.rs,src/old.rs
-        ├─○ [Modified|lib.rs] => diff:change:src/lib.rs
-        ├─○ [Added|new.rs] => diff:change:src/new.rs
-        ╰─○ [Deleted|old.rs] => diff:change:src/old.rs
     "#]]
     .assert_eq(&markup(&page));
 }
@@ -354,8 +354,8 @@ fn a_workspace_page_targets_each_file_on_disk() {
     expect![[r#"
         [Heading|change][Muted| · uncommitted files]
 
-        ○ [Renamed|b.rs][Muted| ← moved from a.rs] => workspace:change:b.rs <cursor>
-        ○ [Modified|src/lib.rs] => workspace:change:src/lib.rs
+        ○ [Modified|src/lib.rs] => workspace:change:src/lib.rs <cursor>
+        ○ [Renamed|b.rs][Muted| ← moved from a.rs] => workspace:change:b.rs
     "#]]
     .assert_eq(&markup(&Page::files(&change, None, DiffView::Workspace, &uncounted(&files))));
     expect![[r#"
@@ -378,16 +378,16 @@ fn file_tree_compacts_paths_and_folds_nested_groups() {
     expect![[r#"
         [Heading|tree][Muted| · changed files]
 
-        ○ [Modified|README.md] => diff:tree:README.md <cursor>
-        ◌ [Label|src/] => diff:tree:src/main.rs,src/parser/expression.rs,src/parser/tokens.rs
-        ├─○ [Modified|main.rs] => diff:tree:src/main.rs
-        ╰─◌ [Label|parser/] => diff:tree:src/parser/expression.rs,src/parser/tokens.rs
-          ├─○ [Modified|expression.rs] => diff:tree:src/parser/expression.rs
-          ╰─○ [Modified|tokens.rs] => diff:tree:src/parser/tokens.rs
-        ○ [Modified|tests/parser/basic.rs] => diff:tree:tests/parser/basic.rs
+        ○ [Modified|tests/parser/basic.rs] => diff:tree:tests/parser/basic.rs <cursor>
+        ◌ [Label|src/] => diff:tree:src/parser/tokens.rs,src/parser/expression.rs,src/main.rs
+        ├─◌ [Label|parser/] => diff:tree:src/parser/tokens.rs,src/parser/expression.rs
+        │ ├─○ [Modified|tokens.rs] => diff:tree:src/parser/tokens.rs
+        │ ╰─○ [Modified|expression.rs] => diff:tree:src/parser/expression.rs
+        ╰─○ [Modified|main.rs] => diff:tree:src/main.rs
+        ○ [Modified|README.md] => diff:tree:README.md
     "#]]
     .assert_eq(&markup(&page));
-    expect!["[Fold { start: 3, end: 7 }, Fold { start: 5, end: 7 }]"].assert_eq(&format!("{:?}", page.folds));
+    expect!["[Fold { start: 3, end: 7 }, Fold { start: 4, end: 6 }]"].assert_eq(&format!("{:?}", page.folds));
     // Every view has the same shape; only its heading and file targets differ.
     let tree = |page: &Page| page.to_string().lines().skip(1).map(str::to_owned).collect::<Vec<_>>();
     for other in [
@@ -419,10 +419,10 @@ fn moves_and_copies_live_once_at_the_destination_with_their_original_targets() {
     expect![[r#"
         [Heading|tree][Muted| · unreviewed files]
 
-        ◌ [Label|src/parser/] => review:tree:src/parser/helper.rs,src/parser/new.rs,src/parser/tokens.rs
-        ├─○ [Copied|helper.rs][Muted| ← copied from shared/helper.rs] => review:tree:src/parser/helper.rs <cursor>
-        ├─○ [Renamed|new.rs][Muted| ← moved from old.rs] => review:tree:src/parser/new.rs
-        ╰─○ [Renamed|tokens.rs][Muted| ← moved from old/tokens.rs] => review:tree:src/parser/tokens.rs
+        ◌ [Label|src/parser/] => review:tree:src/parser/tokens.rs,src/parser/helper.rs,src/parser/new.rs
+        ├─○ [Renamed|tokens.rs][Muted| ← moved from old/tokens.rs] => review:tree:src/parser/tokens.rs <cursor>
+        ├─○ [Copied|helper.rs][Muted| ← copied from shared/helper.rs] => review:tree:src/parser/helper.rs
+        ╰─○ [Renamed|new.rs][Muted| ← moved from old.rs] => review:tree:src/parser/new.rs
     "#]]
     .assert_eq(&markup(&page));
     let targets: Vec<_> = page.lines.iter().filter_map(|line| line.target.as_ref()).collect();

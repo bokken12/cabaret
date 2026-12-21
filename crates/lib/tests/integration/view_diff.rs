@@ -292,3 +292,19 @@ fn diff_page_shows_the_lines_of_the_files_asked_for() {
     "#]]
     .assert_eq(&page(DiffView::Diff, &["file.txt"]));
 }
+
+#[test]
+fn files_are_in_reading_order_by_the_lines_the_change_adds() {
+    let fixture = edited(
+        &[("app.rs", "fn main() {}\n"), ("store.rs", "// uses app\n")],
+        &[("app.rs", "fn main() { Store::open() }\n"), ("store.rs", "// uses app\nstruct Store;\n")],
+    );
+    expect![[r#"
+        Modified { path: "store.rs" }: "// uses app\n" -> "// uses app\nstruct Store;\n"
+        Modified { path: "app.rs" }: "fn main() {}\n" -> "fn main() { Store::open() }\n"
+    "#]]
+    .assert_eq(&view_diff(&fixture, "change", DiffView::Diff, &["*"]));
+    let files = fixture.cabaret.view_files(&id("change"), DiffView::Diff, &[]).unwrap();
+    expect![[r#"["store.rs", "app.rs"]"#]]
+        .assert_eq(&format!("{:?}", files.iter().map(|file| file.path().to_string()).collect::<Vec<_>>()));
+}
