@@ -452,13 +452,12 @@ impl Cabaret {
         pathspecs: &[Pathspec],
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<RevisionId> {
-        let branches = [BranchOp::Update(change_id)];
+        let branches = [BranchOp::Commit(change_id)];
         self.store.transact(allow, &[], &branches, |txn, [], [branch]| {
             let workspace = branch.checked_out()?;
             if txn.metadata(change_id)?.archived {
                 Err(format!("{change_id} is archived"))?;
             }
-            // The index is only staged once nothing refuses, so a refusal leaves the workspace be.
             let tree = workspace.saved_tree(pathspecs)?;
             if tree.0 == txn.repo.find_commit(branch.tip)?.tree_id()?.detach() {
                 Err(format!("{change_id} has nothing to commit"))?;
@@ -471,10 +470,9 @@ impl Cabaret {
             if let Some(files) = NEBTreeSet::try_from_set(added) {
                 txn.check(Safeguard::Conflicted { files });
             }
-            if workspace.snapshot(pathspecs)? != tree {
-                Err(format!("files changed while committing to {change_id}; commit again"))?;
-            }
             branch.tip = committed.tip;
+            let (workspace_id, pathspecs) = (workspace.id().into_owned(), pathspecs.to_vec());
+            txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.snapshot(&pathspecs));
             Ok(branch.tip)
         })
     }

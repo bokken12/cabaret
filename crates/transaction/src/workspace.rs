@@ -250,12 +250,11 @@ impl<'txn> Workspace<'txn> {
     /// safe to run unlocked.
     pub fn saved_tree(&self, pathspecs: &[Pathspec]) -> Result<TreeId> { Ok(disk_tree(&self.repo()?, pathspecs)?.0) }
 
-    /// The tree of what is on disk at the paths `pathspecs` match, all when empty, laid over
-    /// HEAD's tree; and an index at that tree. Whatever the index holds beyond HEAD counts as on
-    /// disk too, since git tools stage there. Beyond that the index is only a stat cache of the
-    /// working directory, so refreshing it need not wait for the transaction's refs as other
-    /// workspace writes do.
-    pub fn snapshot(&self, pathspecs: &[Pathspec]) -> Result<TreeId> {
+    /// Write an index at the tree of what is on disk at the paths `pathspecs` match, all when
+    /// empty, laid over HEAD's tree: after a commit of those paths, HEAD's own. Whatever the
+    /// index holds beyond HEAD counts as on disk too, since git tools stage there. Beyond that
+    /// the index is only a stat cache of the working directory.
+    pub fn snapshot(&self, pathspecs: &[Pathspec]) -> Result<()> {
         let repo = self.repo()?;
         let workdir = repo.workdir().expect("workspaces have working directories");
         let old = repo.index_or_empty()?;
@@ -275,7 +274,7 @@ impl<'txn> Workspace<'txn> {
             };
         }
         index.write(gix::index::write::Options::default(), SharedPermissions::Umask)?;
-        Ok(tree)
+        Ok(())
     }
 
     /// Put the paths `pathspecs` match, all when empty, back as HEAD has them, on disk and in the

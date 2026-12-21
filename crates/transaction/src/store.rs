@@ -23,13 +23,19 @@ use crate::{branch::Branch, metadata::Metadata, transaction::Transaction, worksp
 pub enum BranchOp<'a> {
     // TODO(joel): convert tuple-struct to named?
     Update(&'a ChangeIdRef),
-    Insert { id: &'a ChangeIdRef, tip: RevisionId },
+    /// An update to a commit of what the branch's workspace holds. The files are already at the
+    /// new tip, so they stay as they are rather than follow it.
+    Commit(&'a ChangeIdRef),
+    Insert {
+        id: &'a ChangeIdRef,
+        tip: RevisionId,
+    },
 }
 
 impl<'a> BranchOp<'a> {
     fn id(&self) -> &'a ChangeIdRef {
         match self {
-            BranchOp::Update(id) | BranchOp::Insert { id, .. } => id,
+            BranchOp::Update(id) | BranchOp::Commit(id) | BranchOp::Insert { id, .. } => id,
         }
     }
 
@@ -38,7 +44,7 @@ impl<'a> BranchOp<'a> {
     /// value it already has, which would pass creating a change twice off as a success.
     fn before<'txn>(&self, txn: &'txn Transaction<'txn>) -> Result<Branch<'txn>> {
         Ok(match self {
-            BranchOp::Update(id) => txn.branch(id)?.clone(),
+            BranchOp::Update(id) | BranchOp::Commit(id) => txn.branch(id)?.clone(),
             BranchOp::Insert { id, tip } => {
                 if txn.repo.try_find_reference(&id.branch_ref())?.is_some() {
                     Err(format!("{id} already exists"))?;
@@ -171,15 +177,20 @@ impl Store {
             edits.extend(metadata.write_since(txn.metadata(id)?)?);
         }
         let mut moved = Vec::new();
+        // The moved branches whose workspaces are to follow, each from the revision its files are at.
+        let mut behind = Vec::new();
         for (op, branch) in branch_ops.iter().zip(&branches) {
             let before = op.before(&txn)?;
             let (expected, message) = match op {
                 BranchOp::Insert { .. } => (PreviousValue::MustNotExist, "cabaret: create"),
-                BranchOp::Update(_) if branch.tip != before.tip => {
-                    moved.push((branch, before.tip));
+                BranchOp::Update(_) | BranchOp::Commit(_) if branch.tip != before.tip => {
+                    moved.push(branch);
+                    if let BranchOp::Update(_) = op {
+                        behind.push((branch, before.tip));
+                    }
                     (PreviousValue::MustExistAndMatch(Target::Object(before.tip.0)), "cabaret: update")
                 }
-                BranchOp::Update(_) => continue,
+                BranchOp::Update(_) | BranchOp::Commit(_) => continue,
             };
             edits.push(RefEdit {
                 change: RefChange::Update {
@@ -191,7 +202,7 @@ impl Store {
                 deref: false,
             });
         }
-        for (branch, _) in &moved {
+        for branch in moved {
             if let Some(workspace) = branch.workspace()? {
                 Workspace::load(&txn, workspace.to_ref())?.check_settled()?;
             }
@@ -219,7 +230,7 @@ impl Store {
             for (workspace, tip) in born {
                 workspace.populate(tip)?;
             }
-            for (branch, from) in moved {
+            for (branch, from) in behind {
                 if let Some(workspace) = branch.workspace()? {
                     Workspace::load(&txn, workspace.to_ref())?.fast_forward(from, branch)?;
                 }
