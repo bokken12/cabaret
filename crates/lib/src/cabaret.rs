@@ -191,25 +191,26 @@ impl Cabaret {
     /// The page `route` names, as this repository's identity sees it. A change's pages carry its
     /// tabs under their heading, which names the change the tabs are of.
     pub fn page(&self, route: &Route) -> Result<Page> {
-        let (at, view, mut page) = match route {
+        let (at, view) = match route {
             Route::Home { section } => return Page::home_section(&self.home(&self.identity()?)?, *section),
-            Route::Show { change, land } => {
-                let at = ChangeAt { change, land: *land };
-                (at, None, self.show_page(at)?)
-            }
-            Route::Files { view, change, land } => {
-                let at = ChangeAt { change, land: *land };
-                (at, Some(*view), self.files_page(at, *view, &[])?)
-            }
+            Route::Show { change, land } => (ChangeAt { change, land: *land }, None),
+            Route::Files { view, change, land } => (ChangeAt { change, land: *land }, Some(*view)),
         };
-        page.insert(1, self.change_tabs(at, view)?);
-        Ok(page)
+        self.store.query(|txn| {
+            let mut page = match view {
+                None => show_page(txn, self.audience, at)?,
+                Some(view) => files_page(txn, self.audience, at, view, &[])?,
+            };
+            page.insert(1, change_tabs(txn, self.audience, at, view)?);
+            Ok(page)
+        })
     }
 
     /// The change's page as it now is, or as a land left it, which nothing changes; either way
     /// over the changes landed in it.
     pub fn show_page<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<Page> {
         let at = at.into();
+<<<<<<< flat-change
         let change_id = at.change;
         let hints = self.config::<Hints>()?.unwrap_or_default();
         self.store.query(|txn| {
@@ -236,6 +237,37 @@ impl Cabaret {
             page.append(Page::landed(&viewed(txn, at)?.lands()?));
             Ok(page)
         })
+||||||| base
+        let change_id = at.change;
+        let hints = self.config::<Hints>()?.unwrap_or_default();
+        self.store.query(|txn| {
+            let change = snapshot(txn, at)?;
+            let mut page = match at.land {
+                Some(_) => Page::land(change_id, &change),
+                None => {
+                    let workspace = match (self.audience, &change.workspace) {
+                        (Audience::Elsewhere, _) => CheckedOut::Hidden,
+                        (Audience::Here, Some(workspace)) => CheckedOut::In(txn.workspace(workspace.to_ref())?.path()),
+                        (Audience::Here, None) => CheckedOut::Nowhere,
+                    };
+                    Page::show(
+                        change_id,
+                        &change,
+                        workspace,
+                        next_step(txn, change_id, &txn.identity()?)?.as_ref(),
+                        &txn.identity()?,
+                        hints,
+                        &behind(txn, change_id)?,
+                    )
+                }
+            };
+            let (metadata, branch) = viewed(txn, at)?;
+            page.append(Page::landed(&branch.landed(&metadata)?));
+            Ok(page)
+        })
+=======
+        self.store.query(|txn| show_page(txn, self.audience, at))
+>>>>>>> forge-change
     }
 
     /// The files of `at` this repository's identity has left to review, restricted to
@@ -251,8 +283,7 @@ impl Cabaret {
     /// The files the workspace holding `change_id` has on disk that differ from the change's tip,
     /// restricted to `pathspecs` (all when empty): what [`Self::commit`] would record.
     pub fn workspace_files(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        let workspace_id = self.workspace_of(change_id)?;
-        self.store.query(|txn| txn.workspace(workspace_id.to_ref())?.changed_files(pathspecs))
+        self.store.query(|txn| txn.branch(change_id)?.checked_out()?.changed_files(pathspecs))
     }
 
     /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty).
@@ -265,26 +296,9 @@ impl Cabaret {
         Ok(self.view_diff(at, view, pathspecs)?.files.into_iter().map(|diff| diff.file).collect())
     }
 
-    // TODO-someday(joel): I don't really liek page logic living here?
     pub fn files_page<'a>(&self, at: impl Into<ChangeAt<'a>>, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
         let at = at.into();
-        let diff = self.view_diff(at, view, pathspecs)?;
-        let counted = diff.files.len() <= COUNTED_FILES;
-        let files = diff
-            .files
-            .into_iter()
-            .map(|diff| {
-                let counts = match counted {
-                    true => {
-                        let (before, after) = self.sides(&diff)?;
-                        Some(LineCounts::new(before.as_ref(), after.as_ref()))
-                    }
-                    false => None,
-                };
-                Ok((diff.file, counts))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Page::files(at, self.title(at)?.as_deref(), view, &files))
+        self.store.query(|txn| files_page(txn, self.audience, at, view, pathspecs))
     }
 
     /// The diffs of the files `at`'s `view` diffs, restricted to `pathspecs` (all when
@@ -292,18 +306,20 @@ impl Cabaret {
     // TODO-someday(joel): a huge diff makes a huge page; cut it short as `COUNTED_FILES` does counting.
     pub fn diff_page<'a>(&self, at: impl Into<ChangeAt<'a>>, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
         let at = at.into();
-        let files = self
-            .view_diff(at, view, pathspecs)?
-            .files
-            .into_iter()
-            .map(|diff| {
-                let (before, after) = self.sides(&diff)?;
-                Ok((diff.file, Hunks::new(before.as_ref(), after.as_ref())))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let mut page = Page::diff(at, self.title(at)?.as_deref(), view, &files);
-        page.insert(1, self.change_tabs(at, Some(view))?);
-        Ok(page)
+        self.store.query(|txn| {
+            let files = view_diff(txn, self.audience, at, view, pathspecs)?
+                .files
+                .into_iter()
+                .map(|diff| {
+                    let (before, after) = sides(txn, &diff)?;
+                    Ok((diff.file, Hunks::new(before.as_ref(), after.as_ref())))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let (metadata, _) = viewed(txn, at)?;
+            let mut page = Page::diff(at, metadata.title.as_deref(), view, &files);
+            page.insert(1, change_tabs(txn, self.audience, at, Some(view))?);
+            Ok(page)
+        })
     }
 
     /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty), with the
@@ -317,6 +333,7 @@ impl Cabaret {
         pathspecs: &[Pathspec],
     ) -> Result<ViewDiff> {
         let at = at.into();
+<<<<<<< flat-change
         let change_id = at.change;
         let workspace_id = match view {
             DiffView::Workspace if self.audience == Audience::Elsewhere => Err("workspaces are not shown here")?,
@@ -339,6 +356,32 @@ impl Cabaret {
             };
             Ok(ViewDiff { tip, files: in_reading_order(txn, files)? })
         })
+||||||| base
+        let change_id = at.change;
+        let workspace_id = match view {
+            DiffView::Workspace if self.audience == Audience::Elsewhere => Err("workspaces are not shown here")?,
+            DiffView::Workspace => Some(self.workspace_of(unlanded(at)?)?),
+            DiffView::Diff | DiffView::Review => None,
+        };
+        self.store.query(|txn| {
+            let (metadata, branch) = viewed(txn, at)?;
+            let tip = branch.tip;
+            let files = match view {
+                DiffView::Diff => diffs(&metadata, &branch, pathspecs)?,
+                DiffView::Review => review_diffs(&metadata, &branch, &txn.identity()?, pathspecs)?,
+                DiffView::Workspace => {
+                    let workspace = txn.workspace(workspace_id.as_ref().expect("looked up above").to_ref())?;
+                    // One read of the disk, so every file listed is in the saved commit.
+                    let tree = workspace.saved_tree(pathspecs)?;
+                    let saved = txn.commit(tree, vec![tip], change_id.as_bstr())?;
+                    workspace.saved_changes(tree)?.into_iter().map(|file| FileDiff::new(file, tip, saved)).collect()
+                }
+            };
+            Ok(ViewDiff { tip, files: in_reading_order(txn, files)? })
+        })
+=======
+        self.store.query(|txn| view_diff(txn, self.audience, at, view, pathspecs))
+>>>>>>> forge-change
     }
 
     /// The `TODO`s of every kind on the lines `change_id` adds from its base to its tip, in file
@@ -359,24 +402,6 @@ impl Cabaret {
             })?;
             Ok(todos)
         })
-    }
-
-    /// The tabs over `at`'s pages, with `view`'s showing (`None` for its show page). A land
-    /// has no workspace to show.
-    fn change_tabs(&self, at: ChangeAt<'_>, view: Option<DiffView>) -> Result<Page> {
-        let workspace = match (self.audience, at.land) {
-            (Audience::Elsewhere, _) | (_, Some(_)) => CheckedOut::Hidden,
-            (Audience::Here, None) => match self.workspace_holding(at.change)? {
-                Some(_) => CheckedOut::In(self.workspace_files(at.change, &[])?.len()),
-                None => CheckedOut::Nowhere,
-            },
-        };
-        let counts = TabCounts {
-            diff: self.changed_files(at, &[])?.len(),
-            review: self.review_files(at, &[])?.len(),
-            workspace,
-        };
-        Ok(Page::change_tabs(at, view, counts, self.config::<Hints>()?.unwrap_or_default()))
     }
 
     /// The id a change named `name` is created under: `name` behind the configured prefix.
@@ -986,6 +1011,114 @@ impl Cabaret {
     }
 
     pub fn home_page(&self, viewer: &Identity) -> Result<Page> { Page::home(&self.home(viewer)?) }
+}
+
+// TODO-someday(joel): I don't really like page logic living here?
+/// See [`Cabaret::show_page`].
+fn show_page<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt<'_>) -> Result<Page> {
+    let change_id = at.change;
+    let change = snapshot(txn, at)?;
+    let mut page = match at.land {
+        Some(_) => Page::land(change_id, &change),
+        None => {
+            let workspace = match (audience, &change.workspace) {
+                (Audience::Elsewhere, _) => CheckedOut::Hidden,
+                (Audience::Here, Some(workspace)) => CheckedOut::In(txn.workspace(workspace.to_ref())?.path()),
+                (Audience::Here, None) => CheckedOut::Nowhere,
+            };
+            let you = txn.identity()?;
+            Page::show(
+                change_id,
+                &change,
+                workspace,
+                next_step(txn, change_id, &you)?.as_ref(),
+                &you,
+                cabaret_config::get::<Hints>(&txn.repo)?.unwrap_or_default(),
+                &behind(txn, change_id)?,
+            )
+        }
+    };
+    let (metadata, branch) = viewed(txn, at)?;
+    page.append(Page::landed(&branch.landed(&metadata)?));
+    Ok(page)
+}
+
+/// See [`Cabaret::files_page`].
+fn files_page<'txn>(
+    txn: &'txn Transaction<'txn>,
+    audience: Audience,
+    at: ChangeAt<'_>,
+    view: DiffView,
+    pathspecs: &[Pathspec],
+) -> Result<Page> {
+    let diff = view_diff(txn, audience, at, view, pathspecs)?;
+    let counted = diff.files.len() <= COUNTED_FILES;
+    let files = diff
+        .files
+        .into_iter()
+        .map(|diff| {
+            let counts = match counted {
+                true => {
+                    let (before, after) = sides(txn, &diff)?;
+                    Some(LineCounts::new(before.as_ref(), after.as_ref()))
+                }
+                false => None,
+            };
+            Ok((diff.file, counts))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let (metadata, _) = viewed(txn, at)?;
+    Ok(Page::files(at, metadata.title.as_deref(), view, &files))
+}
+
+/// See [`Cabaret::view_diff`].
+fn view_diff<'txn>(
+    txn: &'txn Transaction<'txn>,
+    audience: Audience,
+    at: ChangeAt<'_>,
+    view: DiffView,
+    pathspecs: &[Pathspec],
+) -> Result<ViewDiff> {
+    let (metadata, branch) = viewed(txn, at)?;
+    let tip = branch.tip;
+    let files = match view {
+        DiffView::Diff => diffs(&metadata, &branch, pathspecs)?,
+        DiffView::Review => review_diffs(&metadata, &branch, &txn.identity()?, pathspecs)?,
+        DiffView::Workspace if audience == Audience::Elsewhere => Err("workspaces are not shown here")?,
+        DiffView::Workspace => {
+            let change_id = unlanded(at)?;
+            let workspace = branch.checked_out()?;
+            // One read of the disk, so every file listed is in the saved commit.
+            let tree = workspace.saved_tree(pathspecs)?;
+            let saved = txn.commit(tree, vec![tip], change_id.as_bstr())?;
+            workspace.saved_changes(tree)?.into_iter().map(|file| FileDiff::new(file, tip, saved)).collect()
+        }
+    };
+    Ok(ViewDiff { tip, files: in_reading_order(txn, files)? })
+}
+
+/// The tabs over `at`'s pages, with `view`'s showing (`None` for its show page). A land
+/// has no workspace to show.
+fn change_tabs<'txn>(
+    txn: &'txn Transaction<'txn>,
+    audience: Audience,
+    at: ChangeAt<'_>,
+    view: Option<DiffView>,
+) -> Result<Page> {
+    let (metadata, branch) = viewed(txn, at)?;
+    let workspace = match (audience, at.land) {
+        (Audience::Elsewhere, _) | (_, Some(_)) => CheckedOut::Hidden,
+        (Audience::Here, None) => match branch.workspace()? {
+            Some(workspace) => CheckedOut::In(txn.workspace(workspace.to_ref())?.changed_files(&[])?.len()),
+            None => CheckedOut::Nowhere,
+        },
+    };
+    let counts = TabCounts {
+        diff: branch.changed_files(&metadata, &[])?.len(),
+        review: review_diffs(&metadata, &branch, &txn.identity()?, &[])?.len(),
+        workspace,
+    };
+    Ok(Page::change_tabs(at, view, counts, cabaret_config::get::<Hints>(&txn.repo)?.unwrap_or_default()))
 }
 
 /// What each of `changes` checked out in one of this device's workspaces is to be found as there.
