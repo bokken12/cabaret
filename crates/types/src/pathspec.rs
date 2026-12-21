@@ -4,7 +4,7 @@ use gix::pathspec::{self, MagicSignature, Pattern};
 
 use crate::repo_path::RepoPath;
 
-// TODO(joel): rename to be less ambiguous?
+// CR(joel): rename to be less ambiguous?
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pathspec(pub Pattern);
 

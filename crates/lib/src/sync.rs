@@ -48,7 +48,7 @@ pub struct Synced {
     pub apart: BTreeMap<ChangeId, String>,
     /// The changes this sync learned the forge had landed by a squash or a rebase; see
     /// [`Merge::squashed`](cabaret_forge::github::Merge::squashed).
-    // TODO-someday(joel): landing such a change from here is to be a safeguard, once landing
+    // CR-someday(joel): landing such a change from here is to be a safeguard, once landing
     // asks a repository that allows no merge commits for a squash.
     pub squashed: BTreeSet<ChangeId>,
 }
@@ -221,7 +221,7 @@ impl Cabaret {
     /// Post the review check on the head of each of origin's open pull requests where it does not
     /// already say what [`Self::review_check`] does, so that nothing is kept of what was posted.
     /// Only where the repository has asked for it, as [`ForgeCheck`].
-    // TODO-someday(joel): a merge queue's candidates need the check of their pull request too.
+    // CR-someday(joel): a merge queue's candidates need the check of their pull request too.
     fn post_review_checks(&self) -> Result<()> {
         let repo = self.reloaded()?;
         if cabaret_config::get::<ForgeCheck>(&repo)?.unwrap_or_default() == ForgeCheck::Unposted {
@@ -243,7 +243,7 @@ impl Cabaret {
         Ok(())
     }
 
-    // TODO-someday(joel): say which device imports in the repository's shared config, rather
+    // CR-someday(joel): say which device imports in the repository's shared config, rather
     // than in each device's own.
     /// Import the history of each of origin's pull requests that has changed since the last
     /// import, or of each open one the first time. Does nothing unless the repository has asked
@@ -336,7 +336,7 @@ impl Cabaret {
     /// fork is not, and nor is one no longer open unless its change already has a log: a pull
     /// request closed before anything here knew of it is not worth a change of its own.
     pub fn imports(&self, pull_request: &Updated) -> Result<bool> {
-        // TODO-someday(joel): a fork's head branch is not on origin, so has no change to be the log of.
+        // CR-someday(joel): a fork's head branch is not on origin, so has no change to be the log of.
         if pull_request.is_cross_repository {
             return Ok(false);
         }
@@ -350,10 +350,10 @@ impl Cabaret {
     /// its merge, the parent records it and review is carried into the parent, as landing here
     /// does both, which takes the merge's revisions to be here. Returns whether the merge so learned of squashed the
     /// change.
-    // TODO-someday(joel): a failure between recording the merge and telling the parent leaves it
+    // CR-someday(joel): a failure between recording the merge and telling the parent leaves it
     // untold and review uncarried, the log by then knowing of the merge; one write of both
     // would not.
-    // TODO-someday(joel): two devices importing a merge before either has the other's log each
+    // CR-someday(joel): two devices importing a merge before either has the other's log each
     // carry review, from what each then knows its reviewers to have left.
     pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
         let change_id = pull_request.change()?;
@@ -401,7 +401,7 @@ impl Cabaret {
             let mut exports = Vec::new();
             for change in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
                 let metadata = txn.metadata(&change)?;
-                // TODO-someday(joel): a change with several parents has no one branch to be its base.
+                // CR-someday(joel): a change with several parents has no one branch to be its base.
                 let [parent] = metadata.parents.iter().collect::<Vec<_>>()[..] else { continue };
                 if metadata.archived || !metadata.owners.contains(&you) {
                     continue;
@@ -448,10 +448,10 @@ impl Cabaret {
     /// otherwise fails: that was done with git, and is fixed with git. It also fails, moving
     /// nothing, rather than move a workspace with uncommitted changes, which is left behind
     /// origin until they are committed.
-    // TODO-someday(joel): a fetch by another tool between the rewrite and this sync leaves `seen`
+    // CR-someday(joel): a fetch by another tool between the rewrite and this sync leaves `seen`
     // already rewritten, and the branch is merged with what origin dropped; telling needs a
     // record of our own.
-    // TODO-someday(joel): a local branch rewritten with git reads as one both have committed to,
+    // CR-someday(joel): a local branch rewritten with git reads as one both have committed to,
     // and is merged; telling needs a record of the tip this repository last pushed.
     fn sync_branch(&self, change_id: &ChangeIdRef, seen: Option<RevisionId>) -> Result<bool> {
         let repo = self.store.repo.to_thread_local();
@@ -482,14 +482,14 @@ impl Cabaret {
             if let Some(workspace) = branch.workspace()?
                 && txn.workspace(workspace.to_ref())?.status()? != Status::Clean
             {
-                // TODO-someday(joel): offer syncing as the next step of a change left behind.
+                // CR-someday(joel): offer syncing as the next step of a change left behind.
                 Err(format!("behind origin: workspace {workspace} has uncommitted changes"))?;
             }
             if rewritten {
                 branch.tip = origin;
                 return Ok(false);
             }
-            // TODO-someday(joel): two repositories merging the same pair write different commits,
+            // CR-someday(joel): two repositories merging the same pair write different commits,
             // and so merge once more; a commit written from its parents alone would be the same.
             let theirs = Branch::new(txn, format!("origin/{change_id}").parse()?, origin);
             branch.merge(&theirs, "sync")?;

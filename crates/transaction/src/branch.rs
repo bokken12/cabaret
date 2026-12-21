@@ -199,7 +199,7 @@ impl<'txn> Branch<'txn> {
     /// of each directory above, up to one that does not inherit. Whoever the branch alters the
     /// obligations of is asked besides to review the files that do so; see [`Self::altered`].
     /// Whoever has nothing left to read of a file, by their marks in `metadata`, has reviewed it.
-    // TODO-someday(joel): cache by tip, bases and marks; home asks this of every change up for
+    // CR-someday(joel): cache by tip, bases and marks; home asks this of every change up for
     // review by all.
     pub fn asked(&self, metadata: &Metadata<'_>) -> Result<Asked> {
         let tip = self.txn.repo.find_commit(self.tip.0)?.tree()?;
@@ -434,10 +434,10 @@ impl<'txn> Branch<'txn> {
         tree::changed_files(repo, Some(&base), &tip, pathspecs)
     }
 
-    // TODO(joel): for users who are not used to stacking workflows, they may find the rebases encouraged by the change
+    // CR(joel): for users who are not used to stacking workflows, they may find the rebases encouraged by the change
     // DAG to be somewhat arduous or offputting. To avoid this, it might be good if Cabaret defaulted to a more
     // permissive merge driver. Perhaps we could integrate with mergiraf? They don't have a great interface though.
-    // TODO(joel): note that one complication here is that unlike regular git, Cabaret encourages intermediate
+    // CR(joel): note that one complication here is that unlike regular git, Cabaret encourages intermediate
     // conflicted states to be committed directly. This means that, to avoid bad conflicts, it needs to be the case that
     // conflicts are resolved in the same way across multiple machines, and thus that we should not allow users to vary
     // or set custom merge drivers.
@@ -543,7 +543,7 @@ struct RolesUsed {
 }
 
 impl RolesUsed {
-    // TODO-someday(joel): this reads every directory of the tree; keep the answer per tree.
+    // CR-someday(joel): this reads every directory of the tree; keep the answer per tree.
     /// Add the roles asked for by the obligations file of `tree` and of every directory below
     /// it. A file that cannot be read asks for none.
     fn read(&mut self, tree: &gix::Tree<'_>) -> Result<()> {

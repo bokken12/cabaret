@@ -88,7 +88,7 @@ impl LogCommit {
     fn fold_order(&self, id: ObjectId) -> (bool, TimestampS, ObjectId) { (self.forge_event.is_some(), self.time, id) }
 }
 
-// TODO-someday(joel): every read folds the whole log. Materialize the state, stored on each log
+// CR-someday(joel): every read folds the whole log. Materialize the state, stored on each log
 // commit or cached locally by head, and extend it by replaying only the commits after the latest
 // one that every other commit is an ancestor or descendant of, where the fold order agrees.
 /// Every commit of the log ending at `head`, by id.
@@ -243,7 +243,7 @@ pub struct Metadata<'txn> {
     pub landed: Option<Landed>,
     /// Where the change stands with its forge's merge queue since it was last queued there;
     /// `None` for one never queued. A land leaves this as it was, the change then being archived.
-    // TODO-someday(joel): a change dropped from the queue reads so until it is queued again,
+    // CR-someday(joel): a change dropped from the queue reads so until it is queued again,
     // whatever is committed to it meanwhile.
     pub queue: Option<Queue>,
     /// The changes landed in this one, by the commit that landed each: what tells a land in its
@@ -610,7 +610,7 @@ impl<'txn> Metadata<'txn> {
     /// The description becomes what the latest of them set it to, as no write here had seen that.
     /// One set to a text the log has held before is left alone: that is the forge saying back
     /// what was sent to it, which a write since must not lose to.
-    // TODO-someday(joel): every log has held an empty description, so one cleared on the forge
+    // CR-someday(joel): every log has held an empty description, so one cleared on the forge
     // stays as it is here; telling that from the forge saying back takes a record of what was sent.
     pub fn import(&self, events: &[ForgeEvent]) -> Result<Option<RefEdit>> {
         let repo = &self.txn.repo;

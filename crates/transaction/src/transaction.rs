@@ -20,9 +20,9 @@ use crate::{branch::Branch, metadata::Metadata, workspace::Workspace};
 /// Work for after a transaction's refs are written; see [`Transaction::defer`].
 type Deferred = Box<dyn for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<()>>;
 
-// TODO-someday(joel): impl !Send + !Sync for TransactionContext
-// TODO-someday(joel): rename `TransactionContext` -> `Transaction`?
-// TODO(joel): each ref is read when first asked for, so another transaction's write to several
+// CR-someday(joel): impl !Send + !Sync for TransactionContext
+// CR-someday(joel): rename `TransactionContext` -> `Transaction`?
+// CR(joel): each ref is read when first asked for, so another transaction's write to several
 // can be seen half applied; think about giving a transaction a single consistent view.
 /// One transaction's view of the repository, holding its resources' locks
 pub struct Transaction<'txn> {
@@ -31,7 +31,7 @@ pub struct Transaction<'txn> {
     metadata: FrozenBTreeMap<ChangeId, Box<Metadata<'txn>>>,
     branches: FrozenBTreeMap<ChangeId, Box<Branch<'txn>>>,
     workspaces: FrozenBTreeMap<WorkspaceId, Box<Workspace<'txn>>>,
-    // TODO-someday(jm): remove `allowed_safeguards`?
+    // CR-someday(jm): remove `allowed_safeguards`?
     allowed_safeguards: &'txn BTreeSet<SafeguardKind>,
     violated_safeguards: FrozenVec<Box<Safeguard>>,
     deferred: RefCell<Vec<Deferred>>,
@@ -111,7 +111,7 @@ impl<'txn> Transaction<'txn> {
         Ok(())
     }
 
-    // TODO(joel): this shouldn't be necessary
+    // CR(joel): this shouldn't be necessary
     pub fn allows(&self, safeguard: &SafeguardKind) -> bool { self.allowed_safeguards.contains(safeguard) }
 
     /// `change_id`'s metadata as committed when first asked for.
@@ -283,7 +283,7 @@ impl<'txn> Transaction<'txn> {
 
     /// `None` when `one` and `two` share no history.
     pub fn merge_base(&self, one: RevisionId, two: RevisionId) -> Result<Option<RevisionId>> {
-        // TODO(joel): use `merge_base_with_graph`
+        // CR(joel): use `merge_base_with_graph`
         Ok(self.repo.merge_base(one, two)?.map(|id| RevisionId(id.detach())))
     }
 

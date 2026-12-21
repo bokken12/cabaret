@@ -3,7 +3,7 @@ use std::{fmt, str::FromStr};
 use gix::ObjectId;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-// TODO-someday(joel): extract serialize-as-hash as its own type?
+// CR-someday(joel): extract serialize-as-hash as its own type?
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RevisionId(pub ObjectId);
 

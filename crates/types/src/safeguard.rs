@@ -27,7 +27,7 @@ pub enum Safeguard {
     FewOwners { owners: usize, minimum: usize },
     /// Parents that will land and be archived, leaving a permanent change nowhere lasting to land.
     ImpermanentParents { parents: NEBTreeSet<ChangeId> },
-    // TODO-someday(joel): perhaps this should be made impossible by inserting a trivial ancestor?
+    // CR-someday(joel): perhaps this should be made impossible by inserting a trivial ancestor?
     /// The change's parents share no ancestor, so they could never coalesce into one to land into.
     NoCommonAncestor { parents: NEBTreeSet<ChangeId> },
     /// You do not own the change.

@@ -17,7 +17,7 @@ import {
 } from "@cabaret/node";
 import * as vscode from "vscode";
 
-// TODO-someday(joel): ensure unicode glyph appearance is okay on linux and windows.
+// CR-someday(joel): ensure unicode glyph appearance is okay on linux and windows.
 
 const SCHEME = "cabaret";
 const BLOB_SCHEME = "cabaret-blob";
@@ -343,7 +343,7 @@ class PageProvider
    * does, from this window or elsewhere.
    */
   private watchRepository(): vscode.Disposable {
-    // TODO-someday(joel): uncommitted edits move no ref, so the workspace page of a workspace no
+    // CR-someday(joel): uncommitted edits move no ref, so the workspace page of a workspace no
     // window saves into waits to come into view.
     const refs = new vscode.RelativePattern(
       vscode.Uri.file(openCabaret().commonDir()),

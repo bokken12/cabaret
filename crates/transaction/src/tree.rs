@@ -35,7 +35,7 @@ pub fn pathspec_search<'repo>(repo: &'repo Repository, pathspecs: &[Pathspec]) -
     let all = search(pathspecs.iter().collect())?;
     // gix takes the `.` text of a pattern matching every path for a prefix every path must share,
     // so it matches none; the exclusions alone match the same paths.
-    // TODO-someday(joel): drop once gix-pathspec's `common_prefix_len` skips nil patterns.
+    // CR-someday(joel): drop once gix-pathspec's `common_prefix_len` skips nil patterns.
     if all.search().patterns().any(|pattern| pattern.is_nil() && !pattern.is_excluded()) {
         return Ok(search(pathspecs.iter().filter(|spec| spec.0.is_excluded()).collect())?);
     }

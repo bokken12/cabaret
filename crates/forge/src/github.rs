@@ -258,7 +258,7 @@ pub enum Reviewer {
     User {
         login: String,
     },
-    // TODO-someday(joel): a team asked to review has no identity to become an owner as.
+    // CR-someday(joel): a team asked to review has no identity to become an owner as.
     #[serde(other)]
     Other,
 }
@@ -282,7 +282,7 @@ pub enum ReviewState {
     Other,
 }
 
-// TODO-someday(joel): a login can be renamed, after which the same event imports as a different
+// CR-someday(joel): a login can be renamed, after which the same event imports as a different
 // commit; the account's numeric id never changes, but is not what people write.
 fn identity(actor: Option<&Actor>) -> Identity { account(actor.map_or("ghost", |actor| &actor.login)) }
 
@@ -300,7 +300,7 @@ impl PullRequest {
     pub fn change(&self) -> Result<ChangeId> { Ok(self.head_ref_name.parse()?) }
 
     /// How this was merged; `None` when it has not been, or GitHub no longer has the commit.
-    // TODO-someday(joel): a rebase merge that had nothing to rewrite leaves the head itself in the
+    // CR-someday(joel): a rebase merge that had nothing to rewrite leaves the head itself in the
     // base branch, and is then measured from the head's parent rather than where it began.
     pub fn merge(&self) -> Result<Option<Merge>> {
         let commit = self.timeline_items.nodes.iter().find_map(|item| match item {
@@ -914,9 +914,9 @@ impl GitHub {
     /// `message`. A base branch with a merge queue takes it only through the queue, which merges
     /// as it is configured to and words the commit itself. GitHub refuses unless the pull
     /// request's head is `head`, so nothing pushed since is merged unseen.
-    // TODO-someday(joel): a repository that allows no merge commits refuses; it is to be asked
+    // CR-someday(joel): a repository that allows no merge commits refuses; it is to be asked
     // for a squash instead, and the caller told so.
-    // TODO-someday(joel): a queue refuses a pull request whose required checks have yet to pass;
+    // CR-someday(joel): a queue refuses a pull request whose required checks have yet to pass;
     // it is to be asked to merge once they do, as GitHub's auto-merge does.
     pub fn merge(&self, number: u64, head: RevisionId, title: &str, message: &str) -> Result<Merged> {
         let variables = json!({ "owner": self.owner, "name": self.name, "number": number });

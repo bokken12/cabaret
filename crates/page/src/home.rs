@@ -15,15 +15,15 @@ use crate::page::{Fold, Line, NextStep, Page, Segment, Tab, Tag, Target, name};
 
 /// What a section says of a change it is about, in the column beside its title.
 pub struct HomeDetail {
-    /// Nothing for a change the viewer owns that never lands, or one there only for its `TODO`s.
+    /// Nothing for a change the viewer owns that never lands, or one there only for its `CR`s.
     pub status: Option<HomeStatus>,
-    /// The `TODO`s it adds that bring it to the section: in the inbox those asking the viewer,
+    /// The `CR`s it adds that bring it to the section: in the inbox those asking the viewer,
     /// in the outbox those the viewer wrote for others to act on.
-    pub todos: usize,
+    pub crs: usize,
 }
 
 impl From<HomeStatus> for HomeDetail {
-    fn from(status: HomeStatus) -> Self { Self { status: Some(status), todos: 0 } }
+    fn from(status: HomeStatus) -> Self { Self { status: Some(status), crs: 0 } }
 }
 
 pub enum HomeStatus {
@@ -77,7 +77,7 @@ pub struct Home {
     pub last_sync: Option<LastSync>,
     pub inbox: HomeGraph,
     pub outbox: HomeGraph,
-    // TODO-someday(joel): just showing workspaces on this device is insufficient for many real workflows. Consider
+    // CR-someday(joel): just showing workspaces on this device is insufficient for many real workflows. Consider
     // adding remote workspaces, SSH'd devices, cloud agents, or other?
     /// `None` where the device's workspaces are not the viewer's to see: they reach it as a
     /// server, not as their own.
@@ -252,15 +252,15 @@ fn label(id: &ChangeId, title: Option<&str>) -> String {
 }
 
 impl HomeDetail {
-    /// Its status, then its `TODO`s where it has any.
+    /// Its status, then its `CR`s where it has any.
     fn segments(&self) -> Vec<Segment> {
         let mut segments = self.status.as_ref().map_or_else(Vec::new, HomeStatus::segments);
-        if self.todos > 0 {
+        if self.crs > 0 {
             if !segments.is_empty() {
                 segments.push(Segment::tagged(" · ", Tag::Muted));
             }
-            let noun = if self.todos == 1 { "TODO" } else { "TODOs" };
-            segments.push(Segment::tagged(format!("{} {noun}", self.todos), Tag::Muted));
+            let noun = if self.crs == 1 { "CR" } else { "CRs" };
+            segments.push(Segment::tagged(format!("{} {noun}", self.crs), Tag::Muted));
         }
         segments
     }

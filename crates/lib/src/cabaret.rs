@@ -13,8 +13,8 @@ use cabaret_page::{
 };
 use cabaret_transaction::{Branch, BranchOp, Landed, Metadata, Queue, Status, Store, Transaction, pathspec_search};
 use cabaret_types::{
-    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity,
-    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
+    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, FileDiff, FileVersion, Hunks,
+    Identity, Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -59,7 +59,7 @@ impl From<gix::ThreadSafeRepository> for Cabaret {
     fn from(repo: gix::ThreadSafeRepository) -> Self { Self { store: repo.into(), audience: Audience::default() } }
 }
 
-// TODO-someday(joel): it's a bit awkward to me how this file often mixes together metadata-level and file-level
+// CR-someday(joel): it's a bit awkward to me how this file often mixes together metadata-level and file-level
 // operations among others, I might want to either
 // 1. Add a layer of abstraction on top of gix so that git operations are concisely described next to metadata edits
 //    without either getting complexity?
@@ -273,7 +273,7 @@ impl Cabaret {
         }
     }
 
-    // TODO-someday(joel): I don't really liek page logic living here?
+    // CR-someday(joel): I don't really liek page logic living here?
     pub fn files_page<'a>(&self, at: impl Into<ChangeAt<'a>>, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
         let at = at.into();
         let diff = self.view_diff(at, view, pathspecs)?;
@@ -297,7 +297,7 @@ impl Cabaret {
 
     /// The diffs of the files `at`'s `view` diffs, restricted to `pathspecs` (all when
     /// empty), under the change's tabs; see [`Page::diff`].
-    // TODO-someday(joel): a huge diff makes a huge page; cut it short as `COUNTED_FILES` does counting.
+    // CR-someday(joel): a huge diff makes a huge page; cut it short as `COUNTED_FILES` does counting.
     pub fn diff_page<'a>(&self, at: impl Into<ChangeAt<'a>>, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
         let at = at.into();
         let files = self
@@ -349,23 +349,23 @@ impl Cabaret {
         })
     }
 
-    /// The `TODO`s of every kind on the lines `change_id` adds from its base to its tip, in file
+    /// The `CR`s of every kind on the lines `change_id` adds from its base to its tip, in file
     /// then line order. They are searched for anew each time, so there is nothing kept to fall
     /// out of date.
-    pub fn added_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
-        self.store.query(|txn| added_todos(txn, txn.metadata(change_id)?, txn.branch(change_id)?))
+    pub fn added_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
+        self.store.query(|txn| added_crs(txn, txn.metadata(change_id)?, txn.branch(change_id)?))
     }
 
-    /// The `TODO`s of every kind anywhere in the files `change_id` has at its tip, searched for
-    /// anew as [`Self::added_todos`] are.
-    pub fn tree_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
+    /// The `CR`s of every kind anywhere in the files `change_id` has at its tip, searched for
+    /// anew as [`Self::added_crs`] are.
+    pub fn tree_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
         self.store.query(|txn| {
-            let mut todos = Vec::new();
+            let mut crs = Vec::new();
             txn.each_file(txn.branch(change_id)?.tip, |path, file| {
-                todos.extend(Todo::added(&path, None, Some(&file)));
+                crs.extend(Cr::added(&path, None, Some(&file)));
                 Ok(())
             })?;
-            Ok(todos)
+            Ok(crs)
         })
     }
 
@@ -423,7 +423,7 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<ChangeId> {
         let change_id = self.claim(name)?;
-        // TODO-someday(joel): currently non-atomic to build tip
+        // CR-someday(joel): currently non-atomic to build tip
         let parents = self.store.query(|txn| Ok(txn.metadata(child_id)?.parents.clone()))?;
         let mut to_merge = parents.iter();
         let first = to_merge.next().ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
@@ -926,8 +926,8 @@ impl Cabaret {
     /// The changes waiting on `viewer`: those up for review with files they have left to review
     /// (see `review_diffs`), open or landed, since review left on a change stays due after its
     /// land, the open ones they own whose next step is theirs to take, and the open ones adding a
-    /// `TODO` that asks them. The changes `viewer` waits on: every open one they own, since
-    /// owners are to see those through, whoever they wait on, and the open ones adding a `TODO`
+    /// `CR` that asks them. The changes `viewer` waits on: every open one they own, since
+    /// owners are to see those through, whoever they wait on, and the open ones adding a `CR`
     /// they wrote for another to act on. And every change checked out in this device's workspaces, archived or not,
     /// since those are still active here. Each comes with its ancestors as context. Also how long ago
     /// this device last synced, since every section is only as fresh as that.
@@ -949,10 +949,10 @@ impl Cabaret {
             for id in txn.changes()? {
                 changes.insert(id.clone(), txn.metadata(&id)?);
             }
-            // TODO-someday(joel): a next step, the files left to review, the `TODO`s added and a
+            // CR-someday(joel): a next step, the files left to review, the `CR`s added and a
             // workspace's status are each worked out afresh for every change on every render; keep them by the refs
             // they were read from.
-            // TODO-someday(joel): every landed change is searched for review left on every render,
+            // CR-someday(joel): every landed change is searched for review left on every render,
             // which grows with the repository's history; the keeping above would bound it.
             let mut inbox = BTreeMap::new();
             let mut outbox = BTreeMap::new();
@@ -981,16 +981,16 @@ impl Cabaret {
                     (None, None) => None,
                 };
                 // Those of a change no longer open went with it, or were dropped.
-                let mut todos = if metadata.archived { Vec::new() } else { added_todos(txn, metadata, branch)? };
-                todos.retain(|todo| todo.kind == TodoKind::Now);
-                let asking = todos.iter().filter(|todo| todo.asks(viewer, &metadata.owners)).count();
+                let mut crs = if metadata.archived { Vec::new() } else { added_crs(txn, metadata, branch)? };
+                crs.retain(|cr| cr.kind == CrKind::Now);
+                let asking = crs.iter().filter(|cr| cr.asks(viewer, &metadata.owners)).count();
                 if status.is_some() || asking > 0 {
-                    inbox.insert(id.clone(), HomeDetail { status, todos: asking });
+                    inbox.insert(id.clone(), HomeDetail { status, crs: asking });
                 }
-                let awaited = todos.iter().filter(|todo| todo.awaited_by(viewer, &metadata.owners)).count();
+                let awaited = crs.iter().filter(|cr| cr.awaited_by(viewer, &metadata.owners)).count();
                 if pending || awaited > 0 {
                     let status = step.map(|next_step| HomeStatus::Owned { next_step });
-                    outbox.insert(id.clone(), HomeDetail { status, todos: awaited });
+                    outbox.insert(id.clone(), HomeDetail { status, crs: awaited });
                 }
             }
             let checked_out = match self.audience {
@@ -1399,19 +1399,15 @@ fn sides(txn: &Transaction<'_>, diff: &FileDiff) -> Result<(Option<FileVersion>,
     Ok((version(diff.before, diff.file.source())?, version(diff.after, diff.file.path())?))
 }
 
-/// The `TODO`s of every kind on the lines `branch` adds from its base to its tip, in file then
+/// The `CR`s of every kind on the lines `branch` adds from its base to its tip, in file then
 /// line order.
-fn added_todos<'txn>(
-    txn: &'txn Transaction<'txn>,
-    metadata: &Metadata<'_>,
-    branch: &Branch<'txn>,
-) -> Result<Vec<Todo>> {
-    let mut todos = Vec::new();
+fn added_crs<'txn>(txn: &'txn Transaction<'txn>, metadata: &Metadata<'_>, branch: &Branch<'txn>) -> Result<Vec<Cr>> {
+    let mut crs = Vec::new();
     for diff in diffs(metadata, branch, &[])? {
         let (before, after) = sides(txn, &diff)?;
-        todos.extend(Todo::added(diff.file.path(), before.as_ref(), after.as_ref()));
+        crs.extend(Cr::added(diff.file.path(), before.as_ref(), after.as_ref()));
     }
-    Ok(todos)
+    Ok(crs)
 }
 
 fn diffs(metadata: &Metadata<'_>, branch: &Branch<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {

@@ -10,7 +10,7 @@ use napi::{
 
 use crate::{change_id::ChangeId, error::Error, repo_path::RepoPath, revision::RevisionId, workspace_id::WorkspaceId};
 
-// TODO(joel): rid myself of unsafe
+// CR(joel): rid myself of unsafe
 macro_rules! to_string {
     ($($t:ty),*) => {$(
         impl ToNapiValue for $t {

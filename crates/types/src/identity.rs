@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Error;
 
-// TODO-someday(joel): rename to "user" or "email"?
+// CR-someday(joel): rename to "user" or "email"?
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 #[cfg_attr(feature = "napi", napi_derive::napi(transparent))]

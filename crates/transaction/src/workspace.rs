@@ -2,8 +2,8 @@
 //! change. Git refuses to check one branch out twice, so a change has at most one workspace.
 //! When a change's branch moves, its workspace must move with it, or git would show the whole
 //! change as undone locally.
-// TODO(joel): this file is not as well reviewed as it could be
-// TODO-someday(joel): The sort of dedicated-workspace workflow encouraged by Cabaret can be fairly expensive in terms
+// CR(joel): this file is not as well reviewed as it could be
+// CR-someday(joel): The sort of dedicated-workspace workflow encouraged by Cabaret can be fairly expensive in terms
 // of disk space and even just cold builds. Perhaps we could encourage some sort of copy-on-write scheme?
 
 use std::{
@@ -323,7 +323,7 @@ impl<'txn> Workspace<'txn> {
 
     /// Write the paths that differ between `from`, which the files are at, and `to`, returning
     /// index entries for the files written and the paths whose files were removed.
-    // TODO(joel): untracked files at paths `to` adds are overwritten; refuse or merge instead
+    // CR(joel): untracked files at paths `to` adds are overwritten; refuse or merge instead
     fn write_paths(
         &self,
         repo: &Repository,
@@ -487,7 +487,7 @@ fn disk_tree(repo: &Repository, pathspecs: &[Pathspec]) -> Result<(TreeId, BTree
             Err(error) => Err(error)?,
         };
         let file_type = metadata.file_type();
-        // TODO-someday(joel): symlinks on a filesystem without them are committed as files
+        // CR-someday(joel): symlinks on a filesystem without them are committed as files
         let (kind, blob) = if file_type.is_symlink() {
             let target = gix::path::into_bstr(fs::read_link(&disk)?)?;
             (EntryKind::Link, repo.write_blob(target.as_ref())?)
@@ -534,7 +534,7 @@ fn changed_paths(repo: &Repository, patterns: impl IntoIterator<Item = BString>)
                 EntryStatus::Change(Change::Removed | Change::Type { .. } | Change::Modification { .. })
                 | EntryStatus::IntentToAdd => paths.push(rela_path),
             },
-            // TODO-someday(joel): nested repositories are skipped, where git would embed them
+            // CR-someday(joel): nested repositories are skipped, where git would embed them
             Item::DirectoryContents { entry, .. } => match (entry.status, entry.disk_kind) {
                 (Status::Untracked, Some(Kind::File | Kind::Symlink)) => paths.push(entry.rela_path),
                 _ => {}

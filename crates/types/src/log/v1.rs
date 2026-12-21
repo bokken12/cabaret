@@ -28,7 +28,7 @@ pub enum Action {
     },
     /// That the change's forge queued it to land; taken only by a forge event.
     Enqueue,
-    // TODO-someday(joel): `files: NEBTreeSet<RepoPath>`
+    // CR-someday(joel): `files: NEBTreeSet<RepoPath>`
     Forget {
         reviewer: Identity,
         file: RepoPath,

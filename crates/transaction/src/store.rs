@@ -21,7 +21,7 @@ use crate::{branch::Branch, metadata::Metadata, transaction::Transaction, worksp
 /// A branch in a transaction's write set. A branch that is only read still goes here: there is
 /// no read mode, and declaring it keeps it from moving underneath the transaction.
 pub enum BranchOp<'a> {
-    // TODO(joel): convert tuple-struct to named?
+    // CR(joel): convert tuple-struct to named?
     Update(&'a ChangeIdRef),
     Insert { id: &'a ChangeIdRef, tip: RevisionId },
 }
@@ -104,7 +104,7 @@ impl Store {
         let mut locks = Vec::with_capacity(unique.len());
         for id in unique {
             let mode = Fail::AfterDurationWithBackoff(LOCK_TIMEOUT);
-            // TODO-someday(joel): sanitize string representation
+            // CR-someday(joel): sanitize string representation
             locks.push(Marker::acquire_to_hold_resource(
                 dir.join(id.to_string()),
                 mode,
@@ -115,7 +115,7 @@ impl Store {
         Ok(locks)
     }
 
-    // TODO(joel): transactions do not (yet) modify changes
+    // CR(joel): transactions do not (yet) modify changes
     /// Run `f` against a fresh context and record what it changed; if `f` fails, as when
     /// refused, nothing is recorded.
     ///
@@ -142,10 +142,10 @@ impl Store {
         let mut locks = self.lock(Resource::Metadata, metadata_ids.iter().copied())?;
         locks.extend(self.lock(Resource::Branch, branch_ops.iter().map(BranchOp::id))?);
         let repo = self.repo.to_thread_local();
-        // TODO(joel): retry on ref contention instead of surfacing it
+        // CR(joel): retry on ref contention instead of surfacing it
         let txn = Transaction::new(repo, &self.actor, locks, allow);
 
-        // TODO(joel): reconsider this?
+        // CR(joel): reconsider this?
         // Metadata needs no insert: a change without a log has empty metadata, and its first
         // append creates the log.
         let mut metadata = Vec::new();
@@ -161,7 +161,7 @@ impl Store {
 
         txn.confirm()?;
 
-        // TODO(joel): this post-processing winds up feeling a little awkward. Maybe it'd be cleaner if operations
+        // CR(joel): this post-processing winds up feeling a little awkward. Maybe it'd be cleaner if operations
         // directly described the log entries they wanted to insert into the metadata rather than creating these
         // mutable representations and then checking what mutated within them?
 
@@ -256,7 +256,7 @@ impl Store {
         self.transact(&BTreeSet::new(), &[], &[], |txn, [], []| f(txn))
     }
 
-    // TODO(joel): think about this?
+    // CR(joel): think about this?
     /// Move `id`'s log by the ref edit `f` makes of its metadata, if any. A transaction of its
     /// own: such an edit joins log commits written elsewhere rather than taking actions now, so
     /// no in-flight metadata can express it.

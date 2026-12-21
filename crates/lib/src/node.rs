@@ -1,5 +1,5 @@
 // The napi boundary requires owned values for JS primitives.
-// TODO-someday(joel): move js wrapper to a separate crate?
+// CR-someday(joel): move js wrapper to a separate crate?
 #![allow(clippy::needless_pass_by_value)]
 
 use std::{
@@ -168,7 +168,7 @@ impl CabaretJs {
     }
 
     /// The text of `path` at `revision_id`, or `None` when no file is there.
-    // TODO-someday(joel): binary files
+    // CR-someday(joel): binary files
     #[napi]
     pub async fn blob(&self, revision_id: RevisionId, path: RepoPath) -> napi::Result<Option<String>> {
         self.blocking(move |cabaret| match cabaret.blob(revision_id, &path)? {
@@ -221,9 +221,9 @@ impl CabaretJs {
     #[napi]
     pub fn has_origin(&self) -> bool { self.cabaret.has_origin() }
 
-    // TODO-someday(joel): show the editor which branches sync kept apart from origin's
+    // CR-someday(joel): show the editor which branches sync kept apart from origin's
     #[napi]
-    // TODO-someday(joel): say what the sync left apart and found squashed, which the CLI prints.
+    // CR-someday(joel): say what the sync left apart and found squashed, which the CLI prints.
     pub async fn sync(&self) -> napi::Result<()> { self.blocking(|cabaret| cabaret.sync().map(drop)).await }
 
     #[napi]
@@ -284,7 +284,7 @@ impl CabaretJs {
         .await
     }
 
-    // TODO-someday(joel): add allow?
+    // CR-someday(joel): add allow?
     /// Create a change named `name` as a parent of `child`, owned by git's user.email, returning its id.
     #[napi]
     pub async fn create_parent(&self, name: String, child: ChangeId) -> napi::Result<ChangeId> {

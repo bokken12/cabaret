@@ -1,4 +1,4 @@
-// TODO-someday(joel): share the fixture as a crate rather than by path, which runs its own test
+// CR-someday(joel): share the fixture as a crate rather than by path, which runs its own test
 // here again and leaves what these tests do not use dead.
 #[allow(dead_code)]
 #[path = "../../../crates/lib/tests/integration/fixture.rs"]

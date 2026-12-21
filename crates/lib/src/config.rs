@@ -4,7 +4,7 @@ use cabaret_types::{Identity, Result};
 use crate::cabaret::Cabaret;
 
 impl Cabaret {
-    // TODO(joel): delete?
+    // CR(joel): delete?
     /// The identity this acts as: its actor's.
     pub fn identity(&self) -> Result<Identity> { self.store.query(|txn| txn.identity()) }
 

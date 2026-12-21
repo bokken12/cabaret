@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 
 use crate::{ForgeEventId, RevisionId, TimestampS, error::Result, identity::Identity};
 
-// TODO-someday(joel): move log to its own crate?
+// CR-someday(joel): move log to its own crate?
 mod v1;
 
 /// An action as the latest format stores it, which is how everything but reading older formats

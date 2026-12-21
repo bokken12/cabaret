@@ -9,52 +9,52 @@ use crate::{
     repo_path::RepoPath,
 };
 
-/// How soon a `TODO` asks to be done, as what follows the word says.
+/// How soon a `CR` asks to be done, as what follows the word says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum TodoKind {
-    /// A bare `TODO`: within the change that adds it.
+pub enum CrKind {
+    /// A bare `CR`: within the change that adds it.
     Now,
-    /// `TODO-soon`
+    /// `CR-soon`
     Soon,
-    /// `TODO-someday`
+    /// `CR-someday`
     Someday,
 }
 
-/// Whom a [`Todo`] asks to act.
+/// Whom a [`Cr`] asks to act.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asked {
-    /// The owners of the change it is read in: a `TODO`, alone or signed as `TODO(author)`.
+    /// The owners of the change it is read in: a `CR`, alone or signed as `CR(author)`.
     Owners,
-    /// Whoever a `TODO(author for them)` names, or the author of a `DONE(author)`, who is to
+    /// Whoever a `CR(author for them)` names, or the author of an `XCR(author)`, who is to
     /// confirm what was done about it.
     Identity(Identity),
 }
 
-const WORD_LEN: usize = 4;
-const WORDS: [(&[u8; WORD_LEN], bool); 2] = [(b"TODO", false), (b"DONE", true)];
+/// Each word, and whether it is an `XCR`.
+const WORDS: [(&[u8], bool); 2] = [(b"CR", false), (b"XCR", true)];
 
-/// How soon the first `TODO` or `DONE` in `line` asks, who signed it and whom it asks, if any
+/// How soon the first `CR` or `XCR` in `line` asks, who signed it and whom it asks, if any
 /// does.
-fn parse(line: &[u8]) -> Option<(TodoKind, Option<Identity>, Asked)> {
+fn parse(line: &[u8]) -> Option<(CrKind, Option<Identity>, Asked)> {
     WORDS
         .into_iter()
-        .flat_map(|(word, done)| {
-            line.find_iter(word).filter_map(move |start| Some((start, parse_at(line, start, done)?)))
+        .flat_map(|(word, xcr)| {
+            line.find_iter(word).filter_map(move |start| Some((start, parse_at(line, start, word.len(), xcr)?)))
         })
         .min_by_key(|(start, _)| *start)
-        .map(|(_, todo)| todo)
+        .map(|(_, cr)| cr)
 }
 
-/// What the word at `start` asks, if it stands as a word of its own. A `DONE` asks only signed:
-/// there is otherwise no one to confirm it.
-fn parse_at(line: &[u8], start: usize, done: bool) -> Option<(TodoKind, Option<Identity>, Asked)> {
-    const SUFFIXES: [(&[u8], TodoKind); 3] =
-        [(b"-someday", TodoKind::Someday), (b"-soon", TodoKind::Soon), (b"", TodoKind::Now)];
+/// What the word `len` long at `start` asks, if it stands as a word of its own. An `XCR` asks
+/// only signed: there is otherwise no one to confirm it.
+fn parse_at(line: &[u8], start: usize, len: usize, xcr: bool) -> Option<(CrKind, Option<Identity>, Asked)> {
+    const SUFFIXES: [(&[u8], CrKind); 3] =
+        [(b"-someday", CrKind::Someday), (b"-soon", CrKind::Soon), (b"", CrKind::Now)];
     let in_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
     if start.checked_sub(1).is_some_and(|index| in_word(&line[index])) {
         return None;
     }
-    let rest = &line[start + WORD_LEN..];
+    let rest = &line[start + len..];
     let (rest, kind) = SUFFIXES.into_iter().find_map(|(suffix, kind)| {
         let rest = rest.strip_prefix(suffix)?;
         (!rest.first().is_some_and(|byte| in_word(byte) || *byte == b'-')).then_some((rest, kind))
@@ -66,21 +66,21 @@ fn parse_at(line: &[u8], start: usize, done: bool) -> Option<(TodoKind, Option<I
     };
     let identity = |name: Option<&str>| name?.trim().parse::<Identity>().ok();
     let author = identity(author);
-    let asked = match done {
+    let asked = match xcr {
         false => identity(addressee).map_or(Asked::Owners, Asked::Identity),
         true => Asked::Identity(author.clone()?),
     };
     Some((kind, author, asked))
 }
 
-/// A line of a file asking, with a `TODO`, for something to be done, or with a `DONE` for what
+/// A line of a file asking, with a `CR`, for something to be done, or with an `XCR` for what
 /// was done about one to be confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Todo {
+pub struct Cr {
     pub path: RepoPath,
     /// Counted from one.
     pub line: u32,
-    pub kind: TodoKind,
+    pub kind: CrKind,
     /// Who signed it, if anyone.
     pub author: Option<Identity>,
     pub asked: Asked,
@@ -88,9 +88,9 @@ pub struct Todo {
     pub text: String,
 }
 
-impl Todo {
+impl Cr {
     /// Whether this asks `viewer`, as one of the `owners` of the change it is read in or not.
-    // TODO-soon(joel): a name that is a role's is to ask each identity the role holds.
+    // CR-soon(joel): a name that is a role's is to ask each identity the role holds.
     pub fn asks(&self, viewer: &Identity, owners: &BTreeSet<Identity>) -> bool {
         match &self.asked {
             Asked::Owners => owners.contains(viewer),
