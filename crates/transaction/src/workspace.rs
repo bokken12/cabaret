@@ -32,21 +32,6 @@ use gix::{
 
 use crate::{branch::Branch, transaction::Transaction, tree};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Head {
-    Change(ChangeId),
-    Detached(RevisionId),
-}
-
-impl Head {
-    fn checked_out(workspace_repo: &Repository) -> Result<Self> {
-        Ok(match workspace_repo.head_name()? {
-            Some(name) => Head::Change(name.shorten().to_str()?.parse()?),
-            None => Head::Detached(RevisionId(workspace_repo.head_id()?.detach())),
-        })
-    }
-}
-
 /// A workspace as a transaction first saw it: where it is and what it has checked out. A
 /// transaction's body only reads it; what writes its files or HEAD is deferred until the refs
 /// are written, see [`Transaction::defer`].
@@ -54,12 +39,16 @@ pub struct Workspace<'txn> {
     txn: &'txn Transaction<'txn>,
     id: WorkspaceId,
     path: PathBuf,
-    head: Head,
+    change: Option<ChangeId>,
 }
 
 impl fmt::Debug for Workspace<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Workspace").field("id", &self.id).field("path", &self.path).field("head", &self.head).finish()
+        f.debug_struct("Workspace")
+            .field("id", &self.id)
+            .field("path", &self.path)
+            .field("change", &self.change)
+            .finish()
     }
 }
 
@@ -75,20 +64,18 @@ pub enum Status {
 impl<'txn> Workspace<'txn> {
     pub fn load(txn: &'txn Transaction<'txn>, id: WorkspaceIdRef<'_>) -> Result<Self> {
         let repo = open(&txn.repo, id)?;
-        let head = Head::checked_out(&repo)?;
+        let change = match repo.head_name()? {
+            Some(name) => Some(name.shorten().to_str()?.parse()?),
+            None => None,
+        };
         let path = repo.workdir().ok_or_else(|| format!("workspace {id} has no working directory"))?.to_owned();
-        Ok(Self { txn, id: id.into_owned(), path, head })
+        Ok(Self { txn, id: id.into_owned(), path, change })
     }
 
     pub fn id(&self) -> WorkspaceIdRef<'_> { self.id.to_ref() }
 
     /// The change checked out here, or `None` when HEAD is detached.
-    pub fn change(&self) -> Option<&ChangeId> {
-        match &self.head {
-            Head::Change(id) => Some(id),
-            Head::Detached(_) => None,
-        }
-    }
+    pub fn change(&self) -> Option<&ChangeId> { self.change.as_ref() }
 
     /// The working directory, which may be missing if it was moved or deleted outside git.
     pub fn path(&self) -> &Path { &self.path }
