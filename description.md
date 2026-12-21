@@ -1,0 +1,5 @@
+`cabaret-transaction` had one consumer, and Rust's inherent impls stop at a crate's edge, so anything `cabaret-lib` asks of a `Change` or `Transaction` had to be a free function. As a module it can be a method. Code motion: no behaviour change.
+
+- `transaction.rs` is the module's root and holds `Transaction`; the crate's other files sit under `transaction/`, a submodule each. They can now see `Transaction`'s private fields, which as siblings they could not.
+- Nothing stops the module from importing pages, the forge or `Cabaret` any more but review. It should hold mechanism (locks, refs, logs, loading) and leave policy to its siblings.
+- `standing_is_the_same_without_the_branch` moves from the integration tests into `transaction/change.rs`, building its changes through `Store`, so that `Store` stays private to the crate.
