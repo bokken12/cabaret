@@ -1,1 +1,1 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"68959a8dd8f6d5b7501238d128e50df815b90cf3"}
