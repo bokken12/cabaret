@@ -15,9 +15,14 @@ const UNNAMED: [&str; 5] = ["mod", "index", "lib", "main", "init"];
 /// Shorter names are too often ordinary words.
 const SHORTEST_NAME: usize = 3;
 
+/// What files declaring an interface end in. Its implementation may never mention it, as
+/// `store.ml` does not `store.mli`.
+const INTERFACES: [&str; 5] = [".h", ".hpp", ".mli", ".pyi", ".d.ts"];
+
 /// `files`, each with the text its diff adds, in reading order: grouped by folder as a file tree
 /// lists them, with a folder's entries ordered so that each follows those it mentions. Entries
-/// that mention each other, or neither, go by name with tests last.
+/// that mention each other, or neither, go by name, an interface before what shares its name, and
+/// with tests last.
 pub fn reading_order<T>(files: Vec<(T, String)>, path: impl Fn(&T) -> &RepoPath) -> Vec<T> {
     let paths: Vec<Vec<&str>> = files.iter().map(|(file, _)| path(file).as_ref().split('/').collect()).collect();
     let mut root = Dir::default();
@@ -48,7 +53,7 @@ fn named<'a>(paths: &'a [Vec<&'a str>]) -> BTreeMap<String, BTreeSet<&'a [&'a st
     let mut named: BTreeMap<String, BTreeSet<&[&str]>> = BTreeMap::new();
     for entry in paths.iter().flat_map(|path| (1..=path.len()).map(|depth| &path[..depth])) {
         let (component, _) = entry.split_last().expect("an entry is at least one deep");
-        let name = normal(component.split('.').next().expect("splitting yields a first part"));
+        let name = normal(stem(component));
         let tests = entry.iter().any(|component| is_test(component));
         if name.chars().count() >= SHORTEST_NAME && !UNNAMED.contains(&name.as_str()) && !tests {
             named.entry(name).or_default().insert(entry);
@@ -75,6 +80,9 @@ fn words(text: &str) -> BTreeSet<String> {
 fn normal(word: &str) -> String {
     word.chars().filter(|c| !matches!(c, '_' | '-')).flat_map(char::to_lowercase).collect()
 }
+
+/// A path component up to its first `.`.
+fn stem(component: &str) -> &str { component.split('.').next().expect("splitting yields a first part") }
 
 /// Whether a path component is named as tests are, as `tests`, `store_test.go` or `store.spec.ts`.
 fn is_test(component: &str) -> bool {
@@ -110,7 +118,7 @@ impl<'a> Dir<'a> {
 
     fn children_in_order(&self) -> Vec<&'a str> {
         let mut left: Vec<&str> = self.children.keys().copied().collect();
-        left.sort_by_key(|name| is_test(name));
+        left.sort_by_key(|name| (is_test(name), stem(name), !INTERFACES.iter().any(|end| name.ends_with(end))));
         // Everything each child follows, however indirectly.
         let mut follows = self.before.clone();
         for &via in &left {

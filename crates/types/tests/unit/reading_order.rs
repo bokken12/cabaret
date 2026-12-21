@@ -115,6 +115,20 @@ fn tests_come_last_and_are_never_what_is_mentioned() {
 }
 
 #[test]
+fn interface_comes_before_what_shares_its_name() {
+    check(
+        &[("store.ml", ""), ("store.mli", ""), ("api.ts", ""), ("api.d.ts", ""), ("store_test.ml", "")],
+        &expect![[r#"
+            api.d.ts
+            api.ts
+            store.mli
+            store.ml
+            store_test.ml
+        "#]],
+    );
+}
+
+#[test]
 fn siblings_sharing_a_name_are_mentioned_together() {
     check(
         &[("src/app.c", "#include \"store.h\"\n"), ("src/store.c", "#include \"store.h\"\n"), ("src/store.h", "")],
