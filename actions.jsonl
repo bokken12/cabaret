@@ -1,1 +1,2 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/workspace.rs","revision":"9bf79e898de0bc43b8a4a6504a170d0476cfa38a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"9bf79e898de0bc43b8a4a6504a170d0476cfa38a"}
