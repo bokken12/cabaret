@@ -1,17 +1,15 @@
 //! Compact file trees with the same branch markers as the home graph.
 
-use std::collections::BTreeMap;
-
 use cabaret_types::{ChangedFile, LineCounts};
 
 use crate::page::{Fold, Line, Page, Segment, Tag, Target};
 
-/// A diff can delete a file and add a directory at the same path, so a node may hold both.
-/// Each file has its line counts when they were counted.
+/// Files and folders are listed in the order given. A diff can delete a file and add a directory
+/// at the same path, so a node may hold both. Each file has its line counts when they were counted.
 #[derive(Default)]
 pub struct FileTree<'a> {
     files: Vec<&'a (ChangedFile, Option<LineCounts>)>,
-    children: BTreeMap<&'a str, Self>,
+    children: Vec<(&'a str, Self)>,
 }
 
 impl<'a> FileTree<'a> {
@@ -20,7 +18,12 @@ impl<'a> FileTree<'a> {
         for listed @ (file, _) in files {
             let mut node = &mut tree;
             for component in file.path().as_ref().split('/') {
-                node = node.children.entry(component).or_default();
+                // From the end, where a folder's files given together find it at once.
+                let at = node.children.iter().rposition(|(name, _)| *name == component).unwrap_or_else(|| {
+                    node.children.push((component, Self::default()));
+                    node.children.len() - 1
+                });
+                node = &mut node.children[at].1;
             }
             node.files.push(listed);
         }
@@ -34,7 +37,7 @@ impl<'a> FileTree<'a> {
     pub fn listed_files(&self) -> Vec<&'a ChangedFile> { self.listed().into_iter().map(|(file, _)| file).collect() }
 
     fn listed(&self) -> Vec<&'a (ChangedFile, Option<LineCounts>)> {
-        self.children.values().flat_map(|child| [child.files.clone(), child.listed()].concat()).collect()
+        self.children.iter().flat_map(|(_, child)| [child.files.clone(), child.listed()].concat()).collect()
     }
 
     /// `target` leads a file's row to that file, and a folder's row to every file under it.
@@ -52,7 +55,7 @@ impl<'a> FileTree<'a> {
             let mut child = child;
             // Only branching directories need a separate row, including along the path to a lone file.
             while child.files.is_empty() && child.children.len() == 1 {
-                let (next, node) = child.children.first_key_value().expect("one child");
+                let (next, node) = child.children.first().expect("one child");
                 name.push('/');
                 name.push_str(next);
                 child = node;

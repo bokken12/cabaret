@@ -22,15 +22,15 @@ fn nested_branches_keep_continuations_and_sorted_folds() {
     let page =
         render(&["z.txt", "src/z.rs", "src/a/二.rs", "src/a/一.rs", "src/a/deep/file.rs", "src/a/deep/other.rs"]);
     expect![[r#"
-        ╭    ◌ src/
-        │╭   ├─◌ a/
-        ││╭  │ ├─◌ deep/
-        │││  │ │ ├─○ file.rs
-        ││╰  │ │ ╰─○ other.rs
-        ││   │ ├─○ 一.rs
-        │╰   │ ╰─○ 二.rs
-        ╰    ╰─○ z.rs
              ○ z.txt
+        ╭    ◌ src/
+        │    ├─○ z.rs
+        │╭   ╰─◌ a/
+        ││     ├─○ 二.rs
+        ││     ├─○ 一.rs
+        ││╭    ╰─◌ deep/
+        │││      ├─○ file.rs
+        ╰╰╰      ╰─○ other.rs
     "#]]
     .assert_eq(&super::with_folds(&page, &page.to_string()));
 }
@@ -64,12 +64,12 @@ fn mixed_changes_show_status_and_sources_under_the_destination() {
     let page = FileTree::new(&files).render();
     expect![[r#"
         ╭  ◌ [Label|src/parser/]
+        │  ├─○ [Renamed|tokens.rs][Muted| ← moved from old/tokens.rs]
+        │  ├─○ [Copied|helper.rs][Muted| ← copied from shared/helper.rs]
+        │  ├─○ [Renamed|new.rs][Muted| ← moved from old.rs]
         │  ├─○ [Added|added.rs]
         │  ├─○ [Deleted|deleted.rs]
-        │  ├─○ [Copied|helper.rs][Muted| ← copied from shared/helper.rs]
-        │  ├─○ [Modified|modified.rs]
-        │  ├─○ [Renamed|new.rs][Muted| ← moved from old.rs]
-        ╰  ╰─○ [Renamed|tokens.rs][Muted| ← moved from old/tokens.rs]
+        ╰  ╰─○ [Modified|modified.rs]
     "#]]
     .assert_eq(&super::with_folds(&page, &super::page::markup(&page)));
     assert!(page.lines.iter().all(|line| line.target.is_none()));
@@ -88,11 +88,11 @@ fn counts_show_on_files_and_sum_over_text_files_in_folders() {
     let page = FileTree::new(&files).render();
     expect![[r#"
         ○ [Modified|README.md]
-        ○ [Added|assets/icon.png][Muted| binary]
         ◌ [Label|src/][Added| +15][Deleted| -5]
+        ├─○ [Added|new.rs][Added| +12]
         ├─○ [Modified|lib.rs][Added| +3][Deleted| -5]
-        ├─○ [Renamed|logo.png][Muted| binary][Muted| ← moved from old.png]
-        ╰─○ [Added|new.rs][Added| +12]
+        ╰─○ [Renamed|logo.png][Muted| binary][Muted| ← moved from old.png]
+        ○ [Added|assets/icon.png][Muted| binary]
     "#]]
     .assert_eq(&super::page::markup(&page));
 }

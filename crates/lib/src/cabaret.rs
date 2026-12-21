@@ -14,7 +14,7 @@ use cabaret_page::{
 use cabaret_transaction::{Branch, BranchOp, Landed, Metadata, Queue, Status, Store, Transaction, pathspec_search};
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity,
-    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
+    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff, reading_order,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -24,7 +24,8 @@ use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 /// change, as the repository's own: git commands work from it and nothing else shares it.
 const GITFILE: &str = "gitdir: ./.bare\n";
 
-/// Beyond this many files a files page skips counting lines, so that a huge change lists quickly.
+/// Beyond this many files a view skips reading them, to count their lines or to order them by what
+/// they mention, so that a huge change lists quickly.
 const COUNTED_FILES: usize = 100;
 
 /// What [`Cabaret::rebase`] did.
@@ -265,12 +266,7 @@ impl Cabaret {
         view: DiffView,
         pathspecs: &[Pathspec],
     ) -> Result<Vec<ChangedFile>> {
-        let at = at.into();
-        match view {
-            DiffView::Diff => self.changed_files(at, pathspecs),
-            DiffView::Review => self.review_files(at, pathspecs),
-            DiffView::Workspace => self.workspace_files(unlanded(at)?, pathspecs),
-        }
+        Ok(self.view_diff(at, view, pathspecs)?.files.into_iter().map(|diff| diff.file).collect())
     }
 
     // TODO-someday(joel): I don't really liek page logic living here?
@@ -345,7 +341,7 @@ impl Cabaret {
                     workspace.saved_changes(tree)?.into_iter().map(|file| FileDiff::new(file, tip, saved)).collect()
                 }
             };
-            Ok(ViewDiff { tip, files })
+            Ok(ViewDiff { tip, files: in_reading_order(txn, files)? })
         })
     }
 
@@ -372,15 +368,18 @@ impl Cabaret {
     /// The tabs over `at`'s pages, with `view`'s showing (`None` for its show page). A land
     /// has no workspace to show.
     fn change_tabs(&self, at: ChangeAt<'_>, view: Option<DiffView>) -> Result<Page> {
-        let count = |view| -> Result<usize> { Ok(self.view_files(at, view, &[])?.len()) };
         let workspace = match (self.audience, at.land) {
             (Audience::Elsewhere, _) | (_, Some(_)) => CheckedOut::Hidden,
             (Audience::Here, None) => match self.workspace_holding(at.change)? {
-                Some(_) => CheckedOut::In(count(DiffView::Workspace)?),
+                Some(_) => CheckedOut::In(self.workspace_files(at.change, &[])?.len()),
                 None => CheckedOut::Nowhere,
             },
         };
-        let counts = TabCounts { diff: count(DiffView::Diff)?, review: count(DiffView::Review)?, workspace };
+        let counts = TabCounts {
+            diff: self.changed_files(at, &[])?.len(),
+            review: self.review_files(at, &[])?.len(),
+            workspace,
+        };
         Ok(Page::change_tabs(at, view, counts, self.config::<Hints>()?.unwrap_or_default()))
     }
 
@@ -1399,6 +1398,26 @@ fn sides(txn: &Transaction<'_>, diff: &FileDiff) -> Result<(Option<FileVersion>,
         Ok(Some(txn.blob(revision, path)?.expect("a changed file is on the side it differs on")))
     };
     Ok((version(diff.before, diff.file.source())?, version(diff.after, diff.file.path())?))
+}
+
+/// `files` in [`reading_order`], which goes by their paths alone when there are too many to read.
+// TODO-someday(joel): pages read and diff these sides again; keep the order per pair of trees instead.
+fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<FileDiff>> {
+    let read = files.len() <= COUNTED_FILES;
+    let files = files
+        .into_iter()
+        .map(|diff| {
+            let added = match read {
+                true => {
+                    let (before, after) = sides(txn, &diff)?;
+                    Hunks::new(before.as_ref(), after.as_ref()).added()
+                }
+                false => String::new(),
+            };
+            Ok((diff, added))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(reading_order(files, |diff| diff.file.path()))
 }
 
 /// The `TODO`s of every kind on the lines `branch` adds from its base to its tip, in file then
