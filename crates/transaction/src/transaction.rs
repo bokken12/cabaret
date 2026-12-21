@@ -24,7 +24,7 @@ type Deferred = Box<dyn for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<()>>
 // TODO-someday(joel): rename `TransactionContext` -> `Transaction`?
 // TODO(joel): each ref is read when first asked for, so another transaction's write to several
 // can be seen half applied; think about giving a transaction a single consistent view.
-/// One transaction's view of the repository, holding its resources' locks
+/// One transaction's view of the repository, holding its changes' locks
 pub struct Transaction<'txn> {
     pub repo: Repository,
     actor: &'txn Actor,
