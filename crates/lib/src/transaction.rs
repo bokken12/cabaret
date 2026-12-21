@@ -19,10 +19,18 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
-use crate::{
-    change::{Change, Standing},
-    workspace::Workspace,
-};
+mod change;
+mod log;
+mod obligations;
+mod store;
+mod tree;
+mod workspace;
+
+use change::Standing;
+pub use change::{Change, Landed, Queue};
+pub use store::{ChangeOp, Store};
+pub use tree::pathspec_search;
+pub use workspace::{Status, Workspace};
 
 /// Work for after a transaction's refs are written; see [`Transaction::defer`].
 type Deferred = Box<dyn for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<()>>;

@@ -17,8 +17,8 @@ napi = ["dep:napi", "dep:napi-derive", "dep:napi-build", "dep:libc", "cabaret-ty
 cabaret-config.workspace = true
 cabaret-forge.workspace = true
 cabaret-page.workspace = true
-cabaret-transaction.workspace = true
 cabaret-types.workspace = true
+elsa.workspace = true
 gix.workspace = true
 jiff.workspace = true
 libc = { workspace = true, optional = true }

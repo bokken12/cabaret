@@ -31,7 +31,6 @@ cabaret-config = { path = "crates/config" }
 cabaret-forge = { path = "crates/forge" }
 cabaret-lib = { path = "crates/lib" }
 cabaret-page = { path = "crates/page" }
-cabaret-transaction = { path = "crates/transaction" }
 cabaret-types = { path = "crates/types" }
 
 clap = { version = "4.6.10", features = ["derive"] }

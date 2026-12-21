@@ -1,6 +1,6 @@
 # Log Evolution
 
-How the stored form of a change's log is allowed to change, and why it is done this way. The code is `crates/types/src/log.rs` and its `log/vN.rs` modules, with the reading and writing of log commits in `crates/transaction/src/log.rs`.
+How the stored form of a change's log is allowed to change, and why it is done this way. The code is `crates/types/src/log.rs` and its `log/vN.rs` modules, with the reading and writing of log commits in `crates/lib/src/transaction/log.rs`.
 
 ## The Guarantee
 
@@ -29,7 +29,7 @@ This follows OCaml stable types as used at Jane Street: `Stable.V1`, `Stable.V2`
 2. Add the variant to `Format`, the name it is stored under, and its arm in `log::parse`.
 3. Point `LogAction` and `render` at the new module. Drop whatever the previous module only needed while it was the latest, such as `Serialize`.
 4. In `crates/types/tests/unit/log.rs`, leave the previous format's stored lines as they are and add the new format's.
-5. Anything a new format changes outside the actions file, such as which files a log commit holds, is dispatched on `Format` in `crates/transaction/src/log.rs`.
+5. Anything a new format changes outside the actions file, such as which files a log commit holds, is dispatched on `Format` in `crates/lib/src/transaction/log.rs`.
 
 ## What Keeps It Honest
 

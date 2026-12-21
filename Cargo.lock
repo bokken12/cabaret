@@ -172,8 +172,8 @@ dependencies = [
  "cabaret-config",
  "cabaret-forge",
  "cabaret-page",
- "cabaret-transaction",
  "cabaret-types",
+ "elsa",
  "expect-test",
  "gix",
  "jiff",
@@ -214,16 +214,6 @@ dependencies = [
  "nonempty-collections",
  "tempfile",
  "tiny_http",
-]
-
-[[package]]
-name = "cabaret-transaction"
-version = "0.0.0"
-dependencies = [
- "cabaret-types",
- "elsa",
- "gix",
- "nonempty-collections",
 ]
 
 [[package]]

@@ -3,6 +3,7 @@ mod config;
 #[cfg(feature = "napi")]
 mod node;
 mod sync;
+mod transaction;
 mod workspace;
 
 pub use cabaret::{Audience, Cabaret, Rebase};

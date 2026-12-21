@@ -226,7 +226,8 @@ fn description_pull_request_opened_with_describes_new_log() {
     expect![[r#"Some("Opened with this.\n")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").description));
 }
 
-// TODO(joel): a description cleared on the forge should clear it here; see `import` in `crates/transaction/src/log.rs`.
+// TODO(joel): a description cleared on the forge should clear it here; see `import` in
+// `crates/lib/src/transaction/log.rs`.
 #[test]
 fn description_cleared_on_forge_stays_here() {
     let fixture = child();

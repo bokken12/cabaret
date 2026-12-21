@@ -59,7 +59,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 
 ## Built
 
-- The fold rule and the `forge-event` marker, in `crates/transaction/src/log.rs`.
+- The fold rule and the `forge-event` marker, in `crates/lib/src/transaction/log.rs`.
 - `Cabaret::import_forge_events`, which writes and joins event commits and skips events the log already holds.
 - `cabaret-forge`, whose `github` module holds the GraphQL query for a pull request's history, lenient response types, and the reading of that history as events. Opening is synthesized under the pull request's own id, since GitHub keeps no event for it.
 - `github::GitHub`, the client: it lists pull requests by last update over REST, and fetches one pull request's history over GraphQL a page at a time. It uses the `curl` crate gix already builds, so it adds no dependencies and nothing is async.

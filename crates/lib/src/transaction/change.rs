@@ -19,7 +19,7 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 
-use crate::{log, transaction::Transaction, tree};
+use super::{Transaction, log, tree};
 
 /// Where the root keeps what every device is to agree on.
 const CONFIG_FILE: &str = ".cabaret/config.toml";
@@ -750,4 +750,65 @@ fn virtual_commit(repo: &gix::Repository, tree: TreeId, parents: Vec<RevisionId>
         extra_headers: Vec::new(),
     };
     Ok(RevisionId(repo.write_object(&commit)?.detach()))
+}
+
+#[cfg(test)]
+mod tests {
+    use cabaret_types::Actor;
+
+    use super::{
+        super::{ChangeOp, Store},
+        *,
+    };
+
+    /// A change's standing is folded apart from the change once its branch is gone.
+    #[test]
+    fn standing_is_the_same_without_the_branch() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let repo = gix::ThreadSafeRepository::init_opts(
+            dir.path(),
+            gix::create::Kind::Bare,
+            gix::create::Options::default(),
+            gix::open::Options::isolated(),
+        )
+        .unwrap();
+        let mut store = Store::from(repo);
+        store.actor = Actor::Authenticated(Identity("alice@example.com".into()));
+        let tree = store.repo.to_thread_local().write_object(gix::objs::Tree::empty()).unwrap().detach();
+        let tip = store.query(|txn| txn.commit(TreeId(tree), Vec::new(), "root")).unwrap();
+
+        let ids @ [main, parent, child] = &["main", "parent", "child"].map(|id| id.parse::<ChangeId>().unwrap());
+        store
+            .transact(
+                &BTreeSet::new(),
+                &ids.each_ref().map(|id| ChangeOp::Insert { id, tip }),
+                |_txn, [main_change, parent_change, child_change]| {
+                    main_change.permanent = true;
+                    parent_change.parents.insert(main.clone());
+                    child_change.parents.insert(parent.clone());
+                    Ok(())
+                },
+            )
+            .unwrap();
+        store
+            .transact(
+                &BTreeSet::new(),
+                &[ChangeOp::Update(parent), ChangeOp::Update(child)],
+                |_txn, [parent_change, child_change]| {
+                    parent_change.archived = true;
+                    parent_change.landed = Some(Landed { revision: tip, bases: NEBTreeSet::new(tip), commit: tip });
+                    child_change.parents = BTreeSet::from([main.clone()]);
+                    Ok(())
+                },
+            )
+            .unwrap();
+
+        for id in ids {
+            let standing = || store.query(|txn| txn.standing(id)).unwrap();
+            let before = standing();
+            assert_ne!(before, Standing::default(), "{id}");
+            store.repo.to_thread_local().find_reference(&id.branch_ref()).unwrap().delete().unwrap();
+            assert_eq!(standing(), before, "{id}");
+        }
+    }
 }

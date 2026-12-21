@@ -15,7 +15,7 @@ use gix::{
     },
 };
 
-use crate::{change::Change, log, transaction::Transaction, workspace::Workspace};
+use super::{Change, Transaction, Workspace, log};
 
 /// A change in a transaction's write set. A change that is only read still goes here: there is
 /// no read mode, and declaring it keeps it from moving underneath the transaction. Moving a branch
