@@ -592,6 +592,7 @@ impl<'txn> Branch<'txn> {
     /// was made from the workspace's own files, which are then already at it.
     pub fn follow(&self) -> Result<()> {
         let txn = self.txn();
+        // `self` is in flight, so its tip is the new one; the transaction's own copy is as committed.
         let from = txn.branch(self.id())?.tip;
         let Some(workspace) = self.workspace()? else { return Ok(()) };
         if from == self.tip {

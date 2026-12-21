@@ -48,8 +48,9 @@ impl Cabaret {
         f: impl for<'txn> FnOnce(&'txn Transaction<'txn>, &'txn Workspace<'txn>) -> Result<T>,
     ) -> Result<T> {
         let held = self.store.query(|txn| Ok(txn.workspace(workspace_id)?.change().cloned()))?;
-        let branches: BTreeSet<&ChangeIdRef> = held.as_deref().into_iter().chain(also).collect();
-        let branches: Vec<_> = branches.into_iter().map(BranchOp::Update).collect();
+        // At most two: the branch it holds, if any, and `also`, declared once when they are the same.
+        let locked: BTreeSet<&ChangeIdRef> = held.as_deref().into_iter().chain(also).collect();
+        let branches: Vec<_> = locked.into_iter().map(BranchOp::Update).collect();
         self.store.transact_(allow, &[], &branches, |txn, _, _| {
             let workspace = txn.workspace(workspace_id)?;
             if workspace.change() != held.as_ref() {
