@@ -231,6 +231,17 @@ impl Fixture {
         revision
     }
 
+    /// Commit the submodule at `path` recording `commit`, which this repository does not hold.
+    pub fn bump(&self, change: &str, path: &str, commit: &str) -> RevisionId {
+        let tip = self.tip(change);
+        let tree = self.repo.find_commit(tip.0).unwrap().tree_id().unwrap();
+        let mut editor = self.repo.edit_tree(tree).unwrap();
+        editor.upsert(path, EntryKind::Commit, gix::ObjectId::from_hex(commit.as_bytes()).unwrap()).unwrap();
+        let revision = self.commit_tree(TreeId(editor.write().unwrap().detach()), &[tip]);
+        self.move_branch(change, revision);
+        revision
+    }
+
     /// Commit the removal of `paths` from `change`'s tip.
     pub fn remove(&self, change: &str, paths: &[&str]) -> RevisionId {
         let tip = self.tip(change);
