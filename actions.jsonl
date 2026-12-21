@@ -1,3 +1,1 @@
-{"action":"add-owner","owner":"me@joel.place"}
-{"action":"add-parent","parent":"main"}
-{"action":"set-title","title":"one-query-page"}
+{"action":"set-title","title":"A page is read in one transaction"}
