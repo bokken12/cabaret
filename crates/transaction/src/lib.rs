@@ -1,4 +1,5 @@
 mod branch;
+mod log;
 mod metadata;
 mod obligations;
 mod store;

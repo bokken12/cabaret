@@ -15,7 +15,7 @@ use gix::{
     },
 };
 
-use crate::{branch::Branch, metadata::Metadata, transaction::Transaction, workspace::Workspace};
+use crate::{branch::Branch, log, metadata::Metadata, transaction::Transaction, workspace::Workspace};
 
 /// A branch in a transaction's write set. A branch that is only read still goes here: there is
 /// no read mode, and declaring it keeps it from moving underneath the transaction. Moving one
@@ -230,29 +230,26 @@ impl Store {
     }
 
     // TODO(joel): think about this?
-    /// Move `id`'s log by the ref edit `f` makes of its metadata, if any. A transaction of its
-    /// own: such an edit joins log commits written elsewhere rather than taking actions now, so
-    /// no in-flight metadata can express it.
-    fn edit_log<F>(&self, id: &ChangeIdRef, f: F) -> Result<()>
-    where
-        F: for<'txn> FnOnce(&'txn Metadata<'txn>) -> Result<Option<RefEdit>>,
-    {
+    /// Move `id`'s log by the ref edit `f` makes, if any. A transaction of its own: such an edit
+    /// joins log commits written elsewhere rather than taking actions now, so no in-flight
+    /// metadata can express it.
+    fn edit_log(&self, id: &ChangeIdRef, f: impl FnOnce(&Transaction<'_>) -> Result<Option<RefEdit>>) -> Result<()> {
         let allow = BTreeSet::new();
         let txn = Transaction::new(self.repo.to_thread_local(), &self.actor, self.lock(&BTreeSet::from([id]))?, &allow);
-        if let Some(edit) = f(txn.metadata(id)?)? {
+        if let Some(edit) = f(&txn)? {
             txn.repo.edit_reference(edit)?;
         }
         Ok(())
     }
 
-    /// Bring `id`'s log up to date with origin's; see [`Metadata::merge_origin`].
+    /// Bring `id`'s log up to date with origin's; see [`log::merge_origin`].
     pub fn merge_origin_log(&self, id: &ChangeIdRef) -> Result<()> {
-        self.edit_log(id, |metadata| metadata.merge_origin())
+        self.edit_log(id, |txn| log::merge_origin(txn, id))
     }
 
-    /// Record in `id`'s log those of `events` it does not yet hold; see [`Metadata::import`].
+    /// Record in `id`'s log those of `events` it does not yet hold; see [`log::import`].
     pub fn import_forge_events(&self, id: &ChangeIdRef, events: &[ForgeEvent]) -> Result<()> {
-        self.edit_log(id, |metadata| metadata.import(events))
+        self.edit_log(id, |txn| log::import(txn, id, events))
     }
 
     pub fn update_metadata<T, F>(&self, allow: &BTreeSet<SafeguardKind>, id: &ChangeIdRef, f: F) -> Result<T>
