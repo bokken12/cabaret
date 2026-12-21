@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"docs/agent/monorepo-deployment.md","revision":"d67d397f4b2768188802f6870ec32d5af2479d15"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
