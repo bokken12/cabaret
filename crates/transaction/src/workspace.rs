@@ -14,7 +14,7 @@ use std::{
 };
 
 use cabaret_types::{
-    ChangeId, ChangedFile, Pathspec, RepoPath, Result, RevisionId, TreeId, WorkspaceId, WorkspaceIdRef,
+    ChangeId, ChangeIdRef, ChangedFile, Pathspec, RepoPath, Result, RevisionId, TreeId, WorkspaceId, WorkspaceIdRef,
 };
 use gix::{
     Repository, Tree,
@@ -30,7 +30,7 @@ use gix::{
     status::{UntrackedFiles, index_worktree::Item, tree_index::TrackRenames},
 };
 
-use crate::{branch::Branch, transaction::Transaction, tree};
+use crate::{change::Change, transaction::Transaction, tree};
 
 /// A workspace as a transaction first saw it: where it is and what it has checked out. A
 /// transaction's body only reads it; what writes its files or HEAD is deferred until the refs
@@ -84,10 +84,10 @@ impl<'txn> Workspace<'txn> {
     fn repo(&self) -> Result<Repository> { open(&self.txn.repo, self.id()) }
 
     /// Make a working directory at `path` and git's record of it, then fill it with the files of
-    /// `branch`, which it holds, as `git worktree add` does.
-    pub fn create(txn: &'txn Transaction<'txn>, path: &Path, branch: &Branch<'_>) -> Result<()> {
-        if let Some(holder) = branch.workspace()? {
-            Err(format!("{} is already checked out in workspace {holder}", branch.id()))?;
+    /// `change_id`, which it holds, as `git worktree add` does.
+    pub fn create(txn: &'txn Transaction<'txn>, path: &Path, change_id: &ChangeIdRef) -> Result<()> {
+        if let Some(holder) = txn.workspace_holding(change_id)? {
+            Err(format!("{change_id} is already checked out in workspace {holder}"))?;
         }
         let WorkspaceId::Linked(id) = WorkspaceId::linked_at(path)? else {
             unreachable!("a path names a linked workspace")
@@ -109,9 +109,9 @@ impl<'txn> Workspace<'txn> {
         fs::create_dir(&admin).map_err(|error| format!("workspace {id} already exists: {error}"))?;
         fs::write(admin.join("commondir"), "../..\n")?;
         fs::write(admin.join("gitdir"), format!("{}\n", path.join(".git").display()))?;
-        fs::write(admin.join("HEAD"), format!("ref: {}\n", branch.id().branch_ref().as_bstr()))?;
+        fs::write(admin.join("HEAD"), format!("ref: {}\n", change_id.branch_ref().as_bstr()))?;
         fs::write(path.join(".git"), format!("gitdir: {}\n", admin.display()))?;
-        Self::load(txn, WorkspaceIdRef::Linked(id.as_bstr()))?.populate(branch.tip)
+        Self::load(txn, WorkspaceIdRef::Linked(id.as_bstr()))?.populate(txn.tip(change_id)?)
     }
 
     /// Fill the working directory, which holds no checked-out files, with `tip`'s.
@@ -134,17 +134,17 @@ impl<'txn> Workspace<'txn> {
 
     /// Check out `to` in place of what is held, dropping local changes to tracked files and
     /// leaving untracked ones be. Whether those changes may go is for the caller to have settled.
-    pub fn switch(&self, to: &Branch<'_>) -> Result<()> {
-        if self.change().is_some_and(|held| **held == *to.id()) {
+    pub fn switch(&self, to: &ChangeIdRef) -> Result<()> {
+        if self.change().is_some_and(|held| **held == *to) {
             return Ok(());
         }
-        if let Some(holder) = to.workspace()? {
-            Err(format!("{} is already checked out in workspace {holder}", to.id()))?;
+        if let Some(holder) = self.txn.workspace_holding(to)? {
+            Err(format!("{to} is already checked out in workspace {holder}"))?;
         }
         self.discard_tracked()?;
         let repo = self.repo()?;
         let from = repo.head_commit()?.tree()?;
-        self.write_files(&repo, &from, &repo.find_commit(to.tip)?.tree()?)?;
+        self.write_files(&repo, &from, &repo.find_commit(self.txn.tip(to)?)?.tree()?)?;
         repo.edit_reference(RefEdit {
             change: RefChange::Update {
                 log: LogChange {
@@ -153,7 +153,7 @@ impl<'txn> Workspace<'txn> {
                     message: "cabaret: switch".into(),
                 },
                 expected: PreviousValue::Any,
-                new: Target::Symbolic(to.id().branch_ref()),
+                new: Target::Symbolic(to.branch_ref()),
             },
             name: "HEAD".try_into()?,
             deref: false,
@@ -196,15 +196,15 @@ impl<'txn> Workspace<'txn> {
         Ok(())
     }
 
-    /// Move the files from `from` to `branch`'s tip, merging in local changes and leaving
-    /// conflict markers where they collide. The index goes to the tip, so staged changes stay
-    /// only on disk.
-    pub fn fast_forward(&self, from: RevisionId, branch: &Branch<'_>) -> Result<()> {
+    /// Move the files from `from` to `tip`, where `change_id` now is, merging in local changes and
+    /// leaving conflict markers where they collide. The index goes to the tip, so staged changes
+    /// stay only on disk.
+    pub fn fast_forward(&self, from: RevisionId, change_id: &ChangeIdRef, tip: RevisionId) -> Result<()> {
         let repo = self.repo()?;
-        let (disk, mut merge) = merge_local_changes(&repo, from, branch)?;
+        let (disk, mut merge) = merge_local_changes(&repo, from, change_id, tip)?;
         let merged = repo.find_tree(merge.tree.write()?.detach())?;
         let (written, _) = self.write_paths(&repo, &disk, &merged)?;
-        write_index(&repo, &repo.find_commit(branch.tip)?.tree()?, &written)
+        write_index(&repo, &repo.find_commit(tip)?.tree()?, &written)
     }
 
     /// The files that differ between HEAD's tree and what is on disk at the paths `pathspecs`
@@ -390,17 +390,19 @@ fn write_index(repo: &Repository, tree: &Tree<'_>, written: &gix::index::State) 
     Ok(())
 }
 
-/// What is on disk, and that merged with `branch`'s tip from `from`, the revision the files are at.
+/// What is on disk, and that merged with `change_id`'s `tip` from `from`, the revision the files
+/// are at.
 fn merge_local_changes<'repo>(
     repo: &'repo Repository,
     from: RevisionId,
-    branch: &Branch<'_>,
+    change_id: &ChangeIdRef,
+    tip: RevisionId,
 ) -> Result<(Tree<'repo>, gix::merge::tree::Outcome<'repo>)> {
     let from = repo.find_commit(from)?.tree_id()?;
-    let to = repo.find_commit(branch.tip)?.tree_id()?;
+    let to = repo.find_commit(tip)?.tree_id()?;
     let disk = repo.find_tree(disk_tree(repo, &[])?.0.0)?;
     let labels =
-        Labels { ancestor: Some("base".into()), current: Some("local".into()), other: Some(branch.id().as_bstr()) };
+        Labels { ancestor: Some("base".into()), current: Some("local".into()), other: Some(change_id.as_bstr()) };
     let merge = repo.merge_trees(from, disk.id, to, labels, tree::merge_options(repo)?)?;
     Ok((disk, merge))
 }
@@ -553,7 +555,7 @@ fn prune_empty_dirs(workdir: &Path, mut dir: &Path) {
     }
 }
 
-impl<'txn> Branch<'txn> {
+impl<'txn> Change<'txn> {
     /// The workspace with this change checked out, which it must have. Under the change's lock
     /// no other transaction can switch or remove it.
     pub fn checked_out(&self) -> Result<&'txn Workspace<'txn>> {
@@ -568,22 +570,26 @@ impl<'txn> Branch<'txn> {
     /// was made from the workspace's own files, which are then already at it.
     pub fn follow(&self) -> Result<()> {
         let txn = self.txn();
-        let from = txn.branch(self.id())?.tip;
+        let from = txn.tip(self.id())?;
         let Some(workspace) = self.workspace()? else { return Ok(()) };
         if from == self.tip {
             return Ok(());
         }
         txn.workspace(workspace.to_ref())?.check_settled()?;
         let (id, tip) = (self.id().to_owned(), self.tip);
-        txn.defer(move |txn| txn.workspace(workspace.to_ref())?.fast_forward(from, &Branch::new(txn, id, tip)));
+        txn.defer(move |txn| txn.workspace(workspace.to_ref())?.fast_forward(from, &id, tip));
         Ok(())
     }
 
     /// The workspace with this change checked out, if any.
-    pub fn workspace(&self) -> Result<Option<WorkspaceId>> {
-        let txn = self.txn();
-        for workspace in txn.workspaces()? {
-            if txn.workspace(workspace.to_ref())?.change().is_some_and(|change| **change == *self.id()) {
+    pub fn workspace(&self) -> Result<Option<WorkspaceId>> { self.txn().workspace_holding(self.id()) }
+}
+
+impl<'txn> Transaction<'txn> {
+    /// The workspace with `change_id` checked out, if any.
+    pub fn workspace_holding(&'txn self, change_id: &ChangeIdRef) -> Result<Option<WorkspaceId>> {
+        for workspace in self.workspaces()? {
+            if self.workspace(workspace.to_ref())?.change().is_some_and(|change| **change == *change_id) {
                 return Ok(Some(workspace));
             }
         }

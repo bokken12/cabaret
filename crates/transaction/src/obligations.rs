@@ -1,10 +1,10 @@
-//! Whom the obligations files of a change's branch ask to review it.
+//! Whom the obligations files of a change's tip ask to review it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{Demand, Error, Identity, Obligations, Part, RepoPath, Result, Role, RoleName, Roles, Rule};
 
-use crate::{branch::Branch, metadata::Metadata, tree::text};
+use crate::{change::Change, tree::text};
 
 /// Where a directory keeps the obligations on it and all below it.
 const OBLIGATIONS_FILE: &str = ".cabaret/obligations.toml";
@@ -23,21 +23,21 @@ pub struct Asked {
     pub broken: BTreeMap<RepoPath, String>,
 }
 
-impl Branch<'_> {
-    /// Whose review the obligations files at this branch's tip still ask for, of the files it
+impl Change<'_> {
+    /// Whose review the obligations files at this change's tip still ask for, of the files it
     /// changes against its base. A file is governed by the obligations file of its directory and
-    /// of each directory above, up to one that does not inherit. Whoever the branch alters the
+    /// of each directory above, up to one that does not inherit. Whoever the change alters the
     /// obligations of is asked besides to review the files that do so; see [`Self::altered`].
-    /// Whoever has nothing left to read of a file, by their marks in `metadata`, has reviewed it.
+    /// Whoever has nothing left to read of a file, by their marks, has reviewed it.
     // TODO-someday(joel): cache by tip, bases and marks; home asks this of every change up for
     // review by all.
-    pub fn asked(&self, metadata: &Metadata<'_>) -> Result<Asked> {
+    pub fn asked(&self) -> Result<Asked> {
         let tip = self.txn().repo.find_commit(self.tip.0)?.tree()?;
         let mut asked = Asked::default();
         let mut obligations: BTreeMap<Option<RepoPath>, Option<Obligations>> = BTreeMap::new();
         let mut governed = Vec::new();
         let mut governing = Vec::new();
-        for file in self.changed_files(metadata, &[])? {
+        for file in self.changed_files(&[])? {
             if governs(file.path()) {
                 governing.push(file.path().clone());
             }
@@ -76,11 +76,11 @@ impl Branch<'_> {
             && let Some(roles) = roles(&tip, &mut asked.broken)?
         {
             let mut left = BTreeMap::new();
-            for reviewer in metadata.reviewers() {
-                let files = self.review_files(metadata, metadata.reviewed(reviewer), &[])?;
+            for reviewer in self.reviewers() {
+                let files = self.review_files(self.reviewed(reviewer), &[])?;
                 left.insert(reviewer, files.into_iter().map(|file| file.path().clone()).collect::<BTreeSet<_>>());
             }
-            let altered = self.altered(metadata, &tip, &roles, &governing)?;
+            let altered = self.altered(&tip, &roles, &governing)?;
             for (altered, level) in [(altered.block, &mut asked.block), (altered.follow, &mut asked.follow)] {
                 for (person, mut files) in altered {
                     files.retain(|file| left.get(&person).is_none_or(|left| left.contains(file)));
@@ -113,7 +113,7 @@ impl Branch<'_> {
         Ok(asked)
     }
 
-    /// Whom the branch alters the obligations of, each with the files among `governing`, the
+    /// Whom the change alters the obligations of, each with the files among `governing`, the
     /// obligations and role files it changes, that do so; all of them, reviewed or not.
     ///
     /// - A role file alters whoever is in different roles at the tip, as `roles` has them, than at the base. A land
@@ -126,18 +126,12 @@ impl Branch<'_> {
     ///   name, likewise.
     ///
     /// A file that cannot be read, on either side, names nobody.
-    fn altered(
-        &self,
-        metadata: &Metadata<'_>,
-        tip: &gix::Tree<'_>,
-        roles: &Roles,
-        governing: &[RepoPath],
-    ) -> Result<Asked> {
+    fn altered(&self, tip: &gix::Tree<'_>, roles: &Roles, governing: &[RepoPath]) -> Result<Asked> {
         let mut altered = Asked::default();
         if governing.is_empty() {
             return Ok(altered);
         }
-        let base = self.txn().repo.find_commit(self.base(metadata)?.0)?.tree()?;
+        let base = self.txn().repo.find_commit(self.base()?.0)?.tree()?;
         let base_roles = self::roles(&base, &mut BTreeMap::new())?.unwrap_or_default();
         let read = |tree: &gix::Tree<'_>, path: &RepoPath| {
             Ok::<_, Error>(text(tree, path)?.and_then(|text| text.ok()?.parse::<Obligations>().ok()))

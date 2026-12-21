@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use cabaret_transaction::{BranchOp, Status, Transaction, Workspace};
+use cabaret_transaction::{ChangeOp, Status, Transaction, Workspace};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Result, WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
@@ -39,7 +39,7 @@ impl Cabaret {
     /// Run `f` on `workspace_id`'s workspace under the lock of the change it holds, which guards
     /// its files and HEAD, and that of `also`. Which lock to take is only known by reading what
     /// the workspace holds, so it may have switched by the time the lock is held.
-    // TODO-someday(joel): a workspace with a detached HEAD holds no branch, so nothing guards it
+    // TODO-someday(joel): a workspace with a detached HEAD holds no change, so nothing guards it
     fn transact_workspace<T>(
         &self,
         allow: &BTreeSet<SafeguardKind>,
@@ -48,9 +48,9 @@ impl Cabaret {
         f: impl for<'txn> FnOnce(&'txn Transaction<'txn>, &'txn Workspace<'txn>) -> Result<T>,
     ) -> Result<T> {
         let held = self.store.query(|txn| Ok(txn.workspace(workspace_id)?.change().cloned()))?;
-        let branches: BTreeSet<&ChangeIdRef> = held.as_deref().into_iter().chain(also).collect();
-        let branches: Vec<_> = branches.into_iter().map(BranchOp::Update).collect();
-        self.store.transact_(allow, &[], &branches, |txn, _, _| {
+        let changes: BTreeSet<&ChangeIdRef> = held.as_deref().into_iter().chain(also).collect();
+        let changes: Vec<_> = changes.into_iter().map(ChangeOp::Update).collect();
+        self.store.transact_(allow, &changes, |txn, _| {
             let workspace = txn.workspace(workspace_id)?;
             if workspace.change() != held.as_ref() {
                 Err(format!("workspace {workspace_id} was switched meanwhile; try again"))?;
@@ -60,7 +60,10 @@ impl Cabaret {
     }
 
     pub fn workspace_holding(&self, change_id: &ChangeIdRef) -> Result<Option<WorkspaceId>> {
-        self.store.query(|txn| txn.branch(change_id)?.workspace())
+        self.store.query(|txn| {
+            txn.tip(change_id)?;
+            txn.workspace_holding(change_id)
+        })
     }
 
     /// The workspace holding `change_id`, which the operations on a change's files need.
@@ -93,15 +96,15 @@ impl Cabaret {
     }
 
     /// Create a workspace holding `change_id` at `path`, or the default location, and return
-    /// where it was made. Declaring the branch keeps it still while the files are written.
+    /// where it was made. Declaring the change keeps it still while the files are written.
     pub fn workspace_add(&self, change_id: &ChangeIdRef, path: Option<PathBuf>) -> Result<PathBuf> {
         let path = match path {
             Some(path) => std::path::absolute(path)?,
             None => self.default_workspace_path(change_id)?,
         };
-        self.store.transact(&BTreeSet::new(), &[], &[BranchOp::Update(change_id)], |txn, [], [_branch]| {
+        self.store.update(&BTreeSet::new(), change_id, |txn, _change| {
             let (path, change_id) = (path.clone(), change_id.to_owned());
-            txn.defer(move |txn| Workspace::create(txn, &path, txn.branch(&change_id)?));
+            txn.defer(move |txn| Workspace::create(txn, &path, &change_id));
             Ok(())
         })?;
         Ok(path)
@@ -158,7 +161,7 @@ impl Cabaret {
             let mut archived = BTreeMap::new();
             for workspace in txn.workspaces()? {
                 if let Some(change) = txn.workspace(workspace.to_ref())?.change()
-                    && txn.metadata(change)?.archived
+                    && txn.standing(change)?.archived
                 {
                     archived.insert(workspace, change.clone());
                 }
@@ -167,12 +170,11 @@ impl Cabaret {
         })?;
         let mut prune = Prune::default();
         for (workspace, change) in archived {
-            let branches = [BranchOp::Update(&change)];
-            let removed = self.store.transact(&BTreeSet::new(), &[&change], &branches, |txn, [metadata], [branch]| {
-                if branch.workspace()?.as_ref() != Some(&workspace) {
+            let removed = self.store.update(&BTreeSet::new(), &change, |txn, held| {
+                if held.workspace()?.as_ref() != Some(&workspace) {
                     Err(format!("{change} is no longer checked out here"))?;
                 }
-                if !metadata.archived {
+                if !held.archived {
                     Err(format!("{change} is no longer archived"))?;
                 }
                 if txn.workspace(workspace.to_ref())?.status()? != Status::Clean {
@@ -208,7 +210,7 @@ impl Cabaret {
             if workspace.status()? == Status::Modified {
                 txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
             }
-            txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.switch(txn.branch(&change_id)?));
+            txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.switch(&change_id));
             Ok(())
         })
     }
