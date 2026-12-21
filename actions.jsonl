@@ -1,2 +1,1 @@
-{"action":"remove-parent","parent":"one-lock-per-change"}
-{"action":"add-parent","parent":"main"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/transaction/src/log.rs","revision":"e011e2b940de498d175a41de3ac705e77713855e"}
