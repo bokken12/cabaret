@@ -15,53 +15,51 @@ use gix::{
     },
 };
 
-use crate::{branch::Branch, log, metadata::Metadata, transaction::Transaction, workspace::Workspace};
+use crate::{change::Change, log, transaction::Transaction, workspace::Workspace};
 
-/// A branch in a transaction's write set. A branch that is only read still goes here: there is
-/// no read mode, and declaring it keeps it from moving underneath the transaction. Moving one
-/// leaves the files of a workspace holding it where they were; see [`Branch::follow`].
-pub enum BranchOp<'a> {
+/// A change in a transaction's write set. A change that is only read still goes here: there is
+/// no read mode, and declaring it keeps it from moving underneath the transaction. Moving a branch
+/// leaves the files of a workspace holding it where they were; see [`Change::follow`].
+pub enum ChangeOp<'a> {
     // TODO(joel): convert tuple-struct to named?
     Update(&'a ChangeIdRef),
-    Insert { id: &'a ChangeIdRef, tip: RevisionId },
+    /// Make the change's branch, whatever its log already holds.
+    Insert {
+        id: &'a ChangeIdRef,
+        tip: RevisionId,
+    },
+    /// Write the change's log alone, reading it as though its branch were at `tip`. The branch is
+    /// left be, wherever it is and whether or not there is one.
+    Log {
+        id: &'a ChangeIdRef,
+        tip: RevisionId,
+    },
 }
 
-impl<'a> BranchOp<'a> {
+impl<'a> ChangeOp<'a> {
     fn id(&self) -> &'a ChangeIdRef {
         match self {
-            BranchOp::Update(id) | BranchOp::Insert { id, .. } => id,
+            ChangeOp::Update(id) | ChangeOp::Insert { id, .. } | ChangeOp::Log { id, .. } => id,
         }
     }
 
-    /// The branch before the transaction: as committed, or at `tip` for an insert. An insert
-    /// refuses an id whose branch exists: gix's `MustNotExist` lets a ref be rewritten to the
-    /// value it already has, which would pass creating a change twice off as a success.
-    fn before<'txn>(&self, txn: &'txn Transaction<'txn>) -> Result<Branch<'txn>> {
-        Ok(match self {
-            BranchOp::Update(id) => txn.branch(id)?.clone(),
-            BranchOp::Insert { id, tip } => {
-                if txn.repo.try_find_reference(&id.branch_ref())?.is_some() {
-                    Err(format!("{id} already exists"))?;
-                }
-                Branch::new(txn, (*id).to_owned(), *tip)
+    /// The change before the transaction. An insert refuses an id whose branch exists: gix's
+    /// `MustNotExist` lets a ref be rewritten to the value it already has, which would pass
+    /// creating a change twice off as a success.
+    fn before<'txn>(&self, txn: &'txn Transaction<'txn>) -> Result<Change<'txn>> {
+        match self {
+            ChangeOp::Update(id) => Ok(txn.change(id)?.clone()),
+            ChangeOp::Insert { id, .. } if txn.repo.try_find_reference(&id.branch_ref())?.is_some() => {
+                Err(format!("{id} already exists"))?
             }
-        })
+            ChangeOp::Insert { id, tip } | ChangeOp::Log { id, tip } => Change::fold(txn, id, *tip),
+        }
     }
 }
+
 /// How long a transaction waits for another's locks before giving up; a lock older than this
 /// was most likely left behind by a killed process.
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// `ids` as a set; a transaction holds one in-flight copy of each `kind` it declares.
-fn distinct<'a>(kind: &str, ids: impl IntoIterator<Item = &'a ChangeIdRef>) -> Result<BTreeSet<&'a ChangeIdRef>> {
-    let mut unique = BTreeSet::new();
-    for id in ids {
-        if !unique.insert(id) {
-            Err(format!("cannot declare the same {kind} twice"))?;
-        }
-    }
-    Ok(unique)
-}
 
 /// A repository together with the directory its transactions lock changes in.
 pub struct Store {
@@ -84,10 +82,16 @@ impl Store {
 
     /// Take the lock of each of `ids`, in a fixed order to avoid deadlock. A change's lock covers
     /// both its log and its branch.
-    fn lock(&self, ids: &BTreeSet<&ChangeIdRef>) -> Result<Vec<Marker>> {
-        let dir = self.locks.join("change");
-        let mut locks = Vec::with_capacity(ids.len());
+    fn lock<'a>(&self, ids: impl IntoIterator<Item = &'a ChangeIdRef>) -> Result<Vec<Marker>> {
+        let mut unique = BTreeSet::new();
         for id in ids {
+            if !unique.insert(id) {
+                Err("cannot declare the same change twice")?;
+            }
+        }
+        let dir = self.locks.join("change");
+        let mut locks = Vec::with_capacity(unique.len());
+        for id in unique {
             let mode = Fail::AfterDurationWithBackoff(LOCK_TIMEOUT);
             // TODO-someday(joel): sanitize string representation
             locks.push(Marker::acquire_to_hold_resource(
@@ -100,90 +104,69 @@ impl Store {
         Ok(locks)
     }
 
-    // TODO(joel): transactions do not (yet) modify changes
     /// Run `f` against a fresh context and record what it changed; if `f` fails, as when
     /// refused, nothing is recorded.
     ///
     /// The context lives only for this call. `f` is quantified over the context's lifetime, so
-    /// nothing it is handed (the context, its own mutable metadata and branches) can be returned:
-    /// `T` cannot name `'txn`. Inside, `txn.metadata` and `txn.branch` are committed state and
-    /// the arrays are in-flight state; an in-flight object's own methods see its fields and reach
-    /// other changes through the context.
+    /// nothing it is handed (the context, its own mutable changes) can be returned: `T` cannot name
+    /// `'txn`. Inside, `txn.change` is committed state and the array is in-flight state; an
+    /// in-flight change's own methods see its fields and reach other changes through the context.
     ///
     /// Workspaces have no locks of their own: a workspace's files and HEAD are guarded by the
-    /// lock of the change it holds, so `f` declares that branch, checks the workspace still holds
+    /// lock of the change it holds, so `f` declares that change, checks the workspace still holds
     /// it, and writes with [`Transaction::defer`].
-    pub fn transact_<T, F>(
-        &self,
-        allow: &BTreeSet<SafeguardKind>,
-        metadata_ids: &[&ChangeIdRef],
-        branch_ops: &[BranchOp<'_>],
-        f: F,
-    ) -> Result<T>
+    pub fn transact_<T, F>(&self, allow: &BTreeSet<SafeguardKind>, ops: &[ChangeOp<'_>], f: F) -> Result<T>
     where
-        F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut [Metadata<'txn>], &mut [Branch<'txn>]) -> Result<T>,
+        F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut [Change<'txn>]) -> Result<T>,
     {
-        let mut ids = distinct("metadata", metadata_ids.iter().copied())?;
-        ids.extend(distinct("branch", branch_ops.iter().map(BranchOp::id))?);
-        let locks = self.lock(&ids)?;
+        let locks = self.lock(ops.iter().map(ChangeOp::id))?;
         let repo = self.repo.to_thread_local();
         // TODO(joel): retry on ref contention instead of surfacing it
         let txn = Transaction::new(repo, &self.actor, locks, allow);
 
-        // TODO(joel): reconsider this?
-        // Metadata needs no insert: a change without a log has empty metadata, and its first
-        // append creates the log.
-        let mut metadata = Vec::new();
-        for id in metadata_ids {
-            metadata.push(txn.metadata(id)?.clone());
-        }
-        let mut branches = Vec::new();
-        for op in branch_ops {
-            branches.push(op.before(&txn)?);
-        }
+        let before = ops.iter().map(|op| op.before(&txn)).collect::<Result<Vec<_>>>()?;
+        let mut changes = before.clone();
 
-        let out = f(&txn, &mut metadata, &mut branches)?;
+        let out = f(&txn, &mut changes)?;
 
         txn.confirm()?;
 
         // TODO(joel): this post-processing winds up feeling a little awkward. Maybe it'd be cleaner if operations
-        // directly described the log entries they wanted to insert into the metadata rather than creating these
+        // directly described the log entries they wanted to insert into the log rather than creating these
         // mutable representations and then checking what mutated within them?
 
-        // Every metadata and branch lands in one ref transaction, so a partial write cannot be observed.
+        // Every log and branch lands in one ref transaction, so a partial write cannot be observed.
         let mut edits = Vec::new();
-        for (id, metadata) in metadata_ids.iter().zip(&metadata) {
-            edits.extend(metadata.write_since(txn.metadata(id)?)?);
-        }
-        for (op, branch) in branch_ops.iter().zip(&branches) {
-            let before = op.before(&txn)?;
+        for ((op, before), change) in ops.iter().zip(&before).zip(&changes) {
+            edits.extend(change.write_since(before)?);
             let (expected, message) = match op {
-                BranchOp::Insert { .. } => (PreviousValue::MustNotExist, "cabaret: create"),
-                BranchOp::Update(_) if branch.tip != before.tip => {
+                ChangeOp::Insert { .. } => (PreviousValue::MustNotExist, "cabaret: create"),
+                _ if change.tip == before.tip => continue,
+                ChangeOp::Update(_) => {
                     (PreviousValue::MustExistAndMatch(Target::Object(before.tip.0)), "cabaret: update")
                 }
-                BranchOp::Update(_) => continue,
+                ChangeOp::Log { id, .. } => panic!("{id} was declared for its log, so its branch cannot move"),
             };
             edits.push(RefEdit {
                 change: RefChange::Update {
                     log: LogChange { mode: RefLog::AndReference, force_create_reflog: false, message: message.into() },
                     expected,
-                    new: Target::Object(branch.tip.0),
+                    new: Target::Object(change.tip.0),
                 },
-                name: branch.id().branch_ref(),
+                name: change.id().branch_ref(),
                 deref: false,
             });
         }
         // A workspace can name a branch before it exists, as a new repository's does until its
         // first sync; the branch's files are then its to hold.
         let mut born = Vec::new();
-        for (op, branch) in branch_ops.iter().zip(&branches) {
-            if let BranchOp::Insert { .. } = op
-                && let Some(workspace) = branch.workspace()?
+        for (op, change) in ops.iter().zip(&changes) {
+            if let ChangeOp::Insert { .. } = op
+                && let Some(workspace) = change.workspace()?
             {
                 let workspace = Workspace::load(&txn, workspace.to_ref())?;
-                workspace.check_unoccupied(branch.tip)?;
-                born.push((workspace, branch.tip));
+                workspace.check_unoccupied(change.tip)?;
+                born.push((workspace, change.tip));
             }
         }
         let committed = !edits.is_empty();
@@ -207,35 +190,32 @@ impl Store {
     }
 
     /// Equivalent to `transact_` but with const sizes
-    pub fn transact<const L: usize, const M: usize, T, F>(
+    pub fn transact<const N: usize, T, F>(
         &self,
         allow: &BTreeSet<SafeguardKind>,
-        metadata_ids: &[&ChangeIdRef; L],
-        branch_ops: &[BranchOp<'_>; M],
+        ops: &[ChangeOp<'_>; N],
         f: F,
     ) -> Result<T>
     where
-        F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut [Metadata<'txn>; L], &mut [Branch<'txn>; M]) -> Result<T>,
+        F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut [Change<'txn>; N]) -> Result<T>,
     {
-        self.transact_(allow, metadata_ids.as_slice(), branch_ops.as_slice(), |txn, metadata, branches| {
-            f(txn, metadata.try_into().expect("one metadata per id"), branches.try_into().expect("one branch per id"))
-        })
+        self.transact_(allow, ops, |txn, changes| f(txn, changes.try_into().expect("one change per op")))
     }
 
     pub fn query<T, F>(&self, f: F) -> Result<T>
     where
         F: for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<T>,
     {
-        self.transact(&BTreeSet::new(), &[], &[], |txn, [], []| f(txn))
+        self.transact(&BTreeSet::new(), &[], |txn, []| f(txn))
     }
 
     // TODO(joel): think about this?
     /// Move `id`'s log by the ref edit `f` makes, if any. A transaction of its own: such an edit
-    /// joins log commits written elsewhere rather than taking actions now, so no in-flight
-    /// metadata can express it.
+    /// joins log commits written elsewhere rather than taking actions now, so no in-flight change
+    /// can express it, and the change may have no branch yet.
     fn edit_log(&self, id: &ChangeIdRef, f: impl FnOnce(&Transaction<'_>) -> Result<Option<RefEdit>>) -> Result<()> {
         let allow = BTreeSet::new();
-        let txn = Transaction::new(self.repo.to_thread_local(), &self.actor, self.lock(&BTreeSet::from([id]))?, &allow);
+        let txn = Transaction::new(self.repo.to_thread_local(), &self.actor, self.lock([id])?, &allow);
         if let Some(edit) = f(&txn)? {
             txn.repo.edit_reference(edit)?;
         }
@@ -252,10 +232,10 @@ impl Store {
         self.edit_log(id, |txn| log::import(txn, id, events))
     }
 
-    pub fn update_metadata<T, F>(&self, allow: &BTreeSet<SafeguardKind>, id: &ChangeIdRef, f: F) -> Result<T>
+    pub fn update<T, F>(&self, allow: &BTreeSet<SafeguardKind>, id: &ChangeIdRef, f: F) -> Result<T>
     where
-        F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut Metadata<'txn>) -> Result<T>,
+        F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut Change<'txn>) -> Result<T>,
     {
-        self.transact(allow, &[id], &[], |txn, [metadata], []| f(txn, metadata))
+        self.transact(allow, &[ChangeOp::Update(id)], |txn, [change]| f(txn, change))
     }
 }

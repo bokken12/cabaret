@@ -1,6 +1,6 @@
 //! How a change's log is stored: behind a ref, as a graph of commits each holding one write's
 //! actions, see [`cabaret_types::log`], beside the description as a file of its own so git merges
-//! edits to it. What the actions amount to is [`Metadata`](crate::metadata::Metadata)'s to say;
+//! edits to it. What the actions amount to is [`Change`](crate::change::Change)'s to say;
 //! nothing here asks for the change's branch, which a log fetched from elsewhere can precede.
 
 use std::collections::{BTreeMap, BTreeSet, btree_map};

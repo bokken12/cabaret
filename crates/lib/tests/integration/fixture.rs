@@ -182,6 +182,11 @@ impl Fixture {
     /// A plain git branch at `parent`'s tip, with no log: someone else's work, made without cabaret.
     pub fn branch(&self, change: &str, parent: &str) { self.move_branch(change, self.tip(parent)); }
 
+    /// Delete `change`'s branch, as git would, leaving its log.
+    pub fn delete_branch(&self, change: &str) {
+        self.repo.find_reference(&id(change).branch_ref()).unwrap().delete().unwrap();
+    }
+
     /// Create `change` on `parent` owned by `owner`, through the real creation path.
     pub fn create(&self, change: &str, parent: &str, owner: &Identity) {
         self.cabaret.create(change, &NEBTreeSet::new(id(parent)), owner, &BTreeSet::new()).unwrap();

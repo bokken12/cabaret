@@ -1,8 +1,12 @@
-use std::{cell::RefCell, collections::BTreeSet, fmt};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 use cabaret_types::{
-    Actor, ChangeId, ChangeIdRef, ChangeSnapshot, Error, FileVersion, Identity, RepoPath, Result, RevisionId, TreeId,
-    WorkspaceId, WorkspaceIdRef,
+    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, RepoPath, Result, RevisionId, TreeId, WorkspaceId,
+    WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
 };
 use elsa::{FrozenBTreeMap, FrozenVec};
@@ -15,7 +19,10 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
-use crate::{branch::Branch, metadata::Metadata, workspace::Workspace};
+use crate::{
+    change::{Change, Standing},
+    workspace::Workspace,
+};
 
 /// Work for after a transaction's refs are written; see [`Transaction::defer`].
 type Deferred = Box<dyn for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<()>>;
@@ -28,8 +35,8 @@ type Deferred = Box<dyn for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<()>>
 pub struct Transaction<'txn> {
     pub repo: Repository,
     actor: &'txn Actor,
-    metadata: FrozenBTreeMap<ChangeId, Box<Metadata<'txn>>>,
-    branches: FrozenBTreeMap<ChangeId, Box<Branch<'txn>>>,
+    changes: FrozenBTreeMap<ChangeId, Box<Change<'txn>>>,
+    tips: RefCell<BTreeMap<ChangeId, RevisionId>>,
     workspaces: FrozenBTreeMap<WorkspaceId, Box<Workspace<'txn>>>,
     // TODO-someday(jm): remove `allowed_safeguards`?
     allowed_safeguards: &'txn BTreeSet<SafeguardKind>,
@@ -54,8 +61,8 @@ impl<'txn> Transaction<'txn> {
         Self {
             repo,
             actor,
-            metadata: FrozenBTreeMap::new(),
-            branches: FrozenBTreeMap::new(),
+            changes: FrozenBTreeMap::new(),
+            tips: RefCell::new(BTreeMap::new()),
             workspaces: FrozenBTreeMap::new(),
             allowed_safeguards,
             violated_safeguards: FrozenVec::new(),
@@ -73,18 +80,9 @@ impl<'txn> Transaction<'txn> {
 
     pub fn check_owner(&'txn self, change_id: &ChangeIdRef) -> Result<()> {
         let you = self.identity()?;
-        let owners = &self.metadata(change_id)?.owners;
+        let owners = &self.change(change_id)?.owners;
         if !owners.contains(&you) {
             self.check(Safeguard::NonOwner { you, owners: owners.clone() });
-        }
-        Ok(())
-    }
-
-    /// Parents in need of fixing make for a base and a landing target the change does not mean.
-    pub fn check_parents_fixed(&self, metadata: &Metadata<'txn>) -> Result<()> {
-        let fixed = metadata.fixed_parents()?;
-        if fixed != metadata.parents {
-            self.check(Safeguard::UnfixedParents { fixed });
         }
         Ok(())
     }
@@ -111,20 +109,37 @@ impl<'txn> Transaction<'txn> {
         Ok(())
     }
 
-    /// `change_id`'s metadata as committed when first asked for.
-    pub fn metadata(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Metadata<'txn>> {
-        if let Some(metadata) = self.metadata.get(change_id) {
-            return Ok(metadata);
+    /// `change_id` as committed when first asked for. Its whole log is folded for this; see
+    /// [`Self::tip`] for its tip alone.
+    pub fn change(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Change<'txn>> {
+        if let Some(change) = self.changes.get(change_id) {
+            return Ok(change);
         }
-        Ok(self.metadata.insert(change_id.to_owned(), Box::new(Metadata::load(self, change_id)?)))
+        Ok(self.changes.insert(change_id.to_owned(), Box::new(Change::load(self, change_id)?)))
     }
 
-    /// `change_id`'s branch as committed when first asked for.
-    pub fn branch(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Branch<'txn>> {
-        if let Some(branch) = self.branches.get(change_id) {
-            return Ok(branch);
+    /// Where `change_id`'s branch pointed when first asked for.
+    pub fn tip(&self, change_id: &ChangeIdRef) -> Result<RevisionId> {
+        if let Some(&tip) = self.tips.borrow().get(change_id) {
+            return Ok(tip);
         }
-        Ok(self.branches.insert(change_id.to_owned(), Box::new(Branch::load(self, change_id)?)))
+        let tip = RevisionId(self.repo.find_reference(&change_id.branch_ref())?.peel_to_commit()?.id);
+        self.tips.borrow_mut().insert(change_id.to_owned(), tip);
+        Ok(tip)
+    }
+
+    /// Where `change_id` stands, though it may have no branch.
+    pub fn standing(&'txn self, change_id: &ChangeIdRef) -> Result<Standing> {
+        if self.repo.try_find_reference(&change_id.branch_ref())?.is_none() {
+            return Standing::load(self, change_id);
+        }
+        let change = self.change(change_id)?;
+        Ok(Standing {
+            parents: change.parents.clone(),
+            archived: change.archived,
+            permanent: change.permanent,
+            landed: change.landed.as_ref().map(|landed| landed.commit),
+        })
     }
 
     /// `workspace_id`'s workspace as committed when first asked for.
@@ -150,7 +165,7 @@ impl<'txn> Transaction<'txn> {
         let mut frontier = vec![change_id.to_owned()];
         while let Some(id) = frontier.pop() {
             if ancestors.insert(id.clone()) {
-                frontier.extend(self.metadata(&id)?.parents.iter().cloned());
+                frontier.extend(self.standing(&id)?.parents);
             }
         }
         Ok(ancestors)
@@ -253,29 +268,6 @@ impl<'txn> Transaction<'txn> {
             visit(RepoPath::from_bytes(entry.filepath.as_ref())?, FileVersion { mode: entry.mode, data })?;
         }
         Ok(())
-    }
-
-    pub fn snapshot(&'txn self, change_id: &ChangeIdRef) -> Result<ChangeSnapshot> {
-        Self::snapshot_of(self.metadata(change_id)?, self.branch(change_id)?)
-    }
-
-    /// `metadata` and `branch` read together, which are one change's.
-    pub fn snapshot_of(metadata: &Metadata<'txn>, branch: &Branch<'txn>) -> Result<ChangeSnapshot> {
-        Ok(ChangeSnapshot {
-            tip: branch.tip,
-            bases: branch.bases(metadata)?.into(),
-            title: metadata.title.clone(),
-            description: metadata.description.clone(),
-            archived: metadata.archived,
-            landed: metadata.landed.as_ref().map(|landed| landed.commit),
-            permanent: metadata.permanent,
-            reviewing: metadata.reviewing,
-            owners: metadata.owners.clone(),
-            endorsers: metadata.endorsers.clone(),
-            parents: metadata.parents.clone(),
-            review: metadata.review.clone(),
-            workspace: branch.workspace()?,
-        })
     }
 
     /// `None` when `one` and `two` share no history.
