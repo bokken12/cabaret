@@ -250,12 +250,11 @@ impl<'txn> Workspace<'txn> {
     /// safe to run unlocked.
     pub fn saved_tree(&self, pathspecs: &[Pathspec]) -> Result<TreeId> { Ok(disk_tree(&self.repo()?, pathspecs)?.0) }
 
-    /// The tree of what is on disk at the paths `pathspecs` match, all when empty, laid over
-    /// HEAD's tree; and an index at that tree. Whatever the index holds beyond HEAD counts as on
-    /// disk too, since git tools stage there. Beyond that the index is only a stat cache of the
-    /// working directory, so refreshing it need not wait for the transaction's refs as other
-    /// workspace writes do.
-    pub fn snapshot(&self, pathspecs: &[Pathspec]) -> Result<TreeId> {
+    /// Write an index at the tree of what is on disk at the paths `pathspecs` match, all when
+    /// empty, laid over HEAD's tree: after a commit of those paths, HEAD's own. Whatever the
+    /// index holds beyond HEAD counts as on disk too, since git tools stage there. Beyond that
+    /// the index is only a stat cache of the working directory.
+    pub fn snapshot(&self, pathspecs: &[Pathspec]) -> Result<()> {
         let repo = self.repo()?;
         let workdir = repo.workdir().expect("workspaces have working directories");
         let old = repo.index_or_empty()?;
@@ -275,7 +274,7 @@ impl<'txn> Workspace<'txn> {
             };
         }
         index.write(gix::index::write::Options::default(), SharedPermissions::Umask)?;
-        Ok(tree)
+        Ok(())
     }
 
     /// Put the paths `pathspecs` match, all when empty, back as HEAD has them, on disk and in the
@@ -585,6 +584,23 @@ impl<'txn> Branch<'txn> {
         let workspace =
             self.workspace()?.ok_or_else(|| format!("{} is not checked out in any workspace", self.id()))?;
         self.txn().workspace(workspace.to_ref())
+    }
+
+    /// Have the workspace holding this change, if any, follow the branch from its committed tip
+    /// to the one it has now, once the transaction's refs are written; refused here if the
+    /// workspace is not settled. For a transaction to call once the tip is final, unless the tip
+    /// was made from the workspace's own files, which are then already at it.
+    pub fn follow(&self) -> Result<()> {
+        let txn = self.txn();
+        let from = txn.branch(self.id())?.tip;
+        let Some(workspace) = self.workspace()? else { return Ok(()) };
+        if from == self.tip {
+            return Ok(());
+        }
+        txn.workspace(workspace.to_ref())?.check_settled()?;
+        let (id, tip) = (self.id().to_owned(), self.tip);
+        txn.defer(move |txn| txn.workspace(workspace.to_ref())?.fast_forward(from, &Branch::new(txn, id, tip)));
+        Ok(())
     }
 
     /// The workspace with this change checked out, if any.
