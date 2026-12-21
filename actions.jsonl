@@ -1,16 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/workspace.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/import.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/missing_branch.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mod.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/branch.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/change.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/lib.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/log.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/metadata.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/obligations.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/transaction.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/cabaret.rs","revision":"362ae35077c903a099412fed0ed525068b31b745"}
