@@ -39,37 +39,36 @@ pub enum Head {
 }
 
 impl Head {
-    /// What `workspace` has checked out, read outside any transaction.
-    pub fn read(repo: &Repository, workspace: WorkspaceIdRef<'_>) -> Result<Self> {
-        Self::checked_out(&open(repo, workspace)?)
-    }
-
     fn checked_out(workspace_repo: &Repository) -> Result<Self> {
         Ok(match workspace_repo.head_name()? {
             Some(name) => Head::Change(name.shorten().to_str()?.parse()?),
             None => Head::Detached(RevisionId(workspace_repo.head_id()?.detach())),
         })
     }
-
-    fn target(&self) -> Target {
-        match self {
-            Head::Change(id) => Target::Symbolic(id.branch_ref()),
-            Head::Detached(revision) => Target::Object(revision.0),
-        }
-    }
 }
 
-/// A workspace as of one instant: where it is and what it has checked out. Its files are not
-/// state of their own: they follow `head`, and are only ever written through a transaction.
-#[derive(Clone)]
+/// The change `workspace` has checked out, read outside any transaction; `None` when HEAD is
+/// detached or the workspace is yet to be made.
+pub(crate) fn held(repo: &Repository, workspace: WorkspaceIdRef<'_>) -> Result<Option<ChangeId>> {
+    if let WorkspaceIdRef::Linked(id) = workspace
+        && repo.worktree_proxy_by_id(id)?.is_none()
+    {
+        return Ok(None);
+    }
+    Ok(match Head::checked_out(&open(repo, workspace)?)? {
+        Head::Change(change) => Some(change),
+        Head::Detached(_) => None,
+    })
+}
+
+/// A workspace as a transaction first saw it: where it is and what it has checked out. A
+/// transaction's body only reads it; what writes its files or HEAD is deferred until the refs
+/// are written, see [`Transaction::defer`].
 pub struct Workspace<'txn> {
     txn: &'txn Transaction<'txn>,
     id: WorkspaceId,
     path: PathBuf,
-    pub head: Head,
-    /// Whether switching or deleting may lose local changes: a switch drops those to tracked
-    /// files first, and a deletion takes everything.
-    pub drop_local_changes: bool,
+    head: Head,
 }
 
 impl fmt::Debug for Workspace<'_> {
@@ -88,16 +87,11 @@ pub enum Status {
 }
 
 impl<'txn> Workspace<'txn> {
-    /// A workspace that does not exist yet, to be made at `path` by [`Self::create`].
-    pub fn new(txn: &'txn Transaction<'txn>, path: &Path, head: Head) -> Result<Self> {
-        Ok(Self { txn, id: WorkspaceId::linked_at(path)?, path: path.to_owned(), head, drop_local_changes: false })
-    }
-
     pub fn load(txn: &'txn Transaction<'txn>, id: WorkspaceIdRef<'_>) -> Result<Self> {
         let repo = open(&txn.repo, id)?;
         let head = Head::checked_out(&repo)?;
         let path = repo.workdir().ok_or_else(|| format!("workspace {id} has no working directory"))?.to_owned();
-        Ok(Self { txn, id: id.into_owned(), path, head, drop_local_changes: false })
+        Ok(Self { txn, id: id.into_owned(), path, head })
     }
 
     pub fn id(&self) -> WorkspaceIdRef<'_> { self.id.to_ref() }
@@ -116,31 +110,32 @@ impl<'txn> Workspace<'txn> {
     /// The repository as seen from this workspace: its HEAD, index, and working directory.
     fn repo(&self) -> Result<Repository> { open(&self.txn.repo, self.id()) }
 
-    /// Make the working directory and git's record of it, then fill it with `tip`'s files, as
-    /// `git worktree add` does.
-    pub fn create(&self, tip: RevisionId) -> Result<()> {
-        let WorkspaceIdRef::Linked(id) = self.id() else { Err("the main workspace cannot be added")? };
+    /// Make a working directory at `path` and git's record of it, then fill it with the files of
+    /// `branch`, which it holds, as `git worktree add` does.
+    pub fn create(txn: &'txn Transaction<'txn>, path: &Path, branch: &Branch<'_>) -> Result<()> {
+        if let Some(holder) = branch.workspace()? {
+            Err(format!("{} is already checked out in workspace {holder}", branch.id()))?;
+        }
+        let WorkspaceId::Linked(id) = WorkspaceId::linked_at(path)? else {
+            unreachable!("a path names a linked workspace")
+        };
         // Canonical, as a linked workspace reaches its common dir through `..` segments that
         // stop resolving once that workspace is removed.
-        let common_dir = fs::canonicalize(self.txn.repo.common_dir())?;
-        let admin = common_dir.join("worktrees").join(gix::path::from_bstr(id)?);
+        let common_dir = fs::canonicalize(txn.repo.common_dir())?;
+        let admin = common_dir.join("worktrees").join(gix::path::from_bstr(id.as_bstr())?);
         if admin.exists() {
             Err(format!("workspace {id} already exists"))?;
         }
-        fs::create_dir_all(&self.path)?;
-        if self.path.read_dir()?.next().is_some() {
-            Err(format!("{} is not empty", self.path.display()))?;
+        fs::create_dir_all(path)?;
+        if path.read_dir()?.next().is_some() {
+            Err(format!("{} is not empty", path.display()))?;
         }
         fs::create_dir_all(&admin)?;
         fs::write(admin.join("commondir"), "../..\n")?;
-        fs::write(admin.join("gitdir"), format!("{}\n", self.path.join(".git").display()))?;
-        let head = match &self.head {
-            Head::Change(id) => format!("ref: {}\n", id.branch_ref().as_bstr()),
-            Head::Detached(revision) => format!("{revision}\n"),
-        };
-        fs::write(admin.join("HEAD"), head)?;
-        fs::write(self.path.join(".git"), format!("gitdir: {}\n", admin.display()))?;
-        self.populate(tip)
+        fs::write(admin.join("gitdir"), format!("{}\n", path.join(".git").display()))?;
+        fs::write(admin.join("HEAD"), format!("ref: {}\n", branch.id().branch_ref().as_bstr()))?;
+        fs::write(path.join(".git"), format!("gitdir: {}\n", admin.display()))?;
+        Self::load(txn, WorkspaceIdRef::Linked(id.as_bstr()))?.populate(branch.tip)
     }
 
     /// Fill the working directory, which holds no checked-out files, with `tip`'s.
@@ -161,19 +156,24 @@ impl<'txn> Workspace<'txn> {
         Ok(())
     }
 
-    /// Check out `to` in place of `from`, the revision the files are at, and point HEAD at the
-    /// head. Local changes are refused rather than carried over, or dropped when
-    /// [`Self::drop_local_changes`] says so.
-    pub fn switch(&mut self, from: RevisionId, to: RevisionId) -> Result<()> {
-        if self.drop_local_changes {
+    /// Check out `to` in place of what is held. Local changes are refused rather than carried
+    /// over, or those to tracked files dropped when `drop_local_changes`.
+    pub fn switch(&self, to: &Branch<'_>, drop_local_changes: bool) -> Result<()> {
+        if self.change().is_some_and(|held| **held == *to.id()) {
+            return Ok(());
+        }
+        if let Some(holder) = to.workspace()? {
+            Err(format!("{} is already checked out in workspace {holder}", to.id()))?;
+        }
+        if drop_local_changes {
             self.discard_tracked()?;
         }
         let repo = self.repo()?;
-        let from = repo.find_commit(from)?.tree()?;
+        let from = repo.head_commit()?.tree()?;
         if status(&repo, &from)? == Status::Modified {
             Err(format!("workspace {} has local changes", self.id))?;
         }
-        self.write_files(&repo, &from, &repo.find_commit(to)?.tree()?)?;
+        self.write_files(&repo, &from, &repo.find_commit(to.tip)?.tree()?)?;
         repo.edit_reference(RefEdit {
             change: RefChange::Update {
                 log: LogChange {
@@ -182,7 +182,7 @@ impl<'txn> Workspace<'txn> {
                     message: "cabaret: switch".into(),
                 },
                 expected: PreviousValue::Any,
-                new: self.head.target(),
+                new: Target::Symbolic(to.id().branch_ref()),
             },
             name: "HEAD".try_into()?,
             deref: false,
@@ -197,16 +197,17 @@ impl<'txn> Workspace<'txn> {
     }
 
     /// Delete git's record of the working directory and then the directory, as `git worktree
-    /// remove` does. Only a workspace holding nothing of its own goes: local changes and untracked
-    /// files alike would be lost. The record goes first, so a tool writing into the directory
-    /// mid-removal leaves a stray directory rather than a workspace missing its files.
-    pub fn delete(&self) -> Result<()> {
+    /// remove` does. Only a workspace holding nothing of its own goes unless `drop_local_changes`:
+    /// local changes and untracked files alike are lost. The record goes first, so a tool writing
+    /// into the directory mid-removal leaves a stray directory rather than a workspace missing
+    /// its files.
+    pub fn delete(&self, drop_local_changes: bool) -> Result<()> {
         if self.id == WorkspaceId::Main {
             Err("the main workspace cannot be removed")?;
         }
         let repo = self.repo()?;
         match status(&repo, &repo.head_commit()?.tree()?)? {
-            _ if self.drop_local_changes => {}
+            _ if drop_local_changes => {}
             Status::Modified => Err(format!("workspace {} has local changes", self.id))?,
             Status::Untracked => Err(format!("workspace {} has untracked files", self.id))?,
             Status::Clean => {}
@@ -232,8 +233,8 @@ impl<'txn> Workspace<'txn> {
 
     /// Move the files from `from` to `branch`'s tip, merging in local changes and leaving
     /// conflict markers where they collide. The index goes to the tip, so staged changes stay
-    /// only on disk. Takes `&mut self` to keep it to reserved workspaces; only the files change.
-    pub fn fast_forward(&mut self, from: RevisionId, branch: &Branch<'_>) -> Result<()> {
+    /// only on disk.
+    pub fn fast_forward(&self, from: RevisionId, branch: &Branch<'_>) -> Result<()> {
         let repo = self.repo()?;
         let (disk, mut merge) = merge_local_changes(&repo, from, branch)?;
         let merged = repo.find_tree(merge.tree.write()?.detach())?;
@@ -257,15 +258,15 @@ impl<'txn> Workspace<'txn> {
 
     /// The tree of what is on disk at the paths `pathspecs` match, all when empty, laid over
     /// HEAD's tree, as [`Self::snapshot`] would take it but leaving the index be. Only objects are written, so this is
-    /// safe to run unreserved.
+    /// safe to run unlocked.
     pub fn saved_tree(&self, pathspecs: &[Pathspec]) -> Result<TreeId> { Ok(disk_tree(&self.repo()?, pathspecs)?.0) }
 
     /// The tree of what is on disk at the paths `pathspecs` match, all when empty, laid over
     /// HEAD's tree; and an index at that tree. Whatever the index holds beyond HEAD counts as on
     /// disk too, since git tools stage there. Beyond that the index is only a stat cache of the
-    /// working directory, so refreshing it here is not sequenced with the other workspace writes.
-    /// Takes `&mut self` to keep it to reserved workspaces.
-    pub fn snapshot(&mut self, pathspecs: &[Pathspec]) -> Result<TreeId> {
+    /// working directory, so refreshing it need not wait for the transaction's refs as other
+    /// workspace writes do.
+    pub fn snapshot(&self, pathspecs: &[Pathspec]) -> Result<TreeId> {
         let repo = self.repo()?;
         let workdir = repo.workdir().expect("workspaces have working directories");
         let old = repo.index_or_empty()?;
@@ -289,8 +290,8 @@ impl<'txn> Workspace<'txn> {
     }
 
     /// Put the paths `pathspecs` match, all when empty, back as HEAD has them, on disk and in the
-    /// index, dropping their local changes. Takes `&mut self` to keep it to reserved workspaces.
-    pub fn discard(&mut self, pathspecs: &[Pathspec]) -> Result<()> {
+    /// index, dropping their local changes.
+    pub fn discard(&self, pathspecs: &[Pathspec]) -> Result<()> {
         let repo = self.repo()?;
         let disk = repo.find_tree(disk_tree(&repo, pathspecs)?.0.0)?;
         let (written, removed) = self.write_paths(&repo, &disk, &repo.head_tree()?)?;
@@ -308,7 +309,7 @@ impl<'txn> Workspace<'txn> {
     }
 
     /// Put every tracked file back as HEAD has it, leaving untracked files be.
-    fn discard_tracked(&mut self) -> Result<()> {
+    fn discard_tracked(&self) -> Result<()> {
         let repo = self.repo()?;
         let index = repo.index_or_empty()?;
         let mut tracked = Vec::new();
@@ -440,8 +441,7 @@ fn merge_local_changes<'repo>(
     Ok((disk, merge))
 }
 
-/// The repository as seen from `workspace`: its HEAD, index, and working directory. Only a
-/// [`Workspace`] holds one, so files are touched only through a reserved workspace.
+/// The repository as seen from `workspace`: its HEAD, index, and working directory.
 fn open(repo: &Repository, workspace: WorkspaceIdRef<'_>) -> Result<Repository> {
     match workspace {
         WorkspaceIdRef::Main => Ok(repo.main_repo()?),
@@ -455,7 +455,7 @@ fn open(repo: &Repository, workspace: WorkspaceIdRef<'_>) -> Result<Repository> 
 /// The tree of what is on disk at the paths `pathspecs` match, all when empty, laid over
 /// HEAD's tree, with the paths whose blobs were read from disk. Whatever the index holds
 /// beyond HEAD counts as on disk too, since git tools stage there. Only blobs are written,
-/// which the object database keys by content, so this is safe to run unreserved.
+/// which the object database keys by content, so this is safe to run unlocked.
 fn disk_tree(repo: &Repository, pathspecs: &[Pathspec]) -> Result<(TreeId, BTreeSet<BString>)> {
     let workdir = repo.workdir().expect("workspaces have working directories");
     let head = repo.head_tree_id()?.detach();

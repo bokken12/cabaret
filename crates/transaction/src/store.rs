@@ -6,11 +6,10 @@ use std::{
 };
 
 use cabaret_types::{
-    Actor, ChangeId, ChangeIdRef, Result, RevisionId, WorkspaceId, WorkspaceIdRef, log::ForgeEvent,
-    safeguard::SafeguardKind,
+    Actor, ChangeIdRef, Result, RevisionId, WorkspaceIdRef, log::ForgeEvent, safeguard::SafeguardKind,
 };
 use gix::{
-    Repository, ThreadSafeRepository,
+    ThreadSafeRepository,
     fs::SharedPermissions,
     lock::{Marker, acquire::Fail},
     refs::{
@@ -23,7 +22,7 @@ use crate::{
     branch::Branch,
     metadata::Metadata,
     transaction::Transaction,
-    workspace::{Head, Workspace},
+    workspace::{self, Workspace},
 };
 
 /// A branch in a transaction's write set. A branch that is only read still goes here: there is
@@ -56,69 +55,6 @@ impl<'a> BranchOp<'a> {
         })
     }
 }
-pub enum WorkspaceOp<'a> {
-    Update { id: WorkspaceIdRef<'a> },
-    Insert { path: &'a Path, head: Head },
-    Delete { id: WorkspaceIdRef<'a> },
-}
-
-impl WorkspaceOp<'_> {
-    /// The change the workspace has checked out before the transaction; a new one holds none.
-    fn held(&self, repo: &Repository) -> Result<Option<ChangeId>> {
-        Ok(match self {
-            WorkspaceOp::Update { id } | WorkspaceOp::Delete { id } => match Head::read(repo, *id)? {
-                Head::Change(change) => Some(change),
-                Head::Detached(_) => None,
-            },
-            WorkspaceOp::Insert { .. } => None,
-        })
-    }
-
-    fn id(&self) -> Result<WorkspaceId> {
-        match self {
-            WorkspaceOp::Update { id } | WorkspaceOp::Delete { id } => Ok(id.into_owned()),
-            WorkspaceOp::Insert { path, .. } => WorkspaceId::linked_at(path),
-        }
-    }
-
-    /// The workspace before the transaction: as committed, or not yet made for an insert.
-    fn before<'txn>(&self, txn: &'txn Transaction<'txn>) -> Result<Workspace<'txn>> {
-        Ok(match self {
-            WorkspaceOp::Update { id } | WorkspaceOp::Delete { id } => txn.workspace(*id)?.clone(),
-            WorkspaceOp::Insert { path, head } => Workspace::new(txn, path, head.clone())?,
-        })
-    }
-}
-
-/// The revision `workspace`'s head is at as the transaction leaves it. Its change must be
-/// declared, or it could move underneath the checkout, and must not be checked out elsewhere,
-/// which git refuses too.
-fn checkout_tip(workspace: &Workspace<'_>, branches: &[Branch<'_>]) -> Result<RevisionId> {
-    match &workspace.head {
-        Head::Detached(revision) => Ok(*revision),
-        Head::Change(id) => {
-            let branch = branches
-                .iter()
-                .find(|branch| *branch.id() == **id)
-                .ok_or_else(|| format!("{id} must be declared to be checked out"))?;
-            if let Some(holder) = branch.workspace()?
-                && holder != workspace.id()
-            {
-                Err(format!("{id} is already checked out in workspace {holder}"))?;
-            }
-            Ok(branch.tip)
-        }
-    }
-}
-
-/// The revision `head` was at as committed.
-fn committed_tip<'txn>(txn: &'txn Transaction<'txn>, head: &Head) -> Result<RevisionId> {
-    match head {
-        Head::Detached(revision) => Ok(*revision),
-        Head::Change(id) => Ok(txn.branch(id)?.tip),
-    }
-}
-
 /// How long a transaction waits for another's locks before giving up; a lock older than this
 /// was most likely left behind by a killed process.
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
@@ -197,34 +133,31 @@ impl Store {
     /// `T` cannot name `'txn`. Inside, `txn.metadata` and `txn.branch` are committed state and
     /// the arrays are in-flight state; an in-flight object's own methods see its fields and reach
     /// other changes through the context.
+    ///
+    /// `workspaces` are only locked: `f` reads them through the context and writes them with
+    /// [`Transaction::defer`].
     pub fn transact_<T, F>(
         &self,
         allow: &BTreeSet<SafeguardKind>,
         metadata_ids: &[&ChangeIdRef],
         branch_ops: &[BranchOp<'_>],
-        workspace_ops: &[WorkspaceOp<'_>],
+        workspaces: &[WorkspaceIdRef<'_>],
         f: F,
     ) -> Result<T>
     where
-        F: for<'txn> FnOnce(
-            &'txn Transaction<'txn>,
-            &mut [Metadata<'txn>],
-            &mut [Branch<'txn>],
-            &mut [Workspace<'txn>],
-        ) -> Result<T>,
+        F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut [Metadata<'txn>], &mut [Branch<'txn>]) -> Result<T>,
     {
         // metadata, then workspaces, then branches, always, so two transactions cannot wait on
         // each other
         let mut locks = self.lock(Resource::Metadata, metadata_ids.iter().copied())?;
-        let workspace_ids = workspace_ops.iter().map(WorkspaceOp::id).collect::<Result<Vec<_>>>()?;
-        locks.extend(self.lock(Resource::Workspace, workspace_ids.iter())?);
+        locks.extend(self.lock(Resource::Workspace, workspaces.iter().copied())?);
         // A fast-forward writes a workspace's files under only the lock of the branch it holds,
         // so touching a workspace takes that lock too. What it holds cannot change while its own
         // lock is held.
         let repo = self.repo.to_thread_local();
         let mut held = Vec::new();
-        for op in workspace_ops {
-            if let Some(change) = op.held(&repo)?
+        for workspace in workspaces {
+            if let Some(change) = workspace::held(&repo, *workspace)?
                 && !branch_ops.iter().any(|op| *op.id() == *change)
             {
                 held.push(change);
@@ -246,20 +179,14 @@ impl Store {
         for op in branch_ops {
             branches.push(op.before(&txn)?);
         }
-        let mut workspaces = Vec::new();
-        for op in workspace_ops {
-            workspaces.push(op.before(&txn)?);
-        }
 
-        let out = f(&txn, &mut metadata, &mut branches, &mut workspaces)?;
+        let out = f(&txn, &mut metadata, &mut branches)?;
 
         txn.confirm()?;
 
-        // TODO(joel): all of this post-processing winds up feeling a little awkward, I wonder if we could generalize or
-        // simplify it a bit? E.g., just spitballing, maybe every ordinary operation is really just a ref move that can
-        // be built up, sometimes with some arbitrary extra work done after non-atomically (e.g. workspace deletion,
-        // etc). Maybe it'd even be cleaner if operations directly described the log entries they wanted to insert into
-        // the metadata rather than creating these mutable representations and then checking what mutated within them?
+        // TODO(joel): this post-processing winds up feeling a little awkward. Maybe it'd be cleaner if operations
+        // directly described the log entries they wanted to insert into the metadata rather than creating these
+        // mutable representations and then checking what mutated within them?
 
         // Every metadata and branch lands in one ref transaction, so a partial write cannot be observed.
         let mut edits = Vec::new();
@@ -304,72 +231,53 @@ impl Store {
                 born.push((workspace, branch.tip));
             }
         }
-        if !edits.is_empty() {
+        let committed = !edits.is_empty();
+        if committed {
             txn.repo.edit_references(edits)?;
         }
         // Workspaces are written once the branches have moved: a failed transaction leaves them
         // behind rather than ahead of it.
-        for (op, workspace) in workspace_ops.iter().zip(&mut workspaces) {
-            match op {
-                WorkspaceOp::Insert { .. } => workspace.create(checkout_tip(workspace, &branches)?)?,
-                WorkspaceOp::Update { id } => {
-                    let before = txn.workspace(*id)?;
-                    if before.head != workspace.head {
-                        workspace.switch(committed_tip(&txn, &before.head)?, checkout_tip(workspace, &branches)?)?;
-                    }
+        let write_workspaces = || -> Result<()> {
+            txn.run_deferred()?;
+            for (workspace, tip) in born {
+                workspace.populate(tip)?;
+            }
+            for (branch, from) in moved {
+                if let Some(workspace) = branch.workspace()? {
+                    Workspace::load(&txn, workspace.to_ref())?.fast_forward(from, branch)?;
                 }
-                WorkspaceOp::Delete { .. } => workspace.delete()?,
             }
-        }
-        for (workspace, tip) in born {
-            workspace.populate(tip)?;
-        }
-        for (branch, from) in moved {
-            if let Some(workspace) = branch.workspace()? {
-                Workspace::load(&txn, workspace.to_ref())?.fast_forward(from, branch)?;
-            }
+            Ok(())
+        };
+        match write_workspaces() {
+            Err(error) if committed => Err(format!("recorded, but a workspace was left behind: {error:?}"))?,
+            written => written?,
         }
         Ok(out)
     }
 
     /// Equivalent to `transact_` but with const sizes
-    pub fn transact<const L: usize, const M: usize, const N: usize, T, F>(
+    pub fn transact<const L: usize, const M: usize, T, F>(
         &self,
         allow: &BTreeSet<SafeguardKind>,
         metadata_ids: &[&ChangeIdRef; L],
         branch_ops: &[BranchOp<'_>; M],
-        workspace_ops: &[WorkspaceOp<'_>; N],
+        workspaces: &[WorkspaceIdRef<'_>],
         f: F,
     ) -> Result<T>
     where
-        F: for<'txn> FnOnce(
-            &'txn Transaction<'txn>,
-            &mut [Metadata<'txn>; L],
-            &mut [Branch<'txn>; M],
-            &mut [Workspace<'txn>; N],
-        ) -> Result<T>,
+        F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut [Metadata<'txn>; L], &mut [Branch<'txn>; M]) -> Result<T>,
     {
-        self.transact_(
-            allow,
-            metadata_ids.as_slice(),
-            branch_ops.as_slice(),
-            workspace_ops.as_slice(),
-            |txn, metadata, branches, workspaces| {
-                f(
-                    txn,
-                    metadata.try_into().expect("one metadata per id"),
-                    branches.try_into().expect("one branch per id"),
-                    workspaces.try_into().expect("one workspace per id"),
-                )
-            },
-        )
+        self.transact_(allow, metadata_ids.as_slice(), branch_ops.as_slice(), workspaces, |txn, metadata, branches| {
+            f(txn, metadata.try_into().expect("one metadata per id"), branches.try_into().expect("one branch per id"))
+        })
     }
 
     pub fn query<T, F>(&self, f: F) -> Result<T>
     where
         F: for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<T>,
     {
-        self.transact(&BTreeSet::new(), &[], &[], &[], |txn, [], [], []| f(txn))
+        self.transact(&BTreeSet::new(), &[], &[], &[], |txn, [], []| f(txn))
     }
 
     // TODO(joel): think about this?
@@ -403,6 +311,6 @@ impl Store {
     where
         F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut Metadata<'txn>) -> Result<T>,
     {
-        self.transact(allow, &[id], &[], &[], |txn, [metadata], [], []| f(txn, metadata))
+        self.transact(allow, &[id], &[], &[], |txn, [metadata], []| f(txn, metadata))
     }
 }

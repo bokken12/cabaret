@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use cabaret_transaction::{BranchOp, Head, Status, WorkspaceOp};
+use cabaret_transaction::{BranchOp, Status, Workspace};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Result, WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
@@ -76,13 +76,13 @@ impl Cabaret {
             Some(path) => std::path::absolute(path)?,
             None => self.default_workspace_path(change_id)?,
         };
-        self.store.transact(
-            &BTreeSet::new(),
-            &[],
-            &[BranchOp::Update(change_id)],
-            &[WorkspaceOp::Insert { path: &path, head: Head::Change(change_id.to_owned()) }],
-            |_txn, [], [_branch], [_workspace]| Ok(()),
-        )?;
+        let workspace_id = WorkspaceId::linked_at(&path)?;
+        let branches = [BranchOp::Update(change_id)];
+        self.store.transact(&BTreeSet::new(), &[], &branches, &[workspace_id.to_ref()], |txn, [], [_branch]| {
+            let (path, change_id) = (path.clone(), change_id.to_owned());
+            txn.defer(move |txn| Workspace::create(txn, &path, txn.branch(&change_id)?));
+            Ok(())
+        })?;
         Ok(path)
     }
 
@@ -116,20 +116,19 @@ impl Cabaret {
 
     /// Remove `workspace_id`; allowing uncommitted changes deletes them with it.
     pub fn workspace_remove(&self, workspace_id: WorkspaceIdRef<'_>, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
-        let delete = [WorkspaceOp::Delete { id: workspace_id }];
-
-        self.store.transact(allow, &[], &[], &delete, |txn, [], [], [workspace]| {
+        self.store.transact(allow, &[], &[], &[workspace_id], |txn, [], []| {
             if workspace_id == WorkspaceIdRef::Main {
                 Err("the main workspace cannot be removed")?;
             }
-
-            match workspace.status()? {
+            let workspace_id = workspace_id.into_owned();
+            match txn.workspace(workspace_id.to_ref())?.status()? {
                 Status::Clean => (),
                 Status::Untracked | Status::Modified => {
-                    txn.check(Safeguard::Uncommitted { workspace: workspace.id().into_owned() });
+                    txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
                 }
             }
-            workspace.drop_local_changes = txn.allows(&SafeguardKind::Uncommitted);
+            let drop_local_changes = txn.allows(&SafeguardKind::Uncommitted);
+            txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.delete(drop_local_changes));
             Ok(())
         })
     }
@@ -148,22 +147,19 @@ impl Cabaret {
         })?;
         let mut prune = Prune::default();
         for (workspace, change) in archived {
-            let removed = self.store.transact(
-                &BTreeSet::new(),
-                &[&change],
-                &[],
-                &[WorkspaceOp::Delete { id: workspace.to_ref() }],
-                |_txn, [metadata], [], [workspace]| {
+            let removed =
+                self.store.transact(&BTreeSet::new(), &[&change], &[], &[workspace.to_ref()], |txn, [metadata], []| {
                     // The workspace was found before its lock was taken, so it may have switched since.
-                    if workspace.change() != Some(&change) {
-                        Err(format!("{change} is no longer checked out in workspace {}", workspace.id()))?;
+                    if txn.workspace(workspace.to_ref())?.change() != Some(&change) {
+                        Err(format!("{change} is no longer checked out in workspace {workspace}"))?;
                     }
                     if !metadata.archived {
                         Err(format!("{change} is no longer archived"))?;
                     }
+                    let workspace = workspace.clone();
+                    txn.defer(move |txn| txn.workspace(workspace.to_ref())?.delete(false));
                     Ok(())
-                },
-            );
+                });
             match removed {
                 Ok(()) => {
                     prune.removed.insert(workspace);
@@ -184,14 +180,17 @@ impl Cabaret {
         change_id: &ChangeIdRef,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        let update = [WorkspaceOp::Update { id: workspace_id }];
-        self.store.transact(allow, &[], &[BranchOp::Update(change_id)], &update, |txn, [], [_to], [workspace]| {
+        let branches = [BranchOp::Update(change_id)];
+        self.store.transact(allow, &[], &branches, &[workspace_id], |txn, [], [_to]| {
+            let (workspace_id, change_id) = (workspace_id.into_owned(), change_id.to_owned());
             // Untracked files are left where they are, so only changes to tracked ones are at risk.
-            if workspace.status()? == Status::Modified {
-                txn.check(Safeguard::Uncommitted { workspace: workspace_id.into_owned() });
+            if txn.workspace(workspace_id.to_ref())?.status()? == Status::Modified {
+                txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
             }
-            workspace.drop_local_changes = txn.allows(&SafeguardKind::Uncommitted);
-            workspace.head = Head::Change(change_id.to_owned());
+            let drop_local_changes = txn.allows(&SafeguardKind::Uncommitted);
+            txn.defer(move |txn| {
+                txn.workspace(workspace_id.to_ref())?.switch(txn.branch(&change_id)?, drop_local_changes)
+            });
             Ok(())
         })
     }
