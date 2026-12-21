@@ -64,8 +64,6 @@ pub struct ForgeChange {
 pub struct Change<'txn> {
     txn: &'txn Transaction<'txn>,
     id: ChangeId,
-    /// The log commit this was read from; `None` before the change's first write.
-    log: Option<ObjectId>,
     /// The revision the branch points at.
     pub tip: RevisionId,
     logged: Logged,
@@ -86,6 +84,8 @@ impl Deref for Change<'_> {
 /// can be gone, and one just fetched is yet to come.
 #[derive(Clone, Debug, Default)]
 pub struct Logged {
+    /// The log commit this was read from; `None` before the change's first write.
+    head: Option<ObjectId>,
     pub title: Option<String>,
     pub description: Option<String>,
     pub archived: bool,
@@ -116,11 +116,11 @@ pub struct Logged {
 }
 
 impl Logged {
-    /// What the log ending at `head` folds to. The description is the head's file whatever a
-    /// forge event set it to along the way.
-    pub(crate) fn load(repo: &Repository, head: Option<ObjectId>) -> Result<Self> {
-        let mut logged = Self::default();
-        let Some(head) = head else { return Ok(logged) };
+    /// What `id`'s log folds to. The description is the head's file whatever a forge event set it
+    /// to along the way.
+    pub(crate) fn load(repo: &Repository, id: &ChangeIdRef) -> Result<Self> {
+        let Some(head) = log::head(repo, id)? else { return Ok(Self::default()) };
+        let mut logged = Self { head: Some(head), ..Self::default() };
         for action in log::folded(repo, head)?.iter().flat_map(|commit| &commit.actions) {
             logged.apply(action);
         }
@@ -190,12 +190,11 @@ impl<'txn> Change<'txn> {
 
     /// `id` as its log has it but with its branch at `tip`, wherever that is.
     pub(crate) fn fold(txn: &'txn Transaction<'txn>, id: &ChangeIdRef, tip: RevisionId) -> Result<Self> {
-        let head = log::head(&txn.repo, id)?;
-        Ok(Self::new(txn, id.to_owned(), tip, head, Logged::load(&txn.repo, head)?))
+        Ok(Self::new(txn, id.to_owned(), tip, txn.logged(id)?.clone()))
     }
 
-    fn new(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId, log: Option<ObjectId>, logged: Logged) -> Self {
-        Self { txn, id, log, tip, logged, recorded: Vec::new(), described: false }
+    fn new(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId, logged: Logged) -> Self {
+        Self { txn, id, tip, logged, recorded: Vec::new(), described: false }
     }
 
     /// `id` as the land that `commit` made left it, `None` if its log records no such land: at the
@@ -212,7 +211,7 @@ impl<'txn> Change<'txn> {
             _ => None,
         };
         let Some(tip) = folded.iter().flat_map(|commit| &commit.actions).find_map(is_land) else { return Ok(None) };
-        let mut logged = Logged::default();
+        let mut logged = Logged { head: Some(head), ..Logged::default() };
         for log_commit in &folded {
             if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
                 let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
@@ -222,7 +221,7 @@ impl<'txn> Change<'txn> {
                 logged.apply(action);
                 if is_land(action).is_some() {
                     logged.archived = true;
-                    return Ok(Some(Self::new(txn, id.to_owned(), tip, Some(head), logged)));
+                    return Ok(Some(Self::new(txn, id.to_owned(), tip, logged)));
                 }
             }
         }
@@ -258,7 +257,7 @@ impl<'txn> Change<'txn> {
     /// The change's forge change. `None` when its log holds no forge event, so none is known. Where
     /// this differs from the change itself, a write here has yet to reach the forge.
     pub fn forge(&self) -> Result<Option<ForgeChange>> {
-        let Some(head) = self.log else { return Ok(None) };
+        let Some(head) = self.head else { return Ok(None) };
         let Some(actions) = log::forge_actions(&self.txn.repo, head)? else { return Ok(None) };
         let mut forge = ForgeChange::default();
         for action in actions {
@@ -382,13 +381,13 @@ impl<'txn> Change<'txn> {
         let tree = log::write_tree(&txn.repo, &text, self.description.as_deref().unwrap_or(""), None)?;
 
         let referenced: BTreeSet<RevisionId> = self.recorded.iter().filter_map(LogAction::revision).collect();
-        let parents = self.log.map(RevisionId).into_iter().chain(referenced).collect();
+        let parents = self.head.map(RevisionId).into_iter().chain(referenced).collect();
         let mut message = text;
         if self.described {
             message.push_str("edit description\n");
         }
         let commit = txn.commit(tree, parents, message)?;
-        Ok(Some(log::edit(&self.id, self.log, commit.0, "cabaret: metadata")))
+        Ok(Some(log::edit(&self.id, self.head, commit.0, "cabaret: metadata")))
     }
 
     /// This change's tip, which merges label by its name.

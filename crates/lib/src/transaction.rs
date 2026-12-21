@@ -43,8 +43,7 @@ pub struct Transaction<'txn> {
     pub repo: Repository,
     actor: &'txn Actor,
     changes: FrozenBTreeMap<ChangeId, Box<Change<'txn>>>,
-    /// What the logs of changes without a branch say.
-    branchless: FrozenBTreeMap<ChangeId, Box<Logged>>,
+    logs: FrozenBTreeMap<ChangeId, Box<Logged>>,
     tips: RefCell<BTreeMap<ChangeId, RevisionId>>,
     workspaces: FrozenBTreeMap<WorkspaceId, Box<Workspace<'txn>>>,
     // TODO-someday(jm): remove `allowed_safeguards`?
@@ -71,7 +70,7 @@ impl<'txn> Transaction<'txn> {
             repo,
             actor,
             changes: FrozenBTreeMap::new(),
-            branchless: FrozenBTreeMap::new(),
+            logs: FrozenBTreeMap::new(),
             tips: RefCell::new(BTreeMap::new()),
             workspaces: FrozenBTreeMap::new(),
             allowed_safeguards,
@@ -120,7 +119,7 @@ impl<'txn> Transaction<'txn> {
     }
 
     /// `change_id` as committed when first asked for. Its whole log is folded for this; see
-    /// [`Self::tip`] for its tip alone.
+    /// [`Self::tip`] for its tip alone, and [`Self::logged`] for one that may have no branch.
     pub fn change(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Change<'txn>> {
         if let Some(change) = self.changes.get(change_id) {
             return Ok(change);
@@ -138,16 +137,12 @@ impl<'txn> Transaction<'txn> {
         Ok(tip)
     }
 
-    /// What `change_id`'s log said of it when first asked for, though it may have no branch.
+    /// What `change_id`'s log said of it when first asked for.
     pub fn logged(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Logged> {
-        if let Some(logged) = self.branchless.get(change_id) {
+        if let Some(logged) = self.logs.get(change_id) {
             return Ok(logged);
         }
-        if self.repo.try_find_reference(&change_id.branch_ref())?.is_some() {
-            return Ok(self.change(change_id)?);
-        }
-        let logged = Logged::load(&self.repo, log::head(&self.repo, change_id)?)?;
-        Ok(self.branchless.insert(change_id.to_owned(), Box::new(logged)))
+        Ok(self.logs.insert(change_id.to_owned(), Box::new(Logged::load(&self.repo, change_id)?)))
     }
 
     /// `workspace_id`'s workspace as committed when first asked for.
