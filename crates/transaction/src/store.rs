@@ -5,9 +5,7 @@ use std::{
     time::Duration,
 };
 
-use cabaret_types::{
-    Actor, ChangeIdRef, Result, RevisionId, WorkspaceIdRef, log::ForgeEvent, safeguard::SafeguardKind,
-};
+use cabaret_types::{Actor, ChangeIdRef, Result, RevisionId, log::ForgeEvent, safeguard::SafeguardKind};
 use gix::{
     ThreadSafeRepository,
     fs::SharedPermissions,
@@ -18,12 +16,7 @@ use gix::{
     },
 };
 
-use crate::{
-    branch::Branch,
-    metadata::Metadata,
-    transaction::Transaction,
-    workspace::{self, Workspace},
-};
+use crate::{branch::Branch, metadata::Metadata, transaction::Transaction, workspace::Workspace};
 
 /// A branch in a transaction's write set. A branch that is only read still goes here: there is
 /// no read mode, and declaring it keeps it from moving underneath the transaction.
@@ -60,12 +53,11 @@ impl<'a> BranchOp<'a> {
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The independently lockable resources of a repository; each has its own directory of lock
-/// files, named by the change (metadata, branch) or workspace they belong to.
+/// files, named by the change they belong to.
 #[derive(Clone, Copy, Debug)]
 enum Resource {
     Metadata,
     Branch,
-    Workspace,
 }
 
 impl Resource {
@@ -73,7 +65,6 @@ impl Resource {
         match self {
             Resource::Metadata => "metadata",
             Resource::Branch => "branch",
-            Resource::Workspace => "workspace",
         }
     }
 }
@@ -134,37 +125,23 @@ impl Store {
     /// the arrays are in-flight state; an in-flight object's own methods see its fields and reach
     /// other changes through the context.
     ///
-    /// `workspaces` are only locked: `f` reads them through the context and writes them with
-    /// [`Transaction::defer`].
+    /// Workspaces have no locks of their own: a workspace's files and HEAD are guarded by the
+    /// lock of the branch it holds, so `f` declares that branch, checks the workspace still holds
+    /// it, and writes with [`Transaction::defer`].
     pub fn transact_<T, F>(
         &self,
         allow: &BTreeSet<SafeguardKind>,
         metadata_ids: &[&ChangeIdRef],
         branch_ops: &[BranchOp<'_>],
-        workspaces: &[WorkspaceIdRef<'_>],
         f: F,
     ) -> Result<T>
     where
         F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut [Metadata<'txn>], &mut [Branch<'txn>]) -> Result<T>,
     {
-        // metadata, then workspaces, then branches, always, so two transactions cannot wait on
-        // each other
+        // metadata, then branches, always, so two transactions cannot wait on each other
         let mut locks = self.lock(Resource::Metadata, metadata_ids.iter().copied())?;
-        locks.extend(self.lock(Resource::Workspace, workspaces.iter().copied())?);
-        // A fast-forward writes a workspace's files under only the lock of the branch it holds,
-        // so touching a workspace takes that lock too. What it holds cannot change while its own
-        // lock is held.
+        locks.extend(self.lock(Resource::Branch, branch_ops.iter().map(BranchOp::id))?);
         let repo = self.repo.to_thread_local();
-        let mut held = Vec::new();
-        for workspace in workspaces {
-            if let Some(change) = workspace::held(&repo, *workspace)?
-                && !branch_ops.iter().any(|op| *op.id() == *change)
-            {
-                held.push(change);
-            }
-        }
-        let branch_ids = branch_ops.iter().map(BranchOp::id).chain(held.iter().map(|change| &**change));
-        locks.extend(self.lock(Resource::Branch, branch_ids)?);
         // TODO(joel): retry on ref contention instead of surfacing it
         let txn = Transaction::new(repo, &self.actor, locks, allow);
 
@@ -262,13 +239,12 @@ impl Store {
         allow: &BTreeSet<SafeguardKind>,
         metadata_ids: &[&ChangeIdRef; L],
         branch_ops: &[BranchOp<'_>; M],
-        workspaces: &[WorkspaceIdRef<'_>],
         f: F,
     ) -> Result<T>
     where
         F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut [Metadata<'txn>; L], &mut [Branch<'txn>; M]) -> Result<T>,
     {
-        self.transact_(allow, metadata_ids.as_slice(), branch_ops.as_slice(), workspaces, |txn, metadata, branches| {
+        self.transact_(allow, metadata_ids.as_slice(), branch_ops.as_slice(), |txn, metadata, branches| {
             f(txn, metadata.try_into().expect("one metadata per id"), branches.try_into().expect("one branch per id"))
         })
     }
@@ -277,7 +253,7 @@ impl Store {
     where
         F: for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<T>,
     {
-        self.transact(&BTreeSet::new(), &[], &[], &[], |txn, [], []| f(txn))
+        self.transact(&BTreeSet::new(), &[], &[], |txn, [], []| f(txn))
     }
 
     // TODO(joel): think about this?
@@ -311,6 +287,6 @@ impl Store {
     where
         F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut Metadata<'txn>) -> Result<T>,
     {
-        self.transact(allow, &[id], &[], &[], |txn, [metadata], []| f(txn, metadata))
+        self.transact(allow, &[id], &[], |txn, [metadata], []| f(txn, metadata))
     }
 }
