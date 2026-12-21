@@ -1,12 +1,14 @@
 mod branch;
 mod metadata;
+mod obligations;
 mod store;
 mod transaction;
 mod tree;
 mod workspace;
 
-pub use branch::{Asked, Branch};
+pub use branch::Branch;
 pub use metadata::{Landed, Metadata, Queue, Reviewed};
+pub use obligations::Asked;
 pub use store::{BranchOp, Store};
 pub use transaction::Transaction;
 pub use tree::pathspec_search;
