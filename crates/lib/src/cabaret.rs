@@ -458,7 +458,7 @@ impl Cabaret {
             if txn.metadata(change_id)?.archived {
                 Err(format!("{change_id} is archived"))?;
             }
-            // The index is only staged once nothing refuses, so a refusal leaves the workspace be.
+            workspace.check_settled()?;
             let tree = workspace.saved_tree(pathspecs)?;
             if tree.0 == txn.repo.find_commit(branch.tip)?.tree_id()?.detach() {
                 Err(format!("{change_id} has nothing to commit"))?;
@@ -471,10 +471,10 @@ impl Cabaret {
             if let Some(files) = NEBTreeSet::try_from_set(added) {
                 txn.check(Safeguard::Conflicted { files });
             }
-            if workspace.snapshot(pathspecs)? != tree {
-                Err(format!("files changed while committing to {change_id}; commit again"))?;
-            }
+            // The tip is made from the workspace's files, so they stay as they are: only the index moves.
             branch.tip = committed.tip;
+            let (workspace_id, pathspecs) = (workspace.id().into_owned(), pathspecs.to_vec());
+            txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.snapshot(&pathspecs));
             Ok(branch.tip)
         })
     }
@@ -572,6 +572,7 @@ impl Cabaret {
             if !child.permanent {
                 child.archived = true;
             }
+            parent.follow()?;
             Ok(parent_id.clone())
         })
     }
@@ -618,6 +619,7 @@ impl Cabaret {
                 }
             }
             rebase.remaining = targets.collect();
+            branch.follow()?;
             Ok(rebase)
         })
     }

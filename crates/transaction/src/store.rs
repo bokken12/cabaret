@@ -19,7 +19,8 @@ use gix::{
 use crate::{branch::Branch, metadata::Metadata, transaction::Transaction, workspace::Workspace};
 
 /// A branch in a transaction's write set. A branch that is only read still goes here: there is
-/// no read mode, and declaring it keeps it from moving underneath the transaction.
+/// no read mode, and declaring it keeps it from moving underneath the transaction. Moving one
+/// leaves the files of a workspace holding it where they were; see [`Branch::follow`].
 pub enum BranchOp<'a> {
     // TODO(joel): convert tuple-struct to named?
     Update(&'a ChangeIdRef),
@@ -170,13 +171,11 @@ impl Store {
         for (id, metadata) in metadata_ids.iter().zip(&metadata) {
             edits.extend(metadata.write_since(txn.metadata(id)?)?);
         }
-        let mut moved = Vec::new();
         for (op, branch) in branch_ops.iter().zip(&branches) {
             let before = op.before(&txn)?;
             let (expected, message) = match op {
                 BranchOp::Insert { .. } => (PreviousValue::MustNotExist, "cabaret: create"),
                 BranchOp::Update(_) if branch.tip != before.tip => {
-                    moved.push((branch, before.tip));
                     (PreviousValue::MustExistAndMatch(Target::Object(before.tip.0)), "cabaret: update")
                 }
                 BranchOp::Update(_) => continue,
@@ -190,11 +189,6 @@ impl Store {
                 name: branch.id().branch_ref(),
                 deref: false,
             });
-        }
-        for (branch, _) in &moved {
-            if let Some(workspace) = branch.workspace()? {
-                Workspace::load(&txn, workspace.to_ref())?.check_settled()?;
-            }
         }
         // A workspace can name a branch before it exists, as a new repository's does until its
         // first sync; the branch's files are then its to hold.
@@ -212,17 +206,12 @@ impl Store {
         if committed {
             txn.repo.edit_references(edits)?;
         }
-        // Nothing below can be undone or refused: the refs are written. Workspaces follow them
+        // Nothing below can be undone or refused: the refs are written. Workspaces are written
         // here, so that a failed transaction leaves them behind rather than ahead of it.
         let follow_up = || -> Result<()> {
             txn.run_deferred()?;
             for (workspace, tip) in born {
                 workspace.populate(tip)?;
-            }
-            for (branch, from) in moved {
-                if let Some(workspace) = branch.workspace()? {
-                    Workspace::load(&txn, workspace.to_ref())?.fast_forward(from, branch)?;
-                }
             }
             Ok(())
         };

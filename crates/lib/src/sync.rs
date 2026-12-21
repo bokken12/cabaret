@@ -487,13 +487,14 @@ impl Cabaret {
             }
             if rewritten {
                 branch.tip = origin;
-                return Ok(false);
+            } else {
+                // TODO-someday(joel): two repositories merging the same pair write different commits,
+                // and so merge once more; a commit written from its parents alone would be the same.
+                let theirs = Branch::new(txn, format!("origin/{change_id}").parse()?, origin);
+                branch.merge(&theirs, "sync")?;
             }
-            // TODO-someday(joel): two repositories merging the same pair write different commits,
-            // and so merge once more; a commit written from its parents alone would be the same.
-            let theirs = Branch::new(txn, format!("origin/{change_id}").parse()?, origin);
-            branch.merge(&theirs, "sync")?;
-            Ok(!behind)
+            branch.follow()?;
+            Ok(!rewritten && !behind)
         })
     }
 }
