@@ -10,7 +10,7 @@ use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullReque
 use cabaret_transaction::{Branch, BranchOp, Status};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId,
-    log::ForgeEvent,
+    log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
@@ -380,7 +380,7 @@ impl Cabaret {
     fn receive_forge_merge(&self, change_id: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<()> {
         let logs = [change_id, parent_id];
         self.store.transact(&BTreeSet::new(), &logs, &[], |txn, [child, parent], []| {
-            parent.received.insert(merge.commit, change_id.to_owned());
+            parent.record(LogAction::Receive { change: change_id.to_owned(), commit: merge.commit });
             // A root has no review to carry into.
             if parent.is_root() {
                 return Ok(());

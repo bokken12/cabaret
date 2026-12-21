@@ -131,7 +131,7 @@ impl<'txn> Branch<'txn> {
                 lands.earlier = true;
                 break;
             }
-            let title = landed.at_land(revision)?.title.unwrap_or_else(|| change.to_string());
+            let title = landed.at_land(revision)?.title.clone().unwrap_or_else(|| change.to_string());
             lands.latest.push(Land { change, commit: revision, title });
         }
         Ok(lands)

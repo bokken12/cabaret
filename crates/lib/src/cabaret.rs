@@ -11,10 +11,11 @@ use cabaret_page::{
     CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeStatus, LastSync, NextStep, Page, Route,
     TabCounts, WorkspaceState,
 };
-use cabaret_transaction::{Branch, BranchOp, Landed, Metadata, Queue, Status, Store, Transaction, pathspec_search};
+use cabaret_transaction::{Branch, BranchOp, Metadata, Queue, Status, Store, Transaction, pathspec_search};
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity,
     Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
+    log::LogAction,
     safeguard::{Safeguard, SafeguardKind},
 };
 use jiff::ZonedDateTime;
@@ -142,7 +143,7 @@ impl Cabaret {
 
     pub fn title<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<Option<String>> {
         let at = at.into();
-        self.store.query(|txn| Ok(viewed(txn, at)?.0.title))
+        self.store.query(|txn| Ok(viewed(txn, at)?.0.title.clone()))
     }
 
     pub fn snapshot<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<ChangeSnapshot> {
@@ -406,9 +407,11 @@ impl Cabaret {
             for parent_id in rest {
                 branch.merge(txn.branch(parent_id)?, "create")?;
             }
-            metadata.title = Some(name.to_owned());
-            metadata.parents = parent_ids.iter().cloned().collect();
-            metadata.owners = BTreeSet::from([owner.clone()]);
+            metadata.record(LogAction::SetTitle { title: Some(name.to_owned()) });
+            for parent in parent_ids {
+                metadata.record(LogAction::AddParent { parent: parent.clone() });
+            }
+            metadata.record(LogAction::AddOwner { owner: owner.clone() });
             txn.check_parents_fixed(metadata)
         })?;
         Ok(change_id)
@@ -434,10 +437,10 @@ impl Cabaret {
             for parent_id in to_merge {
                 branch.merge(txn.branch(parent_id)?, "create")?;
             }
-            change.title = Some(name.to_owned());
-            change.parents.clone_from(&parents);
-            change.owners = BTreeSet::from([owner.clone()]);
-            child.parents = BTreeSet::from([change_id.clone()]);
+            change.record(LogAction::SetTitle { title: Some(name.to_owned()) });
+            change.set_parents(&parents);
+            change.record(LogAction::AddOwner { owner: owner.clone() });
+            child.set_parents(&BTreeSet::from([change_id.clone()]));
             Ok(())
         })?;
         Ok(change_id)
@@ -562,15 +565,16 @@ impl Cabaret {
                 parent.tip = before;
                 return Ok(parent_id.clone());
             }
+            // Before review is carried, which is no part of the change as the land left it.
+            let bases = child_branch.bases(child)?;
+            child.record(LogAction::Land { revision: child_branch.tip, bases, commit: parent.tip });
             // A root has no review to carry into.
             if !parent_metadata.is_root() {
                 carry_review(child, child_branch, parent_log, txn.branch(&parent_id)?, parent)?;
             }
-            let bases = child_branch.bases(child)?;
-            child.landed = Some(Landed { revision: child_branch.tip, bases, commit: parent.tip });
-            parent_log.received.insert(parent.tip, change_id.to_owned());
+            parent_log.record(LogAction::Receive { change: change_id.to_owned(), commit: parent.tip });
             if !child.permanent {
-                child.archived = true;
+                child.record(LogAction::SetArchived { archived: true });
             }
             Ok(parent_id.clone())
         })
@@ -633,7 +637,7 @@ impl Cabaret {
             if metadata.permanent {
                 txn.check(Safeguard::Permanent);
             }
-            metadata.archived = true;
+            metadata.record(LogAction::SetArchived { archived: true });
             Ok(())
         })
     }
@@ -643,14 +647,14 @@ impl Cabaret {
             if !metadata.archived {
                 return Ok(());
             }
-            metadata.archived = false;
+            metadata.record(LogAction::SetArchived { archived: false });
             txn.check_parents_fixed(metadata)
         })
     }
 
     pub fn add_owner(&self, change_id: &ChangeIdRef, owner: &Identity) -> Result<()> {
         self.store.update_metadata(&BTreeSet::new(), change_id, |_txn, metadata| {
-            metadata.owners.insert(owner.clone());
+            metadata.record(LogAction::AddOwner { owner: owner.clone() });
             Ok(())
         })
     }
@@ -662,9 +666,10 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
         self.store.update_metadata(allow, change_id, |txn, metadata| {
-            if !metadata.owners.remove(owner) {
+            if !metadata.owners.contains(owner) {
                 return Ok(());
             }
+            metadata.record(LogAction::RemoveOwner { owner: owner.clone() });
             if *owner != txn.identity()? {
                 txn.check(Safeguard::RemovesOthers { owners: nebts![owner.clone()] });
             }
@@ -693,7 +698,7 @@ impl Cabaret {
             if owners.is_empty() {
                 txn.check(Safeguard::Ownerless);
             }
-            metadata.owners.clone_from(owners);
+            metadata.set_owners(owners);
             Ok(())
         })
     }
@@ -707,9 +712,10 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
         self.store.update_metadata(allow, change_id, |txn, metadata| {
-            if !metadata.parents.insert(parent_id.to_owned()) {
+            if metadata.parents.contains(parent_id) {
                 return Ok(());
             }
+            metadata.record(LogAction::AddParent { parent: parent_id.to_owned() });
             if parent_id == change_id {
                 Err(format!("{change_id} cannot be its own parent"))?;
             }
@@ -739,9 +745,10 @@ impl Cabaret {
         self.store.update_metadata(allow, change_id, |txn, metadata| {
             let branch = txn.branch(change_id)?;
             let before = branch.base(metadata)?;
-            if !metadata.parents.remove(parent_id) {
+            if !metadata.parents.contains(parent_id) {
                 return Ok(());
             }
+            metadata.record(LogAction::RemoveParent { parent: parent_id.to_owned() });
             if branch.base(metadata)? != before {
                 txn.check(Safeguard::BaseMoves { removed: nebts![parent_id.to_owned()] });
             }
@@ -760,7 +767,8 @@ impl Cabaret {
             let branch = txn.branch(change_id)?;
             let before = branch.base(metadata)?;
             let fixed = metadata.fixed_parents()?;
-            let unfixed = std::mem::replace(&mut metadata.parents, fixed);
+            let unfixed = metadata.parents.clone();
+            metadata.set_parents(&fixed);
             if branch.base(metadata)? != before {
                 let removed = NEBTreeSet::try_from_set(&unfixed - &metadata.parents)
                     .expect("fixing moves the base only by removing parents");
@@ -786,7 +794,7 @@ impl Cabaret {
             let you = txn.identity()?;
             let left: Vec<ChangedFile> =
                 review_diffs(metadata, branch, &you, &[])?.into_iter().map(|diff| diff.file).collect();
-            let review = metadata.review.entry(you).or_default();
+            let review = metadata.reviewed(&you).files;
             let mut files = BTreeSet::new();
             let mut unmatched = Vec::new();
             for pathspec in pathspecs {
@@ -807,7 +815,9 @@ impl Cabaret {
                     unmatched.join(", ")
                 ))?;
             }
-            review.extend(files.iter().map(|file| (file.clone(), revision)));
+            for file in &files {
+                metadata.record(LogAction::Mark { reviewer: you.clone(), file: file.clone(), revision });
+            }
             Ok(files)
         })
     }
@@ -821,9 +831,10 @@ impl Cabaret {
             if !review_diffs(metadata, txn.branch(change_id)?, &you, &[])?.is_empty() {
                 txn.check(Safeguard::Unreviewed { reviewers: NEBTreeSet::new(you.clone()) });
             }
-            if metadata.endorsers.insert(you.clone()) {
+            if !metadata.endorsers.contains(&you) {
+                metadata.record(LogAction::Endorse { endorser: you.clone() });
                 if metadata.reviewing == Reviewing::None && metadata.owners.contains(&you) {
-                    metadata.reviewing = Reviewing::Owners;
+                    metadata.record(LogAction::SetReviewing { reviewing: Reviewing::Owners });
                 }
                 open_to_all(metadata, txn.branch(change_id)?)?;
             }
@@ -833,14 +844,14 @@ impl Cabaret {
 
     pub fn unendorse(&self, change_id: &ChangeIdRef) -> Result<()> {
         self.store.update_metadata(&BTreeSet::new(), change_id, |txn, metadata| {
-            metadata.endorsers.remove(&txn.identity()?);
+            metadata.record(LogAction::Unendorse { endorser: txn.identity()? });
             Ok(())
         })
     }
 
     pub fn set_title(&self, change_id: &ChangeIdRef, title: Option<String>) -> Result<()> {
         self.store.update_metadata(&BTreeSet::new(), change_id, |_txn, metadata| {
-            metadata.title = title;
+            metadata.record(LogAction::SetTitle { title });
             Ok(())
         })
     }
@@ -851,7 +862,7 @@ impl Cabaret {
     pub fn set_description(&self, change_id: &ChangeIdRef, description: Option<String>) -> Result<()> {
         let description = description.map(|text| text.replace("\r\n", "\n")).filter(|text| !text.is_empty());
         self.store.update_metadata(&BTreeSet::new(), change_id, |_txn, metadata| {
-            metadata.description = description;
+            metadata.describe(description);
             Ok(())
         })
     }
@@ -883,7 +894,7 @@ impl Cabaret {
                     txn.check(Safeguard::ImpermanentParents { parents });
                 }
             }
-            metadata.permanent = permanent;
+            metadata.record(LogAction::SetPermanent { permanent });
             Ok(())
         })
     }
@@ -905,7 +916,7 @@ impl Cabaret {
                     txn.check(Safeguard::FewOwners { owners: metadata.owners.len(), minimum });
                 }
             }
-            metadata.reviewing = reviewing;
+            metadata.record(LogAction::SetReviewing { reviewing });
             Ok(())
         })
     }
@@ -1196,7 +1207,7 @@ fn open_to_all(metadata: &mut Metadata<'_>, branch: &Branch<'_>) -> Result<()> {
             return Ok(());
         }
     }
-    metadata.reviewing = Reviewing::All;
+    metadata.record(LogAction::SetReviewing { reviewing: Reviewing::All });
     Ok(())
 }
 
@@ -1342,8 +1353,8 @@ pub fn carry_review<'txn>(
             true => (&mut *parent, left_landed - left_before, landed.tip),
             false => (&mut *child, left_of_child.clone(), child_branch.tip),
         };
-        if !files.is_empty() {
-            metadata.review.entry(reviewer.clone()).or_default().extend(files.into_iter().map(|file| (file, revision)));
+        for file in files {
+            metadata.record(LogAction::Mark { reviewer: reviewer.clone(), file, revision });
         }
     }
     Ok(())

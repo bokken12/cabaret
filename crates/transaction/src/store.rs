@@ -161,14 +161,10 @@ impl Store {
 
         txn.confirm()?;
 
-        // TODO(joel): this post-processing winds up feeling a little awkward. Maybe it'd be cleaner if operations
-        // directly described the log entries they wanted to insert into the metadata rather than creating these
-        // mutable representations and then checking what mutated within them?
-
         // Every metadata and branch lands in one ref transaction, so a partial write cannot be observed.
         let mut edits = Vec::new();
-        for (id, metadata) in metadata_ids.iter().zip(&metadata) {
-            edits.extend(metadata.write_since(txn.metadata(id)?)?);
+        for metadata in &metadata {
+            edits.extend(metadata.write()?);
         }
         let mut moved = Vec::new();
         for (op, branch) in branch_ops.iter().zip(&branches) {

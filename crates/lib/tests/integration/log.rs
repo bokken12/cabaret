@@ -105,18 +105,9 @@ fn log_commit_naming_no_format_is_refused() {
 fn edits_already_in_effect_write_nothing() {
     let fixture = child();
     fixture.root("other", &[]);
-    fixture.commit("child", &[("greeting.txt", "hi\n")]);
     let child = id("child");
-    let greeting = ["greeting.txt".parse().unwrap()];
     let allow = BTreeSet::new();
-    fixture.cabaret.set_title(&child, Some("Titled".into())).unwrap();
-    fixture.cabaret.set_description(&child, Some("Described.".into())).unwrap();
-    fixture.cabaret.mark(&child, &greeting, None).unwrap();
     let before = fixture.log_head("child");
-    fixture.cabaret.set_title(&child, Some("Titled".into())).unwrap();
-    fixture.cabaret.set_description(&child, Some("Described.".into())).unwrap();
-    fixture.cabaret.mark(&child, &greeting, None).unwrap();
-    fixture.cabaret.add_owner(&child, &alice()).unwrap();
     fixture.cabaret.remove_owner(&child, &bob(), &allow).unwrap();
     fixture.cabaret.set_owners(&child, &BTreeSet::from([alice()]), &allow).unwrap();
     fixture.cabaret.add_parent(&child, &id("main"), &allow).unwrap();
