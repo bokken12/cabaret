@@ -130,6 +130,21 @@ fn switch_refuses_dirty_workspace_unless_allowed() {
 }
 
 #[test]
+fn switch_allowed_drops_staged_changes() {
+    let fixture = two_changes();
+    fixture.stage("main.txt", "staged\n");
+    fixture.stage("added.txt", "added\n");
+    expect!["done"].assert_eq(&switch(&fixture, "two", &BTreeSet::from([SafeguardKind::Uncommitted])));
+    expect![[r#"
+        clean
+        added.txt "added\n"
+        main.txt "main\n"
+        two.txt "two\n"
+    "#]]
+    .assert_eq(&fixture.worktree());
+}
+
+#[test]
 fn switch_keeps_untracked_files() {
     let fixture = two_changes();
     fixture.write("scratch.txt", "scratch\n");
@@ -356,7 +371,7 @@ fn prune_keeps_dirty_workspace() {
     fixture.archive("two");
     std::fs::write(two.workdir().unwrap().join("two.txt"), "edited\n").unwrap();
     let prune = fixture.cabaret.workspace_prune().unwrap();
-    expect![[r#"Prune { removed: {}, kept: {"main-two": "workspace main-two has local changes"} }"#]]
+    expect![[r#"Prune { removed: {}, kept: {"main-two": "refused: workspace main-two has uncommitted changes"} }"#]]
         .assert_eq(&format!("{prune:?}"));
     expect![[r#"{"main": Some("one"), "main-two": Some("two")}"#]].assert_eq(&workspaces(&fixture));
 }

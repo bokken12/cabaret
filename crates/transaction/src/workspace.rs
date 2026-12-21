@@ -132,23 +132,18 @@ impl<'txn> Workspace<'txn> {
         Ok(())
     }
 
-    /// Check out `to` in place of what is held. Local changes are refused rather than carried
-    /// over, or those to tracked files dropped when `drop_local_changes`.
-    pub fn switch(&self, to: &Branch<'_>, drop_local_changes: bool) -> Result<()> {
+    /// Check out `to` in place of what is held, dropping local changes to tracked files and
+    /// leaving untracked ones be. Whether those changes may go is for the caller to have settled.
+    pub fn switch(&self, to: &Branch<'_>) -> Result<()> {
         if self.change().is_some_and(|held| **held == *to.id()) {
             return Ok(());
         }
         if let Some(holder) = to.workspace()? {
             Err(format!("{} is already checked out in workspace {holder}", to.id()))?;
         }
-        if drop_local_changes {
-            self.discard_tracked()?;
-        }
+        self.discard_tracked()?;
         let repo = self.repo()?;
         let from = repo.head_commit()?.tree()?;
-        if status(&repo, &from)? == Status::Modified {
-            Err(format!("workspace {} has local changes", self.id))?;
-        }
         self.write_files(&repo, &from, &repo.find_commit(to.tip)?.tree()?)?;
         repo.edit_reference(RefEdit {
             change: RefChange::Update {
@@ -173,21 +168,15 @@ impl<'txn> Workspace<'txn> {
     }
 
     /// Delete git's record of the working directory and then the directory, as `git worktree
-    /// remove` does. Only a workspace holding nothing of its own goes unless `drop_local_changes`:
-    /// local changes and untracked files alike are lost. The record goes first, so a tool writing
+    /// remove` does, along with whatever local changes and untracked files it holds: whether
+    /// those may go is for the caller to have settled. The record goes first, so a tool writing
     /// into the directory mid-removal leaves a stray directory rather than a workspace missing
     /// its files.
-    pub fn delete(&self, drop_local_changes: bool) -> Result<()> {
+    pub fn delete(&self) -> Result<()> {
         if self.id == WorkspaceId::Main {
             Err("the main workspace cannot be removed")?;
         }
         let repo = self.repo()?;
-        match status(&repo, &repo.head_commit()?.tree()?)? {
-            _ if drop_local_changes => {}
-            Status::Modified => Err(format!("workspace {} has local changes", self.id))?,
-            Status::Untracked => Err(format!("workspace {} has untracked files", self.id))?,
-            Status::Clean => {}
-        }
         fs::remove_dir_all(repo.git_dir())?;
         fs::remove_dir_all(&self.path).map_err(|error| {
             format!("workspace {} is removed, but deleting {} failed: {error}", self.id, self.path.display()).into()
