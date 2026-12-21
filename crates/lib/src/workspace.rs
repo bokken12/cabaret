@@ -16,7 +16,7 @@ use crate::cabaret::Cabaret;
 /// `workspace_id`'s workspace, which must still hold `held`. A workspace's files and HEAD are
 /// guarded by the lock of the branch it holds, and what it holds is read before that lock can
 /// be taken, so it may have switched since.
-// TODO(claude): a workspace with a detached HEAD holds no branch, so nothing guards it
+// TODO-someday(joel): a workspace with a detached HEAD holds no branch, so nothing guards it
 pub(crate) fn still_holding<'txn>(
     txn: &'txn Transaction<'txn>,
     workspace_id: WorkspaceIdRef<'_>,
