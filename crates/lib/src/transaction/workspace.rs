@@ -7,7 +7,7 @@
 // of disk space and even just cold builds. Perhaps we could encourage some sort of copy-on-write scheme?
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt, fs, io,
     ops::ControlFlow,
     path::{Path, PathBuf},
@@ -15,22 +15,25 @@ use std::{
 
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangedFile, Pathspec, RepoPath, Result, RevisionId, TreeId, WorkspaceId, WorkspaceIdRef,
+    safeguard::Safeguard,
 };
 use gix::{
-    Repository, Tree,
-    bstr::{BString, ByteSlice},
+    ObjectId, Repository, Tree,
+    bstr::{BStr, BString, ByteSlice},
     fs::SharedPermissions,
-    index::entry::{Flags, Stage, Stat},
+    index::entry::{Flags, Mode, Stage, Stat},
     merge::blob::builtin_driver::text::Labels,
     objs::tree::EntryKind,
     refs::{
         Target,
         transaction::{Change as RefChange, LogChange, PreviousValue, RefEdit, RefLog},
     },
-    status::{UntrackedFiles, index_worktree::Item, tree_index::TrackRenames},
+    status::{Submodule, UntrackedFiles, index_worktree::Item, tree_index::TrackRenames},
+    submodule::config::Ignore,
 };
+use nonempty_collections::NEBTreeSet;
 
-use super::{Change, Transaction, tree};
+use super::{Change, Transaction, submodule, tree};
 
 /// A workspace as a transaction first saw it: where it is and what it has checked out. A
 /// transaction's body only reads it; what writes its files or HEAD is deferred until the refs
@@ -117,7 +120,8 @@ impl<'txn> Workspace<'txn> {
     /// Fill the working directory, which holds no checked-out files, with `tip`'s.
     pub fn populate(&self, tip: RevisionId) -> Result<()> {
         let repo = self.repo()?;
-        self.write_files(&repo, &repo.empty_tree(), &repo.find_commit(tip)?.tree()?)
+        let written = self.write_files(&repo, &repo.empty_tree(), &repo.find_commit(tip)?.tree()?)?;
+        self.update_submodules(&written)
     }
 
     /// Fail if anything on disk sits where [`Self::populate`] would write `tip`'s files, judged
@@ -144,7 +148,7 @@ impl<'txn> Workspace<'txn> {
         self.discard_tracked()?;
         let repo = self.repo()?;
         let from = repo.head_commit()?.tree()?;
-        self.write_files(&repo, &from, &repo.find_commit(self.txn.tip(to)?)?.tree()?)?;
+        let written = self.write_files(&repo, &from, &repo.find_commit(self.txn.tip(to)?)?.tree()?)?;
         repo.edit_reference(RefEdit {
             change: RefChange::Update {
                 log: LogChange {
@@ -158,13 +162,34 @@ impl<'txn> Workspace<'txn> {
             name: "HEAD".try_into()?,
             deref: false,
         })?;
-        Ok(())
+        self.update_submodules(&written)
     }
 
     /// How the files differ from HEAD's.
     pub fn status(&self) -> Result<Status> {
         let repo = self.repo()?;
         status(&repo, &repo.head_commit()?.tree()?)
+    }
+
+    /// Check the safeguards on [`Self::delete`], for what would be lost with the workspace.
+    pub fn check_delete(&self) -> Result<()> {
+        if self.status()? != Status::Clean {
+            self.txn.check(Safeguard::Uncommitted { workspace: self.id.clone() });
+        }
+        // The repositories of a workspace's submodules are its own, and go with it.
+        let repo = self.repo()?;
+        let mut unpushed = BTreeSet::new();
+        for path in submodules(&repo)?.into_keys() {
+            if let Some(submodule) = submodule::open(&repo, path.as_ref())?
+                && submodule::has_unpublished(&submodule)?
+            {
+                unpushed.insert(RepoPath::from_bytes(path.as_ref())?);
+            }
+        }
+        if let Some(submodules) = NEBTreeSet::try_from_set(unpushed) {
+            self.txn.check(Safeguard::UnpushedSubmodules { submodules });
+        }
+        Ok(())
     }
 
     /// Delete git's record of the working directory and then the directory, as `git worktree
@@ -204,7 +229,8 @@ impl<'txn> Workspace<'txn> {
         let (disk, mut merge) = merge_local_changes(&repo, from, change_id, tip)?;
         let merged = repo.find_tree(merge.tree.write()?.detach())?;
         let (written, _) = self.write_paths(&repo, &disk, &merged)?;
-        write_index(&repo, &repo.find_commit(tip)?.tree()?, &written)
+        write_index(&repo, &repo.find_commit(tip)?.tree()?, &written)?;
+        self.update_submodules(&written)
     }
 
     /// The files that differ between HEAD's tree and what is on disk at the paths `pathspecs`
@@ -269,7 +295,7 @@ impl<'txn> Workspace<'txn> {
         }
         index.sort_entries();
         index.write(gix::index::write::Options::default(), SharedPermissions::Umask)?;
-        Ok(())
+        self.update_submodules(&written)
     }
 
     /// Put every tracked file back as HEAD has it, leaving untracked files be.
@@ -289,15 +315,41 @@ impl<'txn> Workspace<'txn> {
         }
     }
 
+    /// Check out the submodules among `written` at the commits the index now records, along with
+    /// any that were not initialised or had fallen behind.
+    fn update_submodules(&self, written: &gix::index::State) -> Result<()> {
+        // Opened afresh, to read the index and `.gitmodules` just written.
+        let repo = self.repo()?;
+        let mut outdated = Vec::new();
+        for (path, recorded) in submodules(&repo)? {
+            let head = match submodule::open(&repo, path.as_ref())? {
+                Some(submodule) => submodule.head()?.id().map(gix::Id::detach),
+                None => None,
+            };
+            if head != Some(recorded)
+                && (written.entry_by_path(path.as_ref()).is_some()
+                    || submodule::moved(&repo, path.as_ref(), recorded)?.is_none())
+            {
+                outdated.push(path);
+            }
+        }
+        match outdated.is_empty() {
+            true => Ok(()),
+            false => submodule::update(&repo, &outdated),
+        }
+    }
+
     /// Write the paths that differ between `from`, which the files are at, and `to`, and an
-    /// index at `to`.
-    fn write_files(&self, repo: &Repository, from: &Tree<'_>, to: &Tree<'_>) -> Result<()> {
+    /// index at `to`, returning index entries for the files written.
+    fn write_files(&self, repo: &Repository, from: &Tree<'_>, to: &Tree<'_>) -> Result<gix::index::State> {
         let (written, _) = self.write_paths(repo, from, to)?;
-        write_index(repo, to, &written)
+        write_index(repo, to, &written)?;
+        Ok(written)
     }
 
     /// Write the paths that differ between `from`, which the files are at, and `to`, returning
-    /// index entries for the files written and the paths whose files were removed.
+    /// index entries for the files written and the paths whose files were removed. A submodule
+    /// written is only given its directory, for [`Self::update_submodules`] to fill.
     // TODO(joel): untracked files at paths `to` adds are overwritten; refuse or merge instead
     fn write_paths(
         &self,
@@ -315,9 +367,17 @@ impl<'txn> Workspace<'txn> {
             if change.entry_mode().is_tree() {
                 continue;
             }
-            if let Deletion { location, .. } | Modification { location, .. } = &change {
+            let bump = matches!(&change, Modification { previous_entry_mode, entry_mode, .. }
+                if previous_entry_mode.is_commit() && entry_mode.is_commit());
+            if let Deletion { location, entry_mode: from, .. }
+            | Modification { location, previous_entry_mode: from, .. } = &change
+                && !bump
+            {
                 let path = workdir.join(gix::path::from_bstr(location)?);
-                fs::remove_file(&path)?;
+                match from.is_commit() {
+                    true => submodule::remove(repo, location.as_ref())?,
+                    false => fs::remove_file(&path)?,
+                }
                 prune_empty_dirs(workdir, path.parent().expect("workspace files have a parent"));
                 removed.insert(location.clone());
             }
@@ -347,6 +407,9 @@ impl<'txn> Workspace<'txn> {
         if let Some(collision) = outcome.collisions.first() {
             Err(format!("{} is in the way in workspace {}", collision.path, self.id))?;
         }
+        for entry in written.entries().iter().filter(|entry| entry.mode == Mode::COMMIT) {
+            fs::create_dir_all(workdir.join(gix::path::from_bstr(entry.path(&written))?))?;
+        }
         Ok((written, removed))
     }
 }
@@ -373,6 +436,18 @@ impl Transaction<'_> {
             Some(id) => WorkspaceId::Linked(id.to_owned()),
         }))
     }
+}
+
+/// The submodules in `repo`'s index that `.gitmodules` says where to get, with the commit recorded
+/// for each.
+fn submodules(repo: &Repository) -> Result<BTreeMap<BString, ObjectId>> {
+    let mut recorded = BTreeMap::new();
+    for submodule in repo.submodules()?.into_iter().flatten() {
+        if let Some(commit) = submodule.index_id()? {
+            recorded.insert(submodule.path()?, commit);
+        }
+    }
+    Ok(recorded)
 }
 
 /// Write an index at `tree`, keeping the stat data of `written` and the old index only where
@@ -475,6 +550,10 @@ fn disk_tree(repo: &Repository, pathspecs: &[Pathspec]) -> Result<(TreeId, BTree
                 false => EntryKind::Blob,
             };
             (kind, repo.write_blob_stream(content)?)
+        } else if file_type.is_dir() && old.entry_by_path(path.as_ref()).is_some_and(|old| old.mode == Mode::COMMIT) {
+            let submodule = submodule::open(repo, path.as_ref())?.ok_or_else(|| format!("{path} has no repository"))?;
+            editor.upsert(path.as_bstr(), EntryKind::Commit, submodule.head_id()?)?;
+            continue;
         } else if file_type.is_dir() {
             // a directory took the file's place; the walk emits the files within it
             editor.remove(path.as_bstr())?;
@@ -488,7 +567,8 @@ fn disk_tree(repo: &Repository, pathspecs: &[Pathspec]) -> Result<(TreeId, BTree
     Ok((TreeId(editor.write()?.detach()), hashed))
 }
 
-/// The paths at which the working directory differs from the index, within `patterns`.
+/// The paths at which the working directory differs from the index, within `patterns`. A submodule
+/// differs only by the commit it is at, since that is all a commit here can record of it.
 fn changed_paths(repo: &Repository, patterns: impl IntoIterator<Item = BString>) -> Result<Vec<BString>> {
     use gix::{
         dir::entry::{Kind, Status},
@@ -498,6 +578,7 @@ fn changed_paths(repo: &Repository, patterns: impl IntoIterator<Item = BString>)
         .status(gix::progress::Discard)?
         .untracked_files(UntrackedFiles::Files)
         .index_worktree_rewrites(None)
+        .index_worktree_submodules(Submodule::Given { ignore: Ignore::Dirty, check_dirty: true })
         .into_index_worktree_iter(patterns)?;
     let mut paths = Vec::new();
     for item in items {
@@ -505,8 +586,10 @@ fn changed_paths(repo: &Repository, patterns: impl IntoIterator<Item = BString>)
             Item::Modification { rela_path, status, .. } => match status {
                 EntryStatus::NeedsUpdate(_) => {}
                 EntryStatus::Conflict { .. } => Err(format!("{rela_path} is conflicted in the index"))?,
-                EntryStatus::Change(Change::SubmoduleModification(_)) => {
-                    Err(format!("{rela_path} is a submodule, which is not supported"))?;
+                EntryStatus::Change(Change::SubmoduleModification(submodule)) => {
+                    if submodule_moved(repo, rela_path.as_ref(), &submodule)? {
+                        paths.push(rela_path);
+                    }
                 }
                 EntryStatus::Change(Change::Removed | Change::Type { .. } | Change::Modification { .. })
                 | EntryStatus::IntentToAdd => paths.push(rela_path),
@@ -522,8 +605,15 @@ fn changed_paths(repo: &Repository, patterns: impl IntoIterator<Item = BString>)
     Ok(paths)
 }
 
+/// Whether `submodule`, at `path`, is at a commit someone moved it to; see [`submodule::moved`].
+fn submodule_moved(repo: &Repository, path: &BStr, submodule: &gix::submodule::Status) -> Result<bool> {
+    let recorded = submodule.index_id.expect("a submodule found through the index is in it");
+    Ok(submodule::moved(repo, path, recorded)?.is_some())
+}
+
 /// How `repo`'s index and working directory differ from `tree`.
 fn status(repo: &Repository, tree: &Tree<'_>) -> Result<Status> {
+    use gix::status::plumbing::index_as_worktree::{Change, EntryStatus};
     let mut index_matches = true;
     repo.tree_index_status(&tree.id, &*repo.index_or_empty()?, None, TrackRenames::Disabled, |_, _, _| {
         index_matches = false;
@@ -536,12 +626,27 @@ fn status(repo: &Repository, tree: &Tree<'_>) -> Result<Status> {
     let items = repo
         .status(gix::progress::Discard)?
         .index_worktree_rewrites(None)
-        .index_worktree_submodules(gix::status::Submodule::AsConfigured { check_dirty: true })
+        .index_worktree_submodules(Submodule::AsConfigured { check_dirty: false })
         .into_index_worktree_iter(Vec::new())?;
     for item in items {
         match item? {
             Item::DirectoryContents { entry, .. } if entry.status == gix::dir::entry::Status::Untracked => {
                 untracked = true;
+            }
+            Item::Modification {
+                rela_path,
+                status: EntryStatus::Change(Change::SubmoduleModification(submodule)),
+                ..
+            } => {
+                if submodule_moved(repo, rela_path.as_ref(), &submodule)? {
+                    return Ok(Status::Modified);
+                }
+                for change in submodule.changes.iter().flatten() {
+                    match change {
+                        gix::status::Item::IndexWorktree(Item::DirectoryContents { .. }) => untracked = true,
+                        _ => return Ok(Status::Modified),
+                    }
+                }
             }
             _ => return Ok(Status::Modified),
         }

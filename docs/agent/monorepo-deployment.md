@@ -150,12 +150,18 @@ Cabaret can also hold the header's policy: refusing, as a safeguard, an obligati
 
 ## Submodules
 
-Today home and diff read a gitlink as an object of this repository and fail, and a workspace with a modified submodule is refused (`workspace.rs`). For this deployment:
+- A submodule reads as a file holding the commit it records, as in git's diffs, so reviewing a bump is reviewing that line.
+- Whatever writes a workspace's files (adding, switching, rebasing, syncing, discarding) then checks its submodules out at the commits recorded, cloning those not yet initialised. `update = none` in a submodule's config opts it out.
+- A submodule at a commit someone moved it to is a local change, and committing records the bump. One the recorded commit has moved on from is stale, not changed, so that a commit never undoes a bump by accident. Going back to an older commit deliberately takes a `git add` of it first.
+- Removing a workspace is refused while its submodules hold unpushed commits, since their repositories go with it.
 
-- A gitlink is an opaque file whose content is its commit id, everywhere a tree is walked. Reviewing a bump is reviewing that the id changed.
-- A workspace initialises submodules at the commits its change names, and allows committing a bump.
+Two changes bumping the same submodule conflict with no text to merge, so nothing in the tree marks the conflict: the rebase reports it and keeps the change's own commit, and later commands see no conflict.
 
-Two changes bumping the same submodule conflict with no text to merge; resolving picks a commit. This is rare enough to handle by hand.
+Not done:
+
+- Each workspace clones its submodules afresh. Workspaces could share one clone, which would also keep unpushed commits when a workspace goes.
+- `cab sync` pushes a bump whose submodule commit was never pushed, which nobody else can then check out.
+- Moving branches with plain git leaves submodules behind until Cabaret next writes the workspace's files.
 
 ## Local Clients
 
@@ -170,7 +176,7 @@ Not needed for the first version, but needed before local clients spread:
 ## Steps
 
 1. **Forge sync opt-in and concurrent import**, already written.
-2. **Correctness on this repository.** Gitlinks read as opaque, local branches for parents, and an import that skips a failing pull request instead of failing the sync.
+2. **Correctness on this repository.** Local branches for parents, and an import that skips a failing pull request instead of failing the sync.
 3. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
 4. **Landing rules computed when reading**, in place of `carry_review`; the minimum number of owners enforced at land; `alpha` and `qa` as permanent changes, which a forge merge or close no longer archives (`bugs.md`); and the baseline of long-lived branches.
 5. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.
@@ -180,7 +186,7 @@ Not needed for the first version, but needed before local clients spread:
 9. **Switch.** The check required; `CODEOWNERS`, approval counts, dismissal of stale approvals, the workaround Actions and integration branches' pull-request requirement removed.
 10. **Rebases on request** through the server, from a comment and later the web UI, with conflicts left on the rebased branch for whoever asked to fix.
 11. **The web UI**, and follow obligations with it.
-12. **Submodules in workspaces, then local clients for more people.**
+12. **Local clients for more people.**
 
 ## Open Questions
 
