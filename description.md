@@ -1,0 +1,3 @@
+Files of a diff are listed, and stepped through, with each after the files it mentions: a file or folder is named by its path component up to the first dot, and mentioned by a word on an added line that spells that name, whatever its case or separators. Folders are ordered by the mentions that cross between them; entries that mention each other, or neither, go by name with tests last. Changes of over a hundred files go by path alone.
+
+Known gaps: a package named differently from its folder (cabaret_types for crates/types) is not recognised, and a file named as an ordinary word is mentioned by any use of that word.
