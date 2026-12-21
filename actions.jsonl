@@ -1,10 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"5d132e21626509a351a4d7ba7abf93896cfcd97a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/view_diff.rs","revision":"5d132e21626509a351a4d7ba7abf93896cfcd97a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/file_tree.rs","revision":"5d132e21626509a351a4d7ba7abf93896cfcd97a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/tests/unit/file_tree.rs","revision":"5d132e21626509a351a4d7ba7abf93896cfcd97a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/tests/unit/page.rs","revision":"5d132e21626509a351a4d7ba7abf93896cfcd97a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/lib.rs","revision":"5d132e21626509a351a4d7ba7abf93896cfcd97a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/line_diff.rs","revision":"5d132e21626509a351a4d7ba7abf93896cfcd97a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/reading_order.rs","revision":"5d132e21626509a351a4d7ba7abf93896cfcd97a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/tests/unit/mod.rs","revision":"5d132e21626509a351a4d7ba7abf93896cfcd97a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/tests/unit/reading_order.rs","revision":"5d132e21626509a351a4d7ba7abf93896cfcd97a"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
