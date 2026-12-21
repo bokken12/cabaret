@@ -1,1 +1,4 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/workspace.rs","revision":"fe42caebeca046e54c2378eadb38eced2d00f175"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/workspace.rs","revision":"fe42caebeca046e54c2378eadb38eced2d00f175"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/transaction.rs","revision":"fe42caebeca046e54c2378eadb38eced2d00f175"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"fe42caebeca046e54c2378eadb38eced2d00f175"}
