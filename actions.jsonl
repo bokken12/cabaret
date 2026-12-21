@@ -1,2 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/change.rs","revision":"79a7949d48c0bbf489207cc9104cf7e93d18ac41"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"79a7949d48c0bbf489207cc9104cf7e93d18ac41"}
+{"action":"set-archived","archived":true}
