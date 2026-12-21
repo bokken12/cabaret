@@ -1,3 +1,2 @@
-{"action":"add-owner","owner":"me@joel.place"}
-{"action":"add-parent","parent":"merge-transaction"}
-{"action":"set-title","title":"review-methods"}
+{"action":"remove-parent","parent":"merge-transaction"}
+{"action":"add-parent","parent":"main"}
