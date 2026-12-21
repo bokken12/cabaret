@@ -1,1 +1,6 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"8b5db5fdf38eefaec07a30467be56bf920a1d957"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"8b5db5fdf38eefaec07a30467be56bf920a1d957"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/workspace.rs","revision":"8b5db5fdf38eefaec07a30467be56bf920a1d957"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/locking.rs","revision":"8b5db5fdf38eefaec07a30467be56bf920a1d957"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"8b5db5fdf38eefaec07a30467be56bf920a1d957"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"8b5db5fdf38eefaec07a30467be56bf920a1d957"}
