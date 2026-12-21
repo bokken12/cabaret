@@ -1,0 +1,1 @@
+`forge()` returned a whole Metadata of which only the title, description and parents were the forge's to say. It returns a ForgeChange of those three, the only ones its callers read. No behavior changes.
