@@ -40,6 +40,15 @@ pub struct Reviewed<'a> {
     pub files: &'a BTreeMap<RepoPath, RevisionId>,
 }
 
+/// What a change's forge change says of it: what its forge events alone fold to, in the forge's
+/// own order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ForgeChange {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub parents: BTreeSet<ChangeId>,
+}
+
 /// A change's metadata as of one instant: everything about it except where its branch points.
 #[derive(Clone, Debug)]
 pub struct Metadata<'txn> {
@@ -203,15 +212,24 @@ impl<'txn> Metadata<'txn> {
         Ok(actions.any(|action| matches!(action, LogAction::Land { commit: landed, .. } if *landed == commit)))
     }
 
-    /// This change as its forge change has it: what its forge events alone fold to, in the
-    /// forge's own order. `None` when its log holds none, so no forge change is known for it.
-    /// Where this differs from the change itself, a write here has yet to reach the forge.
-    pub fn forge(&self) -> Result<Option<Self>> {
+    /// The change's forge change. `None` when its log holds no forge event, so none is known. Where
+    /// this differs from the change itself, a write here has yet to reach the forge.
+    pub fn forge(&self) -> Result<Option<ForgeChange>> {
         let Some(head) = self.commit else { return Ok(None) };
         let Some(actions) = log::forge_actions(&self.txn.repo, head)? else { return Ok(None) };
-        let mut forge = Metadata::new(self.txn, self.id.clone(), self.commit);
-        for action in &actions {
-            forge.apply(action);
+        let mut forge = ForgeChange::default();
+        for action in actions {
+            match action {
+                LogAction::AddParent { parent } => {
+                    forge.parents.insert(parent);
+                }
+                LogAction::RemoveParent { parent } => {
+                    forge.parents.remove(&parent);
+                }
+                LogAction::SetDescription { description } => forge.description = description,
+                LogAction::SetTitle { title } => forge.title = title,
+                _ => {}
+            }
         }
         Ok(Some(forge))
     }

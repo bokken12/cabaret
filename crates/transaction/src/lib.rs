@@ -8,7 +8,7 @@ mod tree;
 mod workspace;
 
 pub use branch::Branch;
-pub use metadata::{Landed, Metadata, Queue, Reviewed};
+pub use metadata::{ForgeChange, Landed, Metadata, Queue, Reviewed};
 pub use obligations::Asked;
 pub use store::{BranchOp, Store};
 pub use transaction::Transaction;
