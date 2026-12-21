@@ -1,4 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"a2f3200cf3e15784c70906aa55dc7d38cd151c5d"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"a2f3200cf3e15784c70906aa55dc7d38cd151c5d"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"a2f3200cf3e15784c70906aa55dc7d38cd151c5d"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"a2f3200cf3e15784c70906aa55dc7d38cd151c5d"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
