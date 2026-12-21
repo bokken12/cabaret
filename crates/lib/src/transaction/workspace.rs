@@ -30,7 +30,7 @@ use gix::{
     status::{UntrackedFiles, index_worktree::Item, tree_index::TrackRenames},
 };
 
-use crate::{change::Change, transaction::Transaction, tree};
+use super::{Change, Transaction, tree};
 
 /// A workspace as a transaction first saw it: where it is and what it has checked out. A
 /// transaction's body only reads it; what writes its files or HEAD is deferred until the refs

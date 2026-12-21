@@ -4,14 +4,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use cabaret_transaction::{ChangeOp, Status, Transaction, Workspace};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Result, WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
 };
 use gix::bstr::ByteSlice;
 
-use crate::cabaret::Cabaret;
+use crate::{
+    cabaret::Cabaret,
+    transaction::{ChangeOp, Status, Transaction, Workspace},
+};
 
 /// What [`Cabaret::workspace_prune`] did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

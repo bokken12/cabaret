@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{Demand, Error, Identity, Obligations, Part, RepoPath, Result, Role, RoleName, Roles, Rule};
 
-use crate::{change::Change, tree::text};
+use super::{Change, tree::text};
 
 /// Where a directory keeps the obligations on it and all below it.
 const OBLIGATIONS_FILE: &str = ".cabaret/obligations.toml";

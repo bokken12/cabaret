@@ -67,7 +67,7 @@ pub enum Action {
         archived: bool,
     },
     /// What a forge change's description was set to, taken only by a forge event. Among
-    /// Cabaret's own writers a description is a file merged as text, see `cabaret-transaction`.
+    /// Cabaret's own writers a description is a file merged as text, see `cabaret-lib`.
     SetDescription {
         description: Option<String>,
     },

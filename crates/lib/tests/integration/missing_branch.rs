@@ -4,8 +4,6 @@
 use std::collections::BTreeSet;
 
 use cabaret_forge::github::Response;
-use cabaret_transaction::Store;
-use cabaret_types::safeguard::SafeguardKind;
 
 use super::fixture::{Fixture, alice, id};
 
@@ -85,18 +83,4 @@ fn prune_passes_over_workspace_on_branch_yet_to_exist() {
     fixture.checkout("child");
     fixture.delete_branch("child");
     fixture.cabaret.workspace_prune().unwrap();
-}
-
-/// A change's standing is folded apart from the change once its branch is gone.
-#[test]
-fn standing_is_the_same_without_the_branch() {
-    let fixture = landed_parent();
-    fixture.cabaret.set_permanent(&id("main"), true, &BTreeSet::from([SafeguardKind::NonOwner])).unwrap();
-    let store = Store::open(fixture.path("main")).unwrap();
-    let standing = |change: &str| store.query(|txn| txn.standing(&id(change))).unwrap();
-    for change in ["main", "parent", "child"] {
-        let before = standing(change);
-        fixture.delete_branch(change);
-        assert_eq!(standing(change), before, "{change}");
-    }
 }

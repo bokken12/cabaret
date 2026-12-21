@@ -7,7 +7,6 @@ use std::{
 
 use cabaret_config::{ForgeCheck, ForgeCursor, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
-use cabaret_transaction::{ChangeOp, Status};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId,
     log::ForgeEvent,
@@ -15,7 +14,10 @@ use cabaret_types::{
 };
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
 
-use crate::cabaret::{Cabaret, carry_review, land_message, review_left};
+use crate::{
+    cabaret::{Cabaret, carry_review, land_message, review_left},
+    transaction::{ChangeOp, Status},
+};
 
 /// A forge change as its change says it should be, where it is not yet so: edited to match where
 /// it `exists`, else opened. An untitled change titles it by its id, as forge changes cannot go
