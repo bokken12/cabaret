@@ -210,64 +210,7 @@ impl Cabaret {
     /// over the changes landed in it.
     pub fn show_page<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<Page> {
         let at = at.into();
-<<<<<<< flat-change
-        let change_id = at.change;
-        let hints = self.config::<Hints>()?.unwrap_or_default();
-        self.store.query(|txn| {
-            let change = snapshot(txn, at)?;
-            let mut page = match at.land {
-                Some(_) => Page::land(change_id, &change),
-                None => {
-                    let workspace = match (self.audience, &change.workspace) {
-                        (Audience::Elsewhere, _) => CheckedOut::Hidden,
-                        (Audience::Here, Some(workspace)) => CheckedOut::In(txn.workspace(workspace.to_ref())?.path()),
-                        (Audience::Here, None) => CheckedOut::Nowhere,
-                    };
-                    Page::show(
-                        change_id,
-                        &change,
-                        workspace,
-                        next_step(txn, change_id, &txn.identity()?)?.as_ref(),
-                        &txn.identity()?,
-                        hints,
-                        &behind(txn, change_id)?,
-                    )
-                }
-            };
-            page.append(Page::landed(&viewed(txn, at)?.lands()?));
-            Ok(page)
-        })
-||||||| base
-        let change_id = at.change;
-        let hints = self.config::<Hints>()?.unwrap_or_default();
-        self.store.query(|txn| {
-            let change = snapshot(txn, at)?;
-            let mut page = match at.land {
-                Some(_) => Page::land(change_id, &change),
-                None => {
-                    let workspace = match (self.audience, &change.workspace) {
-                        (Audience::Elsewhere, _) => CheckedOut::Hidden,
-                        (Audience::Here, Some(workspace)) => CheckedOut::In(txn.workspace(workspace.to_ref())?.path()),
-                        (Audience::Here, None) => CheckedOut::Nowhere,
-                    };
-                    Page::show(
-                        change_id,
-                        &change,
-                        workspace,
-                        next_step(txn, change_id, &txn.identity()?)?.as_ref(),
-                        &txn.identity()?,
-                        hints,
-                        &behind(txn, change_id)?,
-                    )
-                }
-            };
-            let (metadata, branch) = viewed(txn, at)?;
-            page.append(Page::landed(&branch.landed(&metadata)?));
-            Ok(page)
-        })
-=======
         self.store.query(|txn| show_page(txn, self.audience, at))
->>>>>>> forge-change
     }
 
     /// The files of `at` this repository's identity has left to review, restricted to
@@ -283,7 +226,7 @@ impl Cabaret {
     /// The files the workspace holding `change_id` has on disk that differ from the change's tip,
     /// restricted to `pathspecs` (all when empty): what [`Self::commit`] would record.
     pub fn workspace_files(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        self.store.query(|txn| txn.branch(change_id)?.checked_out()?.changed_files(pathspecs))
+        self.store.query(|txn| txn.change(change_id)?.checked_out()?.changed_files(pathspecs))
     }
 
     /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty).
@@ -315,8 +258,7 @@ impl Cabaret {
                     Ok((diff.file, Hunks::new(before.as_ref(), after.as_ref())))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            let (metadata, _) = viewed(txn, at)?;
-            let mut page = Page::diff(at, metadata.title.as_deref(), view, &files);
+            let mut page = Page::diff(at, viewed(txn, at)?.title.as_deref(), view, &files);
             page.insert(1, change_tabs(txn, self.audience, at, Some(view))?);
             Ok(page)
         })
@@ -333,55 +275,7 @@ impl Cabaret {
         pathspecs: &[Pathspec],
     ) -> Result<ViewDiff> {
         let at = at.into();
-<<<<<<< flat-change
-        let change_id = at.change;
-        let workspace_id = match view {
-            DiffView::Workspace if self.audience == Audience::Elsewhere => Err("workspaces are not shown here")?,
-            DiffView::Workspace => Some(self.workspace_of(unlanded(at)?)?),
-            DiffView::Diff | DiffView::Review => None,
-        };
-        self.store.query(|txn| {
-            let change = viewed(txn, at)?;
-            let tip = change.tip;
-            let files = match view {
-                DiffView::Diff => diffs(&change, pathspecs)?,
-                DiffView::Review => review_diffs(&change, &txn.identity()?, pathspecs)?,
-                DiffView::Workspace => {
-                    let workspace = txn.workspace(workspace_id.as_ref().expect("looked up above").to_ref())?;
-                    // One read of the disk, so every file listed is in the saved commit.
-                    let tree = workspace.saved_tree(pathspecs)?;
-                    let saved = txn.commit(tree, vec![tip], change_id.as_bstr())?;
-                    workspace.saved_changes(tree)?.into_iter().map(|file| FileDiff::new(file, tip, saved)).collect()
-                }
-            };
-            Ok(ViewDiff { tip, files: in_reading_order(txn, files)? })
-        })
-||||||| base
-        let change_id = at.change;
-        let workspace_id = match view {
-            DiffView::Workspace if self.audience == Audience::Elsewhere => Err("workspaces are not shown here")?,
-            DiffView::Workspace => Some(self.workspace_of(unlanded(at)?)?),
-            DiffView::Diff | DiffView::Review => None,
-        };
-        self.store.query(|txn| {
-            let (metadata, branch) = viewed(txn, at)?;
-            let tip = branch.tip;
-            let files = match view {
-                DiffView::Diff => diffs(&metadata, &branch, pathspecs)?,
-                DiffView::Review => review_diffs(&metadata, &branch, &txn.identity()?, pathspecs)?,
-                DiffView::Workspace => {
-                    let workspace = txn.workspace(workspace_id.as_ref().expect("looked up above").to_ref())?;
-                    // One read of the disk, so every file listed is in the saved commit.
-                    let tree = workspace.saved_tree(pathspecs)?;
-                    let saved = txn.commit(tree, vec![tip], change_id.as_bstr())?;
-                    workspace.saved_changes(tree)?.into_iter().map(|file| FileDiff::new(file, tip, saved)).collect()
-                }
-            };
-            Ok(ViewDiff { tip, files: in_reading_order(txn, files)? })
-        })
-=======
         self.store.query(|txn| view_diff(txn, self.audience, at, view, pathspecs))
->>>>>>> forge-change
     }
 
     /// The `TODO`s of every kind on the lines `change_id` adds from its base to its tip, in file
@@ -1038,8 +932,7 @@ fn show_page<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeA
             )
         }
     };
-    let (metadata, branch) = viewed(txn, at)?;
-    page.append(Page::landed(&branch.landed(&metadata)?));
+    page.append(Page::landed(&viewed(txn, at)?.lands()?));
     Ok(page)
 }
 
@@ -1067,8 +960,7 @@ fn files_page<'txn>(
             Ok((diff.file, counts))
         })
         .collect::<Result<Vec<_>>>()?;
-    let (metadata, _) = viewed(txn, at)?;
-    Ok(Page::files(at, metadata.title.as_deref(), view, &files))
+    Ok(Page::files(at, viewed(txn, at)?.title.as_deref(), view, &files))
 }
 
 /// See [`Cabaret::view_diff`].
@@ -1079,15 +971,15 @@ fn view_diff<'txn>(
     view: DiffView,
     pathspecs: &[Pathspec],
 ) -> Result<ViewDiff> {
-    let (metadata, branch) = viewed(txn, at)?;
-    let tip = branch.tip;
+    let change = viewed(txn, at)?;
+    let tip = change.tip;
     let files = match view {
-        DiffView::Diff => diffs(&metadata, &branch, pathspecs)?,
-        DiffView::Review => review_diffs(&metadata, &branch, &txn.identity()?, pathspecs)?,
+        DiffView::Diff => diffs(&change, pathspecs)?,
+        DiffView::Review => review_diffs(&change, &txn.identity()?, pathspecs)?,
         DiffView::Workspace if audience == Audience::Elsewhere => Err("workspaces are not shown here")?,
         DiffView::Workspace => {
             let change_id = unlanded(at)?;
-            let workspace = branch.checked_out()?;
+            let workspace = change.checked_out()?;
             // One read of the disk, so every file listed is in the saved commit.
             let tree = workspace.saved_tree(pathspecs)?;
             let saved = txn.commit(tree, vec![tip], change_id.as_bstr())?;
@@ -1105,17 +997,17 @@ fn change_tabs<'txn>(
     at: ChangeAt<'_>,
     view: Option<DiffView>,
 ) -> Result<Page> {
-    let (metadata, branch) = viewed(txn, at)?;
+    let change = viewed(txn, at)?;
     let workspace = match (audience, at.land) {
         (Audience::Elsewhere, _) | (_, Some(_)) => CheckedOut::Hidden,
-        (Audience::Here, None) => match branch.workspace()? {
+        (Audience::Here, None) => match change.workspace()? {
             Some(workspace) => CheckedOut::In(txn.workspace(workspace.to_ref())?.changed_files(&[])?.len()),
             None => CheckedOut::Nowhere,
         },
     };
     let counts = TabCounts {
-        diff: branch.changed_files(&metadata, &[])?.len(),
-        review: review_diffs(&metadata, &branch, &txn.identity()?, &[])?.len(),
+        diff: change.changed_files(&[])?.len(),
+        review: review_diffs(&change, &txn.identity()?, &[])?.len(),
         workspace,
     };
     Ok(Page::change_tabs(at, view, counts, cabaret_config::get::<Hints>(&txn.repo)?.unwrap_or_default()))
