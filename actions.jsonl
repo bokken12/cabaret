@@ -1,1 +1,2 @@
-{"action":"set-title","title":"Workspaces keep their submodules checked out"}
+{"action":"remove-parent","parent":"submodule-read"}
+{"action":"add-parent","parent":"main"}
