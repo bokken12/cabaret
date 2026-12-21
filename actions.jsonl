@@ -1,3 +1,1 @@
-{"action":"add-owner","owner":"me@joel.place"}
-{"action":"add-parent","parent":"main"}
-{"action":"set-title","title":"merge-transaction"}
+{"action":"set-title","title":"The transaction crate is a module of cabaret-lib"}
