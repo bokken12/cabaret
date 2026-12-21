@@ -1,4 +1,4 @@
-use cabaret_types::{ChangedFile, Pathspec, Result};
+use cabaret_types::{ChangedFile, Error, Pathspec, RepoPath, Result};
 use gix::{
     Repository, Tree,
     merge::blob::builtin_driver::text::{Conflict, ConflictStyle},
@@ -58,4 +58,11 @@ pub fn diff3() -> Conflict {
         style: ConflictStyle::Diff3,
         marker_size: Conflict::DEFAULT_MARKER_SIZE.try_into().expect("the default marker size is non-zero"),
     }
+}
+
+/// The text of the file at `path` in `tree`, or why it is not text; `None` when nothing is there.
+pub(crate) fn text(tree: &Tree<'_>, path: &RepoPath) -> Result<Option<std::result::Result<String, Error>>> {
+    let Some(entry) = tree.lookup_entry_by_path(path.as_ref())? else { return Ok(None) };
+    let data = entry.object()?.try_into_blob()?.take_data();
+    Ok(Some(String::from_utf8(data).map_err(Error::from)))
 }
