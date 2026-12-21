@@ -1,1 +1,3 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"142116e63ec9a0b6cd0a3f7469f57b725f141045"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"142116e63ec9a0b6cd0a3f7469f57b725f141045"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/workspace.rs","revision":"142116e63ec9a0b6cd0a3f7469f57b725f141045"}
