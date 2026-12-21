@@ -1,0 +1,1 @@
+Nothing reads the revision of a detached HEAD since workspaces stopped being transaction ops, so the Head enum carried one variant's worth of information. Workspace stores the change it holds, if any.
