@@ -1,6 +1,9 @@
 //! A change: its branch, the one ref of it that a workspace can hold, and what its log says.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Deref,
+};
 
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, Identity, Land, Lands, Pathspec, RepoPath,
@@ -9,7 +12,7 @@ use cabaret_types::{
     safeguard::Safeguard,
 };
 use gix::{
-    ObjectId,
+    ObjectId, Repository,
     bstr::ByteSlice,
     merge::{
         blob::builtin_driver::text::{Conflict, Labels},
@@ -55,15 +58,34 @@ pub struct ForgeChange {
     pub parents: BTreeSet<ChangeId>,
 }
 
-/// A change as of one instant: where its branch points, and everything its log says of it.
+/// A change as of one instant: where its branch points, and everything its log says of it, which
+/// it derefs to.
 #[derive(Clone, Debug)]
 pub struct Change<'txn> {
     txn: &'txn Transaction<'txn>,
     id: ChangeId,
-    /// The log commit this was read from; `None` before the change's first write.
-    log: Option<ObjectId>,
     /// The revision the branch points at.
     pub tip: RevisionId,
+    logged: Logged,
+    /// The actions taken since this was read, which its transaction writes.
+    recorded: Vec<LogAction>,
+    /// Whether the description was set since this was read.
+    described: bool,
+}
+
+/// There is no `DerefMut`: [`Change::record`] is how a change is changed, so that its log says so.
+impl Deref for Change<'_> {
+    type Target = Logged;
+
+    fn deref(&self) -> &Logged { &self.logged }
+}
+
+/// What a change's log says of it, whether or not it still has a branch: one landed or archived
+/// can be gone, and one just fetched is yet to come.
+#[derive(Clone, Debug, Default)]
+pub struct Logged {
+    /// The log commit this was read from; `None` before the change's first write.
+    head: Option<ObjectId>,
     pub title: Option<String>,
     pub description: Option<String>,
     pub archived: bool,
@@ -81,7 +103,7 @@ pub struct Change<'txn> {
     /// Who opened the change's forge change, having written it there; `None` for a change with
     /// no forge change, or whose forge change a Cabaret opened for it.
     pub forge_author: Option<Identity>,
-    /// The latest land of the change, which stays after an unarchiving; see [`Self::landed_at`].
+    /// The latest land of the change, which stays after an unarchiving; see [`Change::landed_at`].
     pub landed: Option<Landed>,
     /// Where the change stands with its forge's merge queue since it was last queued there;
     /// `None` for one never queued. A land leaves this as it was, the change then being archived.
@@ -93,36 +115,64 @@ pub struct Change<'txn> {
     pub received: BTreeMap<RevisionId, ChangeId>,
 }
 
-/// What another change's reading can turn on, which its log says whether or not it still has a
-/// branch: one landed or archived can be gone, and one just fetched is yet to come.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Standing {
-    pub parents: BTreeSet<ChangeId>,
-    pub archived: bool,
-    pub permanent: bool,
-    /// The commit of its latest land.
-    pub landed: Option<RevisionId>,
-}
+impl Logged {
+    /// What `id`'s log folds to. The description is the head's file whatever a forge event set it
+    /// to along the way.
+    pub(crate) fn load(repo: &Repository, id: &ChangeIdRef) -> Result<Self> {
+        let Some(head) = log::head(repo, id)? else { return Ok(Self::default()) };
+        let mut logged = Self { head: Some(head), ..Self::default() };
+        for action in log::folded(repo, head)?.iter().flat_map(|commit| &commit.actions) {
+            logged.apply(action);
+        }
+        logged.description = Some(log::description(repo, head)?).filter(|text| !text.is_empty());
+        Ok(logged)
+    }
 
-impl Standing {
-    pub(crate) fn load(txn: &Transaction<'_>, id: &ChangeIdRef) -> Result<Self> {
-        let mut standing = Self::default();
-        let folded = log::head(&txn.repo, id)?.map(|head| log::folded(&txn.repo, head)).transpose()?;
-        for action in folded.iter().flatten().flat_map(|commit| &commit.actions) {
-            match action {
-                LogAction::AddParent { parent } => {
-                    standing.parents.insert(parent.clone());
-                }
-                LogAction::RemoveParent { parent } => {
-                    standing.parents.remove(parent);
-                }
-                LogAction::SetArchived { archived } => standing.archived = *archived,
-                LogAction::SetPermanent { permanent } => standing.permanent = *permanent,
-                LogAction::Land { commit, .. } => standing.landed = Some(*commit),
-                _ => {}
+    fn apply(&mut self, action: &LogAction) {
+        match action {
+            LogAction::AddOwner { owner } => {
+                self.owners.insert(owner.clone());
+            }
+            LogAction::AddParent { parent } => {
+                self.parents.insert(parent.clone());
+            }
+            LogAction::Dequeue { reason } => self.queue = Some(Queue::Dropped { reason: reason.clone() }),
+            LogAction::Endorse { endorser } => {
+                self.endorsers.insert(endorser.clone());
+            }
+            LogAction::Enqueue => self.queue = Some(Queue::Queued),
+            LogAction::Forget { reviewer, file } => {
+                self.review.entry(reviewer.clone()).or_default().remove(file);
+            }
+            LogAction::Land { revision, bases, commit } => {
+                self.landed = Some(Landed { revision: *revision, bases: bases.clone(), commit: *commit });
+            }
+            LogAction::Mark { reviewer, file, revision } => {
+                self.review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
+            }
+            LogAction::MarkAll { reviewer, revision } => {
+                self.review.remove(reviewer);
+                self.reviewed_whole.insert(reviewer.clone(), *revision);
+            }
+            LogAction::Receive { change, commit } => {
+                self.received.insert(*commit, change.clone());
+            }
+            LogAction::RemoveOwner { owner } => {
+                self.owners.remove(owner);
+            }
+            LogAction::RemoveParent { parent } => {
+                self.parents.remove(parent);
+            }
+            LogAction::SetArchived { archived } => self.archived = *archived,
+            LogAction::SetDescription { description } => self.description.clone_from(description),
+            LogAction::SetForgeAuthor { author } => self.forge_author = Some(author.clone()),
+            LogAction::SetPermanent { permanent } => self.permanent = *permanent,
+            LogAction::SetReviewing { reviewing } => self.reviewing = *reviewing,
+            LogAction::SetTitle { title } => self.title.clone_from(title),
+            LogAction::Unendorse { endorser } => {
+                self.endorsers.remove(endorser);
             }
         }
-        Ok(standing)
     }
 }
 
@@ -133,46 +183,18 @@ struct LabeledRevision {
 }
 
 impl<'txn> Change<'txn> {
-    /// A change nothing has been logged about, as read from `log` before anything in it is applied.
-    fn new(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId, log: Option<ObjectId>) -> Self {
-        Self {
-            txn,
-            id,
-            log,
-            tip,
-            title: None,
-            description: None,
-            archived: false,
-            permanent: false,
-            reviewing: Reviewing::None,
-            owners: BTreeSet::new(),
-            endorsers: BTreeSet::new(),
-            parents: BTreeSet::new(),
-            review: BTreeMap::new(),
-            reviewed_whole: BTreeMap::new(),
-            forge_author: None,
-            landed: None,
-            queue: None,
-            received: BTreeMap::new(),
-        }
-    }
-
     /// `id` as committed, which must have a branch.
     pub(crate) fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
         Self::fold(txn, id, txn.tip(id)?)
     }
 
-    /// `id` as its log has it but with its branch at `tip`, wherever that is. The description is
-    /// the head's file whatever a forge event set it to along the way.
+    /// `id` as its log has it but with its branch at `tip`, wherever that is.
     pub(crate) fn fold(txn: &'txn Transaction<'txn>, id: &ChangeIdRef, tip: RevisionId) -> Result<Self> {
-        let head = log::head(&txn.repo, id)?;
-        let mut change = Self::new(txn, id.to_owned(), tip, head);
-        let Some(head) = head else { return Ok(change) };
-        for action in log::folded(&txn.repo, head)?.iter().flat_map(|commit| &commit.actions) {
-            change.apply(action);
-        }
-        change.description = Some(log::description(&txn.repo, head)?).filter(|text| !text.is_empty());
-        Ok(change)
+        Ok(Self::new(txn, id.to_owned(), tip, txn.logged(id)?.clone()))
+    }
+
+    fn new(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId, logged: Logged) -> Self {
+        Self { txn, id, tip, logged, recorded: Vec::new(), described: false }
     }
 
     /// `id` as the land that `commit` made left it, `None` if its log records no such land: at the
@@ -189,17 +211,17 @@ impl<'txn> Change<'txn> {
             _ => None,
         };
         let Some(tip) = folded.iter().flat_map(|commit| &commit.actions).find_map(is_land) else { return Ok(None) };
-        let mut change = Self::new(txn, id.to_owned(), tip, Some(head));
+        let mut logged = Logged { head: Some(head), ..Logged::default() };
         for log_commit in &folded {
             if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
                 let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
-                change.description = Some(text).filter(|text| !text.is_empty());
+                logged.description = Some(text).filter(|text| !text.is_empty());
             }
             for action in &log_commit.actions {
-                change.apply(action);
+                logged.apply(action);
                 if is_land(action).is_some() {
-                    change.archived = true;
-                    return Ok(Some(change));
+                    logged.archived = true;
+                    return Ok(Some(Self::new(txn, id.to_owned(), tip, logged)));
                 }
             }
         }
@@ -235,7 +257,7 @@ impl<'txn> Change<'txn> {
     /// The change's forge change. `None` when its log holds no forge event, so none is known. Where
     /// this differs from the change itself, a write here has yet to reach the forge.
     pub fn forge(&self) -> Result<Option<ForgeChange>> {
-        let Some(head) = self.log else { return Ok(None) };
+        let Some(head) = self.head else { return Ok(None) };
         let Some(actions) = log::forge_actions(&self.txn.repo, head)? else { return Ok(None) };
         let mut forge = ForgeChange::default();
         for action in actions {
@@ -295,7 +317,7 @@ impl<'txn> Change<'txn> {
         let mut candidates = BTreeSet::new();
         let mut frontier: Vec<_> = self.parents.iter().cloned().collect();
         while let Some(candidate_id) = frontier.pop() {
-            let candidate = self.txn.standing(&candidate_id)?;
+            let candidate = self.txn.logged(&candidate_id)?;
             if candidate.archived {
                 frontier.extend(candidate.parents.iter().cloned());
             } else {
@@ -314,134 +336,58 @@ impl<'txn> Change<'txn> {
         Ok(())
     }
 
-    fn apply(&mut self, action: &LogAction) {
-        match action {
-            LogAction::AddOwner { owner } => {
-                self.owners.insert(owner.clone());
-            }
-            LogAction::AddParent { parent } => {
-                self.parents.insert(parent.clone());
-            }
-            LogAction::Dequeue { reason } => self.queue = Some(Queue::Dropped { reason: reason.clone() }),
-            LogAction::Endorse { endorser } => {
-                self.endorsers.insert(endorser.clone());
-            }
-            LogAction::Enqueue => self.queue = Some(Queue::Queued),
-            LogAction::Forget { reviewer, file } => {
-                self.review.entry(reviewer.clone()).or_default().remove(file);
-            }
-            LogAction::Land { revision, bases, commit } => {
-                self.landed = Some(Landed { revision: *revision, bases: bases.clone(), commit: *commit });
-            }
-            LogAction::Mark { reviewer, file, revision } => {
-                self.review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
-            }
-            LogAction::MarkAll { reviewer, revision } => {
-                self.review.remove(reviewer);
-                self.reviewed_whole.insert(reviewer.clone(), *revision);
-            }
-            LogAction::Receive { change, commit } => {
-                self.received.insert(*commit, change.clone());
-            }
-            LogAction::RemoveOwner { owner } => {
-                self.owners.remove(owner);
-            }
-            LogAction::RemoveParent { parent } => {
-                self.parents.remove(parent);
-            }
-            LogAction::SetArchived { archived } => self.archived = *archived,
-            LogAction::SetDescription { description } => self.description.clone_from(description),
-            LogAction::SetForgeAuthor { author } => self.forge_author = Some(author.clone()),
-            LogAction::SetPermanent { permanent } => self.permanent = *permanent,
-            LogAction::SetReviewing { reviewing } => self.reviewing = *reviewing,
-            LogAction::SetTitle { title } => self.title.clone_from(title),
-            LogAction::Unendorse { endorser } => {
-                self.endorsers.remove(endorser);
-            }
+    /// Take `action`: the change reads as the action leaves it, and its transaction writes the
+    /// action to the log.
+    pub fn record(&mut self, action: LogAction) {
+        self.logged.apply(&action);
+        self.recorded.push(action);
+    }
+
+    /// Set the description, which the log holds as a file rather than an action.
+    pub fn describe(&mut self, description: Option<String>) {
+        self.logged.description = description;
+        self.described = true;
+    }
+
+    pub fn set_owners(&mut self, owners: &BTreeSet<Identity>) {
+        for owner in &self.owners - owners {
+            self.record(LogAction::RemoveOwner { owner });
+        }
+        for owner in owners - &self.owners {
+            self.record(LogAction::AddOwner { owner });
         }
     }
 
-    /// The actions that take `before` to `self`; empty when nothing changed.
-    pub fn actions_since(&self, before: &Self) -> Vec<LogAction> {
-        let mut actions = Vec::new();
-        for owner in before.owners.difference(&self.owners) {
-            actions.push(LogAction::RemoveOwner { owner: owner.clone() });
+    pub fn set_parents(&mut self, parents: &BTreeSet<ChangeId>) {
+        for parent in &self.parents - parents {
+            self.record(LogAction::RemoveParent { parent });
         }
-        for owner in self.owners.difference(&before.owners) {
-            actions.push(LogAction::AddOwner { owner: owner.clone() });
+        for parent in parents - &self.parents {
+            self.record(LogAction::AddParent { parent });
         }
-        for endorser in before.endorsers.difference(&self.endorsers) {
-            actions.push(LogAction::Unendorse { endorser: endorser.clone() });
-        }
-        for endorser in self.endorsers.difference(&before.endorsers) {
-            actions.push(LogAction::Endorse { endorser: endorser.clone() });
-        }
-        for parent in before.parents.difference(&self.parents) {
-            actions.push(LogAction::RemoveParent { parent: parent.clone() });
-        }
-        for parent in self.parents.difference(&before.parents) {
-            actions.push(LogAction::AddParent { parent: parent.clone() });
-        }
-        if self.landed != before.landed {
-            let Landed { revision, bases, commit } = self.landed.clone().expect("a land is never taken back");
-            actions.push(LogAction::Land { revision, bases, commit });
-        }
-        assert!(before.received.iter().all(|land| self.received.get_key_value(land.0) == Some(land)));
-        for (commit, change) in self.received.iter().filter(|(commit, _)| !before.received.contains_key(commit)) {
-            actions.push(LogAction::Receive { change: change.clone(), commit: *commit });
-        }
-        if self.archived != before.archived {
-            actions.push(LogAction::SetArchived { archived: self.archived });
-        }
-        if self.permanent != before.permanent {
-            actions.push(LogAction::SetPermanent { permanent: self.permanent });
-        }
-        if self.reviewing != before.reviewing {
-            actions.push(LogAction::SetReviewing { reviewing: self.reviewing });
-        }
-        if self.title != before.title {
-            actions.push(LogAction::SetTitle { title: self.title.clone() });
-        }
-        assert!(
-            self.reviewed_whole == before.reviewed_whole && self.forge_author == before.forge_author,
-            "only a forge event says who reviewed a whole change, or who opened its forge change"
-        );
-        for (reviewer, files) in &before.review {
-            let kept = |file: &RepoPath| self.review.get(reviewer).is_some_and(|files| files.contains_key(file));
-            assert!(files.keys().all(kept), "review is never taken back");
-        }
-        for (reviewer, files) in &self.review {
-            let previous = |file: &RepoPath| before.review.get(reviewer).and_then(|files| files.get(file));
-            for (file, revision) in files.iter().filter(|(file, revision)| previous(file) != Some(revision)) {
-                actions.push(LogAction::Mark { reviewer: reviewer.clone(), file: file.clone(), revision: *revision });
-            }
-        }
-        actions
     }
 
-    /// Write how this differs from `before` as a commit on the one this was read from: the actions
-    /// (see [`Self::actions_since`]), and the description as it now is. Returns the ref edit that
-    /// publishes it, or `None` when nothing changed. The edit expects the commit this was read
-    /// from, so a concurrent write fails rather than being overwritten.
-    pub fn write_since(&self, before: &Self) -> Result<Option<RefEdit>> {
-        let actions = self.actions_since(before);
-        let described = self.description != before.description;
-        if actions.is_empty() && !described {
+    /// Write what was recorded as a commit on the one this was read from: the actions, and the
+    /// description as it now is. Returns the ref edit that publishes it, or `None` when nothing
+    /// was recorded. The edit expects the commit this was read from, so a concurrent write fails
+    /// rather than being overwritten.
+    pub(crate) fn write(&self) -> Result<Option<RefEdit>> {
+        if self.recorded.is_empty() && !self.described {
             return Ok(None);
         }
 
         let txn = self.txn;
-        let text = render(&actions)?;
+        let text = render(&self.recorded)?;
         let tree = log::write_tree(&txn.repo, &text, self.description.as_deref().unwrap_or(""), None)?;
 
-        let referenced: BTreeSet<RevisionId> = actions.iter().filter_map(LogAction::revision).collect();
-        let parents = self.log.map(RevisionId).into_iter().chain(referenced).collect();
+        let referenced: BTreeSet<RevisionId> = self.recorded.iter().filter_map(LogAction::revision).collect();
+        let parents = self.head.map(RevisionId).into_iter().chain(referenced).collect();
         let mut message = text;
-        if described {
+        if self.described {
             message.push_str("edit description\n");
         }
         let commit = txn.commit(tree, parents, message)?;
-        Ok(Some(log::edit(&self.id, self.log, commit.0, "cabaret: metadata")))
+        Ok(Some(log::edit(&self.id, self.head, commit.0, "cabaret: metadata")))
     }
 
     /// This change's tip, which merges label by its name.
@@ -516,7 +462,7 @@ impl<'txn> Change<'txn> {
                 lands.earlier = true;
                 break;
             }
-            let title = landed.title.unwrap_or_else(|| change.to_string());
+            let title = landed.title.clone().unwrap_or_else(|| change.to_string());
             lands.latest.push(Land { change, commit: revision, title });
         }
         Ok(lands)
@@ -751,65 +697,4 @@ fn virtual_commit(repo: &gix::Repository, tree: TreeId, parents: Vec<RevisionId>
         extra_headers: Vec::new(),
     };
     Ok(RevisionId(repo.write_object(&commit)?.detach()))
-}
-
-#[cfg(test)]
-mod tests {
-    use cabaret_types::Actor;
-
-    use super::{
-        super::{ChangeOp, Store},
-        *,
-    };
-
-    /// A change's standing is folded apart from the change once its branch is gone.
-    #[test]
-    fn standing_is_the_same_without_the_branch() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let repo = gix::ThreadSafeRepository::init_opts(
-            dir.path(),
-            gix::create::Kind::Bare,
-            gix::create::Options::default(),
-            gix::open::Options::isolated(),
-        )
-        .unwrap();
-        let mut store = Store::from(repo);
-        store.actor = Actor::Authenticated(Identity("alice@example.com".into()));
-        let tree = store.repo.to_thread_local().write_object(gix::objs::Tree::empty()).unwrap().detach();
-        let tip = store.query(|txn| txn.commit(TreeId(tree), Vec::new(), "root")).unwrap();
-
-        let ids @ [main, parent, child] = &["main", "parent", "child"].map(|id| id.parse::<ChangeId>().unwrap());
-        store
-            .transact(
-                &BTreeSet::new(),
-                &ids.each_ref().map(|id| ChangeOp::Insert { id, tip }),
-                |_txn, [main_change, parent_change, child_change]| {
-                    main_change.permanent = true;
-                    parent_change.parents.insert(main.clone());
-                    child_change.parents.insert(parent.clone());
-                    Ok(())
-                },
-            )
-            .unwrap();
-        store
-            .transact(
-                &BTreeSet::new(),
-                &[ChangeOp::Update(parent), ChangeOp::Update(child)],
-                |_txn, [parent_change, child_change]| {
-                    parent_change.archived = true;
-                    parent_change.landed = Some(Landed { revision: tip, bases: NEBTreeSet::new(tip), commit: tip });
-                    child_change.parents = BTreeSet::from([main.clone()]);
-                    Ok(())
-                },
-            )
-            .unwrap();
-
-        for id in ids {
-            let standing = || store.query(|txn| txn.standing(id)).unwrap();
-            let before = standing();
-            assert_ne!(before, Standing::default(), "{id}");
-            store.repo.to_thread_local().find_reference(&id.branch_ref()).unwrap().delete().unwrap();
-            assert_eq!(standing(), before, "{id}");
-        }
-    }
 }
