@@ -7,7 +7,7 @@ mod workspace;
 
 pub use branch::{Asked, Branch};
 pub use metadata::{Landed, Metadata, Queue, Reviewed};
-pub use store::{BranchOp, Store, WorkspaceOp};
+pub use store::{BranchOp, Store};
 pub use transaction::Transaction;
 pub use tree::pathspec_search;
-pub use workspace::{Head, Status, Workspace};
+pub use workspace::{Status, Workspace};

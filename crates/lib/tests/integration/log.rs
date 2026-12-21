@@ -97,7 +97,8 @@ fn log_commit_naming_no_format_is_refused() {
     let unnamed = fixture.formatted_commit(None, &[fixture.log_head("child")], 10);
     fixture.move_log("child", unnamed);
     let error = fixture.cabaret.snapshot(&id("child")).unwrap_err();
-    expect!["log commit UNNAMED has no format"].assert_eq(&format!("{error:?}").replace(&unnamed.to_string(), "UNNAMED"));
+    expect!["log commit UNNAMED has no format"]
+        .assert_eq(&format!("{error:?}").replace(&unnamed.to_string(), "UNNAMED"));
 }
 
 #[test]

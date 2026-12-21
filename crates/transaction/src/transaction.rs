@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, fmt};
+use std::{cell::RefCell, collections::BTreeSet, fmt};
 
 use cabaret_types::{
     Actor, ChangeId, ChangeIdRef, ChangeSnapshot, Error, FileVersion, Identity, RepoPath, Result, RevisionId, TreeId,
@@ -17,6 +17,9 @@ use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
 use crate::{branch::Branch, metadata::Metadata, workspace::Workspace};
 
+/// Work for after a transaction's refs are written; see [`Transaction::defer`].
+type Deferred = Box<dyn for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<()>>;
+
 // TODO-someday(joel): impl !Send + !Sync for TransactionContext
 // TODO-someday(joel): rename `TransactionContext` -> `Transaction`?
 // TODO(joel): each ref is read when first asked for, so another transaction's write to several
@@ -31,6 +34,7 @@ pub struct Transaction<'txn> {
     // TODO-someday(jm): remove `allowed_safeguards`?
     allowed_safeguards: &'txn BTreeSet<SafeguardKind>,
     violated_safeguards: FrozenVec<Box<Safeguard>>,
+    deferred: RefCell<Vec<Deferred>>,
     _locks: Vec<Marker>,
 }
 
@@ -55,6 +59,7 @@ impl<'txn> Transaction<'txn> {
             workspaces: FrozenBTreeMap::new(),
             allowed_safeguards,
             violated_safeguards: FrozenVec::new(),
+            deferred: RefCell::new(Vec::new()),
             _locks: locks,
         }
     }
@@ -88,6 +93,20 @@ impl<'txn> Transaction<'txn> {
         let refused = self.violated_safeguards.iter().cloned().collect();
         if let Some(refused) = NEVec::try_from_vec(refused) {
             Err(Error::Refused(refused))?;
+        }
+        Ok(())
+    }
+
+    /// Run `action` once the transaction's refs are written, still under its locks. Nothing
+    /// undoes those writes if it fails, so whatever could refuse it belongs in the transaction's
+    /// body. This is how a transaction writes to workspaces, whose files no ref edit covers.
+    pub fn defer(&self, action: impl for<'a> FnOnce(&'a Transaction<'a>) -> Result<()> + 'static) {
+        self.deferred.borrow_mut().push(Box::new(action));
+    }
+
+    pub(crate) fn run_deferred(&'txn self) -> Result<()> {
+        for action in self.deferred.take() {
+            action(self)?;
         }
         Ok(())
     }

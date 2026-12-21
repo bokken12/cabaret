@@ -379,7 +379,7 @@ impl Cabaret {
     /// across it; see [`carry_review`].
     fn receive_forge_merge(&self, change_id: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<()> {
         let logs = [change_id, parent_id];
-        self.store.transact(&BTreeSet::new(), &logs, &[], &[], |txn, [child, parent], [], []| {
+        self.store.transact(&BTreeSet::new(), &logs, &[], &[], |txn, [child, parent], []| {
             parent.received.insert(merge.commit, change_id.to_owned());
             // A root has no review to carry into.
             if parent.is_root() {
@@ -460,10 +460,10 @@ impl Cabaret {
         let origin = RevisionId(origin.into_fully_peeled_id()?.detach());
         if !local {
             let insert = BranchOp::Insert { id: change_id, tip: origin };
-            self.store.transact(&BTreeSet::new(), &[], &[insert], &[], |_txn, [], [_branch], []| Ok(()))?;
+            self.store.transact(&BTreeSet::new(), &[], &[insert], &[], |_txn, [], [_branch]| Ok(()))?;
             return Ok(false);
         }
-        self.store.transact(&BTreeSet::new(), &[], &[BranchOp::Update(change_id)], &[], |txn, [], [branch], []| {
+        self.store.transact(&BTreeSet::new(), &[], &[BranchOp::Update(change_id)], &[], |txn, [], [branch]| {
             if txn.is_predecessor(origin, branch.tip)? {
                 return Ok(branch.tip != origin);
             }
