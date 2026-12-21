@@ -1,0 +1,6 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/lib.rs","revision":"0a1f361192831682661e5d656bb298d878dce7cc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/log.rs","revision":"0a1f361192831682661e5d656bb298d878dce7cc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/metadata.rs","revision":"0a1f361192831682661e5d656bb298d878dce7cc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/transaction/src/store.rs","revision":"0a1f361192831682661e5d656bb298d878dce7cc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"0a1f361192831682661e5d656bb298d878dce7cc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/log-evolution.md","revision":"0a1f361192831682661e5d656bb298d878dce7cc"}
