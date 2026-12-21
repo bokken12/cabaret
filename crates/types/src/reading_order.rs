@@ -116,26 +116,35 @@ impl<'a> Dir<'a> {
         }
     }
 
+    /// By name, but for each child pulling up those it mentions to just before it.
     fn children_in_order(&self) -> Vec<&'a str> {
-        let mut left: Vec<&str> = self.children.keys().copied().collect();
-        left.sort_by_key(|name| (is_test(name), stem(name), !INTERFACES.iter().any(|end| name.ends_with(end))));
+        let mut by_name: Vec<&str> = self.children.keys().copied().collect();
+        by_name.sort_by_key(|name| (is_test(name), stem(name), !INTERFACES.iter().any(|end| name.ends_with(end))));
+        // Few, however many children there are, since mentions are only read of a change of few files.
+        let linked: Vec<&str> =
+            by_name.iter().copied().filter(|name| self.before.iter().any(|(a, b)| a == name || b == name)).collect();
         // Everything each child follows, however indirectly.
         let mut follows = self.before.clone();
-        for &via in &left {
-            for &first in &left {
-                for &last in &left {
+        for &via in &linked {
+            for &first in &linked {
+                for &last in &linked {
                     if follows.contains(&(first, via)) && follows.contains(&(via, last)) {
                         follows.insert((first, last));
                     }
                 }
             }
         }
-        // Children that follow each other are left as they were, which keeps this a partial order.
+        // Children that follow each other are left by name, which keeps this a partial order.
         let must_follow = |last, first| follows.contains(&(first, last)) && !follows.contains(&(last, first));
-        let mut ordered = Vec::with_capacity(left.len());
-        while !left.is_empty() {
-            let next = left.iter().position(|&child| !left.iter().any(|&other| must_follow(child, other)));
-            ordered.push(left.remove(next.expect("a partial order has a least element")));
+        let before = |child| linked.iter().copied().filter(move |&other| must_follow(child, other));
+        // A child follows all that those before it follow and more, so this puts each after those before it.
+        let mut pulled = linked.clone();
+        pulled.sort_by_cached_key(|&child| before(child).count());
+        let mut listed = BTreeSet::new();
+        let mut ordered = Vec::with_capacity(by_name.len());
+        for &child in &by_name {
+            let before = pulled.iter().copied().filter(|&other| must_follow(child, other));
+            ordered.extend(before.chain([child]).filter(|&entry| listed.insert(entry)));
         }
         ordered
     }

@@ -43,6 +43,20 @@ fn file_follows_those_it_mentions_however_they_spell_it() {
 }
 
 #[test]
+fn what_is_mentioned_is_pulled_up_to_just_before_its_first_mention() {
+    check(
+        &[("alpha.rs", "Zebra, Yak"), ("beta.rs", ""), ("gamma.rs", "Yak"), ("yak.rs", "Zebra"), ("zebra.rs", "")],
+        &expect![[r#"
+            zebra.rs
+            yak.rs
+            alpha.rs
+            beta.rs
+            gamma.rs
+        "#]],
+    );
+}
+
+#[test]
 fn mention_across_folders_orders_the_folders() {
     check(
         &[
@@ -53,11 +67,11 @@ fn mention_across_folders_orders_the_folders() {
             ("crates/page/src/home.rs", ""),
         ],
         &expect![[r#"
-            crates/page/src/home.rs
             crates/types/src/pathspec.rs
             crates/types/src/revision.rs
             crates/lib/src/sync.rs
             crates/lib/src/workspace.rs
+            crates/page/src/home.rs
         "#]],
     );
 }
