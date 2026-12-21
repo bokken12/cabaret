@@ -250,11 +250,16 @@ impl<'txn> Transaction<'txn> {
         Ok(self.workspace(workspace.to_ref())?.change().cloned())
     }
 
-    /// `path` as `revision` has it, or `None` when no file is there.
+    /// `path` as `revision` has it, or `None` when no file is there. A submodule reads as the line
+    /// git shows for it in diffs, since its commit is not in this repository.
     pub fn blob(&self, revision: RevisionId, path: &RepoPath) -> Result<Option<FileVersion>> {
         let tree = self.repo.find_commit(revision.0)?.tree()?;
         let Some(entry) = tree.lookup_entry_by_path(path.as_ref())? else { return Ok(None) };
-        Ok(Some(FileVersion { mode: entry.mode(), data: entry.object()?.try_into_blob()?.take_data().into() }))
+        let data = match entry.mode().is_commit() {
+            true => format!("Subproject commit {}\n", entry.id()).into(),
+            false => entry.object()?.try_into_blob()?.take_data().into(),
+        };
+        Ok(Some(FileVersion { mode: entry.mode(), data }))
     }
 
     /// Calls `visit` with every file `revision` has, links and submodules aside, one at a time so

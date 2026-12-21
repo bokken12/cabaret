@@ -30,6 +30,7 @@ mod review_check;
 mod review_files;
 mod review_left;
 mod reviewing;
+mod submodules;
 mod sync;
 mod todos;
 mod view_diff;
