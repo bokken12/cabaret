@@ -249,7 +249,7 @@ The description last sent to a forge change is kept in the log. An imported body
 
 ### 5. Review left on a landed change
 
-Review is carried across a land into a parent with parents of its own (`carry_review` in `crates/lib/src/cabaret.rs`), and never into a root. Left open:
+Review is carried across a land into a parent with parents of its own (`carry_review` in `crates/lib/src/review.rs`), and never into a root. Left open:
 
 - Review left on a landed change is measured against what its land recorded, so it stays to be read and marked there. A land performed by the forge records nothing yet, so a change merged there still presents no diff.
 - Home looks through every landed change for review left, a cost that grows with the repository's history.
@@ -265,7 +265,7 @@ Decided: obligations are read from the tip, and whoever a change alters the obli
 
 Reviewing a stack whose lower changes were edited showed many conflicts in the review diffs, more than felt warranted. Not yet investigated. What is known:
 
-- A reviewer's left side is their last reviewed revision with the bases merged in (`Branch::review_diffs`), so a conflict between that revision and a parent's new work is written into the left side as markers. The diff then reads as the removal of marker blocks, whether or not the rebase that followed met the same conflict.
+- A reviewer's left side is their last reviewed revision with the bases merged in (`Change::unread_diffs`), so a conflict between that revision and a parent's new work is written into the left side as markers. The diff then reads as the removal of marker blocks, whether or not the rebase that followed met the same conflict.
 - A rebase commits its conflicts, so a reviewer who marks between the rebase and its resolution reads markers on either side.
 - The stack in question had its bottom change rewrite types that every change above extended, so those conflicts were real ones.
 

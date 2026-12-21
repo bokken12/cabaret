@@ -46,15 +46,6 @@ pub enum Queue {
     Dropped { reason: Option<String> },
 }
 
-/// What one reviewer has marked reviewed of a change.
-#[derive(Clone, Copy, Debug)]
-pub struct Reviewed<'a> {
-    /// The tip they last reviewed every file at.
-    pub whole: Option<RevisionId>,
-    /// The tip they marked each file reviewed at since.
-    pub files: &'a BTreeMap<RepoPath, RevisionId>,
-}
-
 /// What a change's forge change says of it: what its forge events alone fold to, in the forge's
 /// own order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -225,6 +216,16 @@ impl<'txn> Change<'txn> {
     /// Whether the change lands into nothing, as a trunk does.
     pub fn is_root(&self) -> bool { self.parents.is_empty() }
 
+    /// The one parent the change lands into.
+    pub fn landing_parent(&self) -> Result<&ChangeId> {
+        let change_id = &self.id;
+        match self.parents.iter().collect::<Vec<_>>().as_slice() {
+            [] => Err(format!("{change_id} cannot land while it has no parents"))?,
+            [_, _, ..] => Err(format!("{change_id} cannot land while it has multiple parents"))?,
+            [parent] => Ok(parent),
+        }
+    }
+
     /// The land the change is archived by: its latest, while it stays archived where that landed
     /// it. One reopened or committed to since is a change like any other again.
     pub fn landed_at(&self) -> Option<&Landed> {
@@ -269,15 +270,6 @@ impl<'txn> Change<'txn> {
             review: self.review.clone(),
             workspace: self.workspace()?,
         })
-    }
-
-    /// What `reviewer` has marked reviewed; nothing for one who never marked any.
-    pub fn reviewed(&self, reviewer: &Identity) -> Reviewed<'_> {
-        static NONE: BTreeMap<RepoPath, RevisionId> = BTreeMap::new();
-        Reviewed {
-            whole: self.reviewed_whole.get(reviewer).copied(),
-            files: self.review.get(reviewer).unwrap_or(&NONE),
-        }
     }
 
     /// Everyone who has marked anything reviewed.
@@ -552,22 +544,22 @@ impl<'txn> Change<'txn> {
         self.changed_files_from(self.base()?, pathspecs)
     }
 
-    /// The file-level changes a reviewer has left to read; see [`Self::review_diffs`].
-    pub fn review_files(&self, review: Reviewed<'_>, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        Ok(self.review_diffs(review, pathspecs)?.into_iter().map(|diff| diff.file).collect())
-    }
-
-    /// The file-level changes a reviewer has left to read against the bases, given `review`, the
+    /// The file-level changes `reviewer` has left to read against the bases, by the
     /// tip they last marked each file reviewed at, a file never marked counting as reviewed where
     /// they last reviewed the whole change, or else at the base: each file as the tip differs from
     /// that revision with the bases merged in as a rebase would, so only what has changed since
     /// remains to read. Files are keyed by where they end up.
-    pub fn review_diffs(&self, review: Reviewed<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
+    pub fn unread_diffs(&self, reviewer: &Identity, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
+        static NONE: BTreeMap<RepoPath, RevisionId> = BTreeMap::new();
+        let marked = self.review.get(reviewer).unwrap_or(&NONE);
         let bases = self.parent_bases()?;
-        let unmarked = review.whole.unwrap_or(self.merged(bases.first().revision, &bases)?);
-        let reviewed_at = |path: &RepoPath| review.files.get(path).copied().unwrap_or(unmarked);
+        let unmarked = match self.reviewed_whole.get(reviewer) {
+            Some(&whole) => whole,
+            None => self.merged(bases.first().revision, &bases)?,
+        };
+        let reviewed_at = |path: &RepoPath| marked.get(path).copied().unwrap_or(unmarked);
         let mut files = Vec::new();
-        for reviewed in review.files.values().copied().chain([unmarked]).collect::<BTreeSet<_>>() {
+        for reviewed in marked.values().copied().chain([unmarked]).collect::<BTreeSet<_>>() {
             let before = self.merged(reviewed, &bases)?;
             let mut changed = self.changed_files_from(before, pathspecs)?;
             changed.retain(|file| reviewed_at(file.path()) == reviewed);
@@ -575,6 +567,11 @@ impl<'txn> Change<'txn> {
         }
         files.sort_by(|a, b| a.file.path().cmp(b.file.path()));
         Ok(files)
+    }
+
+    /// The files of [`Self::unread_diffs`], all of them.
+    pub fn unread(&self, reviewer: &Identity) -> Result<BTreeSet<RepoPath>> {
+        Ok(self.unread_diffs(reviewer, &[])?.into_iter().map(|diff| diff.file.path().clone()).collect())
     }
 
     /// The repository's config as this change's tip has it.

@@ -77,8 +77,7 @@ impl Change<'_> {
         {
             let mut left = BTreeMap::new();
             for reviewer in self.reviewers() {
-                let files = self.review_files(self.reviewed(reviewer), &[])?;
-                left.insert(reviewer, files.into_iter().map(|file| file.path().clone()).collect::<BTreeSet<_>>());
+                left.insert(reviewer, self.unread(reviewer)?);
             }
             let altered = self.altered(&tip, &roles, &governing)?;
             for (altered, level) in [(altered.block, &mut asked.block), (altered.follow, &mut asked.follow)] {

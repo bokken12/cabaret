@@ -15,8 +15,9 @@ use cabaret_types::{
 use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
 
 use crate::{
-    cabaret::{Cabaret, carry_review, land_message, review_left},
-    transaction::{ChangeOp, Status},
+    cabaret::{Cabaret, land_message},
+    review::carry_review,
+    transaction::{Change, ChangeOp, Status},
 };
 
 /// A forge change as its change says it should be, where it is not yet so: edited to match where
@@ -202,7 +203,7 @@ impl Cabaret {
             if txn.repo.try_find_reference(&change_id.log_ref())?.is_none() || txn.tip(change_id)? != head {
                 return Ok(None);
             }
-            Ok(Some(match review_left(txn, change_id) {
+            Ok(Some(match txn.change(change_id).and_then(Change::review_left) {
                 Ok(left) if left.is_empty() => CommitStatus::new(StatusState::Success, "reviewed and endorsed"),
                 Ok(left) => {
                     // Broken obligations are a fault in the change; anything else waits on people.

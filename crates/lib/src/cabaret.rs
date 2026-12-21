@@ -20,7 +20,10 @@ use cabaret_types::{
 use jiff::ZonedDateTime;
 use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
-use crate::transaction::{Change, ChangeOp, Landed, Queue, Status, Store, Transaction, pathspec_search};
+use crate::{
+    review::carry_review,
+    transaction::{Change, ChangeOp, Landed, Queue, Status, Store, Transaction, pathspec_search},
+};
 
 /// Marks a project directory, one holding the bare repository `.bare` beside one workspace per
 /// change, as the repository's own: git commands work from it and nothing else shares it.
@@ -219,7 +222,7 @@ impl Cabaret {
     pub fn review_files<'a>(&self, at: impl Into<ChangeAt<'a>>, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
         let at = at.into();
         self.store.query(|txn| {
-            let diffs = review_diffs(&*viewed(txn, at)?, &txn.identity()?, pathspecs)?;
+            let diffs = viewed(txn, at)?.review_diffs(&txn.identity()?, pathspecs)?;
             Ok(diffs.into_iter().map(|diff| diff.file).collect())
         })
     }
@@ -427,7 +430,7 @@ impl Cabaret {
     /// What of review keeps `change_id` from landing into its one parent, whoever asks and whatever
     /// they would allow; nothing once its review lets it land.
     pub fn review_left(&self, change_id: &ChangeIdRef) -> Result<Vec<Safeguard>> {
-        self.store.query(|txn| review_left(txn, change_id))
+        self.store.query(|txn| txn.change(change_id)?.review_left())
     }
 
     fn land_recording(
@@ -436,7 +439,7 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
         record: bool,
     ) -> Result<ChangeId> {
-        let parent_id = self.store.query(|txn| landing_parent(txn.change(change_id)?))?;
+        let parent_id = self.store.query(|txn| Ok(txn.change(change_id)?.landing_parent()?.clone()))?;
         let ops = [ChangeOp::Update(change_id), ChangeOp::Update(&parent_id)];
         self.store.transact(allow, &ops, |txn, [child, parent]| {
             if child.archived {
@@ -451,7 +454,7 @@ impl Cabaret {
 
             txn.check_owner(change_id)?;
             child.check_parents_fixed()?;
-            for safeguard in review_safeguards(child, txn.change(&parent_id)?)? {
+            for safeguard in child.review_safeguards(txn.change(&parent_id)?)? {
                 txn.check(safeguard);
             }
             if let Some(files) = NEBTreeSet::try_from_set(conflicts) {
@@ -685,7 +688,7 @@ impl Cabaret {
         self.store.update(&BTreeSet::new(), change_id, |txn, change| {
             let revision = head.unwrap_or(change.tip);
             let you = txn.identity()?;
-            let left: Vec<ChangedFile> = review_diffs(change, &you, &[])?.into_iter().map(|diff| diff.file).collect();
+            let left: Vec<ChangedFile> = change.review_diffs(&you, &[])?.into_iter().map(|diff| diff.file).collect();
             let review = change.review.entry(you).or_default();
             let mut files = BTreeSet::new();
             let mut unmatched = Vec::new();
@@ -718,14 +721,14 @@ impl Cabaret {
     pub fn endorse(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
         self.store.update(allow, change_id, |txn, change| {
             let you = txn.identity()?;
-            if !review_diffs(change, &you, &[])?.is_empty() {
+            if !change.review_diffs(&you, &[])?.is_empty() {
                 txn.check(Safeguard::Unreviewed { reviewers: NEBTreeSet::new(you.clone()) });
             }
             if change.endorsers.insert(you.clone()) {
                 if change.reviewing == Reviewing::None && change.owners.contains(&you) {
                     change.reviewing = Reviewing::Owners;
                 }
-                open_to_all(change)?;
+                change.open_to_all()?;
             }
             Ok(())
         })
@@ -864,14 +867,14 @@ impl Cabaret {
                 if step.as_ref().is_some_and(NextStep::blocked) {
                     blocked.insert(id.clone());
                 }
-                let reviewing = reviewing(change);
+                let reviewing = change.up_for_review_by();
                 let asked = match owner {
                     true => reviewing != Reviewing::None,
                     false => reviewing == Reviewing::All,
                 };
                 // Review left on a change stays due after its land, unlike on one archived unlanded.
                 let due = asked && (!change.archived || change.landed_at().is_some());
-                let files = if due { NonZeroUsize::new(review_diffs(change, viewer, &[])?.len()) } else { None };
+                let files = if due { NonZeroUsize::new(change.review_diffs(viewer, &[])?.len()) } else { None };
                 let status = match (step.as_ref().filter(|step| step.awaits(viewer)), files) {
                     (Some(NextStep::Review { .. }) | None, Some(files)) => Some(HomeStatus::Review { files }),
                     (Some(NextStep::Endorse { .. }), _) => Some(HomeStatus::Endorse),
@@ -976,7 +979,7 @@ fn view_diff<'txn>(
     let tip = change.tip;
     let files = match view {
         DiffView::Diff => diffs(&change, pathspecs)?,
-        DiffView::Review => review_diffs(&change, &txn.identity()?, pathspecs)?,
+        DiffView::Review => change.review_diffs(&txn.identity()?, pathspecs)?,
         DiffView::Workspace if audience == Audience::Elsewhere => Err("workspaces are not shown here")?,
         DiffView::Workspace => {
             let change_id = unlanded(at)?;
@@ -1008,7 +1011,7 @@ fn change_tabs<'txn>(
     };
     let counts = TabCounts {
         diff: change.changed_files(&[])?.len(),
-        review: review_diffs(&change, &txn.identity()?, &[])?.len(),
+        review: change.review_diffs(&txn.identity()?, &[])?.len(),
         workspace,
     };
     Ok(Page::change_tabs(at, view, counts, cabaret_config::get::<Hints>(&txn.repo)?.unwrap_or_default()))
@@ -1094,7 +1097,7 @@ fn next_step<'txn>(
     if change.changed_files(&[])?.is_empty() {
         return Ok(Some(NextStep::AddCode));
     }
-    let mut unreviewed = unreviewed(change)?;
+    let mut unreviewed = change.unreviewed()?;
     if change.reviewing == Reviewing::Owners
         && unreviewed.is_disjoint(&change.owners)
         && change.unendorsed().is_empty()
@@ -1174,159 +1177,6 @@ fn catching_up(change: &Change<'_>) -> Result<Option<NextStep>> {
     Ok(NEBTreeSet::try_from_set(conflicted)
         .map(|parents| NextStep::ResolveParentConflicts { parents })
         .or_else(|| NEBTreeSet::try_from_set(stale).map(|parents| NextStep::Rebase { parents })))
-}
-
-/// Put a change up for review by all once its owners are done with it: each has reviewed every
-/// file and endorsed, and they are as many as the repository asks. Only from review by owners:
-/// a change up for review by no one waits for an owner to endorse it. Asked only as an
-/// endorsement is made, so review never widens while nobody is acting on it.
-fn open_to_all(change: &mut Change<'_>) -> Result<()> {
-    if change.reviewing != Reviewing::Owners
-        || !change.unendorsed().is_empty()
-        || change.owners.len() < change.config()?.minimum_owners.get()
-    {
-        return Ok(());
-    }
-    for owner in change.owners.iter().filter(|owner| change.reviews_every_file(owner)) {
-        if !change.review_files(change.reviewed(owner), &[])?.is_empty() {
-            return Ok(());
-        }
-    }
-    change.reviewing = Reviewing::All;
-    Ok(())
-}
-
-/// Who a change is up for review by. A landed one is past being held back from anyone, so
-/// whoever it asks has their review of it left, whatever stage it landed at.
-fn reviewing(change: &Change<'_>) -> Reviewing {
-    match change.landed_at() {
-        Some(_) => Reviewing::All,
-        None => change.reviewing,
-    }
-}
-
-/// The files `reviewer` has left to review of a change, restricted to `pathspecs` (all when
-/// empty); see `Change::review_diffs`. An owner reviews every file, unless they wrote the change
-/// on its forge; see [`Change::reviews_every_file`]. Anyone else reviews the files
-/// that obligations ask them for, and only once the change is up for review by all; broken
-/// obligations ask nobody, being the owners' to fix first.
-fn review_diffs(change: &Change<'_>, reviewer: &Identity, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
-    let mut diffs = change.review_diffs(change.reviewed(reviewer), pathspecs)?;
-    if change.reviews_every_file(reviewer) {
-        return Ok(diffs);
-    }
-    if reviewing(change) != Reviewing::All {
-        return Ok(Vec::new());
-    }
-    let asked = change.asked()?;
-    // A broken change is its owners' to fix before anyone else reads it.
-    if !asked.broken.is_empty() {
-        return Ok(Vec::new());
-    }
-    let asked: BTreeSet<&RepoPath> =
-        [&asked.block, &asked.follow].into_iter().filter_map(|asked| asked.get(reviewer)).flatten().collect();
-    diffs.retain(|diff| asked.contains(diff.file.path()));
-    Ok(diffs)
-}
-
-/// Those a land waits for the review of: owners with files left, since owners are to review every
-/// file of their changes, and whoever a blocking obligation still asks; broken obligations ask
-/// nobody, and are refused on their own.
-fn unreviewed(change: &Change<'_>) -> Result<BTreeSet<Identity>> {
-    let mut reviewers = BTreeSet::new();
-    for owner in change.owners.iter().filter(|owner| change.reviews_every_file(owner)) {
-        if !change.review_files(change.reviewed(owner), &[])?.is_empty() {
-            reviewers.insert(owner.clone());
-        }
-    }
-    reviewers.extend(change.asked()?.block.into_keys());
-    Ok(reviewers)
-}
-
-/// See [`Cabaret::review_left`].
-pub fn review_left<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result<Vec<Safeguard>> {
-    let change = txn.change(change_id)?;
-    if change.archived {
-        Err(format!("{change_id} is archived"))?;
-    }
-    review_safeguards(change, txn.change(&landing_parent(change)?)?)
-}
-
-/// What of review keeps `child` from landing into `parent`: files its reviewers have left,
-/// obligations that cannot be read, owners yet to endorse or too few of them, so that nobody but
-/// its author need have read it, and review left of the parent itself.
-fn review_safeguards(child: &Change<'_>, parent: &Change<'_>) -> Result<Vec<Safeguard>> {
-    let mut safeguards = Vec::new();
-    if let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(child)?) {
-        safeguards.push(Safeguard::Unreviewed { reviewers });
-    }
-    let broken = child.asked()?.broken;
-    if let Some(files) = NEBTreeSet::try_from_set(broken.into_keys().collect()) {
-        safeguards.push(Safeguard::BrokenObligations { files });
-    }
-    if let Some(owners) = NEBTreeSet::try_from_set(child.unendorsed()) {
-        safeguards.push(Safeguard::Unendorsed { owners });
-    }
-    let minimum = child.config()?.minimum_owners.get();
-    if child.owners.len() < minimum {
-        safeguards.push(Safeguard::FewOwners { owners: child.owners.len(), minimum });
-    }
-    // A root has no diff of its own to review.
-    if !parent.is_root()
-        && let Some(reviewers) = NEBTreeSet::try_from_set(unreviewed(parent)?)
-    {
-        safeguards.push(Safeguard::ParentUnreviewed { parent: parent.id().to_owned(), reviewers });
-    }
-    Ok(safeguards)
-}
-
-/// The files each reviewer of a change has left to review. Its reviewers are its owners, who
-/// review every file, and whoever else obligations ask or has marked files, who reviews what
-/// obligations still ask them for.
-fn left_to_review(change: &Change<'_>) -> Result<BTreeMap<Identity, BTreeSet<RepoPath>>> {
-    let mut left: BTreeMap<Identity, BTreeSet<RepoPath>> =
-        change.reviewers().into_iter().map(|reviewer| (reviewer.clone(), BTreeSet::new())).collect();
-    let asked = change.asked()?;
-    for (reviewer, files) in asked.block.into_iter().chain(asked.follow) {
-        left.entry(reviewer).or_default().extend(files);
-    }
-    for owner in change.owners.iter().filter(|owner| change.reviews_every_file(owner)) {
-        let files = change.review_files(change.reviewed(owner), &[])?;
-        left.insert(owner.clone(), files.iter().map(|file| file.path().clone()).collect());
-    }
-    Ok(left)
-}
-
-/// Carry review across the land of `child` into `parent`, which the land moved from `before`
-/// to its tip, so that nobody reads the child's work twice. It is carried for whoever
-/// reviews either change, by what they had left of each before the land, one who does not review a
-/// change having nothing left of it:
-///
-/// - Nothing left of the child, or nothing left of the parent: what the land brought them to review in the parent is
-///   marked reviewed at the landed tip. Files they already had left of the parent stay left, and with them what the
-///   child did to those files.
-/// - Something left of both: what they had left of the child is marked reviewed at its tip, since they will read it as
-///   part of the parent.
-pub fn carry_review<'txn>(child: &mut Change<'txn>, parent: &mut Change<'txn>, before: RevisionId) -> Result<()> {
-    let left_of_child = left_to_review(child)?;
-    let left_before = left_to_review(&parent.at(before))?;
-    let left_landed = left_to_review(parent)?;
-    let none = BTreeSet::new();
-    let reviewers: BTreeSet<&Identity> =
-        left_of_child.keys().chain(left_before.keys()).chain(left_landed.keys()).collect();
-    for reviewer in reviewers {
-        let [left_of_child, left_before, left_landed] =
-            [&left_of_child, &left_before, &left_landed].map(|left| left.get(reviewer).unwrap_or(&none));
-        let (change, files) = match left_of_child.is_empty() || left_before.is_empty() {
-            true => (&mut *parent, left_landed - left_before),
-            false => (&mut *child, left_of_child.clone()),
-        };
-        if !files.is_empty() {
-            let revision = change.tip;
-            change.review.entry(reviewer.clone()).or_default().extend(files.into_iter().map(|file| (file, revision)));
-        }
-    }
-    Ok(())
 }
 
 /// The open changes landing into `change_id`.
@@ -1411,16 +1261,6 @@ fn diffs(change: &Change<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
     let base = change.base()?;
     let files = change.changed_files(pathspecs)?;
     Ok(files.into_iter().map(|file| FileDiff::new(file, base, change.tip)).collect())
-}
-
-/// The one parent `change` lands into.
-fn landing_parent(change: &Change<'_>) -> Result<ChangeId> {
-    let change_id = change.id();
-    match change.parents.iter().collect::<Vec<_>>().as_slice() {
-        [] => Err(format!("{change_id} cannot land while it has no parents"))?,
-        [_, _, ..] => Err(format!("{change_id} cannot land while it has multiple parents"))?,
-        [parent] => Ok((*parent).clone()),
-    }
 }
 
 /// The message of the commit that lands `change`: its title, its description, and its id as a
