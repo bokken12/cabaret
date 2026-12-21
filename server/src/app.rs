@@ -244,11 +244,11 @@ impl Visit<'_> {
     /// The document of `view`, under `notice` of what led to it.
     fn view(&self, view: &View, notice: Option<&str>) -> Result<String> {
         // Read before the page, so that what a form marks reviewed is no newer than what was shown.
-        let tip = match view {
+        let snapshot = match view {
             View::Page(Route::Home { .. }) => None,
             View::Page(Route::Show { change, land } | Route::Files { change, land, .. })
-            | View::Diff { change, land, .. } => Some(self.cabaret.snapshot(ChangeAt { change, land: *land })?.tip),
-            View::Edit { change, .. } => Some(self.cabaret.snapshot(change)?.tip),
+            | View::Diff { change, land, .. } => Some(self.cabaret.snapshot(ChangeAt { change, land: *land })?),
+            View::Edit { change, .. } => Some(self.cabaret.snapshot(change)?),
         };
         let page = match view {
             View::Page(route) => self.cabaret.page(route)?,
@@ -273,7 +273,7 @@ impl Visit<'_> {
             let after = review.iter().rposition(|file| files.contains(file)).and_then(|at| review.get(at + 1));
             let next = after.or_else(|| review.iter().find(|file| !files.contains(file)));
             Some(Submission {
-                action: Action::Mark { change: change.clone(), tip: tip?, paths },
+                action: Action::Mark { change: change.clone(), tip: snapshot.as_ref()?.tip, paths },
                 allow: BTreeSet::new(),
                 back: match next {
                     Some(next) => View::of(&Target::Diff {
@@ -318,21 +318,27 @@ impl Visit<'_> {
             (None, None) => edit(target).unwrap_or_default(),
         };
         // The field being edited is a form where its lines stood: the first of them, the rest gone.
-        let editor = match view {
-            View::Edit { change, field } => Some((*field, RefCell::new(Some(self.editor(change, *field)?)))),
-            View::Page(_) | View::Diff { .. } => None,
+        let editor = match (view, &snapshot) {
+            (View::Edit { change, field }, Some(snapshot)) => {
+                Some((*field, RefCell::new(Some(Self::editor(change, snapshot, *field)))))
+            }
+            _ => None,
         };
         // What a change's page shows of it is changed where it stands.
-        let metadata = match view {
-            View::Page(Route::Show { change, land: None }) | View::Edit { change, .. } => {
+        let metadata = match (view, &snapshot) {
+            (View::Page(Route::Show { change, land: None }) | View::Edit { change, .. }, Some(snapshot)) => {
+                let viewer = self.viewer()?;
                 let back = View::Page(Route::Show { change: change.clone(), land: None });
                 let mut lines = Vec::new();
                 for target in page.lines.iter().filter_map(|line| line.target.as_ref()) {
-                    lines.extend(self.controls(change, target, &back)?.map(|controls| (target.clone(), controls)));
+                    lines.extend(
+                        self.controls(change, snapshot, &viewer, target, &back)?
+                            .map(|controls| (target.clone(), controls)),
+                    );
                 }
                 lines
             }
-            View::Page(_) | View::Diff { .. } => Vec::new(),
+            _ => Vec::new(),
         };
         let replacing = |target: &Target| -> Option<String> {
             if let Some((_, controls)) = metadata.iter().find(|(changed, _)| changed == target) {
@@ -350,29 +356,34 @@ impl Visit<'_> {
         self.document(&view.title(), view.up().as_ref(), &body)
     }
 
-    /// A form setting `field` of `change` from what it holds now, returning to the change's page.
-    fn editor(&self, change: &ChangeIdRef, field: Field) -> Result<String> {
-        let ChangeSnapshot { title, description, .. } = self.cabaret.snapshot(change)?;
+    /// A form setting `field` of `change` from what `snapshot` holds, returning to the change's page.
+    fn editor(change: &ChangeIdRef, snapshot: &ChangeSnapshot, field: Field) -> String {
+        let (title, description) = (snapshot.title.clone(), snapshot.description.clone());
         let change = change.to_owned();
         let (action, entry) = match field {
             Field::Title => (Action::SetTitle { change: change.clone(), title }, Entry::Line),
             Field::Description => (Action::SetDescription { change: change.clone(), description }, Entry::Text),
         };
         let back = View::Page(Route::Show { change, land: None });
-        Ok(html::editor(&Submission { action, allow: BTreeSet::new(), back }, field.name(), entry))
+        html::editor(&Submission { action, allow: BTreeSet::new(), back }, field.name(), entry)
     }
 
     /// The line of `change`'s page that `target` leads from, as the controls that change what it
-    /// shows; each returns to `back`.
-    fn controls(&self, change: &ChangeIdRef, target: &Target, back: &View) -> Result<Option<String>> {
-        let ChangeSnapshot { owners, endorsers, reviewing, parents, archived, permanent, .. } =
-            self.cabaret.snapshot(change)?;
-        let viewer = self.viewer()?;
+    /// shows, as `snapshot` has it; each returns to `back`.
+    fn controls(
+        &self,
+        change: &ChangeIdRef,
+        snapshot: &ChangeSnapshot,
+        viewer: &Identity,
+        target: &Target,
+        back: &View,
+    ) -> Result<Option<String>> {
+        let ChangeSnapshot { owners, endorsers, reviewing, parents, archived, permanent, .. } = snapshot;
         let change = || change.to_owned();
         let submission = |action| Submission { action, allow: BTreeSet::new(), back: back.clone() };
         let button = |action, label: &str, key| html::button(&submission(action), label, key);
         Ok(Some(match target {
-            Target::Status { .. } if archived => {
+            Target::Status { .. } if *archived => {
                 let unarchive = button(Action::Unarchive { change: change() }, "Unarchive", None);
                 html::field("Status:", &format!("archived {unarchive}"))
             }
@@ -394,7 +405,7 @@ impl Visit<'_> {
                     })
                     .collect();
                 // The form asks who; the viewer stands in until it is filled in.
-                let add = submission(Action::AddOwner { change: change(), owner: viewer });
+                let add = submission(Action::AddOwner { change: change(), owner: viewer.clone() });
                 let asked = Entry::Asked { prompt: "add an owner", suggestions: &[] };
                 controls.push_str(&html::asking(&add, "owner", asked, "Add owner", "!o"));
                 html::field("Owners:", &controls)
@@ -405,10 +416,10 @@ impl Visit<'_> {
                     .map(|endorser| {
                         let withdraw = submission(Action::Unendorse { change: change() });
                         let shown = html::escape(endorser.as_ref());
-                        html::chip(&shown, (*endorser == viewer).then_some((&withdraw, "Withdraw endorsement")))
+                        html::chip(&shown, (endorser == viewer).then_some((&withdraw, "Withdraw endorsement")))
                     })
                     .collect();
-                if !endorsers.contains(&viewer) {
+                if !endorsers.contains(viewer) {
                     controls.push_str(&button(Action::Endorse { change: change() }, "Endorse", Some("!e")));
                 }
                 html::field("Endorsed by:", &controls)
@@ -434,9 +445,8 @@ impl Visit<'_> {
                     .collect();
                 // Those a cycle rules out are left for the core to refuse, with its reason.
                 let mut candidates = Vec::new();
-                for candidate in self.cabaret.changes()? {
-                    let open = !self.cabaret.snapshot(&candidate)?.archived;
-                    if open && candidate != change() && !parents.contains(&candidate) {
+                for candidate in self.cabaret.open_changes()? {
+                    if candidate != change() && !parents.contains(&candidate) {
                         candidates.push(candidate.to_string());
                     }
                 }
