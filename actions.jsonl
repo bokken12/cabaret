@@ -1,3 +1,1 @@
-{"action":"add-owner","owner":"me@joel.place"}
-{"action":"add-parent","parent":"main"}
-{"action":"set-title","title":"explicit-follow"}
+{"action":"set-title","title":"Branch movers ask a workspace to follow; a commit does not"}
