@@ -268,9 +268,9 @@ impl Fixture {
         fs::write(self.repo.git_dir().join("HEAD"), format!("{}\n", self.tip(change))).unwrap();
     }
 
-    /// Hold `change`'s `kind` (`metadata` or `branch`) lock, as another process mid-transaction would.
-    pub fn hold_lock(&self, kind: &str, change: &str) -> gix::lock::Marker {
-        let locks = self.repo.common_dir().join("cabaret").join("locks").join(kind);
+    /// Hold `change`'s lock, as another process mid-transaction would.
+    pub fn hold_lock(&self, change: &str) -> gix::lock::Marker {
+        let locks = self.repo.common_dir().join("cabaret").join("locks").join("change");
         gix::lock::Marker::acquire_to_hold_resource(
             locks.join(change),
             gix::lock::acquire::Fail::Immediately,

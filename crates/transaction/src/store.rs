@@ -1,6 +1,5 @@
 use std::{
     collections::BTreeSet,
-    fmt,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -53,24 +52,18 @@ impl<'a> BranchOp<'a> {
 /// was most likely left behind by a killed process.
 const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The independently lockable resources of a repository; each has its own directory of lock
-/// files, named by the change they belong to.
-#[derive(Clone, Copy, Debug)]
-enum Resource {
-    Metadata,
-    Branch,
-}
-
-impl Resource {
-    fn dir_name(self) -> &'static str {
-        match self {
-            Resource::Metadata => "metadata",
-            Resource::Branch => "branch",
+/// `ids` as a set; a transaction holds one in-flight copy of each `kind` it declares.
+fn distinct<'a>(kind: &str, ids: impl IntoIterator<Item = &'a ChangeIdRef>) -> Result<BTreeSet<&'a ChangeIdRef>> {
+    let mut unique = BTreeSet::new();
+    for id in ids {
+        if !unique.insert(id) {
+            Err(format!("cannot declare the same {kind} twice"))?;
         }
     }
+    Ok(unique)
 }
 
-/// A repository together with the directory its transactions lock resources in.
+/// A repository together with the directory its transactions lock changes in.
 pub struct Store {
     pub repo: ThreadSafeRepository,
     /// Who its transactions act as.
@@ -89,21 +82,12 @@ impl From<ThreadSafeRepository> for Store {
 impl Store {
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> { Ok(ThreadSafeRepository::discover(dir)?.into()) }
 
-    /// Take the `resource` lock of each of `ids`, in a fixed order to avoid deadlock.
-    fn lock<Id: Ord + fmt::Display>(
-        &self,
-        resource: Resource,
-        ids: impl IntoIterator<Item = Id>,
-    ) -> Result<Vec<Marker>> {
-        let mut unique = BTreeSet::new();
+    /// Take the lock of each of `ids`, in a fixed order to avoid deadlock. A change's lock covers
+    /// both its log and its branch.
+    fn lock(&self, ids: &BTreeSet<&ChangeIdRef>) -> Result<Vec<Marker>> {
+        let dir = self.locks.join("change");
+        let mut locks = Vec::with_capacity(ids.len());
         for id in ids {
-            if !unique.insert(id) {
-                Err(format!("cannot lock the same {} twice", resource.dir_name()))?;
-            }
-        }
-        let dir = self.locks.join(resource.dir_name());
-        let mut locks = Vec::with_capacity(unique.len());
-        for id in unique {
             let mode = Fail::AfterDurationWithBackoff(LOCK_TIMEOUT);
             // TODO-someday(joel): sanitize string representation
             locks.push(Marker::acquire_to_hold_resource(
@@ -127,7 +111,7 @@ impl Store {
     /// other changes through the context.
     ///
     /// Workspaces have no locks of their own: a workspace's files and HEAD are guarded by the
-    /// lock of the branch it holds, so `f` declares that branch, checks the workspace still holds
+    /// lock of the change it holds, so `f` declares that branch, checks the workspace still holds
     /// it, and writes with [`Transaction::defer`].
     pub fn transact_<T, F>(
         &self,
@@ -139,9 +123,9 @@ impl Store {
     where
         F: for<'txn> FnOnce(&'txn Transaction<'txn>, &mut [Metadata<'txn>], &mut [Branch<'txn>]) -> Result<T>,
     {
-        // metadata, then branches, always, so two transactions cannot wait on each other
-        let mut locks = self.lock(Resource::Metadata, metadata_ids.iter().copied())?;
-        locks.extend(self.lock(Resource::Branch, branch_ops.iter().map(BranchOp::id))?);
+        let mut ids = distinct("metadata", metadata_ids.iter().copied())?;
+        ids.extend(distinct("branch", branch_ops.iter().map(BranchOp::id))?);
+        let locks = self.lock(&ids)?;
         let repo = self.repo.to_thread_local();
         // TODO(joel): retry on ref contention instead of surfacing it
         let txn = Transaction::new(repo, &self.actor, locks, allow);
@@ -254,8 +238,7 @@ impl Store {
         F: for<'txn> FnOnce(&'txn Metadata<'txn>) -> Result<Option<RefEdit>>,
     {
         let allow = BTreeSet::new();
-        let txn =
-            Transaction::new(self.repo.to_thread_local(), &self.actor, self.lock(Resource::Metadata, [id])?, &allow);
+        let txn = Transaction::new(self.repo.to_thread_local(), &self.actor, self.lock(&BTreeSet::from([id]))?, &allow);
         if let Some(edit) = f(txn.metadata(id)?)? {
             txn.repo.edit_reference(edit)?;
         }

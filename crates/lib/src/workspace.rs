@@ -36,7 +36,7 @@ impl Cabaret {
         })
     }
 
-    /// Run `f` on `workspace_id`'s workspace under the lock of the branch it holds, which guards
+    /// Run `f` on `workspace_id`'s workspace under the lock of the change it holds, which guards
     /// its files and HEAD, and that of `also`. Which lock to take is only known by reading what
     /// the workspace holds, so it may have switched by the time the lock is held.
     // TODO-someday(joel): a workspace with a detached HEAD holds no branch, so nothing guards it

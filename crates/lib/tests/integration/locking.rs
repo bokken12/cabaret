@@ -1,6 +1,6 @@
-//! Transactions lock each metadata and branch they write, so two writing the same one run one
-//! after the other while the metadata and branch of one change stay independent. A workspace has
-//! no lock of its own: its files and HEAD are guarded by the lock of the branch it holds.
+//! Transactions lock each change they write, so two writing the same one run one after the other,
+//! whichever of its log and branch each writes. A workspace has no lock of its own: its files and
+//! HEAD are guarded by the lock of the change it holds.
 
 use std::{collections::BTreeSet, thread, time::Duration};
 
@@ -18,7 +18,7 @@ fn parent_and_child() -> Fixture {
 #[test]
 fn second_transaction_waits_for_first() {
     let fixture = parent_and_child();
-    let lock = fixture.hold_lock("metadata", "child");
+    let lock = fixture.hold_lock("child");
     thread::scope(|scope| {
         let second = scope.spawn(|| fixture.cabaret.set_title(&id("child"), Some("titled".into())));
         thread::sleep(Duration::from_millis(500));
@@ -33,7 +33,7 @@ fn second_transaction_waits_for_first() {
 #[test]
 fn other_changes_are_not_held_up() {
     let fixture = parent_and_child();
-    let _lock = fixture.hold_lock("metadata", "main");
+    let _lock = fixture.hold_lock("main");
     fixture.cabaret.set_title(&id("child"), Some("titled".into())).unwrap();
     assert_eq!(fixture.snapshot("child").title, Some("titled".into()));
 }
@@ -41,32 +41,30 @@ fn other_changes_are_not_held_up() {
 #[test]
 fn queries_take_no_locks() {
     let fixture = parent_and_child();
-    let _lock = fixture.hold_lock("metadata", "child");
+    let _lock = fixture.hold_lock("child");
     assert_eq!(fixture.snapshot("child").title.as_deref(), Some("child"));
 }
 
 #[test]
-fn a_held_branch_does_not_hold_up_the_metadata() {
-    let fixture = parent_and_child();
-    let _lock = fixture.hold_lock("branch", "child");
-    fixture.cabaret.set_title(&id("child"), Some("titled".into())).unwrap();
-    assert_eq!(fixture.snapshot("child").title, Some("titled".into()));
-}
-
-#[test]
-fn held_metadata_does_not_hold_up_the_branch() {
+fn rebase_waits_for_change() {
     let fixture = parent_and_child();
     fixture.commit("main", &[("main.txt", "main\n")]);
-    let _lock = fixture.hold_lock("metadata", "child");
-    fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    let lock = fixture.hold_lock("child");
+    thread::scope(|scope| {
+        let rebase = scope.spawn(|| fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()));
+        thread::sleep(Duration::from_millis(500));
+        assert!(!rebase.is_finished(), "the rebase ran despite the held lock");
+        drop(lock);
+        rebase.join().unwrap().unwrap();
+    });
     assert_eq!(fixture.tip("child"), fixture.tip("main"));
 }
 
 #[test]
-fn switch_waits_for_branch_it_leaves() {
+fn switch_waits_for_change_it_leaves() {
     let fixture = parent_and_child();
     fixture.checkout("main");
-    let lock = fixture.hold_lock("branch", "main");
+    let lock = fixture.hold_lock("main");
     thread::scope(|scope| {
         let switch = scope
             .spawn(|| fixture.cabaret.workspace_switch(WorkspaceId::Main.to_ref(), &id("child"), &BTreeSet::new()));
@@ -79,11 +77,11 @@ fn switch_waits_for_branch_it_leaves() {
 }
 
 #[test]
-fn discard_waits_for_branch_of_workspace() {
+fn discard_waits_for_change_of_workspace() {
     let fixture = parent_and_child();
     fixture.checkout("child");
     fixture.write("scratch.txt", "scratch\n");
-    let lock = fixture.hold_lock("branch", "child");
+    let lock = fixture.hold_lock("child");
     thread::scope(|scope| {
         let discard = scope.spawn(|| fixture.cabaret.discard(&id("child"), &[]));
         thread::sleep(Duration::from_millis(500));
