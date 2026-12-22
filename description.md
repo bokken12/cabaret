@@ -1,4 +1,4 @@
-Cabaret is to say each time a change is squashed, as whatever was built on it will meet its work again when rebasing. Only `cab sync` said so. The server dropped it, and so did the editor's background sync, each of which may be the one device importing from the forge.
+When a forge squashes a change, those built on it lose the history they shared with it, so rebasing them may bring extra conflicts and more to review. Cabaret is to say so each time. Only `cab sync` did. The server dropped it, and so did the editor's background sync, each of which may be the one device importing from the forge.
 
 The server now logs it and the editor shows a warning, in the same words, the editor by title.
 
