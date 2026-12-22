@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use cabaret_lib::{Cabaret, ChangeIdRef, Result, name};
+use cabaret_lib::{Cabaret, ChangeIdRef, Result};
 
 use crate::{
     action::{self, Submission},
@@ -70,7 +70,7 @@ pub fn id_link(change: &ChangeIdRef) -> String {
 
 /// A change by its title, or its id when it has none, leading to it as it now is.
 pub fn change_link(cabaret: &Cabaret, change: &ChangeIdRef) -> Result<String> {
-    Ok(link(&View::show(change), &name(change, cabaret.title(change)?.as_deref())))
+    Ok(link(&View::show(change), &cabaret.name(change)?))
 }
 
 /// One of the pages a strip of tabs leads between.

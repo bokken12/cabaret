@@ -131,3 +131,14 @@ fn prune_passes_over_workspace_on_branch_yet_to_exist() {
     fixture.delete_branch("child");
     fixture.cabaret.workspace_prune().unwrap();
 }
+
+#[test]
+fn change_without_branch_is_still_named() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("child", "main", &alice());
+    fixture.cabaret.set_title(&id("child"), Some("Titled".into())).unwrap();
+    fixture.delete_branch("child");
+    expect!["Titled"].assert_eq(&fixture.cabaret.name(&id("child")).unwrap());
+    expect!["“Titled”"].assert_eq(&fixture.cabaret.called(&id("child")).unwrap());
+}
