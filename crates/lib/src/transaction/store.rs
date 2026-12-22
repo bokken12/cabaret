@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeSet,
+    fs::{self, File},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -108,6 +109,15 @@ impl Store {
             )?);
         }
         Ok(locks)
+    }
+
+    /// Wait for a turn to sync, which lasts until the file is dropped. The system holds this lock, so
+    /// it goes with its process, however long a sync takes or however it ends.
+    pub fn lock_sync(&self) -> Result<File> {
+        fs::create_dir_all(&self.locks)?;
+        let file = File::create(self.locks.join("sync"))?;
+        file.lock()?;
+        Ok(file)
     }
 
     /// Run `f` against a fresh context and record what it changed; if `f` fails, as when
