@@ -194,6 +194,23 @@ fn forge_events_fold_in_time_order_whichever_was_joined_first() {
 }
 
 #[test]
+fn forge_event_recorded_twice_folds_once() {
+    let (fixture, start) = started();
+    let recorded = |seen: &str| fixture.forge_commit("opened-1", &[], 20, &[title(seen)]);
+    let (one, other) = (recorded("one"), recorded("other"));
+    let titles: Vec<_> = [(one, other), (other, one)]
+        .into_iter()
+        .map(|(here, elsewhere)| {
+            let joined = fixture.log_commit(&[start, here], 30, &[]);
+            let retitled = fixture.log_commit(&[joined], 40, &[title("written knowing of it")]);
+            fixture.move_log("main", fixture.log_commit(&[retitled, elsewhere], 50, &[]));
+            fixture.snapshot("main").title
+        })
+        .collect();
+    expect![[r#"[Some("written knowing of it"), Some("written knowing of it")]"#]].assert_eq(&format!("{titles:?}"));
+}
+
+#[test]
 fn forge_event_cannot_have_been_written_on_other_commits() {
     let (fixture, start) = started();
     let based = fixture.forge_commit("renamed-1", &[start], 20, &[title("forge")]);

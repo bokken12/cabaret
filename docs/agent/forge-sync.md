@@ -86,7 +86,6 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - **A sync fails when the forge does.** An error from GitHub, a rate limit included, fails the whole sync before it pushes.
 - **Paging is untested.** No recorded pull request has more than one page of events.
 - **A per-repository setting** saying a dedicated bridge exists, so other devices stop polling.
-- **Two versions serializing one event differently** write it twice. Importing skips an event id the log holds, which does not cover two devices importing at once.
 - **A renamed login** changes the identity an old event imports under.
 - **Surfacing a local edit that lost** to a forge event.
 - **Draft and closed do not export.** Setting `reviewing: none` or archiving a change leaves its pull request as it was.
