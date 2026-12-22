@@ -1,0 +1,3 @@
+Landing fixes the parents of the landed change's children, and one that a safeguard refused, its base moving for the sake of some other parent, was reported as the land's own refusal, though the land was done. The children after it were skipped, and allowing the safeguard only met "is archived".
+
+Every child is now tried, and one refused is left as it is: its next step already says to fix its parents. A child that fails for another reason, such as another process holding its lock, is not passed over in silence: once the rest are done, landing fails with "landed into main, but failed to fix the parents of …". Worth a look: that is still an error for a land that happened, though one that says so.
