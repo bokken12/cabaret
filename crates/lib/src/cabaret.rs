@@ -323,7 +323,23 @@ impl Cabaret {
     /// file then line order. They are searched for anew each time, so there is nothing kept to
     /// fall out of date.
     pub fn added_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
-        self.store.query(|txn| added_crs(txn.change(change_id)?))
+        self.store.query(|txn| {
+            let change = txn.change(change_id)?;
+            added_crs(txn, diffs(change, &[])?)
+        })
+    }
+
+    /// The `CR`s of every kind that what is saved in the workspace holding `change_id` adds,
+    /// committed or not, as [`Self::added_crs`] has those of its tip. An archived change adds
+    /// nothing more.
+    pub fn saved_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
+        self.store.query(|txn| {
+            let change = txn.change(change_id)?;
+            if change.archived {
+                return Ok(Vec::new());
+            }
+            added_crs(txn, change.saved_diffs(change.checked_out()?)?)
+        })
     }
 
     /// The `CR`s of every kind anywhere in the files `change_id` has at its tip, searched for
@@ -972,7 +988,7 @@ impl Cabaret {
                     (None, None) => None,
                 };
                 // Those of a change no longer open went with it, or were dropped.
-                let mut crs = if change.archived { Vec::new() } else { added_crs(change)? };
+                let mut crs = if change.archived { Vec::new() } else { added_crs(txn, diffs(change, &[])?)? };
                 crs.retain(|cr| cr.kind == CrKind::Now);
                 let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
                 if status.is_some() || asking > 0 {
@@ -1393,12 +1409,12 @@ fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<F
     Ok(reading_order(files, |diff| diff.file.path()))
 }
 
-/// The `CR`s of every kind `change` adds from its base to its tip, in file then line order. One on
-/// a line that is also removed, but for the whitespace around it, only moved, so is not added.
-fn added_crs(change: &Change<'_>) -> Result<Vec<Cr>> {
+/// The `CR`s of every kind `diffs` add, in file then line order. One on a line that is also
+/// removed, but for the whitespace around it, only moved, so is not added.
+fn added_crs(txn: &Transaction<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
     let (mut removed, mut added) = (Vec::new(), Vec::new());
-    for diff in diffs(change, &[])? {
-        let (before, after) = sides(change.txn(), &diff)?;
+    for diff in diffs {
+        let (before, after) = sides(txn, &diff)?;
         let (file_removed, file_added) = Cr::changed(diff.file.path(), before.as_ref(), after.as_ref());
         removed.extend(file_removed);
         added.extend(file_added);

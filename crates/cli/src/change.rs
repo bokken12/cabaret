@@ -456,7 +456,7 @@ fn crs(cabaret: &Cabaret, change: &ChangeIdRef, all: bool, soon: bool, someday: 
             false => println!("no CRs asking you in {change}"),
         }
     }
-    for Cr { path, line, text, kind: _, author: _, asked: _ } in crs {
+    for Cr { path, line, text, .. } in crs {
         println!("{path}:{line}: {text}");
     }
     Ok(())

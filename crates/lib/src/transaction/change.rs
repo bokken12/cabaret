@@ -579,7 +579,7 @@ impl<'txn> Change<'txn> {
     /// The file-level changes this change presents against its base, restricted to those
     /// matching `pathspecs` (all when empty).
     pub fn changed_files(&self, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        self.changed_files_from(self.base()?, pathspecs)
+        self.changed_files_between(self.base()?, self.tip, pathspecs)
     }
 
     /// The file-level changes `reviewer` has left to read against the bases, by the
@@ -599,7 +599,7 @@ impl<'txn> Change<'txn> {
         let mut files = Vec::new();
         for reviewed in marked.values().copied().chain([unmarked]).collect::<BTreeSet<_>>() {
             let before = self.merged(reviewed, &bases)?;
-            let mut changed = self.changed_files_from(before, pathspecs)?;
+            let mut changed = self.changed_files_between(before, self.tip, pathspecs)?;
             changed.retain(|file| reviewed_at(file.path()) == reviewed);
             files.extend(changed.into_iter().map(|file| FileDiff::new(file, before, self.tip)));
         }
@@ -673,10 +673,24 @@ impl<'txn> Change<'txn> {
         Ok(written)
     }
 
-    fn changed_files_from(&self, base: RevisionId, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
+    /// The files `workspace`, which holds this change, has saved that differ from the change's base,
+    /// with the revisions holding both sides of each: the after side is a commit no branch holds.
+    pub fn saved_diffs(&self, workspace: &super::Workspace<'_>) -> Result<Vec<FileDiff>> {
+        let base = self.base()?;
+        let saved = virtual_commit(&self.txn.repo, workspace.saved_tree(&[])?, vec![self.tip])?;
+        let files = self.changed_files_between(base, saved, &[])?;
+        Ok(files.into_iter().map(|file| FileDiff::new(file, base, saved)).collect())
+    }
+
+    fn changed_files_between(
+        &self,
+        base: RevisionId,
+        tip: RevisionId,
+        pathspecs: &[Pathspec],
+    ) -> Result<Vec<ChangedFile>> {
         let repo = &self.txn.repo;
         let base = repo.find_commit(base.0)?.tree()?;
-        let tip = repo.find_commit(self.tip.0)?.tree()?;
+        let tip = repo.find_commit(tip.0)?.tree()?;
         tree::changed_files(repo, Some(&base), &tip, pathspecs)
     }
 
@@ -769,8 +783,8 @@ fn merge_commit(
     Ok(merged.conflicts)
 }
 
-/// A merge commit no branch holds, written from its `tree` and `parents` alone so that the same
-/// merge is the same revision whenever and by whoever it is made.
+/// A commit no branch holds, written from its `tree` and `parents` alone so that the same merge is the same revision
+/// whenever and by whoever it is made.
 fn virtual_commit(repo: &gix::Repository, tree: TreeId, parents: Vec<RevisionId>) -> Result<RevisionId> {
     let signature = gix::actor::Signature {
         name: "cabaret".into(),

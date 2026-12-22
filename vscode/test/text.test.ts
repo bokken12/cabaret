@@ -1,6 +1,6 @@
 import * as assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as vscode from "vscode";
 
@@ -324,6 +324,42 @@ cabaret.stepOut
   cabaret:/show/early:0: early
 `,
     );
+  });
+
+  test("saved CRs asking the user are problems until resolved", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    assert.ok(folder, "no workspace folder");
+    const uri = vscode.Uri.joinPath(folder, "crs.txt");
+    const problems = () =>
+      vscode.languages.getDiagnostics(uri).map(({ message, range, severity, source }) => {
+        const { start, end } = range;
+        const where = `${start.line}:${start.character}-${end.character}`;
+        return `${where} ${source} ${vscode.DiagnosticSeverity[severity]}: ${message}`;
+      });
+    writeFileSync(
+      uri.fsPath,
+      "a\n  // CR: rename\n// CR(test@example.com for bob@example.com): check\n// CR-soon: later\n// XCR(test@example.com): done\n",
+    );
+    await vscode.commands.executeCommand("cabaret.showCrs");
+    assert.deepEqual(problems(), [
+      "1:5-7 cabaret Information: // CR: rename",
+      "4:3-24 cabaret Information: // XCR(test@example.com): done",
+    ]);
+    const document = await vscode.workspace.openTextDocument(uri);
+    const edit = new vscode.WorkspaceEdit();
+    edit.delete(uri, new vscode.Range(1, 0, 5, 0));
+    const cleared = new Promise<void>((resolve) => {
+      const listener = vscode.languages.onDidChangeDiagnostics(({ uris }) => {
+        if (uris.some((changed) => changed.toString() === uri.toString()) && problems().length === 0) {
+          listener.dispose();
+          resolve();
+        }
+      });
+    });
+    await vscode.workspace.applyEdit(edit);
+    await document.save();
+    await cleared;
+    rmSync(uri.fsPath);
   });
 
   test("saving an unchanged description succeeds", async () => {

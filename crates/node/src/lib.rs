@@ -12,9 +12,9 @@ use std::{
 
 use cabaret_html::{action::Submission, command::Host, markup, render, view::View};
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, DiffView, Error, Identity, Landing,
-    PageFormat, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Route, SyncInterval, Text, ViewDiff,
-    WorkspaceId, safeguard::SafeguardKind,
+    Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, DiffView, Error, Identity,
+    Landing, PageFormat, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Route, SyncInterval, Text,
+    ViewDiff, WorkspaceId, safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
@@ -74,6 +74,20 @@ pub struct Safeguard {
 #[napi(object, object_from_js = false)]
 pub struct Refused {
     pub safeguards: Vec<Safeguard>,
+}
+
+/// A [`Cr`] in the workspace this instance was opened in.
+#[napi(object, object_from_js = false)]
+pub struct WorkspaceCr {
+    pub path: RepoPath,
+    /// Counted from zero, as are `start` and `end`, which its marker spans on the line.
+    pub line: u32,
+    pub start: u32,
+    pub end: u32,
+    pub text: String,
+    pub kind: CrKind,
+    /// Whether it asks git's user.email to act.
+    pub asks_you: bool,
 }
 
 /// The style of HTML pages, in colors of its own for an editor to replace.
@@ -191,6 +205,22 @@ impl CabaretJs {
     #[napi]
     pub async fn current_change(&self) -> napi::Result<Option<ChangeId>> {
         self.blocking(Cabaret::current_change).await
+    }
+
+    /// The `CR`s that what is saved in this workspace adds to its change, committed or not.
+    #[napi]
+    pub async fn workspace_crs(&self) -> napi::Result<Vec<WorkspaceCr>> {
+        self.blocking(|cabaret| {
+            let Some(change) = cabaret.current_change()? else { return Ok(Vec::new()) };
+            let (you, owners) = (cabaret.identity()?, cabaret.snapshot(&change)?.owners);
+            let crs = cabaret.saved_crs(&change)?.into_iter().map(|cr| {
+                let asks_you = cr.asks(&you, &owners);
+                let Cr { path, line, marker, text, kind, .. } = cr;
+                WorkspaceCr { path, line: line - 1, start: marker.start, end: marker.end, text, kind, asks_you }
+            });
+            Ok(crs.collect())
+        })
+        .await
     }
 
     /// Git's user.email, as which this acts.

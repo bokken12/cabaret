@@ -18,7 +18,7 @@ fn edited(files: &[(&str, &str)], edits: &[(&str, &str)]) -> Fixture {
 
 fn render(crs: Vec<Cr>) -> String {
     let mut out = String::new();
-    for Cr { path, line, kind, author: _, asked, text } in crs {
+    for Cr { path, line, kind, asked, text, .. } in crs {
         let asked = match asked {
             Asked::Owners => "owners".to_owned(),
             Asked::Identity(identity) => identity.to_string(),
@@ -46,6 +46,48 @@ fn added_only_on_added_lines() {
             ("new.rs", "fn g() {}\n// CR(alice): in a new file\n"),
         ],
     ));
+}
+
+#[test]
+fn saved_ones_need_no_commit() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("base.rs", "// CR: of the base\n")]);
+    fixture.create("change", "main", &alice());
+    fixture.commit("change", &[("resolved.rs", "// CR: resolved\n"), ("shifted.rs", "// CR: shifted\n")]);
+    fixture.checkout("change");
+    fixture.write("resolved.rs", "f();\n");
+    fixture.write("shifted.rs", "f();\n// CR: shifted\n");
+    fixture.write("untracked.rs", "// CR: untracked\n");
+    expect![[r#"
+        shifted.rs:2: Now asking owners: // CR: shifted
+        untracked.rs:1: Now asking owners: // CR: untracked
+    "#]]
+    .assert_eq(&render(fixture.cabaret.saved_crs(&id("change")).unwrap()));
+}
+
+#[test]
+fn marker_spans_the_word_with_its_suffix_and_names() {
+    let marked = |line: &str| {
+        let fixture = edited(&[], &[("file", line)]);
+        let [cr] = &fixture.cabaret.added_crs(&id("change")).unwrap()[..] else { panic!("one is added") };
+        let units: Vec<u16> = line.encode_utf16().collect();
+        String::from_utf16(&units[cr.marker.start as usize..cr.marker.end as usize]).unwrap()
+    };
+    expect![[r#"
+        CR
+        CR-soon(alice@example.com for bob@example.com)
+        XCR(alice@example.com)
+        CR"#]]
+    .assert_eq(
+        &[
+            "  // CR: bare",
+            "\"é𝄞\"; // CR-soon(alice@example.com for bob@example.com): after wide characters",
+            "// XCR(alice@example.com) done",
+            "// CR(unclosed",
+        ]
+        .map(marked)
+        .join("\n"),
+    );
 }
 
 #[test]
