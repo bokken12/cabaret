@@ -1,1 +1,2 @@
-{"action":"remove-parent","parent":"generated-ids"}
+{"action":"remove-parent","parent":"names-from-log"}
+{"action":"add-parent","parent":"main"}
