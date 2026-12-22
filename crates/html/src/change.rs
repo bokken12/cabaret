@@ -315,10 +315,7 @@ fn facts(
             let open = cabaret.open_changes()?.into_iter();
             let candidates = open
                 .filter(|candidate| *candidate != page.id && !change.parents.contains(candidate))
-                .map(|candidate| {
-                    let label = name(&candidate, cabaret.title(&candidate)?.as_deref());
-                    Ok(Choice { value: candidate.to_string(), label })
-                })
+                .map(|candidate| Ok(Choice { value: candidate.to_string(), label: cabaret.name(&candidate)? }))
                 .collect::<Result<Vec<_>>>()?;
             // The form asks which; the change stands in until it is filled in.
             let add = submission(Action::AddParent { change: id(), parent: id() });

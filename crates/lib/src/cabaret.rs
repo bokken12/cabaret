@@ -165,9 +165,17 @@ impl Cabaret {
         self.store.query(|txn| Ok(viewed(txn, at)?.title.clone()))
     }
 
+    /// The name of `change_id`, which its log tells whether or not it has a branch.
+    pub fn name(&self, change_id: &ChangeIdRef) -> Result<String> {
+        self.store.query(|txn| Ok(name(change_id, txn.logged(change_id)?.title.as_deref())))
+    }
+
     /// What to call `change_id` in a sentence: its title, quoted, or its id when it has none.
     pub fn called(&self, change_id: &ChangeIdRef) -> Result<String> {
-        Ok(self.title(change_id)?.map_or_else(|| change_id.to_string(), |title| format!("“{title}”")))
+        self.store.query(|txn| {
+            let title = txn.logged(change_id)?.title.as_deref();
+            Ok(title.map_or_else(|| change_id.to_string(), |title| format!("“{title}”")))
+        })
     }
 
     pub fn snapshot<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<ChangeSnapshot> {
