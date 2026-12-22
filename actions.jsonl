@@ -1,1 +1,2 @@
-{"action":"endorse","endorser":"me@joel.place"}
+{"action":"remove-parent","parent":"sync-prunes-tracking-refs"}
+{"action":"add-parent","parent":"main"}
