@@ -1,9 +1,6 @@
-use std::env;
-
 use cabaret_types::{ChangedFile, Error, Pathspec, RepoPath, Result};
 use gix::{
     Repository, Tree,
-    config::tree::Core,
     merge::blob::builtin_driver::text::{Conflict, ConflictStyle},
 };
 
@@ -43,42 +40,6 @@ pub fn pathspec_search<'repo>(repo: &'repo Repository, pathspecs: &[Pathspec]) -
         return Ok(search(pathspecs.iter().filter(|spec| spec.0.is_excluded()).collect())?);
     }
     Ok(all)
-}
-
-/// `repo` for merging in: with the merge drivers the user's git config defines, for `.gitattributes`
-/// to name, but none of the rest that would shape a merge, such as a default driver, their own
-/// attributes, or a diff algorithm. Merges are committed conflicts and all, so they should come out
-/// the same whoever performs them.
-// TODO-someday(joel): `info/attributes` and the system's attributes still apply, and the tree's own
-// are read from the index of whichever workspace this runs in, not from what is merged.
-pub fn merge_repo(repo: &Repository) -> Result<Repository> {
-    let mut repo = repo.clone();
-    let mut config = repo.config_snapshot_mut();
-    let ids: Vec<_> = config
-        .sections()
-        .filter(|section| {
-            let header = section.header();
-            let named = |name: &str| header.name().eq_ignore_ascii_case(name.as_bytes());
-            named("diff") || (named("merge") && header.subsection_name().is_none())
-        })
-        .map(|section| section.id())
-        .collect();
-    for id in ids {
-        config.remove_section_by_id(id);
-    }
-    config.set_value(&Core::ATTRIBUTES_FILE, "/dev/null")?;
-    config.commit()?;
-    Ok(repo)
-}
-
-/// Options for merging trees in a [`merge_repo`].
-pub fn merge_options(repo: &Repository) -> Result<gix::merge::tree::Options> {
-    let mut options: gix::merge::plumbing::tree::Options = repo.tree_merge_options()?.into();
-    options.blob_merge.text.conflict = diff3();
-    // A driver's files are otherwise written in the workspace, whose watchers would see them.
-    options.blob_merge_command_ctx.worktree_dir = None;
-    options.blob_merge_command_ctx.git_dir = Some(env::temp_dir());
-    Ok(options.into())
 }
 
 /// Conflicts kept in the file with default markers, in diff3 style to show what both sides
