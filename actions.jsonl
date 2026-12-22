@@ -1,3 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/server.md","revision":"43eb5bcc1bfd950c3701c4f62ef50037d3a88876"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/app.rs","revision":"43eb5bcc1bfd950c3701c4f62ef50037d3a88876"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/auth.rs","revision":"43eb5bcc1bfd950c3701c4f62ef50037d3a88876"}
+{"action":"add-owner","owner":"me@joel.place"}
