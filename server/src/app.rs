@@ -12,7 +12,7 @@ use cabaret_html::{
 use cabaret_lib::{Actor, Cabaret, Error, Identity, Result, safeguard::SafeguardKind};
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
-    header::{CONTENT_TYPE, COOKIE, HOST, LOCATION, ORIGIN, SET_COOKIE},
+    header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, COOKIE, HOST, LOCATION, ORIGIN, SET_COOKIE},
 };
 
 use crate::{
@@ -22,6 +22,10 @@ use crate::{
 };
 
 const HTML: &str = "text/html; charset=utf-8";
+
+/// Pages load only what the server itself serves, so that markup a repository slipped past escaping
+/// could run nothing. Framed by another site's page, a button here could be clicked unseen.
+const POLICY: HeaderValue = HeaderValue::from_static("default-src 'self'; base-uri 'none'; frame-ancestors 'none'");
 
 const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
 
@@ -53,6 +57,7 @@ pub fn response(status: StatusCode, content_type: &'static str, body: String) ->
     let mut response = Response::new(body);
     *response.status_mut() = status;
     response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response.headers_mut().insert(CONTENT_SECURITY_POLICY, POLICY);
     response
 }
 

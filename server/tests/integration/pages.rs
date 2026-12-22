@@ -9,7 +9,7 @@ use cabaret_server::{app::App, auth::Auth, sync::Schedule};
 use expect_test::expect;
 use http::{
     Method, Request, Response,
-    header::{CONTENT_TYPE, HOST},
+    header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST},
 };
 
 use super::fixture::{Fixture, alice, bob, id, open_cabaret};
@@ -200,6 +200,20 @@ fn diff_folds_files_and_hunks() {
     "#]].assert_eq(&page(&app(&stack()), "/diff?change=bottom&view=diff"));
     let one = page(&app(&stack()), "/diff?change=bottom&view=diff&path=src%2Fnew.txt");
     assert!(one.contains("+new") && !one.contains("+world"), "{one}");
+}
+
+#[test]
+fn every_answer_loads_only_what_is_served_here() {
+    let app = app(&stack());
+    let policies = ["/", "/style.css", "/nowhere"].map(|url| get(&app, url).headers()[CONTENT_SECURITY_POLICY].clone());
+    expect![[r#"
+        [
+            "default-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+        ]
+    "#]]
+    .assert_debug_eq(&policies);
 }
 
 #[test]
