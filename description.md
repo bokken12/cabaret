@@ -1,0 +1,1 @@
+The `conflict-marker-size` attribute lengthens markers, as does a conflict within a conflict. Only markers of the default length were looked for, so a file with longer ones did not count as conflicted, and could land.
