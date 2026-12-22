@@ -1,0 +1,1 @@
+Which files merge as union, as binary, or with a driver came from the index of whichever workspace the merge ran in, and from attributes files of that clone or machine alone. It now comes from `.gitattributes` as the side merged in has it. gix has no option for this, so merging goes through its lower-level API.
