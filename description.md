@@ -1,0 +1,5 @@
+Landing through GitHub merged a pull request into whatever branch it was opened against, and said the change had landed in its parent. The two differ when a lower change of a stack lands and nothing retargets the pull request above it, as where `forge-sync` only imports, or whoever lands owns only the lower one. The upper change then merged into the branch that had already landed, and its parent never got the work.
+
+The merge is now refused when the pull request's base is not the change's parent. The base is read in the query that already asks about the merge queue, so it costs no request, though it leaves a moment in which someone could retarget the pull request before it merges.
+
+Tests can now land against a stand-in for GitHub: `GitHub::at` takes where the API is, as `OAuthApp::at` does, and `Cabaret::land_through` takes the GitHub to land through. Nothing here was run against GitHub itself.
