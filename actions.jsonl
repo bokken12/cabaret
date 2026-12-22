@@ -1,2 +1,1 @@
-{"action":"endorse","endorser":"me@joel.place"}
-{"action":"set-reviewing","reviewing":"all"}
+{"action":"set-title","title":"Merge with the repository's drivers, not the user's settings"}
