@@ -1,0 +1,1 @@
+Rebasing an archived change merged its parent into it, which counted as work pushed past the archive and so opened it again without a word in its log. It is now an error, as committing to, landing or making permanent an archived change already were. `Change::check_open` is the one check they all share.
