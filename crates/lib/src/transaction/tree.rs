@@ -1,6 +1,7 @@
 use cabaret_types::{ChangedFile, Error, Pathspec, RepoPath, Result};
 use gix::{
     Repository, Tree,
+    config::tree::Core,
     merge::blob::builtin_driver::text::{Conflict, ConflictStyle},
 };
 
@@ -42,8 +43,30 @@ pub fn pathspec_search<'repo>(repo: &'repo Repository, pathspecs: &[Pathspec]) -
     Ok(all)
 }
 
-/// Options for merging trees, with the conflict style forced rather than read from config so
-/// conflict text is identical no matter whose clone performs the merge.
+/// `repo` for merging in: without the git config and global attributes that would choose a merge
+/// driver, renames, or diff algorithm. Merges are committed conflicts and all, so they must come
+/// out the same no matter whose clone performs them.
+// TODO-someday(joel): `info/attributes` and the system's attributes still apply, and the tree's own
+// are read from the index of whichever workspace this runs in, not from what is merged.
+pub fn merge_repo(repo: &Repository) -> Result<Repository> {
+    let mut repo = repo.clone();
+    let mut config = repo.config_snapshot_mut();
+    let ids: Vec<_> = config
+        .sections()
+        .filter(|section| {
+            ["merge", "diff"].iter().any(|name| section.header().name().eq_ignore_ascii_case(name.as_bytes()))
+        })
+        .map(|section| section.id())
+        .collect();
+    for id in ids {
+        config.remove_section_by_id(id);
+    }
+    config.set_value(&Core::ATTRIBUTES_FILE, "/dev/null")?;
+    config.commit()?;
+    Ok(repo)
+}
+
+/// Options for merging trees in a [`merge_repo`].
 pub fn merge_options(repo: &Repository) -> Result<gix::merge::tree::Options> {
     let mut options: gix::merge::plumbing::tree::Options = repo.tree_merge_options()?.into();
     options.blob_merge.text.conflict = diff3();
