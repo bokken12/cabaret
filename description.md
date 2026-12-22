@@ -1,0 +1,3 @@
+`cab change create` and VS Code take a title, which may be any text, and generate an id like `walnut-ember-7k3qx9fm`: two words from EFF's list and eight base32 digits, 65 bits in all. `--id` gives one instead, for trunks and where a forge looks at branch names.
+
+This takes over from `cabaret.prefix`, which is removed. Commits are named for the change's title rather than its id. Existing changes keep their ids and the log format is unchanged.
