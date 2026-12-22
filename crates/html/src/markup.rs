@@ -9,7 +9,7 @@ use cabaret_lib::ChangeIdRef;
 
 use crate::{
     action::{self, Submission},
-    view::View,
+    view::{Field, View},
 };
 
 /// `text` with what HTML would read as markup, in an element or a quoted attribute, written out.
@@ -90,10 +90,10 @@ pub fn tabs(tabs: &[Tab<'_>]) -> String {
     out + "</nav>\n"
 }
 
-/// A link beside the text `view` opens to edit.
-pub fn edit(view: &View) -> String {
-    let (key, href) = (pressed_by(view.key()), escape(&view.href()));
-    format!("<a class=\"edit\"{key} href=\"{href}\" title=\"Edit\" aria-label=\"Edit\">✎</a>")
+/// A link beside `field` opening it to edit in `view`.
+pub fn edit(view: &View, field: Field) -> String {
+    let (key, href, field) = (pressed_by(view.key()), escape(&view.href()), field.name());
+    format!("<a class=\"edit\"{key} href=\"{href}\" title=\"Edit {field}\" aria-label=\"Edit {field}\">✎</a>")
 }
 
 /// A fact about a change: `label`, and `value` as HTML.

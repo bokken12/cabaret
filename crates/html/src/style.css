@@ -131,6 +131,14 @@ footer {
   margin-bottom: 0.75rem;
 }
 
+.heading > .actions {
+  margin-top: 0.5rem;
+}
+
+.actions + .files {
+  margin-top: 0.75rem;
+}
+
 .heading p {
   display: flex;
   align-items: center;
@@ -190,7 +198,7 @@ h1 {
   padding: 0 0.35em;
   border: 1px solid;
   border-radius: 3px;
-  font: 0.75em var(--mono);
+  font: 0.75em / 1.4 var(--mono);
   opacity: 0.6;
 }
 
@@ -244,7 +252,7 @@ h1 {
   flex: none;
 }
 
-.row :is(a:not(.title), form) {
+.row :is(a:not(.title), button) {
   position: relative;
   z-index: 1;
 }
@@ -364,6 +372,7 @@ details[open] > summary.row::before {
 .actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
 }
 

@@ -1,6 +1,7 @@
 import { type Cabaret, type ChangedFile, type ChangeId, type Route } from "@cabaret/node";
 
 import { type Destination, openFile } from "./routes.js";
+import { openCabaret } from "./session.js";
 
 /** The page the user is on, and what on it a command is to act on. */
 export interface ActivePage {
@@ -29,6 +30,23 @@ export interface Pages {
   open(route: Route): Promise<void>;
   /** Re-render every open page, as the repository may have changed underneath them. */
   refreshOpen(): Promise<void>;
+}
+
+/** Pages as git config asks for them to be shown, and those already open as they are. */
+export class PreferredPages implements Pages {
+  constructor(private readonly formats: { html: Pages; text: Pages }) {}
+
+  active(): ActivePage | undefined {
+    return this.formats.html.active() ?? this.formats.text.active();
+  }
+
+  open(route: Route): Promise<void> {
+    return this.formats[openCabaret().pageFormat()].open(route);
+  }
+
+  async refreshOpen(): Promise<void> {
+    await Promise.all([this.formats.html.refreshOpen(), this.formats.text.refreshOpen()]);
+  }
 }
 
 export async function show(pages: Pages, destination: Destination): Promise<void> {

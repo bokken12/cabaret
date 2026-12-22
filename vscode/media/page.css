@@ -1,0 +1,73 @@
+/* The page's colors, taken from the editor's theme. */
+:root {
+  --background: var(--vscode-editor-background);
+  --surface: var(--vscode-editorWidget-background);
+  --hover: var(--vscode-list-hoverBackground);
+  --border: var(--vscode-panel-border, var(--vscode-contrastBorder));
+  --text: var(--vscode-editor-foreground);
+  --muted: var(--vscode-descriptionForeground);
+  --link: var(--vscode-textLink-foreground);
+  --primary: var(--vscode-button-background);
+  --on-primary: var(--vscode-button-foreground);
+  --added: var(--vscode-gitDecoration-addedResourceForeground);
+  --deleted: var(--vscode-gitDecoration-deletedResourceForeground);
+  --modified: var(--vscode-gitDecoration-modifiedResourceForeground);
+  --sans: var(--vscode-font-family);
+  --mono: var(--vscode-editor-font-family);
+  --size: var(--vscode-font-size);
+}
+
+.vscode-light,
+.vscode-high-contrast-light {
+  color-scheme: light;
+}
+
+.vscode-dark,
+.vscode-high-contrast {
+  color-scheme: dark;
+}
+
+/* The editor's own style for code, which stands out from prose, is not for paths and revisions. */
+code {
+  background: none;
+  color: inherit;
+}
+
+dialog.keys kbd {
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+
+button,
+.button {
+  border-color: var(--vscode-button-border, transparent);
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+
+:is(button, .button):hover {
+  border-color: var(--vscode-button-border, transparent);
+  background: var(--vscode-button-secondaryHoverBackground);
+}
+
+:is(.primary :is(button, .button), .editing button):hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+input,
+textarea {
+  border-color: var(--vscode-input-border, var(--border));
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+
+.count {
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+}
+
+.keyboard .cursor {
+  background: var(--vscode-list-inactiveSelectionBackground);
+}
