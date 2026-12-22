@@ -138,7 +138,8 @@ fn tabs(page: &ChangePage) -> String {
 
 fn submission(action: Action, back: View) -> Submission { Submission { action, allow: BTreeSet::new(), back } }
 
-/// What to do next, then the change's description beside the facts of it, then what landed in it.
+/// What to do next, then the change's description beside the facts of it, then the `CR`s it adds,
+/// then what landed in it.
 fn overview(
     cabaret: &Cabaret,
     page: &ChangePage,
@@ -155,8 +156,8 @@ fn overview(
     };
     let description = description(page, change, now.is_some(), editing);
     out.push_str(&now.as_ref().map_or_default(left_landed));
-    out.push_str(&now.as_ref().map_or_default(|standing| crs(page, change, standing)));
     out.push_str(&format!("<div class=\"columns\">\n{description}<dl class=\"facts\">\n{facts}</dl>\n</div>\n"));
+    out.push_str(&now.as_ref().map_or_default(|standing| crs(page, change, standing)));
     out.push_str(&landed(lands));
     Ok(out)
 }
