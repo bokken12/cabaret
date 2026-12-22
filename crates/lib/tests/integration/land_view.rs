@@ -259,6 +259,46 @@ fn squash_on_forge_shows_the_change_as_the_forge_merged_it() {
 }
 
 #[test]
+fn change_merged_elsewhere_than_its_parent_is_in_what_it_landed_into() {
+    let fixture = rooted();
+    fixture.create("child", "main", &alice());
+    let bases = NEBTreeSet::new(fixture.tip("main"));
+    let revision = fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.create("grandchild", "child", &alice());
+    fixture.create("other", "main", &alice());
+    // Before the forge hears of the new parent, the change is merged into the old one there.
+    let allow = BTreeSet::from([SafeguardKind::UnfixedParents]);
+    fixture.cabaret.add_parent(&id("child"), &id("other"), &allow).unwrap();
+    fixture.cabaret.remove_parent(&id("child"), &id("main"), &allow).unwrap();
+    let commit = fixture.merge("main", "child", &[]);
+    let merged = ForgeEvent {
+        id: "merged-1".parse().unwrap(),
+        place: PLACE,
+        author: Identity("github:carol".into()),
+        time: i64::MAX / 2,
+        actions: vec![
+            LogAction::Land { revision, bases, commit, into: Some(id("main")) },
+            LogAction::Archive { tip: Some(revision) },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[merged]).unwrap();
+    expect![[r#"
+        title child
+        parents main
+        owners alice@example.com
+        endorsers 
+        diff child.txt
+    "#]]
+    .assert_eq(&at(&fixture, "child", commit));
+
+    fixture.cabaret.fix_parents(&id("grandchild"), &BTreeSet::new()).unwrap();
+    expect![[r#"{"main"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("grandchild").parents));
+
+    fixture.move_branch("child", commit);
+    expect!["true"].assert_eq(&fixture.snapshot("child").archived.to_string());
+}
+
+#[test]
 fn commit_that_landed_nothing_of_the_change_is_an_error() {
     let fixture = rooted();
     fixture.create("child", "main", &alice());

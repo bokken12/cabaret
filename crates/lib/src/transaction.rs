@@ -207,14 +207,14 @@ impl<'txn> Transaction<'txn> {
 
     /// Whether `branch`, a branch of the archived change `logged`, has work on it that archiving
     /// did not know of, as when someone commits while another lands: commits in neither what was
-    /// archived nor the change's parents, here or on origin. An archive that does not say what it
+    /// archived nor what took it in, here or on origin. An archive that does not say what it
     /// left is not told apart from its branch, so is never pushed past.
     pub fn pushed_past(&self, logged: &Logged, branch: RevisionId) -> Result<bool> {
         let Some(left) = logged.archive_tip else { return Ok(false) };
         if branch == left {
             return Ok(false);
         }
-        for parent in &logged.parents {
+        for parent in logged.archived_into() {
             for name in [parent.branch_ref(), parent.origin_branch_ref()] {
                 if let Some(parent) = self.pointed(&name)?
                     && self.is_predecessor(branch, parent)?
