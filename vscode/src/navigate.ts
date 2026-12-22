@@ -31,7 +31,7 @@ export async function switchView(cabaret: Cabaret, pages: Pages, view: Committed
     const missing = paths.filter((path) => !files.some((file) => file.path === path));
     if (missing.length > 0) {
       vscode.window.setStatusBarMessage(
-        `Cabaret: ${words(missing)} has nothing ${view === "review" ? "unreviewed" : "changed"} in ${change}`,
+        `Cabaret: ${words(missing)} has nothing ${view === "review" ? "unreviewed" : "changed"} in ${await cabaret.called(change)}`,
         3000,
       );
     }
@@ -54,12 +54,15 @@ async function stepFile(cabaret: Cabaret, filesDiff: FilesDiff, direction: Direc
   const index = direction === "up" ? files.findIndex(shown) : files.findLastIndex(shown);
   const edge = files[index];
   if (edge === undefined) {
-    throw new Error(`${words(paths)} is no longer in ${change}'s diff`);
+    throw new Error(`${words(paths)} is no longer in ${await cabaret.called(change)}'s diff`);
   }
   const file = files[direction === "up" ? index - 1 : index + 1];
   if (file === undefined) {
     const end = direction === "up" ? "first" : "last";
-    vscode.window.setStatusBarMessage(`Cabaret: ${edge.path} is the ${end} file in ${change}`, 3000);
+    vscode.window.setStatusBarMessage(
+      `Cabaret: ${edge.path} is the ${end} file in ${await cabaret.called(change)}`,
+      3000,
+    );
     return;
   }
   await openFileDiff(cabaret, view, filesDiff, file);
@@ -85,7 +88,7 @@ export async function step(cabaret: Cabaret, pages: Pages, direction: Direction)
   const relation = direction === "up" ? "parents" : "children";
   const candidates = [...(direction === "up" ? (await cabaret.change(from)).parents : await cabaret.children(from))];
   if (candidates.length === 0) {
-    vscode.window.setStatusBarMessage(`Cabaret: ${from} has no ${relation}`, 3000);
+    vscode.window.setStatusBarMessage(`Cabaret: ${await cabaret.called(from)} has no ${relation}`, 3000);
     return;
   }
   const to =
@@ -93,7 +96,7 @@ export async function step(cabaret: Cabaret, pages: Pages, direction: Direction)
       ? candidates[0]
       : (
           await vscode.window.showQuickPick(await changeItems(cabaret, candidates), {
-            title: `Cabaret: ${relation} of ${from}`,
+            title: `Cabaret: ${relation} of ${await cabaret.called(from)}`,
           })
         )?.change;
   if (to === undefined) {
@@ -152,17 +155,17 @@ async function diffSelected(cabaret: Cabaret, page: ActivePage): Promise<void> {
  */
 async function markFiles(cabaret: Cabaret, pages: Pages, { view, change, land, paths, tip }: FilesDiff): Promise<void> {
   if (view === "workspace") {
-    throw new Error(`${words(paths)} is uncommitted in ${change}; commit it to review it`);
+    throw new Error(`${words(paths)} is uncommitted in ${await cabaret.called(change)}; commit it to review it`);
   }
   // Found before marking, which takes the files out of the review view.
   const files = await cabaret.viewFiles(change, view, land);
   const index = files.findLastIndex((file) => paths.includes(file.path));
   if (index === -1) {
-    throw new Error(`${words(paths)} is no longer in ${change}'s diff`);
+    throw new Error(`${words(paths)} is no longer in ${await cabaret.called(change)}'s diff`);
   }
   await cabaret.mark(change, paths, tip, land);
   vscode.window.showInformationMessage(
-    `Cabaret: marked ${words(paths)} of ${change} reviewed up to ${tip.slice(0, 8)}`,
+    `Cabaret: marked ${words(paths)} of ${await cabaret.called(change)} reviewed up to ${tip.slice(0, 8)}`,
   );
   const unreviewed = new Set((await cabaret.viewFiles(change, "review", land)).map((file) => file.path));
   const next = files[index + 1] ?? files.find((file) => unreviewed.has(file.path));
@@ -179,7 +182,9 @@ async function markSelected(cabaret: Cabaret, pages: Pages, page: ActivePage): P
   }
   const paths = (await page.selectedFiles()).map((file) => file.path);
   await cabaret.mark(route.change, paths, undefined, route.land);
-  vscode.window.showInformationMessage(`Cabaret: marked ${words(paths)} of ${route.change} reviewed`);
+  vscode.window.showInformationMessage(
+    `Cabaret: marked ${words(paths)} of ${await cabaret.called(route.change)} reviewed`,
+  );
   await pages.refreshOpen();
 }
 

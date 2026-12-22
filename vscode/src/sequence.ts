@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 
 import { type Pages } from "./pages.js";
 import { activeChange } from "./pickChange.js";
-import { command, words } from "./session.js";
+import { calledAll, command } from "./session.js";
 
 /** What a step of a sequence did, and whether the sequence may go on past it. */
 export type Step = { report: string; complete: boolean };
@@ -58,7 +58,7 @@ export function plannedSequence(
         const skipped = order.slice(index + 1);
         if (!complete) {
           if (skipped.length > 0) {
-            notify(`stopped before ${words(skipped)}`);
+            notify(`stopped before ${await calledAll(cabaret, skipped)}`);
           }
           return;
         }

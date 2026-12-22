@@ -87,6 +87,7 @@ async function workspaceFor(
   cabaret: Cabaret,
   change: ChangeId,
 ): Promise<{ kind: "Here" } | { kind: "Elsewhere"; path: string } | undefined> {
+  const called = await cabaret.called(change);
   const placement = await cabaret.placement(change);
   switch (placement.kind) {
     case "Here":
@@ -95,9 +96,9 @@ async function workspaceFor(
     case "Nowhere": {
       const offer = placement.switchable ? "Check Out Here" : "Create Workspace";
       const detail = placement.switchable
-        ? `Check ${change} out in this workspace.`
-        : `Create a workspace for ${change} and open it in a new window.`;
-      const message = `Cabaret: ${change} is not checked out in any workspace`;
+        ? `Check ${called} out in this workspace.`
+        : `Create a workspace for ${called} and open it in a new window.`;
+      const message = `Cabaret: ${called} is not checked out in any workspace`;
       if ((await vscode.window.showInformationMessage(message, { modal: true, detail }, offer)) === undefined) {
         return undefined;
       }
@@ -105,7 +106,7 @@ async function workspaceFor(
         return { kind: "Elsewhere", path: await cabaret.workspaceAdd(change) };
       }
       const switching = (allow: Set<SafeguardKind>) => cabaret.workspaceSwitch(change, allow);
-      if ((await despite(`Check ${change} out here`, "Check Out Anyway", switching)) === undefined) {
+      if ((await despite(`Check ${called} out here`, "Check Out Anyway", switching)) === undefined) {
         return undefined;
       }
       return { kind: "Here" };

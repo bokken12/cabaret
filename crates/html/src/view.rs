@@ -1,7 +1,10 @@
 //! What the web UI shows, and the URL of each: a URL is parsed into a [`View`] and a view links
 //! by its [`View::href`], so the two cannot drift apart.
 
-use cabaret_lib::{ChangeAt, ChangeId, ChangeIdRef, ChangedFile, DiffView, HomeSection, RepoPath, RevisionId, Route};
+use cabaret_lib::{
+    Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangedFile, DiffView, Error, HomeSection, RepoPath, Result, RevisionId,
+    Route, name,
+};
 use form_urlencoded::Serializer;
 
 const SECTIONS: [(HomeSection, &str); 3] =
@@ -191,14 +194,15 @@ impl View {
     }
 
     /// What the browser's tab says of it.
-    pub fn title(&self) -> String {
-        match self {
+    pub fn title(&self, cabaret: &Cabaret) -> Result<String> {
+        let named = |change| Ok::<_, Error>(name(change, cabaret.title(change)?.as_deref()));
+        Ok(match self {
             Self::Page(Route::Home { .. }) => "Home".to_owned(),
             Self::Page(Route::Show { change, land: Some(_) } | Route::Files { change, land: Some(_), .. })
-            | Self::Diff { change, land: Some(_), .. } => format!("{change} as landed"),
+            | Self::Diff { change, land: Some(_), .. } => format!("{} as landed", named(change)?),
             Self::Page(Route::Show { change, land: None } | Route::Files { change, land: None, .. })
             | Self::Edit { change, .. }
-            | Self::Diff { change, land: None, .. } => change.to_string(),
-        }
+            | Self::Diff { change, land: None, .. } => named(change)?,
+        })
     }
 }

@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use cabaret_lib::ChangeIdRef;
+use cabaret_lib::{Cabaret, ChangeIdRef, Result, name};
 
 use crate::{
     action::{self, Submission},
@@ -53,9 +53,9 @@ pub fn notice(text: &str) -> String { format!("<p class=\"notice\" role=\"status
 pub fn link(view: &View, text: &str) -> String { format!("<a href=\"{}\">{}</a>", escape(&view.href()), escape(text)) }
 
 /// The way out to `view`, which the page sits in.
-pub fn up(view: &View) -> String {
-    let (href, title) = (escape(&view.href()), escape(&view.title()));
-    format!("<a class=\"up\" rel=\"up\" href=\"{href}\">‹ {title}</a>\n")
+pub fn up(cabaret: &Cabaret, view: &View) -> Result<String> {
+    let (href, title) = (escape(&view.href()), escape(&view.title(cabaret)?));
+    Ok(format!("<a class=\"up\" rel=\"up\" href=\"{href}\">‹ {title}</a>\n"))
 }
 
 /// [`link`] looking like a button, which `key` follows.
@@ -64,8 +64,13 @@ pub fn button_link(view: &View, text: &str, key: Option<&str>) -> String {
 }
 
 /// A change by its id, leading to it as it now is.
-pub fn change_link(change: &ChangeIdRef) -> String {
+pub fn id_link(change: &ChangeIdRef) -> String {
     format!("<a class=\"id\" href=\"{}\">{}</a>", escape(&View::show(change).href()), escape(&change.to_string()))
+}
+
+/// A change by its title, or its id when it has none, leading to it as it now is.
+pub fn change_link(cabaret: &Cabaret, change: &ChangeIdRef) -> Result<String> {
+    Ok(link(&View::show(change), &name(change, cabaret.title(change)?.as_deref())))
 }
 
 /// One of the pages a strip of tabs leads between.
@@ -131,8 +136,14 @@ pub enum Entry<'a> {
     /// `suggestions`.
     Asked {
         prompt: &'a str,
-        suggestions: &'a [String],
+        suggestions: &'a [Suggestion],
     },
+}
+
+/// A value to fill a field in with, shown as `label`.
+pub struct Suggestion {
+    pub value: String,
+    pub label: String,
 }
 
 /// A form posting `submission`, as a button saying `label` that `key` presses.
@@ -181,8 +192,8 @@ fn form(
                 } else {
                     write!(out, " list=\"{name}-suggestions\"><datalist id=\"{name}-suggestions\">")
                         .expect("writing to a string cannot fail");
-                    for suggestion in suggestions {
-                        write!(out, "<option value=\"{}\">", escape(suggestion))
+                    for Suggestion { value, label } in suggestions {
+                        write!(out, "<option value=\"{}\">{}</option>", escape(value), escape(label))
                             .expect("writing to a string cannot fail");
                     }
                     write!(out, "</datalist>")

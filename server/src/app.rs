@@ -235,7 +235,7 @@ impl Visit<'_> {
     fn view(&self, view: &View, notice: Option<&str>) -> Result<String> {
         let mut body = notice.map_or_default(markup::notice);
         body.push_str(&render::page(&self.cabaret, view, Host::Browser)?);
-        self.document(&view.title(), &body)
+        self.document(&view.title(&self.cabaret)?, &body)
     }
 
     fn viewer(&self) -> Result<Identity> { self.cabaret.identity() }

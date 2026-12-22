@@ -1,4 +1,4 @@
-import { Cabaret, type Refused, type SafeguardKind } from "@cabaret/node";
+import { Cabaret, type ChangeId, type Refused, type SafeguardKind } from "@cabaret/node";
 import * as vscode from "vscode";
 
 /** The cabaret workspace this window is open on. */
@@ -37,6 +37,11 @@ export function command(name: string, run: (cabaret: Cabaret) => Promise<void>):
 }
 
 export const words = (ids: Iterable<string>): string => [...ids].join(", ");
+
+/** What to call each of `changes`, listed. */
+export async function calledAll(cabaret: Cabaret, changes: Iterable<ChangeId>): Promise<string> {
+  return words(await Promise.all([...changes].map((change) => cabaret.called(change))));
+}
 
 function isRefused(result: unknown): result is Refused {
   return typeof result === "object" && result !== null && "safeguards" in result;

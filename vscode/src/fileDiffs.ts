@@ -151,22 +151,29 @@ async function fileDiffSides(
   });
 }
 
-function diffTitle(subject: string, view: DiffView, { change, land }: ChangeAt): string {
+async function diffTitle(
+  cabaret: Cabaret,
+  subject: string,
+  view: DiffView,
+  { change, land }: ChangeAt,
+): Promise<string> {
   const note = { diff: "", review: ", unreviewed", workspace: ", uncommitted" }[view];
-  return `${subject} (${change}${note}${land === undefined ? "" : ", as landed"})`;
+  const { title } = await cabaret.change(change);
+  return `${subject} (${title ?? change}${note}${land === undefined ? "" : ", as landed"})`;
 }
 
 export async function openFileDiff(cabaret: Cabaret, view: DiffView, at: ChangeAt, file: ChangedFile): Promise<void> {
   const { change } = at;
   const [sides] = await fileDiffSides(cabaret, view, at, [file]);
   if (sides === undefined) {
-    throw new Error(`${file.path} is no longer in ${change}'s ${view}`);
+    throw new Error(`${file.path} is no longer in ${await cabaret.called(change)}'s ${view}`);
   }
   const { before, after } = sides;
+  const title = await diffTitle(cabaret, file.path, view, at);
   // Pinned: a preview would take over the tab about to be closed.
   const options = { preview: false } satisfies vscode.TextDocumentShowOptions;
   await replacingActive(async () => {
-    await vscode.commands.executeCommand("vscode.diff", before, after, diffTitle(file.path, view, at), options);
+    await vscode.commands.executeCommand("vscode.diff", before, after, title, options);
   });
 }
 
@@ -180,7 +187,7 @@ export async function openFileDiffs(
   const { change } = at;
   const [only, ...rest] = files;
   if (only === undefined) {
-    throw new Error(`no files of ${change} to diff`);
+    throw new Error(`no files of ${await cabaret.called(change)} to diff`);
   }
   if (rest.length === 0) {
     await openFileDiff(cabaret, view, at, only);
@@ -188,11 +195,14 @@ export async function openFileDiffs(
   }
   const sides = await fileDiffSides(cabaret, view, at, files);
   if (sides.length === 0) {
-    throw new Error(`${words(files.map((file) => file.path))} is no longer in ${change}'s ${view}`);
+    throw new Error(
+      `${words(files.map((file) => file.path))} is no longer in ${await cabaret.called(change)}'s ${view}`,
+    );
   }
+  const title = await diffTitle(cabaret, `${sides.length} files`, view, at);
   const resources = sides.map(({ before, after }) => [after, before, after]);
   await replacingActive(async () => {
-    await vscode.commands.executeCommand("vscode.changes", diffTitle(`${sides.length} files`, view, at), resources);
+    await vscode.commands.executeCommand("vscode.changes", title, resources);
     // Pinned, as `vscode.changes` offers no option to open it so.
     await vscode.commands.executeCommand("workbench.action.keepEditor");
   });

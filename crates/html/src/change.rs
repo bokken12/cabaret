@@ -13,7 +13,7 @@ use crate::{
     action::{Action, Submission},
     command::{self, Context, Host},
     home::step,
-    markup::{self, Entry, Tab, change_link, escape},
+    markup::{self, Entry, Suggestion, Tab, change_link, escape, id_link},
     view::{Field, View},
 };
 
@@ -99,7 +99,7 @@ fn heading(page: &ChangePage, editing: Option<Field>, host: Host) -> String {
     };
     let mut under = String::new();
     if title.as_ref().is_some_and(|title| *title != id.to_string()) || land.is_some() {
-        under.push_str(&change_link(id));
+        under.push_str(&id_link(id));
     }
     if land.is_some() {
         under.push_str("<span class=\"badge\">as landed</span>");
@@ -146,10 +146,11 @@ fn overview(
     host: Host,
 ) -> Result<String> {
     let Overview { change, now, lands } = overview;
-    let mut out = now.as_ref().map_or_default(|standing| next(page, change, standing));
+    let next = now.as_ref().map(|standing| next(cabaret, page, change, standing));
+    let mut out = next.transpose()?.unwrap_or_default();
     let facts = match now {
         Some(standing) => facts(cabaret, page, change, standing, host)?,
-        None => facts_as_landed(change),
+        None => facts_as_landed(cabaret, change)?,
     };
     let description = description(page, change, now.is_some(), editing);
     out.push_str(&now.as_ref().map_or_default(left_landed));
@@ -159,17 +160,21 @@ fn overview(
 }
 
 /// The next step and what the viewer can do about it, or besides.
-fn next(page: &ChangePage, change: &ChangeSnapshot, standing: &Standing) -> String {
+fn next(cabaret: &Cabaret, page: &ChangePage, change: &ChangeSnapshot, standing: &Standing) -> Result<String> {
     let Standing { viewer, next_step, behind, .. } = standing;
     let id = &page.id;
     let button = |action, label: &str, key| markup::button(&submission(action, View::show(id)), label, key);
     let taking = match next_step {
-        Some(NextStep::Land { into }) => {
-            Some(button(Action::Land { change: id.clone() }, &format!("Land into {into}"), Some("!l")))
-        }
-        Some(NextStep::LandAgain { into, .. }) => {
-            Some(button(Action::Land { change: id.clone() }, &format!("Land again into {into}"), Some("!l")))
-        }
+        Some(NextStep::Land { into }) => Some(button(
+            Action::Land { change: id.clone() },
+            &format!("Land into {}", cabaret.called(into)?),
+            Some("!l"),
+        )),
+        Some(NextStep::LandAgain { into, .. }) => Some(button(
+            Action::Land { change: id.clone() },
+            &format!("Land again into {}", cabaret.called(into)?),
+            Some("!l"),
+        )),
         // Its tab has the key.
         Some(NextStep::Review { reviewers }) if reviewers.contains(viewer) => {
             Some(markup::button_link(&View::files(page.at(), DiffView::Review), "Review", None))
@@ -182,10 +187,9 @@ fn next(page: &ChangePage, change: &ChangeSnapshot, standing: &Standing) -> Stri
     };
     let endorse = (!change.archived && !change.endorsers.contains(viewer))
         .then(|| button(Action::Endorse { change: id.clone() }, "Endorse", Some("!e")));
-    let rebase = (!behind.is_empty()).then(|| {
-        let onto = behind.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-        button(Action::Rebase { change: id.clone() }, &format!("Rebase onto {onto}"), Some("!r"))
-    });
+    let onto = behind.iter().map(|parent| cabaret.called(parent)).collect::<Result<Vec<_>>>()?.join(", ");
+    let rebase = (!behind.is_empty())
+        .then(|| button(Action::Rebase { change: id.clone() }, &format!("Rebase onto {onto}"), Some("!r")));
     // The one taking the step stands out, and comes first.
     let (primary, others) = match next_step {
         Some(NextStep::Endorse { owners }) if owners.contains(viewer) => (endorse, [rebase, None]),
@@ -195,7 +199,7 @@ fn next(page: &ChangePage, change: &ChangeSnapshot, standing: &Standing) -> Stri
     let primary = primary.map_or_default(|button| format!("<span class=\"primary\">{button}</span>"));
     let buttons: String = std::iter::once(primary).chain(others.into_iter().flatten()).collect();
     let what = match next_step {
-        Some(next) => format!("<span class=\"label\">Next step</span>{}", step(next)),
+        Some(next) => format!("<span class=\"label\">Next step</span>{}", step(cabaret, next)?),
         None => "<span class=\"label\">Nothing left to do</span>".to_owned(),
     };
     let broken = match next_step {
@@ -207,9 +211,9 @@ fn next(page: &ChangePage, change: &ChangeSnapshot, standing: &Standing) -> Stri
             .collect(),
         _ => String::new(),
     };
-    format!(
+    Ok(format!(
         "<section class=\"next\" data-row>\n<p>{what}</p>\n<div class=\"actions\">{buttons}</div>\n{broken}</section>\n"
-    )
+    ))
 }
 
 fn description(page: &ChangePage, change: &ChangeSnapshot, editable: bool, editing: Option<Field>) -> String {
@@ -298,7 +302,10 @@ fn facts(
     let mut parents = String::new();
     for parent in &change.parents {
         let remove = submission(Action::RemoveParent { change: id(), parent: parent.clone() });
-        parents.push_str(&markup::chip(&change_link(parent), Some((&remove, &format!("Remove {parent}")))));
+        parents.push_str(&markup::chip(
+            &change_link(cabaret, parent)?,
+            Some((&remove, &format!("Remove {}", cabaret.called(parent)?))),
+        ));
     }
     parents.push_str(&match host {
         // Its picker reads the changes there are only once asked, which the page would on every render.
@@ -306,10 +313,13 @@ fn facts(
         Host::Browser => {
             // Those a cycle rules out are left for the core to refuse, with its reason.
             let open = cabaret.open_changes()?.into_iter();
-            let candidates: Vec<String> = open
+            let candidates = open
                 .filter(|candidate| *candidate != page.id && !change.parents.contains(candidate))
-                .map(|candidate| candidate.to_string())
-                .collect();
+                .map(|candidate| {
+                    let label = name(&candidate, cabaret.title(&candidate)?.as_deref());
+                    Ok(Suggestion { value: candidate.to_string(), label })
+                })
+                .collect::<Result<Vec<_>>>()?;
             // The form asks which; the change stands in until it is filled in.
             let add = submission(Action::AddParent { change: id(), parent: id() });
             let asked = Entry::Asked { prompt: "change", suggestions: &candidates };
@@ -319,7 +329,7 @@ fn facts(
 
     let mut bases = revisions(&change.bases);
     if !behind.is_empty() {
-        let parents = behind.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        let parents = behind.iter().map(|parent| cabaret.called(parent)).collect::<Result<Vec<_>>>()?.join(", ");
         bases.push_str(&format!(" <span class=\"badge blocked\">behind {}</span>", escape(&parents)));
     }
 
@@ -358,9 +368,10 @@ fn in_editor(host: Host, commands: &[(command::Command, &str)]) -> String {
     }
 }
 
-fn facts_as_landed(change: &ChangeSnapshot) -> String {
-    let into: String = change.parents.iter().map(|parent| markup::chip(&change_link(parent), None)).collect();
-    [
+fn facts_as_landed(cabaret: &Cabaret, change: &ChangeSnapshot) -> Result<String> {
+    let into = change.parents.iter().map(|parent| Ok(markup::chip(&change_link(cabaret, parent)?, None)));
+    let into = into.collect::<Result<String>>()?;
+    Ok([
         markup::fact("Landed in", &or_none(into)),
         markup::fact("Landed at", &revisions(&change.landed)),
         markup::fact("Owners", &people(&change.owners)),
@@ -368,7 +379,7 @@ fn facts_as_landed(change: &ChangeSnapshot) -> String {
         markup::fact("Tip", &revision(&change.tip)),
         markup::fact("Bases", &revisions(&change.bases)),
     ]
-    .concat()
+    .concat())
 }
 
 /// The lands since moved on from that the viewer has files left of, each leading to the change as it
@@ -400,14 +411,9 @@ fn landed(Lands { latest, earlier }: &Lands) -> String {
     let mut out = String::from("<section class=\"landed\">\n<h2>Landed</h2>\n<ul class=\"stacks\">\n");
     for land in latest {
         let view = View::Page(Route::Show { change: land.change.clone(), land: Some(land.commit) });
-        let id = land.change.to_string();
-        let under = match land.title == id {
-            true => String::new(),
-            false => format!("<span class=\"id\">{}</span>", escape(&id)),
-        };
         let (href, title) = (escape(&view.href()), escape(&land.title));
         out.push_str(&format!(
-            "<li><div class=\"row\" data-row><a class=\"title\" href=\"{href}\">{title}</a>{under}</div></li>\n"
+            "<li><div class=\"row\" data-row><a class=\"title\" href=\"{href}\">{title}</a></div></li>\n"
         ));
     }
     if *earlier {

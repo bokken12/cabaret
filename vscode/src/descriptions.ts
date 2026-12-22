@@ -69,10 +69,11 @@ export async function editDescription(change: ChangeId): Promise<void> {
 
 /** Titles are one line, so they are edited in an input box rather than a buffer like descriptions. */
 export async function editTitle(cabaret: Cabaret, pages: Pages, change: ChangeId): Promise<void> {
+  const called = await cabaret.called(change);
   const { title } = await cabaret.change(change);
   const edited = (
     await vscode.window.showInputBox({
-      title: `Cabaret: Edit Title of ${change}`,
+      title: `Cabaret: Edit Title of ${called}`,
       value: title,
       prompt: "Title of the change, blank for none",
       ignoreFocusOut: true,

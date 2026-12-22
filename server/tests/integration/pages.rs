@@ -96,7 +96,7 @@ fn home_links_each_change() {
         <ul class="stacks">
         <li><details open><summary class="row" data-row><a class="title" href="/change?id=bottom">bottom</a><span class="detail"><span class="step">review by alice@example.com, bob@example.com</span></span></summary>
         <ul class="stack">
-        <li><div class="row" data-row><a class="title" href="/change?id=behind">behind</a><span class="detail"><span class="step">rebase onto <a class="id" href="/change?id=bottom">bottom</a></span></span></div></li>
+        <li><div class="row" data-row><a class="title" href="/change?id=behind">behind</a><span class="detail"><span class="step">rebase onto <a href="/change?id=bottom">bottom</a></span></span></div></li>
         <li><div class="row" data-row><a class="title" href="/change?id=top">top</a><span class="detail"><span class="step">add code</span></span></div></li>
         </ul>
         </details></li>
@@ -128,7 +128,7 @@ fn change_page() {
         <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice"><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="none"><input type="hidden" name="back" value="/change?id=bottom"><button>none</button></form><b aria-current="true">owners</b><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="all"><input type="hidden" name="back" value="/change?id=bottom"><button data-key="!v">all</button></form></span></dd></div>
         <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="alice@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></form></span><span class="chip">bob@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="bob@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove bob@example.com" aria-label="Remove bob@example.com">×</button></form></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary><form method="post" action="/act"><input type="hidden" name="action" value="add-owner"><input type="hidden" name="change" value="bottom"><input name="owner" data-key="!oa" placeholder="email" size="24" required><input type="hidden" name="back" value="/change?id=bottom"><button>Add owner</button></form></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
-        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a class="id" href="/change?id=main">main</a><form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="parent" value="main"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove main" aria-label="Remove main">×</button></form></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary><form method="post" action="/act"><input type="hidden" name="action" value="add-parent"><input type="hidden" name="change" value="bottom"><input name="parent" data-key="!pa" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind"><option value="top"></datalist><input type="hidden" name="back" value="/change?id=bottom"><button>Add parent</button></form></details></dd></div>
+        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a href="/change?id=main">main</a><form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="parent" value="main"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove main" aria-label="Remove main">×</button></form></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary><form method="post" action="/act"><input type="hidden" name="action" value="add-parent"><input type="hidden" name="change" value="bottom"><input name="parent" data-key="!pa" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind">behind</option><option value="top">top</option></datalist><input type="hidden" name="back" value="/change?id=bottom"><button>Add parent</button></form></details></dd></div>
         <div class="fact" data-row><dt>Tip</dt><dd><code title="5ba0304fbde0984969fdab5fabe37e4f365f1ff9">5ba0304fbde0</code></dd></div>
         <div class="fact" data-row><dt>Bases</dt><dd><code title="d66108685f609eb5a44d04bc0a84bf1c490ed197">d66108685f60</code></dd></div>
         </dl>
@@ -353,7 +353,7 @@ fn landed_change_is_read_as_it_landed() {
     "#]]
     .assert_eq(&listed[listed.find("<section class=\"landed\">").unwrap()..]);
     expect![[r#"
-        <a class="up" rel="up" href="/change?id=behind">‹ behind</a>
+        <a class="up" rel="up" href="/change?id=behind">‹ Since renamed</a>
         <header class="heading">
         <div>
         <h1>behind</h1>
@@ -367,7 +367,7 @@ fn landed_change_is_read_as_it_landed() {
         <p class="empty">no description</p>
         </article>
         <dl class="facts">
-        <div class="fact" data-row><dt>Landed in</dt><dd><span class="chip"><a class="id" href="/change?id=bottom">bottom</a></span></dd></div>
+        <div class="fact" data-row><dt>Landed in</dt><dd><span class="chip"><a href="/change?id=bottom">bottom</a></span></dd></div>
         <div class="fact" data-row><dt>Landed at</dt><dd><code title="COMMIT">SHORT</code></dd></div>
         <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com</span><span class="chip">bob@example.com</span></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="chip">alice@example.com</span></dd></div>
@@ -377,7 +377,7 @@ fn landed_change_is_read_as_it_landed() {
         </div>
     "#]].assert_eq(&page("/change?id=behind&land=COMMIT"));
     expect![[r#"
-        <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ behind as landed</a>
+        <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ Since renamed as landed</a>
         <header class="heading">
         <div>
         <h1>behind</h1>
@@ -390,7 +390,7 @@ fn landed_change_is_read_as_it_landed() {
         </ul>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=diff"));
     expect![[r#"
-        <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ behind as landed</a>
+        <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ Since renamed as landed</a>
         <header class="heading">
         <div>
         <h1>behind</h1>
@@ -401,7 +401,7 @@ fn landed_change_is_read_as_it_landed() {
         <p class="empty">no unreviewed files</p>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=review"));
     expect![[r#"
-        <a class="up" rel="up" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">‹ behind as landed</a>
+        <a class="up" rel="up" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">‹ Since renamed as landed</a>
         <header class="heading">
         <div>
         <h1>behind</h1>

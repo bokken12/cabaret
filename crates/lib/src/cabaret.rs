@@ -166,6 +166,11 @@ impl Cabaret {
         self.store.query(|txn| Ok(viewed(txn, at)?.title.clone()))
     }
 
+    /// What to call `change_id` in a sentence: its title, quoted, or its id when it has none.
+    pub fn called(&self, change_id: &ChangeIdRef) -> Result<String> {
+        Ok(self.title(change_id)?.map_or_else(|| change_id.to_string(), |title| format!("“{title}”")))
+    }
+
     pub fn snapshot<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<ChangeSnapshot> {
         let at = at.into();
         self.store.query(|txn| snapshot(txn, at))
