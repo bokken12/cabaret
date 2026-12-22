@@ -1,0 +1,3 @@
+Any failure to fetch an approved commit was taken for origin having lost it, a dropped network included. The approval was then recorded as endorsing without reviewing any file, for good, since an event once held is not imported again.
+
+Only origin saying it has no such commit counts now; anything else fails the sync, and the next one imports the approval whole. It is told by the server's words, `not our ref`, which both git's own server and GitHub were seen to answer. A server wording it otherwise would fail the sync rather than lose the review.
