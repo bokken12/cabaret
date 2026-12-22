@@ -9,7 +9,7 @@ use std::{
 use cabaret_config::{ForgeCheck, ForgeCursor, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
 use cabaret_types::{
-    ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId,
+    ChangeId, ChangeIdRef, ForgeChangeId, Landing, Result, Reviewing, RevisionId,
     log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
@@ -26,13 +26,22 @@ use crate::{
     transaction::{Change, ChangeOp, Status, archive, changes_under},
 };
 
-/// A forge change as its change says it should be, where it is not yet so: edited to match where
-/// it `exists`, else opened. An untitled change titles it by its id, as forge changes cannot go
-/// untitled.
+/// Which forge change an export writes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportTo {
+    /// None yet, so it opens one.
+    New,
+    Number(ForgeChangeId),
+    /// One whose number the log does not say, to be found by its branch.
+    Unnumbered,
+}
+
+/// A forge change as its change says it should be, where it is not yet so. An untitled change
+/// titles it by its id, as forge changes cannot go untitled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForgeExport {
     pub change: ChangeId,
-    pub exists: bool,
+    pub to: ExportTo,
     pub title: String,
     pub parent: ChangeId,
     pub description: Option<String>,
@@ -70,6 +79,13 @@ pub fn squashed_note(called: &impl Display) -> String {
     format!(
         "squashed {called}: the forge landed it without its history, so whatever was built on it meets its work again when rebasing"
     )
+}
+/// What importing learned the forge had made of the changes imported.
+#[derive(Default)]
+struct Imported {
+    squashed: BTreeSet<ChangeId>,
+    /// Those someone has endorsed who had not before.
+    endorsed: BTreeSet<ChangeId>,
 }
 
 impl Cabaret {
@@ -146,7 +162,9 @@ impl Cabaret {
     /// log, counting as such one whose branch on origin was pushed past where archiving left it;
     /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
     /// apart from origin's, each with why, and the changes it found squashed.
+    /// Syncs of a repository take turns, as one is refused the refs another moves while it fetches.
     pub fn sync(&self) -> Result<Synced> {
+        let _turn = self.store.lock_sync()?;
         let repo = self.store.repo.to_thread_local();
         let mut remote = repo.find_remote("origin")?;
         let logs = format!("{}*", ChangeIdRef::LOG_REF_PREFIX);
@@ -171,7 +189,7 @@ impl Cabaret {
         }
         // Before pushing, which would give back its ref to every log another device archived.
         self.drop_archived()?;
-        let mut squashed = self.import_forge()?;
+        let Imported { mut squashed, endorsed } = self.import_forge()?;
 
         let mut synced = BTreeSet::new();
         for reference in &fetched.ref_map.remote_refs {
@@ -208,6 +226,12 @@ impl Cabaret {
             }
         }
 
+        for change_id in endorsed {
+            if let Err(error) = self.open_endorsed(&change_id) {
+                apart.entry(change_id).or_insert_with(|| format!("opening it to review by all failed: {error:?}"));
+            }
+        }
+
         // gix cannot push yet.
         let pushed = Command::new("git")
             .arg("--git-dir")
@@ -218,7 +242,7 @@ impl Cabaret {
         apart.extend(refused_branches(&pushed)?);
         // A forge change opened just now is known of at once, so that landing goes through it.
         if self.export_forge()? {
-            squashed.extend(self.import_forge()?);
+            squashed.extend(self.import_forge()?.squashed);
         }
         self.post_review_checks()?;
         self.archive_quiet_logs()?;
@@ -282,14 +306,14 @@ impl Cabaret {
     /// Import the history of each of origin's pull requests that has changed since the last
     /// import, or of each open one the first time. Does nothing unless the repository has asked
     /// for it, origin is on a forge Cabaret knows, and something here authenticates to it: one
-    /// device imports for everyone, through the logs. Returns the changes it learned were squashed.
-    fn import_forge(&self) -> Result<BTreeSet<ChangeId>> {
+    /// device imports for everyone, through the logs.
+    fn import_forge(&self) -> Result<Imported> {
         let repo = self.reloaded()?;
         if forge_syncing(&repo)? == ForgeSyncing::Off {
-            return Ok(BTreeSet::new());
+            return Ok(Imported::default());
         }
-        let Some(github) = github(&repo)? else { return Ok(BTreeSet::new()) };
-        let mut squashed = BTreeSet::new();
+        let Some(github) = github(&repo)? else { return Ok(Imported::default()) };
+        let mut imported = Imported::default();
         let cursor = cabaret_config::get::<ForgeCursor>(&repo)?;
         let updated = github.updated(cursor.map(|cursor| cursor.0))?;
         // Asked of what listing says, which spares fetching a history only to skip it.
@@ -314,15 +338,33 @@ impl Cabaret {
                 // A squash leaves the head out of what the commit brings.
                 fetch_revision(&repo, merge.revision)?;
             }
-            if self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))? {
-                squashed.insert(pull_request.change()?);
+            let change_id = pull_request.change()?;
+            let endorsers = || self.store.query(|txn| Ok(txn.logged(&change_id)?.endorsers.clone()));
+            let before = endorsers()?;
+            let squashed = self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))?;
+            if !endorsers()?.is_subset(&before) {
+                imported.endorsed.insert(change_id.clone());
+            }
+            if squashed {
+                imported.squashed.insert(change_id);
             }
         }
         // At or after rather than after: a pull request can change again within the second.
         if let Some(latest) = updated.iter().map(|pull_request| pull_request.at).max() {
             cabaret_config::set(&repo, Scope::Local, &ForgeCursor(latest))?;
         }
-        Ok(squashed)
+        Ok(imported)
+    }
+
+    /// Weigh opening `change_id` to review by all, as endorsing it here would have, now that an
+    /// import brought an endorsement of it. It takes having the change's branch and its parents',
+    /// so waits for them to be synced.
+    pub fn open_endorsed(&self, change_id: &ChangeIdRef) -> Result<()> {
+        // One closed since may have no branch left to weigh.
+        if self.store.query(|txn| Ok(txn.logged(change_id)?.archived))? {
+            return Ok(());
+        }
+        self.store.update(&BTreeSet::new(), change_id, |_txn, change| change.open_to_all())
     }
 
     /// Tell origin's forge what your changes say that their forge changes do not; see
@@ -337,23 +379,23 @@ impl Cabaret {
         }
         let Some(github) = github(&repo)? else { return Ok(false) };
         let mut opened = false;
-        for ForgeExport { change, exists, title, parent, description } in self.forge_exports()? {
+        for ForgeExport { change, to, title, parent, description } in self.forge_exports()? {
             let (head, base) = (change.to_string(), parent.to_string());
-            match exists {
+            let number = match to {
                 // Another device may have opened it since the last import.
-                false => {
+                ExportTo::New => {
                     if github.find(&head, true)?.is_none() {
                         github.open(&head, &base, &title, description.as_deref())?;
                         opened = true;
                     }
+                    continue;
                 }
-                true => {
-                    let number = github
-                        .find(&head, false)?
-                        .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?;
-                    github.edit(number, &title, &base, description.as_deref().unwrap_or(""))?;
-                }
-            }
+                ExportTo::Number(number) => number,
+                ExportTo::Unnumbered => github
+                    .find(&head, false)?
+                    .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?,
+            };
+            github.edit(number, &title, &base, description.as_deref().unwrap_or(""))?;
         }
         Ok(opened)
     }
@@ -456,7 +498,8 @@ impl Cabaret {
                 };
                 if behind {
                     exports.push(ForgeExport {
-                        exists: forge.is_some(),
+                        to: forge
+                            .map_or(ExportTo::New, |forge| forge.number.map_or(ExportTo::Unnumbered, ExportTo::Number)),
                         title,
                         parent: parent.clone(),
                         description: change.description.clone(),
@@ -516,7 +559,6 @@ impl Cabaret {
             if let Some(workspace) = change.workspace()?
                 && txn.workspace(workspace.to_ref())?.status()? != Status::Clean
             {
-                // TODO-someday(joel): offer syncing as the next step of a change left behind.
                 Err(format!("behind origin: workspace {workspace} has uncommitted changes"))?;
             }
             if rewritten {

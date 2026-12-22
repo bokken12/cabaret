@@ -3,14 +3,14 @@
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
-    Hints, Identity, Reviewing, Scope,
+    Hints, HomeSection, Identity, Line, Reviewing, Route, Scope, Segment, Tag,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };
 use expect_test::expect;
 use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, SOLO, alice, bob, carol, id, scene, short_id};
+use super::fixture::{Fixture, PLACE, SOLO, alice, bob, carol, id, scene, short_id};
 
 fn next_step(fixture: &Fixture, change: &str) -> String {
     let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
@@ -53,7 +53,7 @@ fn scene_next_steps_up_for_review() {
 #[test]
 fn unreviewed_change_requests_review_until_up_for_it() {
     let fixture = scene();
-    expect!["request review"].assert_eq(&next_step(&fixture, "single"));
+    expect!["[!v] request review"].assert_eq(&next_step(&fixture, "single"));
     fixture.request_review("single");
     expect!["[r] review by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
     fixture.review_by_all("single");
@@ -92,6 +92,41 @@ fn reviewed_change_with_several_parents_waits_for_them_to_land() {
     fixture.endorse("fork-join");
     fixture.review_by_all("fork-join");
     expect!["[^] land parents fork-left, fork-right"].assert_eq(&next_step(&fixture, "fork-join"));
+}
+
+#[test]
+fn crs_are_fixed_before_anything_but_review_of_your_own() {
+    let mut fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("change", "main", &alice());
+    fixture.cabaret.add_owner(&id("change"), &bob()).unwrap();
+    fixture.commit("change", &[("file.txt", "CR(bob@example.com for alice@example.com): rename\n")]);
+    fixture.commit("main", &[("other.txt", "other\n")]);
+    expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "change"));
+    fixture.request_review("change");
+    expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "change"));
+
+    fixture.cabaret.set_config(Scope::Local, &bob()).unwrap();
+    expect!["[r] review by alice@example.com, bob@example.com"].assert_eq(&next_step(&fixture, "change"));
+    fixture.mark_all("change");
+    expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "change"));
+
+    fixture.commit("change", &[("file.txt", "CR-soon(bob@example.com for alice@example.com): rename\n")]);
+    fixture.mark_all("change");
+    expect!["[!e] endorsement by alice@example.com, bob@example.com"].assert_eq(&next_step(&fixture, "change"));
+}
+
+#[test]
+fn crs_are_fixed_before_landing() {
+    let fixture = scene();
+    fixture.commit("single", &[SOLO, ("asks.txt", "CR: finish\n")]);
+    fixture.mark_all("single");
+    fixture.endorse("single");
+    fixture.review_by_all("single");
+    expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
+    fixture.commit("single", &[("asks.txt", "finished\n")]);
+    fixture.mark_all("single");
+    expect!["[!l] land into main"].assert_eq(&next_step(&fixture, "single"));
 }
 
 /// `child` rebased onto a conflicting `main`, and `grandchild` forked from `child` before that.
@@ -161,7 +196,7 @@ fn rebase_comes_after_own_tasks_and_before_waiting_on_others() {
     fixture.cabaret.add_owner(&id("child"), &bob()).unwrap();
     fixture.commit("main", &[("main.txt", "moved\n")]);
 
-    expect!["request review"].assert_eq(&next_step(&fixture, "child"));
+    expect!["[!v] request review"].assert_eq(&next_step(&fixture, "child"));
     fixture.mark_all("child");
     fixture.endorse("child");
     expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture, "child"));
@@ -192,6 +227,7 @@ fn hidden_hints_leave_keys_out() {
 fn forge_event(fixture: &Fixture, change: &str, time: i64, action: LogAction) {
     let event = ForgeEvent {
         id: format!("event-{time}").parse().unwrap(),
+        place: PLACE,
         author: Identity("github:merge-queue".into()),
         time,
         actions: vec![action],
@@ -220,4 +256,65 @@ fn queued_change_waits_on_its_queue_whatever_else_it_lacks() {
     let fixture = scene();
     forge_event(&fixture, "single", 10, LogAction::Enqueue);
     expect!["queued to land into main"].assert_eq(&next_step(&fixture, "single"));
+}
+
+/// The lines of the page of `route` that lead to a change by naming it, without their hashes, which
+/// differ from run to run.
+fn naming(fixture: &Fixture, route: &Route) -> String {
+    let names = |segment: &Segment| segment.tag == Some(Tag::ChangeId) && segment.target.is_some();
+    let text = |line: &Line| -> String {
+        let shown = line.segments.iter().filter(|segment| segment.tag != Some(Tag::Revision));
+        shown.map(|segment| segment.text.as_str()).collect::<String>().trim_start().to_owned() + "\n"
+    };
+    let page = fixture.cabaret.page_text(route).unwrap();
+    page.lines.iter().filter(|line| line.segments.iter().any(names)).map(text).collect()
+}
+
+#[test]
+fn pages_call_changes_by_title() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[SOLO]);
+    for (parent, title) in [("walnut-ember", "Parse roles"), ("cobalt-fern", "Read config")] {
+        fixture.create(parent, "main", &alice());
+        fixture.cabaret.set_title(&id(parent), Some(title.into()), &BTreeSet::new()).unwrap();
+    }
+    fixture.create("child", "walnut-ember", &alice());
+    fixture.cabaret.add_parent(&id("child"), &id("cobalt-fern"), &BTreeSet::new()).unwrap();
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.commit("walnut-ember", &[("roles.txt", "roles\n")]);
+    fixture.request_review("child");
+    fixture.mark_all("child");
+    fixture.endorse("child");
+    expect![[r#"
+        Parents: “Read config”, “Parse roles”
+        Bases:   behind “Parse roles”
+        Next step: [!r] rebase onto “Parse roles”
+    "#]]
+    .assert_eq(&naming(&fixture, &Route::Show { change: id("child"), land: None }));
+    expect![[r#"
+        ╰┴─○   child      rebase onto “Parse roles”
+    "#]]
+    .assert_eq(&naming(&fixture, &Route::Home { section: HomeSection::Outbox }));
+}
+
+#[test]
+fn change_kept_behind_origin_is_synced_before_it_is_reviewed() {
+    let origin = Fixture::bare();
+    origin.root("main", &[("greeting.txt", "hello\n")]);
+    origin.create("child", "main", &alice());
+    origin.commit("child", &[("child.txt", "child\n")]);
+    origin.request_review("child");
+    let clone = Fixture::with_origin(&origin);
+    clone.cabaret.sync().unwrap();
+    clone.checkout("child");
+    clone.write("greeting.txt", "hello, bob\n");
+    origin.commit("child", &[("child.txt", "grown\n")]);
+    expect!["review by alice@example.com"].assert_eq(&next_step(&clone, "child"));
+    clone.cabaret.sync().unwrap();
+    expect!["sync with origin"].assert_eq(&next_step(&clone, "child"));
+    clone.write("greeting.txt", "hello\n");
+    clone.cabaret.sync().unwrap();
+    expect!["review by alice@example.com"].assert_eq(&next_step(&clone, "child"));
+    clone.commit("child", &[("child.txt", "ahead\n")]);
+    expect!["review by alice@example.com"].assert_eq(&next_step(&clone, "child"));
 }

@@ -16,9 +16,10 @@ pub use cabaret_page::{
 };
 pub use cabaret_types::{
     Actor, Asked, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Error, FileDiff,
-    FileVersion, Hunk, Hunks, Identity, Land, Landing, Lands, LineChange, LineCounts, Pathspec, RepoPath, Result,
-    Reviewing, RevisionId, Roles, TreeId, ViewDiff, WorkspaceId, WorkspaceIdRef, is_binary, line_diff, log, safeguard,
+    FileVersion, ForgeChangeId, Hunk, Hunks, Identity, Land, Landing, Lands, LineChange, LineCounts, Pathspec,
+    RepoPath, Result, Reviewing, RevisionId, Roles, TreeId, ViewDiff, WorkspaceId, WorkspaceIdRef, is_binary,
+    line_diff, log, safeguard,
 };
 pub use gix;
-pub use sync::{ForgeExport, ForgeMerge, Synced, squashed_note};
+pub use sync::{ExportTo, ForgeExport, ForgeMerge, Synced, squashed_note};
 pub use workspace::Prune;

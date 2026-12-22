@@ -2,7 +2,10 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_types::log::{self, Format, LogAction};
+use cabaret_types::{
+    ForgeChangeId, Identity,
+    log::{self, EventPlace, ForgeEvent, Format, LogAction, RecordedEvent},
+};
 use expect_test::{Expect, expect};
 use strum::VariantNames;
 
@@ -67,6 +70,38 @@ const V2: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
 {"action":"unendorse","endorser":"alice@example.com"}
 "#;
 
+/// Every action as the third format stores it, to which the same holds.
+const V3: &str = r#"{"action":"add-owner","owner":"alice@example.com"}
+{"action":"add-parent","parent":"main"}
+{"action":"archive","tip":"0123456789abcdef0123456789abcdef01234567"}
+{"action":"archive","tip":null}
+{"action":"dequeue","reason":"failed_checks"}
+{"action":"dequeue","reason":null}
+{"action":"endorse","endorser":"alice@example.com"}
+{"action":"enqueue"}
+{"action":"forget","reviewer":"alice@example.com","file":"src/greeting.txt"}
+{"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":["89abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba98"],"commit":"76543210fedcba9876543210fedcba9876543210"}
+{"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":["89abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba98"],"commit":"76543210fedcba9876543210fedcba9876543210","into":"main"}
+{"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567"}
+{"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567","land":"76543210fedcba9876543210fedcba9876543210"}
+{"action":"mark-all","reviewer":"github:alice","revision":"0123456789abcdef0123456789abcdef01234567"}
+{"action":"receive","change":"child","commit":"76543210fedcba9876543210fedcba9876543210"}
+{"action":"remove-owner","owner":"alice@example.com"}
+{"action":"remove-parent","parent":"main"}
+{"action":"set-description","description":"Greets the reader.\n"}
+{"action":"set-description","description":null}
+{"action":"set-forge-author","author":"github:alice"}
+{"action":"set-permanent","permanent":true}
+{"action":"set-permanent","permanent":false}
+{"action":"set-reviewing","reviewing":"none"}
+{"action":"set-reviewing","reviewing":"owners"}
+{"action":"set-reviewing","reviewing":"all"}
+{"action":"set-title","title":"Greet the reader"}
+{"action":"set-title","title":null}
+{"action":"unarchive"}
+{"action":"unendorse","endorser":"alice@example.com"}
+"#;
+
 /// Each line of `stored` over the action it is read as.
 fn check(format: Format, stored: &str, expected: &Expect) {
     let mut out = String::new();
@@ -97,7 +132,7 @@ fn v1_actions_parse() {
             {"action":"forget","reviewer":"alice@example.com","file":"src/greeting.txt"}
               Forget { reviewer: Identity("alice@example.com"), file: "src/greeting.txt" }
             {"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":["89abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba98"],"commit":"76543210fedcba9876543210fedcba9876543210"}
-              Land { revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), bases: {RevisionId(Sha1(89abcdef0123456789abcdef0123456789abcdef)), RevisionId(Sha1(fedcba9876543210fedcba9876543210fedcba98))}, commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)) }
+              Land { revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), bases: {RevisionId(Sha1(89abcdef0123456789abcdef0123456789abcdef)), RevisionId(Sha1(fedcba9876543210fedcba9876543210fedcba98))}, commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)), into: None }
             {"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567"}
               Mark { reviewer: Identity("alice@example.com"), file: "src/greeting.txt", revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), land: None }
             {"action":"mark-all","reviewer":"github:alice","revision":"0123456789abcdef0123456789abcdef01234567"}
@@ -163,7 +198,7 @@ fn v2_actions_parse() {
     {"action":"forget","reviewer":"alice@example.com","file":"src/greeting.txt"}
       Forget { reviewer: Identity("alice@example.com"), file: "src/greeting.txt" }
     {"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":["89abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba98"],"commit":"76543210fedcba9876543210fedcba9876543210"}
-      Land { revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), bases: {RevisionId(Sha1(89abcdef0123456789abcdef0123456789abcdef)), RevisionId(Sha1(fedcba9876543210fedcba9876543210fedcba98))}, commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)) }
+      Land { revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), bases: {RevisionId(Sha1(89abcdef0123456789abcdef0123456789abcdef)), RevisionId(Sha1(fedcba9876543210fedcba9876543210fedcba98))}, commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)), into: None }
     {"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567"}
       Mark { reviewer: Identity("alice@example.com"), file: "src/greeting.txt", revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), land: None }
     {"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567","land":"76543210fedcba9876543210fedcba9876543210"}
@@ -205,6 +240,113 @@ fn v2_actions_parse() {
 }
 
 #[test]
+fn v3_actions_parse() {
+    check(
+        Format::V3,
+        V3,
+        &expect![[r#"
+    {"action":"add-owner","owner":"alice@example.com"}
+      AddOwner { owner: Identity("alice@example.com") }
+    {"action":"add-parent","parent":"main"}
+      AddParent { parent: "main" }
+    {"action":"archive","tip":"0123456789abcdef0123456789abcdef01234567"}
+      Archive { tip: Some(RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567))) }
+    {"action":"archive","tip":null}
+      Archive { tip: None }
+    {"action":"dequeue","reason":"failed_checks"}
+      Dequeue { reason: Some("failed_checks") }
+    {"action":"dequeue","reason":null}
+      Dequeue { reason: None }
+    {"action":"endorse","endorser":"alice@example.com"}
+      Endorse { endorser: Identity("alice@example.com") }
+    {"action":"enqueue"}
+      Enqueue
+    {"action":"forget","reviewer":"alice@example.com","file":"src/greeting.txt"}
+      Forget { reviewer: Identity("alice@example.com"), file: "src/greeting.txt" }
+    {"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":["89abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba98"],"commit":"76543210fedcba9876543210fedcba9876543210"}
+      Land { revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), bases: {RevisionId(Sha1(89abcdef0123456789abcdef0123456789abcdef)), RevisionId(Sha1(fedcba9876543210fedcba9876543210fedcba98))}, commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)), into: None }
+    {"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":["89abcdef0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210fedcba98"],"commit":"76543210fedcba9876543210fedcba9876543210","into":"main"}
+      Land { revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), bases: {RevisionId(Sha1(89abcdef0123456789abcdef0123456789abcdef)), RevisionId(Sha1(fedcba9876543210fedcba9876543210fedcba98))}, commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)), into: Some("main") }
+    {"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567"}
+      Mark { reviewer: Identity("alice@example.com"), file: "src/greeting.txt", revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), land: None }
+    {"action":"mark","reviewer":"alice@example.com","file":"src/greeting.txt","revision":"0123456789abcdef0123456789abcdef01234567","land":"76543210fedcba9876543210fedcba9876543210"}
+      Mark { reviewer: Identity("alice@example.com"), file: "src/greeting.txt", revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)), land: Some(RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210))) }
+    {"action":"mark-all","reviewer":"github:alice","revision":"0123456789abcdef0123456789abcdef01234567"}
+      MarkAll { reviewer: Identity("github:alice"), revision: RevisionId(Sha1(0123456789abcdef0123456789abcdef01234567)) }
+    {"action":"receive","change":"child","commit":"76543210fedcba9876543210fedcba9876543210"}
+      Receive { change: "child", commit: RevisionId(Sha1(76543210fedcba9876543210fedcba9876543210)) }
+    {"action":"remove-owner","owner":"alice@example.com"}
+      RemoveOwner { owner: Identity("alice@example.com") }
+    {"action":"remove-parent","parent":"main"}
+      RemoveParent { parent: "main" }
+    {"action":"set-description","description":"Greets the reader.\n"}
+      SetDescription { description: Some("Greets the reader.\n") }
+    {"action":"set-description","description":null}
+      SetDescription { description: None }
+    {"action":"set-forge-author","author":"github:alice"}
+      SetForgeAuthor { author: Identity("github:alice") }
+    {"action":"set-permanent","permanent":true}
+      SetPermanent { permanent: true }
+    {"action":"set-permanent","permanent":false}
+      SetPermanent { permanent: false }
+    {"action":"set-reviewing","reviewing":"none"}
+      SetReviewing { reviewing: None }
+    {"action":"set-reviewing","reviewing":"owners"}
+      SetReviewing { reviewing: Owners }
+    {"action":"set-reviewing","reviewing":"all"}
+      SetReviewing { reviewing: All }
+    {"action":"set-title","title":"Greet the reader"}
+      SetTitle { title: Some("Greet the reader") }
+    {"action":"set-title","title":null}
+      SetTitle { title: None }
+    {"action":"unarchive"}
+      Unarchive
+    {"action":"unendorse","endorser":"alice@example.com"}
+      Unendorse { endorser: Identity("alice@example.com") }
+"#]],
+    );
+}
+
+#[test]
+fn events_parse() {
+    let stored = [
+        (Format::V1, "RTE_lADO"),
+        (Format::V2, "RTE_lADO"),
+        (Format::V3, r#"{"id":"RTE_lADO","forge-change":12,"nth":1}"#),
+        (Format::V3, r#"{"id":"RTE_lADO"}"#),
+    ];
+    let read: String =
+        stored.map(|(format, text)| format!("{text}\n  {:?}\n", log::parse_event(format, text))).concat();
+    expect![[r#"
+        RTE_lADO
+          Ok(RecordedEvent { id: ForgeEventId("RTE_lADO"), place: None })
+        RTE_lADO
+          Ok(RecordedEvent { id: ForgeEventId("RTE_lADO"), place: None })
+        {"id":"RTE_lADO","forge-change":12,"nth":1}
+          Ok(RecordedEvent { id: ForgeEventId("RTE_lADO"), place: Some(EventPlace { forge_change: ForgeChangeId(12), nth: 1 }) })
+        {"id":"RTE_lADO"}
+          Err(missing field `forge-change` at line 1 column 17)
+    "#]].assert_eq(&read);
+}
+
+#[test]
+fn event_renders_as_latest_format_stores_it() {
+    let event = ForgeEvent {
+        id: "RTE_lADO".parse().unwrap(),
+        place: EventPlace { forge_change: ForgeChangeId(12), nth: 1 },
+        author: Identity("github:alice".into()),
+        time: 10,
+        actions: Vec::new(),
+    };
+    let stored = log::render_event(&event).unwrap();
+    expect![[r#"{"id":"RTE_lADO","forge-change":12,"nth":1}"#]].assert_eq(&stored);
+    assert_eq!(
+        log::parse_event(log::LATEST, &stored).unwrap(),
+        RecordedEvent { id: event.id, place: Some(event.place) }
+    );
+}
+
+#[test]
 fn land_without_bases_does_not_parse() {
     let stored = r#"{"action":"land","revision":"0123456789abcdef0123456789abcdef01234567","bases":[],"commit":"76543210fedcba9876543210fedcba9876543210"}"#;
     let error = log::parse(Format::V2, stored).unwrap_err();
@@ -215,13 +357,14 @@ fn land_without_bases_does_not_parse() {
 fn formats_are_named_as_stored() {
     assert_eq!(Format::named(Format::V1.name()), Some(Format::V1));
     assert_eq!(Format::named(Format::V2.name()), Some(Format::V2));
-    assert_eq!(Format::named("v3"), None);
-    assert_eq!(log::LATEST, Format::V2);
+    assert_eq!(Format::named(Format::V3.name()), Some(Format::V3));
+    assert_eq!(Format::named("v4"), None);
+    assert_eq!(log::LATEST, Format::V3);
 }
 
 #[test]
 fn actions_render_as_latest_format_stores_them() {
-    assert_eq!(log::render(&log::parse(Format::V2, V2).unwrap()).unwrap(), V2);
+    assert_eq!(log::render(&log::parse(Format::V3, V3).unwrap()).unwrap(), V3);
 }
 
 #[test]
@@ -231,7 +374,7 @@ fn every_action_is_among_those_latest_format_stores() {
         action: String,
     }
     let stored: BTreeSet<String> =
-        V2.lines().map(|line| serde_json::from_str::<Tagged>(line).unwrap().action).collect();
+        V3.lines().map(|line| serde_json::from_str::<Tagged>(line).unwrap().action).collect();
     assert_eq!(stored, LogAction::VARIANTS.iter().map(|name| (*name).to_owned()).collect());
 }
 
