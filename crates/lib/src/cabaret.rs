@@ -727,12 +727,12 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
         self.store.update(allow, change_id, |txn, change| {
-            let before = change.base()?;
+            let before = change.bases()?;
             if !change.parents.contains(parent_id) {
                 return Ok(());
             }
             change.record(LogAction::RemoveParent { parent: parent_id.to_owned() });
-            if change.base()? != before {
+            if change.bases()? != before {
                 txn.check(Safeguard::BaseMoves { removed: nebts![txn.named(parent_id)?] });
             }
             if change.is_root() {
@@ -747,11 +747,11 @@ impl Cabaret {
     /// base back with it, which refuses unless allowed.
     pub fn fix_parents(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
         self.store.update(allow, change_id, |txn, change| {
-            let before = change.base()?;
+            let before = change.bases()?;
             let fixed = change.fixed_parents()?;
             let unfixed = change.parents.clone();
             change.set_parents(&fixed);
-            if change.base()? != before {
+            if change.bases()? != before {
                 let removed = NEBTreeSet::try_from_set(txn.all_named(&(&unfixed - &change.parents))?)
                     .expect("fixing moves the base only by removing parents");
                 txn.check(Safeguard::BaseMoves { removed });
