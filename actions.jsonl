@@ -1,3 +1,1 @@
-{"action":"set-title","title":"notify-workspace-deletion"}
-{"action":"add-parent","parent":"main"}
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"set-title","title":"Deleting a workspace is notified apart from the land or archive before it"}
