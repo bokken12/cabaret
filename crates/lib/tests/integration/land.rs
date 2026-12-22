@@ -10,7 +10,7 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::{NEBTreeSet, nebts};
 
-use super::fixture::{Fixture, alice, bob, id, landed_into, outcome, short, short_id};
+use super::fixture::{Fixture, PLACE, alice, bob, id, landed_into, outcome, short, short_id};
 
 fn shown(safeguards: impl IntoIterator<Item = Safeguard>) -> String {
     let shown: Vec<String> = safeguards.into_iter().map(|safeguard| safeguard.to_string()).collect();
@@ -116,10 +116,10 @@ fn land_recorded_in_log_of_landed_change() {
         log = log.replace(&revision.to_string(), &format!("<{name}>"));
     }
     expect![[r#"
-        message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
-        actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
+        message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\",\"into\":\"main\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\",\"into\":\"main\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
         description.md ""
-        format "v2"
+        format "v3"
     "#]].assert_eq(&log);
 }
 
@@ -332,7 +332,13 @@ fn unendorsed_refuses_unless_allowed() {
 fn forge_account_owner_reviews_by_approving_at_a_commit() {
     let fixture = diverged();
     let carol = Identity("github:carol".into());
-    let event = |id: &str, time, actions| ForgeEvent { id: id.parse().unwrap(), author: carol.clone(), time, actions };
+    let event = |id: &str, time, actions| ForgeEvent {
+        id: id.parse().unwrap(),
+        place: PLACE,
+        author: carol.clone(),
+        time,
+        actions,
+    };
     let requested = event("requested", 20, vec![LogAction::AddOwner { owner: carol.clone() }]);
     fixture.cabaret.import_forge_events(&id("child"), &[requested]).unwrap();
     // A change with a forge change lands through the forge, so only what landing would do is asked.
@@ -368,6 +374,7 @@ fn forge_author_owes_no_review_of_what_they_wrote() {
     let (carol, dave) = (Identity("github:carol".into()), Identity("github:dave".into()));
     let opened = ForgeEvent {
         id: "opened".parse().unwrap(),
+        place: PLACE,
         author: carol.clone(),
         time: 20,
         actions: vec![
@@ -383,6 +390,7 @@ fn forge_author_owes_no_review_of_what_they_wrote() {
     expect!["it has fewer owners (1) than the 2 it is to have"].assert_eq(&left());
     let approved = ForgeEvent {
         id: "approved".parse().unwrap(),
+        place: PLACE,
         author: dave.clone(),
         time: 30,
         actions: vec![
@@ -579,7 +587,8 @@ fn root_lists_only_its_latest_lands() {
         .map(|i| {
             let change = format!("change-{i}");
             let commit = fixture.commit("main", &[("landed.txt", &change)]);
-            let land = LogAction::Land { revision: commit, bases: NEBTreeSet::new(base), commit };
+            let land =
+                LogAction::Land { revision: commit, bases: NEBTreeSet::new(base), commit, into: Some(id("main")) };
             fixture.move_log(&change, fixture.log_commit(&[commit], i, &[land]));
             (commit, LogAction::Receive { change: id(&change), commit })
         })

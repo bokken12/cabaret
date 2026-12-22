@@ -3,15 +3,16 @@
 
 use serde::de::DeserializeOwned;
 
-use crate::{ForgeEventId, RevisionId, TimestampS, error::Result, identity::Identity};
+use crate::{ForgeChangeId, ForgeEventId, RevisionId, TimestampS, error::Result, identity::Identity};
 
 // TODO-someday(joel): move log to its own crate?
 mod v1;
 mod v2;
+mod v3;
 
 /// An action as the latest format stores it, which is how everything but reading older formats
 /// knows it.
-pub use v2::Action as LogAction;
+pub use v3::Action as LogAction;
 
 /// How a log commit is stored. Logs last as long as their repository, so a format never changes
 /// once a Cabaret has written it: storing anything differently takes a new one, read by
@@ -20,6 +21,7 @@ pub use v2::Action as LogAction;
 pub enum Format {
     V1,
     V2,
+    V3,
 }
 
 impl Format {
@@ -29,6 +31,7 @@ impl Format {
         match name {
             "v1" => Some(Self::V1),
             "v2" => Some(Self::V2),
+            "v3" => Some(Self::V3),
             _ => None,
         }
     }
@@ -38,6 +41,7 @@ impl Format {
         match self {
             Self::V1 => "v1",
             Self::V2 => "v2",
+            Self::V3 => "v3",
         }
     }
 }
@@ -58,11 +62,29 @@ impl LogAction {
     }
 }
 
+/// Which forge change an event is of, and where among its events: enough to order those of one
+/// second, which is as finely as a forge tells time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct EventPlace {
+    pub forge_change: ForgeChangeId,
+    /// How many events of the same second come before it, of those whose order bears on what they do.
+    pub nth: u32,
+}
+
+/// The forge event a log commit says it records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedEvent {
+    pub id: ForgeEventId,
+    /// `None` where an earlier format did not say.
+    pub place: Option<EventPlace>,
+}
+
 /// One event of a forge change's history, as importing it records in the log. Everything here is
 /// the forge's own, so that every device importing the event records the same.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForgeEvent {
     pub id: ForgeEventId,
+    pub place: EventPlace,
     /// Who the forge says caused the event.
     pub author: Identity,
     /// When the forge says it happened.
@@ -79,13 +101,22 @@ fn lines<T: DeserializeOwned>(text: &str) -> Result<Vec<T>> {
 /// The actions a log commit of `format` stores as `text`, in the order they were taken.
 pub fn parse(format: Format, text: &str) -> Result<Vec<LogAction>> {
     match format {
-        Format::V1 => Ok(lines::<v1::Action>(text)?.into_iter().map(LogAction::from).collect()),
-        Format::V2 => lines(text),
+        Format::V1 => Ok(lines::<v1::Action>(text)?.into_iter().map(v2::Action::from).map(LogAction::from).collect()),
+        Format::V2 => Ok(lines::<v2::Action>(text)?.into_iter().map(LogAction::from).collect()),
+        Format::V3 => lines(text),
     }
 }
 
-/// The format [`render`] writes.
-pub const LATEST: Format = Format::V2;
+/// The forge event a log commit of `format` stores as `text`.
+pub fn parse_event(format: Format, text: &str) -> Result<RecordedEvent> {
+    match format {
+        Format::V1 | Format::V2 => Ok(RecordedEvent { id: text.parse()?, place: None }),
+        Format::V3 => Ok(serde_json::from_str::<v3::Event>(text)?.into()),
+    }
+}
+
+/// The format [`render`] and [`render_event`] write.
+pub const LATEST: Format = Format::V3;
 
 /// `actions` as the latest format stores them: one JSON object per line.
 pub fn render(actions: &[LogAction]) -> Result<String> {
@@ -95,4 +126,9 @@ pub fn render(actions: &[LogAction]) -> Result<String> {
         text.push('\n');
     }
     Ok(text)
+}
+
+/// Which event `event` is, as the latest format stores it.
+pub fn render_event(event: &ForgeEvent) -> Result<String> {
+    Ok(serde_json::to_string(&v3::Event::new(event.id.clone(), event.place))?)
 }

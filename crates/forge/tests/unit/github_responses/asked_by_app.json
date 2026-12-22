@@ -3,6 +3,7 @@
     "repository": {
       "pullRequest": {
         "id": "PR_asked-by-app",
+        "number": 1,
         "createdAt": "2026-10-06T03:53:06Z",
         "title": "Asked by an app",
         "isDraft": false,

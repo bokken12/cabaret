@@ -536,7 +536,12 @@ impl Cabaret {
             }
             // Before review is carried, which is no part of the change as the land left it.
             let bases = child.bases()?;
-            child.record(LogAction::Land { revision: child.tip, bases, commit: parent.tip });
+            child.record(LogAction::Land {
+                revision: child.tip,
+                bases,
+                commit: parent.tip,
+                into: Some(parent_id.clone()),
+            });
             parent.record(LogAction::Receive { change: change_id.to_owned(), commit: parent.tip });
             // A root has no review to carry into.
             if !parent.is_root() {

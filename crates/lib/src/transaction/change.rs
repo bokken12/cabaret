@@ -180,7 +180,7 @@ impl Logged {
             LogAction::Forget { reviewer, file } => {
                 self.review.entry(reviewer.clone()).or_default().remove(file);
             }
-            LogAction::Land { revision, bases, commit } => {
+            LogAction::Land { revision, bases, commit, into: _ } => {
                 // A land made through the forge is written both by whoever asked for it and as its event.
                 self.lands.retain(|landed| landed.commit != *commit);
                 self.lands.push(Landed { revision: *revision, bases: bases.clone(), commit: *commit, time });

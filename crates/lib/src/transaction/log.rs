@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use cabaret_types::{
     ChangeIdRef, ForgeEventId, Result, RevisionId, TimestampS, TreeId,
-    log::{self, ForgeEvent, Format, LogAction},
+    log::{self, ForgeEvent, Format, LogAction, RecordedEvent},
 };
 use gix::{
     ObjectId, Repository, Tree,
@@ -29,7 +29,7 @@ const ACTIONS_FILE: &str = "actions.jsonl";
 /// Always present, empty for no description, so clearing it on one device while editing it on
 /// another merges as a text conflict rather than a modify/delete one.
 const DESCRIPTION_FILE: &str = "description.md";
-/// Present only in a commit imported from a forge, holding the id of the event it records.
+/// Present only in a commit imported from a forge, naming the event it records.
 const FORGE_EVENT_FILE: &str = "forge-event";
 /// Names the format the commit is written in, see [`Format::named`].
 const FORMAT_FILE: &str = "format";
@@ -49,7 +49,7 @@ pub(crate) struct LogCommit {
     pub(crate) actions: Vec<LogAction>,
     /// The forge event this records. Such a commit has no parents, since nothing of the importing
     /// log goes into it: every device importing the event writes the same commit.
-    pub(crate) forge_event: Option<ForgeEventId>,
+    pub(crate) forge_event: Option<RecordedEvent>,
     /// The blob of its description file.
     pub(crate) description: Option<ObjectId>,
 }
@@ -66,7 +66,7 @@ impl LogCommit {
         })?;
         let text = file(&tree, ACTIONS_FILE)?.ok_or_else(|| format!("log commit {id} has no {ACTIONS_FILE}"))?;
         let actions = log::parse(format, &text)?;
-        let forge_event = file(&tree, FORGE_EVENT_FILE)?.map(|event| event.parse()).transpose()?;
+        let forge_event = file(&tree, FORGE_EVENT_FILE)?.map(|event| log::parse_event(format, &event)).transpose()?;
         let referenced: BTreeSet<ObjectId> =
             actions.iter().flat_map(LogAction::revisions).map(ObjectId::from).collect();
         let parents: Vec<ObjectId> = commit.parent_ids().map(gix::Id::detach).collect();
@@ -130,7 +130,7 @@ pub(crate) fn folded(repo: &Repository, head: ObjectId) -> Result<Vec<LogCommit>
     let mut folded = Vec::new();
     while let Some((_, _, id)) = ready.pop_first() {
         let commit = commits.remove(&id).expect("each commit is ready once");
-        if commit.forge_event.as_ref().is_none_or(|event| events.insert(event.clone())) {
+        if commit.forge_event.as_ref().is_none_or(|event| events.insert(event.id.clone())) {
             folded.push(commit);
         }
         for child in children.remove(&id).into_iter().flatten() {
@@ -151,14 +151,15 @@ pub(crate) fn write_tree(
     repo: &Repository,
     actions: &str,
     description: &str,
-    forge_event: Option<&ForgeEventId>,
+    forge_event: Option<&ForgeEvent>,
 ) -> Result<TreeId> {
+    let forge_event = forge_event.map(log::render_event).transpose()?;
     let mut files = vec![
         (ACTIONS_FILE, actions.to_owned()),
         (DESCRIPTION_FILE, description.to_owned()),
         (FORMAT_FILE, log::LATEST.name().to_owned()),
     ];
-    files.extend(forge_event.map(|event| (FORGE_EVENT_FILE, event.to_string())));
+    files.extend(forge_event.map(|event| (FORGE_EVENT_FILE, event)));
     let mut entries = Vec::new();
     for (name, text) in files {
         entries.push(Entry {
@@ -193,7 +194,7 @@ fn forge_commit(repo: &Repository, event: &ForgeEvent) -> Result<RevisionId> {
     let text = log::render(&event.actions)?;
     let revisions: BTreeSet<RevisionId> = event.actions.iter().flat_map(LogAction::revisions).collect();
     let signature = signature(&event.author, gix::date::Time { seconds: event.time, offset: 0 });
-    write_commit(repo, signature, write_tree(repo, &text, "", Some(&event.id))?, revisions, text)
+    write_commit(repo, signature, write_tree(repo, &text, "", Some(event))?, revisions, text)
 }
 
 /// The description as the log commit `id` has it, empty for none.
@@ -324,7 +325,8 @@ pub(crate) fn import(txn: &Transaction<'_>, id: &ChangeIdRef, events: &[ForgeEve
         Some(head) => commits(repo, head)?,
         None => BTreeMap::new(),
     };
-    let held: BTreeSet<&ForgeEventId> = log.values().filter_map(|commit| commit.forge_event.as_ref()).collect();
+    let held: BTreeSet<&ForgeEventId> =
+        log.values().filter_map(|commit| commit.forge_event.as_ref()).map(|event| &event.id).collect();
     let mut imported = BTreeSet::new();
     let mut set = None;
     for event in events.iter().filter(|event| !held.contains(&event.id)) {
