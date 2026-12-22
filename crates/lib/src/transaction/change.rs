@@ -14,15 +14,12 @@ use cabaret_types::{
 use gix::{
     ObjectId, Repository,
     bstr::ByteSlice,
-    merge::{
-        blob::builtin_driver::text::{Conflict, Labels},
-        tree::TreatAsUnresolved,
-    },
+    merge::blob::builtin_driver::text::{Conflict, Labels},
     refs::transaction::RefEdit,
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 
-use super::{Transaction, log, tree};
+use super::{Transaction, log, merge, tree};
 
 /// How many lands a root tells of, whose whole history would otherwise be walked for them.
 const ROOT_LANDS: usize = 50;
@@ -648,23 +645,9 @@ fn merge_commit(
         current: Some(ours.label.as_bstr()),
         other: Some(theirs.label.as_bstr()),
     };
-    let their_tree = txn.repo.find_commit(theirs.revision)?.tree()?;
-    let (tree, conflicts) = tree::merge(&txn.repo, &their_tree, |repo, options| {
-        let mut merge = repo.merge_commits(ours.revision, theirs.revision, labels, options.into())?;
-        let tree = TreeId(merge.tree_merge.tree.write()?.detach());
-        let conflicts = merge
-            .tree_merge
-            .conflicts
-            .iter()
-            .filter(|conflict| conflict.is_unresolved(TreatAsUnresolved::default()))
-            .flat_map(|conflict| [&conflict.ours, &conflict.theirs])
-            .map(|change| RepoPath::from_bytes(change.location()))
-            .collect::<Result<_>>()?;
-        Ok((tree, conflicts))
-    })?;
-
-    ours.revision = commit(tree, vec![ours.revision, theirs.revision])?;
-    Ok(conflicts)
+    let merged = merge::commits(&txn.repo, ours.revision, theirs.revision, labels)?;
+    ours.revision = commit(TreeId(merged.tree), vec![ours.revision, theirs.revision])?;
+    Ok(merged.conflicts)
 }
 
 /// A merge commit no branch holds, written from its `tree` and `parents` alone so that the same

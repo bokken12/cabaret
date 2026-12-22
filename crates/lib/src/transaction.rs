@@ -21,6 +21,7 @@ use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
 mod change;
 mod log;
+mod merge;
 mod mergiraf;
 mod obligations;
 mod store;

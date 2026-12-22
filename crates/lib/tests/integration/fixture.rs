@@ -316,6 +316,13 @@ impl Fixture {
         self.cabaret = open_cabaret(self.repo.git_dir());
     }
 
+    /// Give this clone alone the attributes `content`.
+    pub fn write_info_attributes(&self, content: &str) {
+        let info = self.repo.common_dir().join("info");
+        fs::create_dir_all(&info).unwrap();
+        fs::write(info.join("attributes"), content).unwrap();
+    }
+
     /// Write `content` to `name` beside the repository, returning its path.
     pub fn outside(&self, name: &str, content: &str) -> String {
         let path = self.root.join(name);
