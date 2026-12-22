@@ -165,6 +165,7 @@ impl<'txn> Workspace<'txn> {
         self.update_submodules(&written)
     }
 
+    // CR(joel for claude): This feels like it could be a safeguard?
     /// Fail if an untracked file sits where [`Self::switch`] would write one of `tip`'s.
     pub fn check_untracked(&self, tip: RevisionId) -> Result<()> {
         let repo = self.repo()?;
