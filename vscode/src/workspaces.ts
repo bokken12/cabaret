@@ -119,8 +119,17 @@ export async function enterFile(context: vscode.ExtensionContext, cabaret: Cabar
   if (fileDiff.land !== undefined) {
     throw new Error(`${fileDiff.change} as it landed is in no workspace`);
   }
-  const location = cursorLocation(fileDiff);
-  const workspace = await workspaceFor(cabaret, fileDiff.change);
+  await openInWorkspace(context, cabaret, fileDiff.change, cursorLocation(fileDiff));
+}
+
+/** Open `location` in `change`'s workspace, in this window if it is the one here. */
+export async function openInWorkspace(
+  context: vscode.ExtensionContext,
+  cabaret: Cabaret,
+  change: ChangeId,
+  location: Location,
+): Promise<void> {
+  const workspace = await workspaceFor(cabaret, change);
   if (workspace === undefined) {
     return;
   }

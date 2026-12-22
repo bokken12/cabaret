@@ -137,6 +137,28 @@ fn change_page() {
 }
 
 #[test]
+fn crs_lead_to_the_diff_adding_them() {
+    let fixture = stack();
+    fixture.create("asking", "main", &alice());
+    fixture.commit(
+        "asking",
+        &[("a.rs", "f();\n// CR: <why>?\n// CR(alice@example.com for bob@example.com): look\n// CR-soon: tidy\n")],
+    );
+    let app = app(&fixture);
+    let show = page(&app, "/change?id=asking");
+    let start = show.find("<h2>CRs</h2>").unwrap();
+    expect![[r#"
+        <h2>CRs</h2>
+        <ul class="stacks">
+        <li><div class="row" data-row><a class="title" href="/line?change=asking&amp;path=a.rs&amp;line=2">// CR: &lt;why&gt;?</a><span class="detail"><span class="badge">asks you</span><span class="path">a.rs:2</span></span></div></li>
+        <li><div class="row" data-row><a class="title" href="/line?change=asking&amp;path=a.rs&amp;line=3">// CR(alice@example.com for bob@example.com): look</a><span class="detail"><span class="path">a.rs:3</span></span></div></li>
+        <li><div class="row" data-row><a class="title" href="/line?change=asking&amp;path=a.rs&amp;line=4">// CR-soon: tidy</a><span class="detail"><span class="badge">soon</span><span class="path">a.rs:4</span></span></div></li>
+        </ul>
+    "#]].assert_eq(&show[start..start + show[start..].find("</section>").unwrap()]);
+    assert!(page(&app, "/line?change=asking&path=a.rs&line=2").contains("<ins>+// CR: &lt;why&gt;?</ins>"));
+}
+
+#[test]
 fn files_fold_under_their_folders() {
     expect![[r#"
         <a class="up" rel="up" href="/change?id=bottom">‹ bottom</a>
@@ -296,6 +318,7 @@ fn every_view_parses_back_from_its_url() {
         View::Page(Route::Show { change: change.clone(), land }),
         View::Page(Route::Files { view: DiffView::Diff, change: change.clone(), land }),
         View::Diff { change: change.clone(), land, view: DiffView::Diff, paths: vec![path("a b/ü.rs")] },
+        View::Line { change: change.clone(), path: path("a b/ü.rs"), line: 12 },
     ];
     let mut urls = String::new();
     for view in views {
@@ -317,6 +340,7 @@ fn every_view_parses_back_from_its_url() {
         /change?id=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc
         /files?change=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc&view=diff
         /diff?change=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc&view=diff&path=a+b%2F%C3%BC.rs
+        /line?change=team%2Fa%26b%3Dc%2Bd&path=a+b%2F%C3%BC.rs&line=12
     "#]]
     .assert_eq(&urls);
     let renamed = ChangedFile::Renamed { from: path("old.rs"), path: path("new.rs") };

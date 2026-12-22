@@ -15,7 +15,7 @@ import * as vscode from "vscode";
 
 import { openFileDiffs, replacingActive } from "./fileDiffs.js";
 import { type ActivePage, type Pages } from "./pages.js";
-import { HOME, pageKind } from "./routes.js";
+import { followLine, HOME, pageKind } from "./routes.js";
 import { despite, openCabaret, reporting } from "./session.js";
 
 const VIEW_TYPE = "cabaret.page";
@@ -49,7 +49,7 @@ async function linkedFiles(cabaret: Cabaret, link: Link & { kind: "Diff" }): Pro
 function linkedPage(link: string): Link & { kind: "Page" } {
   const parsed = parseLink(link);
   if (parsed.kind !== "Page") {
-    throw new Error(`${link} is a diff, shown as a page`);
+    throw new Error(`${link} is no page, shown as one`);
   }
   return parsed;
 }
@@ -108,6 +108,10 @@ class WebPage implements ActivePage {
     if (parsed.kind === "Diff") {
       const cabaret = openCabaret();
       await openFileDiffs(cabaret, parsed.view, parsed, await linkedFiles(cabaret, parsed));
+      return;
+    }
+    if (parsed.kind === "Line") {
+      await followLine(parsed);
       return;
     }
     this.link = link;

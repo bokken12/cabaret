@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    Cabaret, ChangeBody, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, DiffView, FileEntry, FileTree, Hunks,
-    Identity, Lands, LeftLanded, LineChange, LineCounts, NextStep, Overview, Result, Reviewing, RevisionId, Route,
-    Standing, name, origin,
+    Cabaret, ChangeBody, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, Cr, CrKind, DiffView, FileEntry,
+    FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NextStep, Overview, Result, Reviewing,
+    RevisionId, Route, Standing, name, origin,
 };
 use nonempty_collections::NEBTreeSet;
 
@@ -154,6 +154,7 @@ fn overview(
     };
     let description = description(page, change, now.is_some(), editing);
     out.push_str(&now.as_ref().map_or_default(left_landed));
+    out.push_str(&now.as_ref().map_or_default(|standing| crs(page, change, standing)));
     out.push_str(&format!("<div class=\"columns\">\n{description}<dl class=\"facts\">\n{facts}</dl>\n</div>\n"));
     out.push_str(&landed(lands));
     Ok(out)
@@ -395,6 +396,32 @@ fn left_landed(standing: &Standing) -> String {
              <span class=\"detail\"><span class=\"badge\">review {files} {noun}</span></span></div></li>\n",
             escape(&view.href()),
             escape(&land.title),
+        ));
+    }
+    out + "</ul>\n</section>\n"
+}
+
+/// The `CR`s a change adds, each leading to its line.
+fn crs(page: &ChangePage, change: &ChangeSnapshot, Standing { viewer, crs, .. }: &Standing) -> String {
+    if crs.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("<section class=\"landed\">\n<h2>CRs</h2>\n<ul class=\"stacks\">\n");
+    for cr in crs {
+        let Cr { path, line, text, kind, .. } = cr;
+        let view = View::Line { change: page.id.clone(), path: path.clone(), line: *line };
+        let asks = match kind {
+            CrKind::Now if cr.asks(viewer, &change.owners) => "<span class=\"badge\">asks you</span>",
+            CrKind::Now => "",
+            CrKind::Soon => "<span class=\"badge\">soon</span>",
+            CrKind::Someday => "<span class=\"badge\">someday</span>",
+        };
+        out.push_str(&format!(
+            "<li><div class=\"row\" data-row><a class=\"title\" href=\"{}\">{}</a>\
+             <span class=\"detail\">{asks}<span class=\"path\">{}:{line}</span></span></div></li>\n",
+            escape(&view.href()),
+            escape(text),
+            escape(path.as_ref()),
         ));
     }
     out + "</ul>\n</section>\n"

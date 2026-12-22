@@ -1068,7 +1068,9 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
                     LeftLanded { land: Land { change: change_id.to_owned(), commit, title }, files }
                 })
                 .collect();
-            Some(Standing { workspace, next_step, behind: behind(txn, change_id)?, viewer, left_landed })
+            // Those of a change no longer open went with it, or were dropped.
+            let crs = if change.archived { Vec::new() } else { added_crs(txn, diffs(txn.change(change_id)?, &[])?)? };
+            Some(Standing { workspace, next_step, behind: behind(txn, change_id)?, viewer, left_landed, crs })
         }
     };
     Ok(Overview { change, now, lands: viewed(txn, at)?.lands()? })
