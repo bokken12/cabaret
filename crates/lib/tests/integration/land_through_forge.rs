@@ -9,7 +9,7 @@ use cabaret_lib::{
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, bob, id};
+use super::fixture::{Fixture, PLACE, bob, id};
 
 /// The repository `owner/name` of a GitHub that answers each request, given its method, path and
 /// body, as `answer` does.
@@ -48,6 +48,7 @@ fn ready() -> (Fixture, Fixture) {
         id: "opened".parse().unwrap(),
         author: Identity("github:bob".into()),
         time: 20,
+        place: PLACE,
         actions: vec![LogAction::SetTitle { title: Some("child".into()) }],
     };
     clone.cabaret.import_forge_events(&id("child"), &[opened]).unwrap();

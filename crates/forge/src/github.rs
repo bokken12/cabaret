@@ -956,7 +956,14 @@ impl GitHub {
     // for a squash instead, and the caller told so.
     // TODO-someday(joel): a queue refuses a pull request whose required checks have yet to pass;
     // it is to be asked to merge once they do, as GitHub's auto-merge does.
-    pub fn merge(&self, number: ForgeChangeId, base: &str, head: RevisionId, title: &str, message: &str) -> Result<Merged> {
+    pub fn merge(
+        &self,
+        number: ForgeChangeId,
+        base: &str,
+        head: RevisionId,
+        title: &str,
+        message: &str,
+    ) -> Result<Merged> {
         let variables = json!({ "owner": self.owner, "name": self.name, "number": number });
         let queueing: Queueing = self.graphql::<Data<Queueing>>(QUEUEING_QUERY, &variables)?.pull_request()?;
         if queueing.base_ref_name != base {
