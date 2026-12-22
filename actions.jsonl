@@ -1,0 +1,3 @@
+{"action":"set-title","title":"An approval is lost only when origin lacks its commit"}
+{"action":"add-parent","parent":"main"}
+{"action":"add-owner","owner":"me+claude@joel.place"}
