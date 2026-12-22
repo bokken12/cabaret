@@ -39,6 +39,8 @@ pub struct Landed {
     pub bases: NEBTreeSet<RevisionId>,
     /// The commit that landed it in its parent.
     pub commit: RevisionId,
+    /// The change it landed into; `None` for a land whose log did not say.
+    pub into: Option<ChangeId>,
     pub time: TimestampS,
 }
 
@@ -179,10 +181,16 @@ impl Logged {
             LogAction::Forget { reviewer, file } => {
                 self.review.entry(reviewer.clone()).or_default().remove(file);
             }
-            LogAction::Land { revision, bases, commit, into: _ } => {
+            LogAction::Land { revision, bases, commit, into } => {
                 // A land made through the forge is written both by whoever asked for it and as its event.
                 self.lands.retain(|landed| landed.commit != *commit);
-                self.lands.push(Landed { revision: *revision, bases: bases.clone(), commit: *commit, time });
+                self.lands.push(Landed {
+                    revision: *revision,
+                    bases: bases.clone(),
+                    commit: *commit,
+                    into: into.clone(),
+                    time,
+                });
             }
             LogAction::Mark { reviewer, file, revision, land } => {
                 let files = match land {
@@ -231,6 +239,15 @@ impl Logged {
 
     /// The latest land of the change.
     pub fn landed(&self) -> Option<&Landed> { self.lands.last() }
+
+    /// What has the work of the change, taking it as archived: what it landed into, or its parents
+    /// if archived without landing. The parents can have been set since by someone yet to see the land.
+    pub(crate) fn archived_into(&self) -> BTreeSet<ChangeId> {
+        let landed = self.landed().filter(|landed| self.archive_tip == Some(landed.revision));
+        landed
+            .and_then(|landed| landed.into.clone())
+            .map_or_else(|| self.parents.clone(), |into| BTreeSet::from([into]))
+    }
 
     /// Take the review made since `land` of the change as that left it into `review`, for reading
     /// the change so.
@@ -313,6 +330,9 @@ impl<'txn> Change<'txn> {
         }
         assert!(landed, "the land was just found");
         logged.archived = true;
+        if let Some(into) = logged.landed().and_then(|landed| landed.into.clone()) {
+            logged.parents = BTreeSet::from([into]);
+        }
         logged.take_land_review(commit);
         Ok(Some(Self::new(txn, id.to_owned(), tip, logged)))
     }
@@ -395,9 +415,8 @@ impl<'txn> Change<'txn> {
     /// Owners who have not endorsed the change, since every owner is to approve it before it lands.
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
 
-    /// What fixing the parents leaves: archived ones replaced by their own parents, and those
-    /// already an ancestor of another dropped. An archived change's parents are what it landed
-    /// into, so stay as they are.
+    /// What fixing the parents leaves: archived ones replaced by what has their work, and those
+    /// already an ancestor of another dropped. An archived change lands no more, so keeps its own.
     pub fn fixed_parents(&self) -> Result<BTreeSet<ChangeId>> {
         if self.archived {
             return Ok(self.parents.clone());
@@ -408,7 +427,7 @@ impl<'txn> Change<'txn> {
         while let Some(candidate_id) = frontier.pop() {
             let candidate = self.txn.logged(&candidate_id)?;
             if candidate.archived {
-                frontier.extend(candidate.parents.iter().cloned());
+                frontier.extend(candidate.archived_into());
             } else {
                 candidates.insert(candidate_id);
             }
