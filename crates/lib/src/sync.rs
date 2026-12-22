@@ -119,7 +119,12 @@ impl Cabaret {
             .ok_or_else(|| format!("{change}'s forge change is not open, so the forge cannot land it"))?;
         let merged = github.merge(number, &parent.to_string(), *revision, title, message)?;
         // Of a merge only queued, this has the change read as queued at once.
-        self.import_history(&history(github, number)?)?;
+        let mut imported = Imported::default();
+        self.import_history(&history(github, number)?, &mut imported)?;
+        // Weighed now, as the sync to come will not find the endorsement new.
+        if imported.endorsed.contains(change) {
+            self.open_endorsed(change)?;
+        }
         self.sync()?;
         let commit = match merged {
             Merged::Commit(commit) => commit,
@@ -309,9 +314,7 @@ impl Cabaret {
             }
         }
         for history in concurrently(&importing, |&number| history(&github, number))? {
-            if self.import_history(&history)? {
-                squashed.insert(history.pull_request.change()?);
-            }
+            self.import_history(&history, &mut imported)?;
         }
         // At or after rather than after: a pull request can change again within the second.
         if let Some(latest) = updated.iter().map(|pull_request| pull_request.at).max() {
@@ -320,33 +323,28 @@ impl Cabaret {
         Ok(imported)
     }
 
-    /// [`Self::import_pull_request`] of `history`, having its merge's revisions here first.
-    fn import_history(&self, history: &History) -> Result<bool> {
+    /// [`Self::import_pull_request`] of `history`, having its merge's revisions here first
+    /// and adding what it learned to `imported`.
+    fn import_history(&self, history: &History, imported: &mut Imported) -> Result<()> {
         if let Some(merge) = history.pull_request.merge()? {
             let repo = self.store.repo.to_thread_local();
             fetch_revision(&repo, merge.commit)?;
             // A squash leaves the head out of what the commit brings.
             fetch_revision(&repo, merge.revision)?;
         }
-<<<<<<< energetic-landlady-pp9at317
-        self.import_pull_request(&history.pull_request, history.merge_base)
-||||||| base
-        if self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))? {
-            squashed.insert(pull_request.change()?);
-        }
-=======
-        let change_id = pull_request.change()?;
+        let change_id = history.pull_request.change()?;
         let endorsers = || self.store.query(|txn| Ok(txn.logged(&change_id)?.endorsers.clone()));
         let before = endorsers()?;
-        let squashed = self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))?;
+        let squashed = self.import_pull_request(&history.pull_request, history.merge_base)?;
         if !endorsers()?.is_subset(&before) {
             imported.endorsed.insert(change_id.clone());
         }
         if squashed {
             imported.squashed.insert(change_id);
         }
->>>>>>> chili-anemia-fhba476m
+        Ok(())
     }
+
     /// Weigh opening `change_id` to review by all, as endorsing it here would have, now that an
     /// import brought an endorsement of it. It takes having the change's branch and its parents',
     /// so waits for them to be synced.

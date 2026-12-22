@@ -4,8 +4,9 @@ use std::{cell::Cell, collections::BTreeSet, thread};
 
 use cabaret_forge::github::GitHub;
 use cabaret_lib::{
-    Identity,
+    Identity, Landing, Reviewing, RevisionId,
     log::{ForgeEvent, LogAction},
+    safeguard::SafeguardKind,
 };
 use expect_test::expect;
 
@@ -70,6 +71,19 @@ fn forge_change_into_another_branch_is_not_merged() {
     expect!["pull request 1 merges into landed-parent, not main; retarget it first"].assert_eq(&format!("{error:?}"));
 }
 
+/// What GitHub tells of `child`'s pull request, its head being `head`, after `events`.
+fn history(head: RevisionId, events: &str) -> String {
+    format!(
+        r#"{{"data": {{"repository": {{"pullRequest": {{
+            "id": "PR_1", "createdAt": "2026-01-01T00:00:00Z", "title": "child", "isDraft": false,
+            "baseRefName": "main", "headRefName": "child", "headRefOid": "{head}",
+            "author": {{"login": "bob"}}, "body": "", "includesCreatedEdit": false,
+            "userContentEdits": {{"pageInfo": {{"hasNextPage": false}}, "nodes": []}},
+            "timelineItems": {{"pageInfo": {{"hasNextPage": false}}, "nodes": [{events}]}}
+        }}}}}}}}"#
+    )
+}
+
 /// Origin merges `child` when asked to, and tells of having done so.
 #[test]
 fn land_is_recorded_though_syncing_imports_nothing() {
@@ -91,18 +105,13 @@ fn land_is_recorded_though_syncing_imports_nothing() {
             .to_owned(),
         ("POST", "/graphql") => {
             let commit = merged.get().unwrap();
-            format!(
-                r#"{{"data": {{"repository": {{"pullRequest": {{
-                    "id": "PR_1", "createdAt": "2026-01-01T00:00:00Z", "title": "child", "isDraft": false,
-                    "baseRefName": "main", "headRefName": "child", "headRefOid": "{head}",
-                    "author": {{"login": "bob"}}, "body": "", "includesCreatedEdit": false,
-                    "userContentEdits": {{"pageInfo": {{"hasNextPage": false}}, "nodes": []}},
-                    "timelineItems": {{"pageInfo": {{"hasNextPage": false}}, "nodes": [{{
-                        "__typename": "MergedEvent", "id": "ME_1", "createdAt": "2026-01-01T00:01:00Z",
+            history(
+                head,
+                &format!(
+                    r#"{{"__typename": "MergedEvent", "id": "ME_1", "createdAt": "2026-01-01T00:01:00Z",
                         "actor": {{"login": "bob"}},
-                        "commit": {{"oid": "{commit}", "parents": {{"nodes": [{{"oid": "{base}"}}, {{"oid": "{head}"}}]}}}}
-                    }}]}}
-                }}}}}}}}"#
+                        "commit": {{"oid": "{commit}", "parents": {{"nodes": [{{"oid": "{base}"}}, {{"oid": "{head}"}}]}}}}}}"#
+                ),
             )
         }
         _ => panic!("GitHub was asked to {method} {path}"),
@@ -114,4 +123,37 @@ fn land_is_recorded_though_syncing_imports_nothing() {
     assert!(child.archived);
     assert_eq!(child.landed, Some(clone.tip("main")));
     assert_eq!(clone.parents(clone.tip("main")), [base, head]);
+}
+
+/// The next sync would find nothing new in the approval that landing imported.
+#[test]
+fn approval_imported_as_landing_queues_opens_review_by_all() {
+    let (_origin, clone) = ready();
+    clone.cabaret.add_owner(&id("child"), &Identity("github:carol".into())).unwrap();
+    // Its lone owner's endorsement already opened it.
+    clone.request_review("child");
+    let head = clone.tip("child");
+    let github = github(move |method, path, body| match (method, path) {
+        ("GET", path) if path.starts_with("/pulls?") => LISTED.to_owned(),
+        ("POST", "/graphql") if body.contains("isMergeQueueEnabled") => r#"{"data": {"repository": {"pullRequest":
+            {"id": "PR_1", "baseRefName": "main", "isMergeQueueEnabled": true}}}}"#
+            .to_owned(),
+        ("POST", "/graphql") if body.contains("enqueuePullRequest") => {
+            r#"{"data": {"enqueuePullRequest": {"mergeQueueEntry": {"id": "MQE_1"}}}}"#.to_owned()
+        }
+        ("POST", "/graphql") => history(
+            head,
+            &format!(
+                r#"{{"__typename": "PullRequestReview", "id": "PRR_1", "submittedAt": "2026-01-01T00:01:00Z",
+                    "author": {{"login": "carol"}}, "state": "APPROVED", "commit": {{"oid": "{head}"}}}},
+                {{"__typename": "AddedToMergeQueueEvent", "id": "AMQ_1", "createdAt": "2026-01-01T00:02:00Z",
+                    "actor": {{"login": "bob"}}}}"#
+            ),
+        ),
+        _ => panic!("GitHub was asked to {method} {path}"),
+    });
+    let allow = BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::Unendorsed]);
+    let merge = clone.cabaret.forge_merge(&id("child"), &allow).unwrap().unwrap();
+    assert_eq!(clone.cabaret.land_through(&github, &merge).unwrap(), Landing::Queued { into: id("main") });
+    assert_eq!(clone.snapshot("child").reviewing, Reviewing::All);
 }
