@@ -1,0 +1,1 @@
+A change with conflicts left in it named only the files holding them, in its next step. Its page now lists each conflict below the description, above the `CR`s, by file and line, leading to the line that opens it. Text pages and the web alike.
