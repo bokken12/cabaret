@@ -1,1 +1,2 @@
-{"action":"set-title","title":"The random-sync test tries its orders at once"}
+{"action":"remove-parent","parent":"battalion-mud-w97zd50r"}
+{"action":"add-parent","parent":"main"}
