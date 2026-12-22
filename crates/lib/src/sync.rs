@@ -82,15 +82,21 @@ impl Cabaret {
         })
     }
 
-    /// Land a change by having the forge carry out `merge`. Syncing first gives origin the
+    /// Land a change by having origin's forge carry out `merge`; see [`Self::land_through`].
+    pub fn land_through_forge(&self, merge: &ForgeMerge) -> Result<Landing> {
+        let github = github(&self.reloaded()?)?.ok_or_else(|| {
+            format!("{} has a forge change, and nothing here reaches the forge to land it", merge.change)
+        })?;
+        self.land_through(&github, merge)
+    }
+
+    /// Land a change by having `github` carry out `merge`. Syncing first gives origin the
     /// change as it is here, since the forge merges what origin has; syncing after imports the
     /// merge, which archives the change, records its land, carries review into the parent, and
     /// brings the parent's branch to it. A forge that queues the merge leaves all of that to the
     /// sync that imports what its queue made of it.
-    pub fn land_through_forge(&self, merge: &ForgeMerge) -> Result<Landing> {
+    pub fn land_through(&self, github: &GitHub, merge: &ForgeMerge) -> Result<Landing> {
         let ForgeMerge { change, parent, revision, title, message } = merge;
-        let github = github(&self.reloaded()?)?
-            .ok_or_else(|| format!("{change} has a forge change, and nothing here reaches the forge to land it"))?;
         if let Some(reason) = self.sync()?.apart.remove(change) {
             Err(format!("{change} is apart from origin, so the forge cannot land it: {reason}"))?;
         }
@@ -103,7 +109,7 @@ impl Cabaret {
         let number = github
             .find(&change.to_string(), true)?
             .ok_or_else(|| format!("{change}'s forge change is not open, so the forge cannot land it"))?;
-        let commit = match github.merge(number, *revision, title, message)? {
+        let commit = match github.merge(number, &parent.to_string(), *revision, title, message)? {
             Merged::Commit(commit) => commit,
             Merged::Queued => {
                 // Imports the queueing, so that the change reads as queued at once.

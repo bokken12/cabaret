@@ -1,0 +1,71 @@
+//! Landing by having the forge merge, against a stand-in for GitHub served here.
+
+use std::{collections::BTreeSet, thread};
+
+use cabaret_forge::github::GitHub;
+use cabaret_lib::{
+    Identity,
+    log::{ForgeEvent, LogAction},
+};
+use expect_test::expect;
+
+use super::fixture::{Fixture, bob, id};
+
+/// The repository `owner/name` of a GitHub that answers each request, given its method, path and
+/// body, as `answer` does.
+fn github(answer: impl Fn(&str, &str, &str) -> String + Send + 'static) -> GitHub {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let api = format!("http://{}", server.server_addr());
+    thread::spawn(move || {
+        for mut request in server.incoming_requests() {
+            let mut body = String::new();
+            request.as_reader().read_to_string(&mut body).unwrap();
+            let path = request.url().strip_prefix("/repos/owner/name").unwrap_or(request.url());
+            let answer = answer(request.method().as_str(), path, &body);
+            request.respond(tiny_http::Response::from_string(answer)).unwrap();
+        }
+    });
+    GitHub::at("token".into(), "owner".into(), "name".into(), api)
+}
+
+/// What GitHub lists of `child`'s pull request.
+const LISTED: &str = r#"[{
+    "number": 1, "state": "open", "updated_at": "2026-01-01T00:00:00Z",
+    "head": {"ref": "child", "repo": {"id": 1}}, "base": {"ref": "main", "repo": {"id": 1}}
+}]"#;
+
+/// A repository on an origin, where `child` is ready to land into `main` and has a forge change.
+fn ready() -> (Fixture, Fixture) {
+    let origin = Fixture::bare();
+    origin.solo_root("main", &[("greeting.txt", "hello\n")]);
+    let clone = Fixture::with_origin(&origin);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    clone.create("child", "main", &bob());
+    clone.commit("child", &[("child.txt", "child\n")]);
+    clone.mark_all("child");
+    clone.endorse("child");
+    let opened = ForgeEvent {
+        id: "opened".parse().unwrap(),
+        author: Identity("github:bob".into()),
+        time: 20,
+        actions: vec![LogAction::SetTitle { title: Some("child".into()) }],
+    };
+    clone.cabaret.import_forge_events(&id("child"), &[opened]).unwrap();
+    (origin, clone)
+}
+
+/// As where its parent landed and nothing has yet told the forge that it is now on `main`.
+#[test]
+fn forge_change_into_another_branch_is_not_merged() {
+    let (_origin, clone) = ready();
+    let github = github(|method, path, _| match (method, path) {
+        ("GET", path) if path.starts_with("/pulls?") => LISTED.to_owned(),
+        ("POST", "/graphql") => r#"{"data": {"repository": {"pullRequest":
+            {"id": "PR_1", "baseRefName": "landed-parent", "isMergeQueueEnabled": false}}}}"#
+            .to_owned(),
+        _ => panic!("GitHub was asked to {method} {path}"),
+    });
+    let merge = clone.cabaret.forge_merge(&id("child"), &BTreeSet::new()).unwrap().unwrap();
+    let error = clone.cabaret.land_through(&github, &merge).unwrap_err();
+    expect!["pull request 1 merges into landed-parent, not main; retarget it first"].assert_eq(&format!("{error:?}"));
+}

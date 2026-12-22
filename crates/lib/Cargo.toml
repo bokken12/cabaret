@@ -25,6 +25,7 @@ nonempty-collections.workspace = true
 expect-test.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+tiny_http.workspace = true
 
 [lints]
 workspace = true

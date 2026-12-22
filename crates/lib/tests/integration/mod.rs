@@ -15,6 +15,7 @@ mod home;
 mod import;
 mod land;
 mod land_review;
+mod land_through_forge;
 mod land_view;
 mod layout;
 mod locking;

@@ -579,17 +579,18 @@ pub enum Merged {
 
 /// The query answered by a [`Queueing`]; takes `owner`, `name` and `number`.
 const QUEUEING_QUERY: &str = "query ($owner: String!, $name: String!, $number: Int!) { \
-     repository(owner: $owner, name: $name) { pullRequest(number: $number) { id isMergeQueueEnabled } } }";
+     repository(owner: $owner, name: $name) { pullRequest(number: $number) { id baseRefName isMergeQueueEnabled } } }";
 
 /// Takes `id` and `head`.
 const ENQUEUE_MUTATION: &str = "mutation ($id: ID!, $head: GitObjectID!) { \
      enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { id } } }";
 
-/// Whether a pull request merges through a queue.
+/// Where a pull request merges, and whether through a queue.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Queueing {
     id: String,
+    base_ref_name: String,
     is_merge_queue_enabled: bool,
 }
 
@@ -790,6 +791,8 @@ pub struct GitHub {
     token: String,
     owner: String,
     name: String,
+    /// Where its API is.
+    api: String,
 }
 
 impl GitHub {
@@ -806,8 +809,11 @@ impl GitHub {
     /// Reach `owner`'s repository `name` as whoever `GITHUB_TOKEN` authenticates, or else whoever
     /// `gh` is logged in as; `None` when neither names anyone.
     pub fn connect(owner: &str, name: &str) -> Result<Option<Self>> {
-        Ok(token()?.map(|token| Self { token, owner: owner.to_owned(), name: name.to_owned() }))
+        Ok(token()?.map(|token| Self::at(token, owner.to_owned(), name.to_owned(), API.to_owned())))
     }
+
+    /// A repository of a GitHub whose `api` is elsewhere than github.com's.
+    pub fn at(token: String, owner: String, name: String, api: String) -> Self { Self { token, owner, name, api } }
 
     /// The pull requests changed at or after `since`, open or not; without `since`, those open now.
     pub fn updated(&self, since: Option<TimestampS>) -> Result<Vec<Updated>> {
@@ -818,8 +824,8 @@ impl GitHub {
         let mut updated = Vec::new();
         for page in 1.. {
             let url = format!(
-                "{API}/repos/{}/{}/pulls?state={state}&sort=updated&direction=desc&per_page={PER_PAGE}&page={page}",
-                self.owner, self.name
+                "{}/repos/{}/{}/pulls?state={state}&sort=updated&direction=desc&per_page={PER_PAGE}&page={page}",
+                self.api, self.owner, self.name
             );
             let listed: Vec<Listed> = self.request("GET", &url, None)?;
             let full = listed.len() == PER_PAGE;
@@ -870,7 +876,7 @@ impl GitHub {
 
     /// The merge base of `onto` and `head`, as a merged pull request's land is measured from.
     pub fn merge_base(&self, onto: RevisionId, head: RevisionId) -> Result<RevisionId> {
-        let url = format!("{API}/repos/{}/{}/compare/{onto}...{head}?per_page=1", self.owner, self.name);
+        let url = format!("{}/repos/{}/{}/compare/{onto}...{head}?per_page=1", self.api, self.owner, self.name);
         Ok(self.request::<Compared>("GET", &url, None)?.merge_base_commit.sha)
     }
 
@@ -883,8 +889,8 @@ impl GitHub {
         };
         let head = Easy::new().url_encode(format!("{}:{head}", self.owner).as_bytes());
         let url = format!(
-            "{API}/repos/{}/{}/pulls?head={head}&state={state}&sort=updated&direction=desc&per_page=1",
-            self.owner, self.name
+            "{}/repos/{}/{}/pulls?head={head}&state={state}&sort=updated&direction=desc&per_page=1",
+            self.api, self.owner, self.name
         );
         let listed: Vec<Listed> = self.request("GET", &url, None)?;
         Ok(listed.first().map(|pull_request| pull_request.number))
@@ -893,7 +899,7 @@ impl GitHub {
     /// Open a pull request to merge the branch `head` into the branch `base`, its body `body`
     /// if given.
     pub fn open(&self, head: &str, base: &str, title: &str, body: Option<&str>) -> Result<()> {
-        let url = format!("{API}/repos/{}/{}/pulls", self.owner, self.name);
+        let url = format!("{}/repos/{}/{}/pulls", self.api, self.owner, self.name);
         let mut fields = serde_json::Map::from_iter([
             ("head".to_owned(), json!(head)),
             ("base".to_owned(), json!(base)),
@@ -906,13 +912,13 @@ impl GitHub {
 
     /// Set pull request `number`'s title, base branch and body.
     pub fn edit(&self, number: u64, title: &str, base: &str, body: &str) -> Result<()> {
-        let url = format!("{API}/repos/{}/{}/pulls/{number}", self.owner, self.name);
+        let url = format!("{}/repos/{}/{}/pulls/{number}", self.api, self.owner, self.name);
         let fields = json!({ "title": title, "base": base, "body": body });
         self.request::<IgnoredAny>("PATCH", &url, Some(&serde_json::to_vec(&fields)?))?;
         Ok(())
     }
 
-    /// Merge pull request `number` into its base branch by a merge commit with `title` over
+    /// Merge pull request `number` into its base branch, which must be `base`, by a merge commit with `title` over
     /// `message`. A base branch with a merge queue takes it only through the queue, which merges
     /// as it is configured to and words the commit itself. GitHub refuses unless the pull
     /// request's head is `head`, so nothing pushed since is merged unseen.
@@ -920,15 +926,21 @@ impl GitHub {
     // for a squash instead, and the caller told so.
     // TODO-someday(joel): a queue refuses a pull request whose required checks have yet to pass;
     // it is to be asked to merge once they do, as GitHub's auto-merge does.
-    pub fn merge(&self, number: u64, head: RevisionId, title: &str, message: &str) -> Result<Merged> {
+    pub fn merge(&self, number: u64, base: &str, head: RevisionId, title: &str, message: &str) -> Result<Merged> {
         let variables = json!({ "owner": self.owner, "name": self.name, "number": number });
         let queueing: Queueing = self.graphql::<Data<Queueing>>(QUEUEING_QUERY, &variables)?.pull_request()?;
+        if queueing.base_ref_name != base {
+            Err(format!(
+                "pull request {number} merges into {}, not {base}; retarget it first",
+                queueing.base_ref_name
+            ))?;
+        }
         if queueing.is_merge_queue_enabled {
             let variables = json!({ "id": queueing.id, "head": head.to_string() });
             self.graphql::<Enqueued>(ENQUEUE_MUTATION, &variables)?.found(|enqueued| enqueued.enqueue_pull_request)?;
             return Ok(Merged::Queued);
         }
-        let url = format!("{API}/repos/{}/{}/pulls/{number}/merge", self.owner, self.name);
+        let url = format!("{}/repos/{}/{}/pulls/{number}/merge", self.api, self.owner, self.name);
         let fields = json!({
             "merge_method": "merge",
             "sha": head.to_string(),
@@ -953,7 +965,7 @@ impl GitHub {
 
     /// Have the review check say `status` of `commit`.
     pub fn post_review_check(&self, commit: RevisionId, status: &CommitStatus) -> Result<()> {
-        let url = format!("{API}/repos/{}/{}/statuses/{commit}", self.owner, self.name);
+        let url = format!("{}/repos/{}/{}/statuses/{commit}", self.api, self.owner, self.name);
         let fields =
             json!({ "context": REVIEW_CHECK, "state": status.state.name(), "description": status.description });
         self.request::<IgnoredAny>("POST", &url, Some(&serde_json::to_vec(&fields)?))?;
@@ -963,7 +975,7 @@ impl GitHub {
     /// What GitHub answers the GraphQL `query` given `variables`.
     fn graphql<D: DeserializeOwned>(&self, query: &str, variables: &serde_json::Value) -> Result<Response<D>> {
         let body = serde_json::to_vec(&json!({ "query": query, "variables": variables }))?;
-        self.request("POST", &format!("{API}/graphql"), Some(&body))
+        self.request("POST", &format!("{}/graphql", self.api), Some(&body))
     }
 
     /// What GitHub answers to `method` at `url`, sent with `body` if given.
