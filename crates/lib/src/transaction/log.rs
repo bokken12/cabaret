@@ -23,7 +23,7 @@ use gix::{
     },
 };
 
-use super::{Transaction, signature, tree::diff3};
+use super::{Transaction, archive, signature, tree::diff3};
 
 const ACTIONS_FILE: &str = "actions.jsonl";
 /// Always present, empty for no description, so clearing it on one device while editing it on
@@ -165,11 +165,12 @@ pub(crate) fn write_tree(
     Ok(TreeId(repo.write_object(&gix::objs::Tree { entries })?.detach()))
 }
 
-/// The latest commit of `id`'s log; `None` before the change's first write.
+/// The latest commit of `id`'s log, from origin's archive where it has no ref of its own; `None`
+/// before the change's first write.
 pub(crate) fn head(repo: &Repository, id: &ChangeIdRef) -> Result<Option<ObjectId>> {
     Ok(match repo.try_find_reference(&id.log_ref())? {
         Some(reference) => Some(reference.into_fully_peeled_id()?.detach()),
-        None => None,
+        None => archive::head(repo, id)?,
     })
 }
 
@@ -214,7 +215,7 @@ pub(crate) fn description(repo: &Repository, id: ObjectId) -> Result<String> {
 pub(crate) fn merge_origin(txn: &Transaction<'_>, id: &ChangeIdRef) -> Result<Option<RefEdit>> {
     let repo = &txn.repo;
     let other = repo.find_reference(&id.origin_log_ref())?.peel_to_id()?.detach();
-    let Some(local) = head(repo, id)? else { return Ok(Some(edit(id, None, other, "cabaret: sync"))) };
+    let Some(local) = head(repo, id)? else { return edit(repo, id, None, other, "cabaret: sync").map(Some) };
     let ours = commits(repo, local)?;
     if ours.contains_key(&other) {
         return Ok(None);
@@ -224,7 +225,7 @@ pub(crate) fn merge_origin(txn: &Transaction<'_>, id: &ChangeIdRef) -> Result<Op
         true => other,
         false => merge_commit(txn, local, &ours, other, &theirs)?,
     };
-    Ok(Some(edit(id, Some(local), merged, "cabaret: sync")))
+    edit(repo, id, Some(local), merged, "cabaret: sync").map(Some)
 }
 
 /// A log commit on `local` and `other`, given `ours` and `theirs`, the commits of each. It
@@ -320,15 +321,23 @@ pub(crate) fn import(txn: &Transaction<'_>, id: &ChangeIdRef, events: &[ForgeEve
     }
     let tree = write_tree(repo, "", description, None)?;
     let parents = latest.map(RevisionId).into_iter().chain(imported).collect();
-    Ok(Some(edit(id, latest, txn.commit(tree, parents, "import\n")?.0, "cabaret: import")))
+    edit(repo, id, latest, txn.commit(tree, parents, "import\n")?.0, "cabaret: import").map(Some)
 }
 
-/// The edit moving `id`'s log ref from `previous` to `new`.
-pub(crate) fn edit(id: &ChangeIdRef, previous: Option<ObjectId>, new: ObjectId, message: &str) -> RefEdit {
-    RefEdit {
+/// The edit moving `id`'s log from `previous`, its head as read, to `new`. A log read from origin's
+/// archive gets a ref of its own again.
+pub(crate) fn edit(
+    repo: &Repository,
+    id: &ChangeIdRef,
+    previous: Option<ObjectId>,
+    new: ObjectId,
+    message: &str,
+) -> Result<RefEdit> {
+    let own = repo.try_find_reference(&id.log_ref())?.is_some();
+    Ok(RefEdit {
         change: RefChange::Update {
             log: LogChange { mode: RefLog::AndReference, force_create_reflog: false, message: message.into() },
-            expected: match previous {
+            expected: match previous.filter(|_| own) {
                 Some(previous) => PreviousValue::MustExistAndMatch(Target::Object(previous)),
                 None => PreviousValue::MustNotExist,
             },
@@ -336,5 +345,5 @@ pub(crate) fn edit(id: &ChangeIdRef, previous: Option<ObjectId>, new: ObjectId, 
         },
         name: id.log_ref(),
         deref: false,
-    }
+    })
 }

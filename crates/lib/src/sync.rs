@@ -22,7 +22,7 @@ use gix::{
 use crate::{
     cabaret::{Cabaret, land_message},
     review::carry_review,
-    transaction::{Change, ChangeOp, Status, changes_under},
+    transaction::{ARCHIVE_REF, Change, ChangeOp, ORIGIN_ARCHIVE_REF, Status, changes_under},
 };
 
 /// A forge change as its change says it should be, where it is not yet so: edited to match where
@@ -138,7 +138,10 @@ impl Cabaret {
         let mut remote = repo.find_remote("origin")?;
         let logs = format!("{}*", ChangeIdRef::LOG_REF_PREFIX);
         let origin_logs = format!("+{logs}:{}*", ChangeIdRef::ORIGIN_LOG_REF_PREFIX);
-        remote.replace_refspecs(["+refs/heads/*:refs/remotes/origin/*", origin_logs.as_str()], Direction::Fetch)?;
+        // A pattern, as gix takes a ref named in full for one origin must have.
+        let archive = format!("+{ARCHIVE_REF}*:{ORIGIN_ARCHIVE_REF}*");
+        let refspecs = ["+refs/heads/*:refs/remotes/origin/*", &origin_logs, &archive];
+        remote.replace_refspecs(refspecs, Direction::Fetch)?;
         let seen = origin_branches(&repo)?;
         let started = SyncedAt(jiff::Timestamp::now().as_second());
         // Only asked for, so that origin advertises which branch it holds as HEAD.
@@ -214,7 +217,7 @@ impl Cabaret {
     /// change has no log, or its branch is not at `head`, so that its review is of other commits.
     pub fn review_check(&self, change_id: &ChangeIdRef, head: RevisionId) -> Result<Option<CommitStatus>> {
         self.store.query(|txn| {
-            if txn.repo.try_find_reference(&change_id.log_ref())?.is_none() || txn.tip(change_id)? != head {
+            if !txn.logged(change_id)?.exists() || txn.tip(change_id)? != head {
                 return Ok(None);
             }
             Ok(Some(match txn.change(change_id).and_then(Change::review_left) {
@@ -358,7 +361,7 @@ impl Cabaret {
             return Ok(false);
         }
         let change_id: ChangeId = pull_request.head_ref_name.parse()?;
-        let known = self.store.repo.to_thread_local().try_find_reference(&change_id.log_ref())?.is_some();
+        let known = self.store.query(|txn| Ok(txn.logged(&change_id)?.exists()))?;
         Ok(pull_request.open || known)
     }
 
