@@ -21,6 +21,7 @@ use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
 mod change;
 mod log;
+mod memo;
 mod merge;
 mod obligations;
 mod store;
@@ -29,6 +30,7 @@ mod tree;
 mod workspace;
 
 pub use change::{Change, Logged, Queue};
+pub use memo::Memos;
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
 pub use workspace::{Status, Workspace};
@@ -48,6 +50,7 @@ pub struct Transaction<'txn> {
     pub repo: Repository,
     /// Opened when first asked for, `None` where the repository has none.
     commit_graph: OnceCell<Option<gix::commitgraph::Graph>>,
+    pub memos: &'txn Memos,
     actor: &'txn Actor,
     changes: FrozenBTreeMap<ChangeId, Box<Change<'txn>>>,
     logs: FrozenBTreeMap<ChangeId, Box<Logged>>,
@@ -69,6 +72,7 @@ impl fmt::Debug for Transaction<'_> {
 impl<'txn> Transaction<'txn> {
     pub fn new(
         mut repo: Repository,
+        memos: &'txn Memos,
         actor: &'txn Actor,
         locks: Vec<Marker>,
         allowed_safeguards: &'txn BTreeSet<SafeguardKind>,
@@ -77,6 +81,7 @@ impl<'txn> Transaction<'txn> {
         Self {
             repo,
             commit_graph: OnceCell::new(),
+            memos,
             actor,
             changes: FrozenBTreeMap::new(),
             logs: FrozenBTreeMap::new(),

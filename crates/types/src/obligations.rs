@@ -148,14 +148,16 @@ pub struct Rule {
 }
 
 impl Rule {
-    /// Whether this rule, in the obligations file of `directory` (the root when `None`),
-    /// applies to the file at `path`.
-    pub fn applies_to(&self, directory: Option<&RepoPath>, path: &RepoPath) -> Result<bool> {
+    /// Tells whether this rule, in the obligations file of `directory` (the root when `None`),
+    /// applies to the file at a path.
+    pub fn applying(&self, directory: Option<&RepoPath>) -> Result<impl FnMut(&RepoPath) -> bool + use<>> {
         let patterns = self.files.iter().map(|pattern| pattern.0.clone());
         let directory = directory.map(|directory| Path::new(directory.as_ref()));
         let mut search = Search::from_specs(patterns, directory, Path::new(""))?;
-        let matched = search.pattern_matching_relative_path(path.as_bstr(), Some(false), &mut |_, _, _, _| false);
-        Ok(matched.is_some_and(|matched| !matched.is_excluded()))
+        Ok(move |path: &RepoPath| {
+            let matched = search.pattern_matching_relative_path(path.as_bstr(), Some(false), &mut |_, _, _, _| false);
+            matched.is_some_and(|matched| !matched.is_excluded())
+        })
     }
 }
 

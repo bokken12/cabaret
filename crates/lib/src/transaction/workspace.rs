@@ -243,7 +243,7 @@ impl<'txn> Workspace<'txn> {
         let repo = self.repo()?;
         let head = repo.head_tree_id()?.object()?.into_tree();
         // The overlay already holds only matching paths, so the diff need not filter again.
-        tree::changed_files(&repo, Some(&head), &repo.find_tree(saved.0)?, &[])
+        tree::changed_files(&repo, Some(&head), &repo.find_tree(saved.0)?)
     }
 
     /// The tree of what is on disk at the paths `pathspecs` match, all when empty, laid over

@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -15,7 +16,7 @@ use gix::{
     },
 };
 
-use super::{Change, Transaction, Workspace, log};
+use super::{Change, Memos, Transaction, Workspace, log};
 
 /// A change in a transaction's write set. A change that is only read still goes here: there is
 /// no read mode, and declaring it keeps it from moving underneath the transaction. Moving a branch
@@ -68,12 +69,14 @@ pub struct Store {
     pub actor: Actor,
     /// Under the common dir, so every workspace of the repository shares the same locks.
     pub locks: PathBuf,
+    /// Shared by every store acting on the repository, since they hold for anyone.
+    pub memos: Arc<Memos>,
 }
 
 impl From<ThreadSafeRepository> for Store {
     fn from(repo: ThreadSafeRepository) -> Self {
         let locks = repo.to_thread_local().common_dir().join("cabaret").join("locks");
-        Self { repo, actor: Actor::default(), locks }
+        Self { repo, actor: Actor::default(), locks, memos: Arc::default() }
     }
 }
 
@@ -122,7 +125,7 @@ impl Store {
         let locks = self.lock(ops.iter().map(ChangeOp::id))?;
         let repo = self.repo.to_thread_local();
         // TODO(joel): retry on ref contention instead of surfacing it
-        let txn = Transaction::new(repo, &self.actor, locks, allow);
+        let txn = Transaction::new(repo, &self.memos, &self.actor, locks, allow);
 
         let before = ops.iter().map(|op| op.before(&txn)).collect::<Result<Vec<_>>>()?;
         let mut changes = before.clone();
@@ -211,7 +214,7 @@ impl Store {
     /// can express it, and the change may have no branch yet.
     fn edit_log(&self, id: &ChangeIdRef, f: impl FnOnce(&Transaction<'_>) -> Result<Option<RefEdit>>) -> Result<()> {
         let allow = BTreeSet::new();
-        let txn = Transaction::new(self.repo.to_thread_local(), &self.actor, self.lock([id])?, &allow);
+        let txn = Transaction::new(self.repo.to_thread_local(), &self.memos, &self.actor, self.lock([id])?, &allow);
         if let Some(edit) = f(&txn)? {
             txn.repo.edit_reference(edit)?;
         }

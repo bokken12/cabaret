@@ -4,6 +4,7 @@ use std::{
     fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -82,7 +83,8 @@ impl Cabaret {
     /// The same repository acting as `actor`, who its writes are then attributed to and authored
     /// by, and whom its pages are rendered for.
     pub fn acting_as(&self, actor: Actor) -> Self {
-        let store = Store { repo: self.store.repo.clone(), locks: self.store.locks.clone(), actor };
+        let Store { repo, locks, memos, .. } = &self.store;
+        let store = Store { repo: repo.clone(), locks: locks.clone(), memos: Arc::clone(memos), actor };
         Self { store, audience: self.audience }
     }
 
@@ -1287,12 +1289,15 @@ fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<F
 /// The `TODO`s of every kind on the lines `change` adds from its base to its tip, in file then
 /// line order.
 fn added_todos(change: &Change<'_>) -> Result<Vec<Todo>> {
-    let mut todos = Vec::new();
-    for diff in diffs(change, &[])? {
-        let (before, after) = sides(change.txn(), &diff)?;
-        todos.extend(Todo::added(diff.file.path(), before.as_ref(), after.as_ref()));
-    }
-    Ok(todos)
+    let todos = change.txn().memos.added_todos.get((change.base()?, change.tip), || {
+        let mut todos = Vec::new();
+        for diff in diffs(change, &[])? {
+            let (before, after) = sides(change.txn(), &diff)?;
+            todos.extend(Todo::added(diff.file.path(), before.as_ref(), after.as_ref()));
+        }
+        Ok(todos)
+    })?;
+    Ok(todos.to_vec())
 }
 
 fn diffs(change: &Change<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {

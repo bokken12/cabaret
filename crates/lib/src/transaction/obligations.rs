@@ -63,11 +63,17 @@ impl Change<'_> {
                 }
             }
         }
+        let mut rules = BTreeMap::new();
+        for (directory, obligations) in &obligations {
+            let read = obligations.iter().flat_map(|obligations| &obligations.rules);
+            let read = read.map(|rule| Ok((rule, rule.applying(directory.as_ref())?)));
+            rules.insert(directory, read.collect::<Result<Vec<_>>>()?);
+        }
         let mut applying = Vec::new();
         for (path, directory) in &governed {
-            for rule in obligations[directory].iter().flat_map(|obligations| &obligations.rules) {
-                if rule.applies_to(directory.as_ref(), path)? {
-                    applying.push((path, directory, rule));
+            for (rule, applies) in rules.get_mut(directory).expect("each directory governing was read") {
+                if applies(path) {
+                    applying.push((path, directory, *rule));
                 }
             }
         }

@@ -4,15 +4,9 @@ use gix::{
     merge::blob::builtin_driver::text::{Conflict, ConflictStyle},
 };
 
-/// The file-level changes from `from`, nothing for a root, to `to`, with renames detected and
-/// restricted to those matching `pathspecs` on either side (all when empty), in path order.
-pub(crate) fn changed_files(
-    repo: &Repository,
-    from: Option<&Tree<'_>>,
-    to: &Tree<'_>,
-    pathspecs: &[Pathspec],
-) -> Result<Vec<ChangedFile>> {
-    let mut search = pathspec_search(repo, pathspecs)?;
+/// The file-level changes from `from`, nothing for a root, to `to`, with renames detected,
+/// in path order.
+pub(crate) fn changed_files(repo: &Repository, from: Option<&Tree<'_>>, to: &Tree<'_>) -> Result<Vec<ChangedFile>> {
     let mut files = repo
         .diff_tree_to_tree(from, Some(to), None)?
         .into_iter()
@@ -20,9 +14,18 @@ pub(crate) fn changed_files(
         .filter(|change| !change.entry_mode().is_tree())
         .map(ChangedFile::try_from)
         .collect::<Result<Vec<_>>>()?;
-    files.retain(|file| file.paths().any(|path| search.is_included(path.as_bstr(), Some(false))));
     files.sort_by(|a, b| a.paths().last().cmp(&b.paths().last()));
     Ok(files)
+}
+
+/// Those of `files` matching `pathspecs` on either side, all when empty.
+pub(crate) fn restricted(repo: &Repository, files: &[ChangedFile], pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
+    if pathspecs.is_empty() {
+        return Ok(files.to_vec());
+    }
+    let mut search = pathspec_search(repo, pathspecs)?;
+    let matches = |file: &&ChangedFile| file.paths().any(|path| search.is_included(path.as_bstr(), Some(false)));
+    Ok(files.iter().filter(matches).cloned().collect())
 }
 
 /// A search for the paths `pathspecs` match, all when empty.

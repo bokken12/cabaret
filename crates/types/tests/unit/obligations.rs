@@ -243,7 +243,7 @@ follow = "storage"
     let mut out = String::new();
     for directory in [None, Some(&db)] {
         for path in ["a.sql", "db/a.sql", "db/sub/a.sql", "db/schema/x/y.txt", "db/deep/lib.rs", "db/deep/a/b/lib.rs"] {
-            let applies = rule.applies_to(directory, &path.parse().unwrap()).unwrap();
+            let applies = rule.applying(directory).unwrap()(&path.parse().unwrap());
             writeln!(out, "{directory:?} {path}: {applies}").unwrap();
         }
     }

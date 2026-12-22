@@ -533,13 +533,17 @@ impl<'txn> Change<'txn> {
         if self.is_root() {
             return Ok(BTreeSet::new());
         }
+        let parents = self.parents.iter().map(|parent| self.txn.tip(parent)).collect::<Result<BTreeSet<_>>>()?;
+        let key = (self.tip, parents.clone());
+        let conflicted = self.txn.memos.conflicted_files.get(key, || self.conflicted_files_since(&parents))?;
+        Ok(BTreeSet::clone(&conflicted))
+    }
+
+    /// See [`Self::conflicted_files`]; `parents` are the tips of its parents.
+    fn conflicted_files_since(&self, parents: &BTreeSet<RevisionId>) -> Result<BTreeSet<RepoPath>> {
         let txn = self.txn;
-        let mut parent_tips = Vec::new();
-        for parent in &self.parents {
-            parent_tips.push(txn.tip(parent)?.0);
-        }
         let mut written = BTreeSet::new();
-        for info in txn.repo.rev_walk([self.tip.0]).with_hidden(parent_tips).all()? {
+        for info in txn.repo.rev_walk([self.tip.0]).with_hidden(parents.iter().map(|parent| parent.0)).all()? {
             written.extend(self.written_files(RevisionId(info?.id))?);
         }
 
@@ -566,7 +570,7 @@ impl<'txn> Change<'txn> {
         let commit = repo.find_commit(revision.0)?;
         let tree = commit.tree()?;
         let changed_since = |from: Option<&gix::Tree<'_>>| -> Result<BTreeSet<RepoPath>> {
-            Ok(tree::changed_files(repo, from, &tree, &[])?.into_iter().map(|file| file.path().clone()).collect())
+            Ok(tree::changed_files(repo, from, &tree)?.into_iter().map(|file| file.path().clone()).collect())
         };
         let mut parents = commit.parent_ids();
         let Some(first) = parents.next() else { return changed_since(None) };
@@ -582,7 +586,9 @@ impl<'txn> Change<'txn> {
         let repo = &self.txn.repo;
         let base = repo.find_commit(base.0)?.tree()?;
         let tip = repo.find_commit(self.tip.0)?.tree()?;
-        tree::changed_files(repo, Some(&base), &tip, pathspecs)
+        let key = (TreeId(base.id), TreeId(tip.id));
+        let files = self.txn.memos.changed_files.get(key, || tree::changed_files(repo, Some(&base), &tip))?;
+        tree::restricted(repo, &files, pathspecs)
     }
 
     // TODO-someday(joel): offer resolving the conflicts this leaves with a tool such as mergiraf, as `jj resolve
