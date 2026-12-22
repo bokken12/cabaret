@@ -9,7 +9,7 @@ use crate::repo_path::RepoPath;
 pub struct Pathspec(pub Pattern);
 
 impl Pathspec {
-    /// Matches `path` and nothing else, however glob-like its name.
+    /// Matches the file or folder at `path`, with all a folder holds, however glob-like its name.
     pub fn literal(path: &RepoPath) -> Self { Self(Pattern::from_literal(path.as_bstr(), MagicSignature::empty())) }
 }
 

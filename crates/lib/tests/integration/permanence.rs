@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, safeguard::SafeguardKind};
+use cabaret_lib::safeguard::SafeguardKind;
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, alice, bob, id, outcome};
 
 /// `feature` on `main`, and `child` on `feature`, all owned by alice, the fixture's identity.
 fn stacked() -> Fixture {
@@ -17,14 +17,9 @@ fn stacked() -> Fixture {
 }
 
 fn set_permanent(fixture: &Fixture, change: &str, permanent: bool, allow: &BTreeSet<SafeguardKind>) -> String {
-    match fixture.cabaret.set_permanent(&id(change), permanent, allow) {
-        Ok(()) => format!("permanent: {}", fixture.snapshot(change).permanent),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
+    outcome(fixture.cabaret.set_permanent(&id(change), permanent, allow), |()| {
+        format!("permanent: {}", fixture.snapshot(change).permanent)
+    })
 }
 
 #[test]

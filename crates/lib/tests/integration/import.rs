@@ -1,20 +1,21 @@
 //! Importing a forge change's events into a change's log, and a pull request's history as them.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_forge::github::{PullRequest, Response, Updated};
 use cabaret_lib::{
-    Identity,
-    log::{ForgeEvent, LogAction},
+    ForgeChangeId, Identity,
+    log::{EventPlace, ForgeEvent, LogAction},
 };
 use expect_test::expect;
 use nonempty_collections::NEBTreeSet;
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, PLACE, alice, id};
 
 fn renamed(event: &str, time: i64, title: &str) -> ForgeEvent {
     ForgeEvent {
         id: event.parse().unwrap(),
+        place: PLACE,
         author: Identity("github:carol".into()),
         time,
         actions: vec![LogAction::SetTitle { title: Some(title.into()) }],
@@ -24,6 +25,7 @@ fn renamed(event: &str, time: i64, title: &str) -> ForgeEvent {
 fn described(event: &str, time: i64, description: Option<&str>) -> ForgeEvent {
     ForgeEvent {
         id: event.parse().unwrap(),
+        place: PLACE,
         author: Identity("github:carol".into()),
         time,
         actions: vec![LogAction::SetDescription { description: description.map(str::to_owned) }],
@@ -47,7 +49,7 @@ fn joins_events_to_log_keeping_description() {
         message "import\n"
         actions.jsonl ""
         description.md "Described."
-        format "v2"
+        format "v3"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
@@ -55,8 +57,8 @@ fn joins_events_to_log_keeping_description() {
         message "{\"action\":\"set-title\",\"title\":\"Renamed on forge\"}\n"
         actions.jsonl "{\"action\":\"set-title\",\"title\":\"Renamed on forge\"}\n"
         description.md ""
-        forge-event "renamed-1"
-        format "v2"
+        forge-event "{\"id\":\"renamed-1\",\"forge-change\":1,\"nth\":0}"
+        format "v3"
     "#]]
     .assert_eq(&fixture.metadata_at(event));
     expect![[r#"Some("Renamed on forge")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").title));
@@ -85,7 +87,37 @@ fn event_is_same_commit_whatever_log_imports_it() {
         panic!("three logs imported")
     };
     assert_eq!((fresh_event, fresh_event), (written_event, plain_event));
+    // Every device writes it for itself, so not a byte of it may change within a format.
+    expect!["b81686ca8b841922d7af86e55158c9acf0b8c401"].assert_eq(&fresh_event.to_string());
     assert!(fresh_join != written_join && written_join != plain_join && fresh_join != plain_join);
+}
+
+#[test]
+fn events_of_one_second_happen_in_the_forges_order() {
+    let fixture = child();
+    let nth = |nth, event| ForgeEvent { place: EventPlace { nth, ..PLACE }, ..event };
+    let mut left = String::new();
+    // Several, as a tie broken by hash could go the right way for one.
+    for time in 20..26 {
+        let events = [
+            nth(1, renamed(&format!("renamed-{time}"), time, "first")),
+            nth(2, renamed(&format!("renamed-again-{time}"), time, "last")),
+            nth(1, described(&format!("edited-{time}"), time, Some("first"))),
+            nth(2, described(&format!("edited-again-{time}"), time, Some(&format!("last at {time}")))),
+        ];
+        fixture.cabaret.import_forge_events(&id("child"), &events).unwrap();
+        let snapshot = fixture.snapshot("child");
+        writeln!(left, "{}, {}", snapshot.title.unwrap(), snapshot.description.unwrap()).unwrap();
+    }
+    expect![[r#"
+        last, last at 20
+        last, last at 21
+        last, last at 22
+        last, last at 23
+        last, last at 24
+        last, last at 25
+    "#]]
+    .assert_eq(&left);
 }
 
 #[test]
@@ -148,7 +180,7 @@ fn pull_request_history_becomes_change_of_its_head_branch() {
 
 /// A pull request with head branch `head`, as listing finds it.
 fn listed(head: &str, open: bool, is_cross_repository: bool) -> Updated {
-    Updated { number: 1, open, head_ref_name: head.into(), is_cross_repository, at: 0 }
+    Updated { number: ForgeChangeId(1), open, head_ref_name: head.into(), is_cross_repository, at: 0 }
 }
 
 #[test]
@@ -180,7 +212,7 @@ fn description_set_on_forge_replaces_one_here() {
         message "import\n"
         actions.jsonl ""
         description.md "Edited on forge.\n"
-        format "v2"
+        format "v3"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
@@ -188,8 +220,8 @@ fn description_set_on_forge_replaces_one_here() {
         message "{\"action\":\"set-description\",\"description\":\"Edited on forge.\\n\"}\n"
         actions.jsonl "{\"action\":\"set-description\",\"description\":\"Edited on forge.\\n\"}\n"
         description.md ""
-        forge-event "edited-1"
-        format "v2"
+        forge-event "{\"id\":\"edited-1\",\"forge-change\":1,\"nth\":0}"
+        format "v3"
     "#]]
     .assert_eq(&fixture.metadata_at(event));
 }
@@ -217,6 +249,7 @@ fn description_pull_request_opened_with_describes_new_log() {
     fixture.branch("child", "main");
     let opened = ForgeEvent {
         id: "opened-1".parse().unwrap(),
+        place: PLACE,
         author: Identity("github:carol".into()),
         time: 10,
         actions: vec![
@@ -245,10 +278,11 @@ fn merge_on_forge_records_land_leaving_review_to_do() {
     let commit = fixture.commit("main", &[("child.txt", "child\n")]);
     let merged = ForgeEvent {
         id: "merged-1".parse().unwrap(),
+        place: PLACE,
         author: Identity("github:carol".into()),
         time: 20,
         actions: vec![
-            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit },
+            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit, into: Some(id("main")) },
             LogAction::Archive { tip: Some(revision) },
         ],
     };
@@ -287,4 +321,27 @@ fn merge_commit_on_forge_is_not_squash() {
     fixture.branch("land-merge", "main");
     assert!(!says_squashed(&fixture, include_str!("../../../forge/tests/unit/github_responses/merged.json")));
     assert!(fixture.snapshot("land-merge").archived);
+}
+
+#[test]
+fn another_pull_request_from_branch_of_closed_one_opens_its_change() {
+    let response = include_str!("../../../forge/tests/unit/github_responses/merged.json");
+    let mut closed: serde_json::Value = serde_json::from_str(response).unwrap();
+    let pull_request = &mut closed["data"]["repository"]["pullRequest"];
+    pull_request["timelineItems"]["nodes"].as_array_mut().unwrap().retain(|item| item["__typename"] == "ClosedEvent");
+    let mut another = closed.clone();
+    let pull_request = &mut another["data"]["repository"]["pullRequest"];
+    pull_request["id"] = "another".into();
+    pull_request["createdAt"] = "2026-12-12T00:00:00Z".into();
+    pull_request["timelineItems"]["nodes"] = serde_json::json!([]);
+
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.branch("land-merge", "main");
+    let archived = [closed, another].map(|response| {
+        let pull_request = serde_json::from_value::<Response>(response).unwrap().pull_request().unwrap();
+        fixture.cabaret.import_pull_request(&pull_request, None).unwrap();
+        fixture.snapshot("land-merge").archived
+    });
+    expect!["[true, false]"].assert_eq(&format!("{archived:?}"));
 }
