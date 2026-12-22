@@ -1,1 +1,9 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"3e97d0d85880002ed04ab51a6bf74906b75f484c"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/node/src/lib.rs","revision":"3e97d0d85880002ed04ab51a6bf74906b75f484c"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/cr.rs","revision":"3e97d0d85880002ed04ab51a6bf74906b75f484c"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/crHighlights.ts","revision":"3e97d0d85880002ed04ab51a6bf74906b75f484c"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/crStyles.ts","revision":"3e97d0d85880002ed04ab51a6bf74906b75f484c"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/crs.ts","revision":"3e97d0d85880002ed04ab51a6bf74906b75f484c"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/extension.ts","revision":"3e97d0d85880002ed04ab51a6bf74906b75f484c"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/fileDiffs.ts","revision":"3e97d0d85880002ed04ab51a6bf74906b75f484c"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/test/text.test.ts","revision":"3e97d0d85880002ed04ab51a6bf74906b75f484c"}
