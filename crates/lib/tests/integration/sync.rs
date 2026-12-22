@@ -217,6 +217,18 @@ fn merges_conflicting_branches_with_markers() {
     .assert_eq(&clone.text(clone.tip("child"), "child.txt").unwrap());
 }
 
+/// What landed on origin is what others have seen, so stays on the first parents.
+#[test]
+fn merges_diverged_root_into_origins() {
+    let (origin, clone) = synced();
+    clone.checkout("child");
+    let theirs = origin.commit("main", &[("alice.txt", "alice\n")]);
+    let ours = clone.commit("main", &[("bob.txt", "bob\n")]);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(clone.parents(clone.tip("main")), [theirs, ours]);
+    assert_eq!(origin.tip("main"), clone.tip("main"));
+}
+
 /// Markers in a root would never be found, as it is not searched for them.
 #[test]
 fn leaves_root_that_conflicts_with_origins() {
