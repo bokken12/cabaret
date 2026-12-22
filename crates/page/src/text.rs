@@ -62,16 +62,6 @@ pub enum Target {
     Description { change: ChangeId },
     /// The owners of `change`, for editing.
     Owners { change: ChangeId },
-    /// Who endorses `change`, for joining or leaving them.
-    Endorsers { change: ChangeId },
-    /// What `change` is measured against, for bringing up to date.
-    Bases { change: ChangeId },
-    /// Whether `change` is open, permanent or archived, for changing.
-    Status { change: ChangeId },
-    /// Who `change` is up for review by, for changing.
-    Reviewing { change: ChangeId },
-    /// The parents of `change`, for editing. Each parent leads to itself.
-    Parents { change: ChangeId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,35 +160,23 @@ impl Text {
             (false, false) => "open",
         };
         lines.push(list("Id:", std::iter::once(Segment::tagged(id.to_string(), Tag::ChangeId))));
-        lines.push(
-            list("Status:", std::iter::once(Segment::plain(status)))
-                .leading_to(Target::Status { change: id.to_owned() }),
-        );
+        lines.push(list("Status:", std::iter::once(Segment::plain(status))));
         lines.push(
             list("Owners:", change.owners.iter().map(|owner| Segment::plain(owner.to_string())))
                 .leading_to(Target::Owners { change: id.to_owned() }),
         );
-        lines.push(
-            list("Endorsed by:", change.endorsers.iter().map(|endorser| Segment::plain(endorser.to_string())))
-                .leading_to(Target::Endorsers { change: id.to_owned() }),
-        );
-        lines.push(
-            list("Reviewing:", std::iter::once(Segment::plain(change.reviewing.to_string())))
-                .leading_to(Target::Reviewing { change: id.to_owned() }),
-        );
-        lines.push(
-            list(
-                "Parents:",
-                change.parents.iter().map(|parent| {
-                    Segment::tagged(parent.to_string(), Tag::ChangeId).leading_to(Target::Change {
-                        change: parent.clone(),
-                        context: false,
-                        land: None,
-                    })
-                }),
-            )
-            .leading_to(Target::Parents { change: id.to_owned() }),
-        );
+        lines.push(list("Endorsed by:", change.endorsers.iter().map(|endorser| Segment::plain(endorser.to_string()))));
+        lines.push(list("Reviewing:", std::iter::once(Segment::plain(change.reviewing.to_string()))));
+        lines.push(list(
+            "Parents:",
+            change.parents.iter().map(|parent| {
+                Segment::tagged(parent.to_string(), Tag::ChangeId).leading_to(Target::Change {
+                    change: parent.clone(),
+                    context: false,
+                    land: None,
+                })
+            }),
+        ));
         let revision = |revision: &RevisionId| Segment::tagged(revision.to_string(), Tag::Revision);
         lines.push(list("Tip:", std::iter::once(revision(&change.tip))));
         let mut bases = list("Bases:", change.bases.iter().map(revision));
@@ -206,7 +184,7 @@ impl Text {
             let parents = behind.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
             bases = bases.push(Segment::plain("  ")).push(Segment::tagged(format!("behind {parents}"), Tag::Blocked));
         }
-        lines.push(bases.leading_to(Target::Bases { change: id.to_owned() }));
+        lines.push(bases);
         lines.extend(change.landed.iter().map(|landed| list("Landed at:", std::iter::once(revision(landed)))));
         let path = |path: &Path| Segment::plain(path.display().to_string());
         match workspace {

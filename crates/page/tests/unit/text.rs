@@ -71,11 +71,6 @@ fn describe(target: &Target) -> String {
         Target::Title { change } => format!("title:{change}"),
         Target::Description { change } => format!("description:{change}"),
         Target::Owners { change } => format!("owners:{change}"),
-        Target::Endorsers { change } => format!("endorsers:{change}"),
-        Target::Bases { change } => format!("bases:{change}"),
-        Target::Status { change } => format!("status:{change}"),
-        Target::Reviewing { change } => format!("reviewing:{change}"),
-        Target::Parents { change } => format!("parents:{change}"),
     }
 }
 
@@ -128,13 +123,13 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
         [Heading|Add the parser] => title:add-parser
 
         [Label|Id:] [ChangeId|add-parser]
-        [Label|Status:] open => status:add-parser
+        [Label|Status:] open
         [Label|Owners:] alice@example.com, bob@example.com => owners:add-parser
-        [Label|Endorsed by:] [Muted|(none)] => endorsers:add-parser
-        [Label|Reviewing:] none => reviewing:add-parser
-        [Label|Parents:] [ChangeId>change:lexer|lexer], [ChangeId>change:tokens|tokens] => parents:add-parser
+        [Label|Endorsed by:] [Muted|(none)]
+        [Label|Reviewing:] none
+        [Label|Parents:] [ChangeId>change:lexer|lexer], [ChangeId>change:tokens|tokens]
         [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
-        [Label|Bases:] [Revision|1111111111111111111111111111111111111111], [Revision|2222222222222222222222222222222222222222] => bases:add-parser
+        [Label|Bases:] [Revision|1111111111111111111111111111111111111111], [Revision|2222222222222222222222222222222222222222]
         [Label|Workspace:] /repo/add-parser
 
 
@@ -191,13 +186,13 @@ fn a_bare_show_page_marks_what_is_missing() {
         [Heading|bare] => title:bare
 
         [Label|Id:] [ChangeId|bare]
-        [Label|Status:] open => status:bare
+        [Label|Status:] open
         [Label|Owners:] [Muted|(none)] => owners:bare
-        [Label|Endorsed by:] [Muted|(none)] => endorsers:bare
-        [Label|Reviewing:] none => reviewing:bare
-        [Label|Parents:] [Muted|(none)] => parents:bare
+        [Label|Endorsed by:] [Muted|(none)]
+        [Label|Reviewing:] none
+        [Label|Parents:] [Muted|(none)]
         [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
-        [Label|Bases:] [Muted|(none)] => bases:bare
+        [Label|Bases:] [Muted|(none)]
         [Label|Workspace:] [Muted|(none)]
 
 
@@ -250,13 +245,13 @@ fn show_page_of_landed_change_shows_commit_that_landed_it() {
         [Heading|feature] => title:feature
 
         [Label|Id:] [ChangeId|feature]
-        [Label|Status:] archived => status:feature
+        [Label|Status:] archived
         [Label|Owners:] [Muted|(none)] => owners:feature
-        [Label|Endorsed by:] [Muted|(none)] => endorsers:feature
-        [Label|Reviewing:] none => reviewing:feature
-        [Label|Parents:] [ChangeId>change:trunk|trunk] => parents:feature
+        [Label|Endorsed by:] [Muted|(none)]
+        [Label|Reviewing:] none
+        [Label|Parents:] [ChangeId>change:trunk|trunk]
         [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
-        [Label|Bases:] [Revision|1111111111111111111111111111111111111111] => bases:feature
+        [Label|Bases:] [Revision|1111111111111111111111111111111111111111]
         [Label|Landed at:] [Revision|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]
         [Label|Workspace:] [Muted|(none)]
 
