@@ -223,7 +223,7 @@ impl NextStep {
             }
             Self::Sync => ("sync with origin".to_owned(), BTreeSet::new()),
             Self::FixCrs { asked } if asked.is_empty() => ("fix CRs".to_owned(), BTreeSet::new()),
-            Self::FixCrs { asked } => (format!("fix CRs for {}", joined(asked)), BTreeSet::new()),
+            Self::FixCrs { asked } => (format!("CR fixes by {}", joined(asked)), BTreeSet::new()),
             Self::RequestReview => ("request review".to_owned(), BTreeSet::new()),
             Self::Review { reviewers } => (format!("review by {}", joined(reviewers)), BTreeSet::new()),
             Self::AddOwners => ("add owners".to_owned(), BTreeSet::new()),

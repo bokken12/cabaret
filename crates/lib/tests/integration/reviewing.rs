@@ -2,7 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Identity, Reviewing, Scope,
+use cabaret_lib::{
+    Identity, Reviewing, Scope,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };

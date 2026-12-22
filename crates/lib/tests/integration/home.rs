@@ -371,12 +371,12 @@ fn added_crs_wait_on_whom_they_ask_for_whoever_wrote_them() {
     expect![[r#"
         Inbox
         ◌   main
-        ├─○   mine    fix CRs for alice@example.com, bob@example.com · 1 CR
-        ╰─○   theirs  1 CR
+        ├─○   mine    fix CRs
+        ╰─○   theirs  fix CRs
 
         Outbox
         ◌   main
-        ├─○   mine    fix CRs for alice@example.com, bob@example.com · 1 CR
+        ├─○   mine    CR fixes by alice@example.com, bob@example.com · 1 CR
         ╰─○   theirs  1 CR
 
         Workspaces

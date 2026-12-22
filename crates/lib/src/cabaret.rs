@@ -952,15 +952,17 @@ impl Cabaret {
                 // until it has long gone unmade.
                 let due = asked && (!change.archived || change.landed_at().is_some_and(fresh));
                 let files = if due { NonZeroUsize::new(change.review_diffs(viewer, &[])?.len()) } else { None };
+                let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
                 let status = match (step.as_ref().filter(|step| step.awaits(viewer)), files) {
                     (Some(NextStep::Review { .. }) | None, Some(files)) => Some(HomeStatus::Review { files }),
                     (Some(NextStep::Endorse { .. }), _) => Some(HomeStatus::Endorse),
+                    (Some(NextStep::FixCrs { .. }), _) => Some(HomeStatus::FixCrs),
                     (Some(step), _) => Some(HomeStatus::Owned { next_step: step.clone() }),
-                    (None, None) => None,
+                    (None, None) => (asking > 0).then_some(HomeStatus::FixCrs),
                 };
-                let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
-                if status.is_some() || asking > 0 {
-                    inbox.insert(id.clone().into(), HomeDetail { status, crs: asking });
+                if let Some(status) = status {
+                    let crs = if matches!(status, HomeStatus::FixCrs) { 0 } else { asking };
+                    inbox.insert(id.clone().into(), HomeDetail { status: Some(status), crs });
                 }
                 for (land, version, files) in landed_left(txn, change, viewer, fresh)? {
                     let key = HomeKey { change: id.clone(), land: Some(land) };
