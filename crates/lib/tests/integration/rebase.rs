@@ -3,13 +3,7 @@
 
 use std::collections::BTreeSet;
 
-<<<<<<< twine-amiable-7nx8rs8r
-use cabaret_lib::{DiffView, Error, safeguard::SafeguardKind};
-||||||| base
-use cabaret_lib::{Error, safeguard::SafeguardKind};
-=======
-use cabaret_lib::safeguard::SafeguardKind;
->>>>>>> main
+use cabaret_lib::{DiffView, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, id, outcome, worktree};

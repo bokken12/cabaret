@@ -17,8 +17,8 @@ use std::{
 };
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, DiffView, Error, Identity, Landing, Pathspec, Result, Reviewing, RevisionId,
-    TreeId,
+    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, DiffView, Error, Identity, Landing, Pathspec, Result, Reviewing,
+    RevisionId, TreeId,
     log::{self, Format, LogAction},
     safeguard::SafeguardKind,
 };
