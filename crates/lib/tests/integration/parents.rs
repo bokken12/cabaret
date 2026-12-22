@@ -1,21 +1,10 @@
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, safeguard::SafeguardKind};
+use cabaret_lib::safeguard::SafeguardKind;
 use expect_test::expect;
 use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, alice, bob, id, short_id};
-
-fn shown(attempt: cabaret_lib::Result<()>) -> String {
-    match attempt {
-        Ok(()) => "done".to_owned(),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
-}
+use super::fixture::{Fixture, alice, bob, id, short_id, shown};
 
 fn add_parent(fixture: &Fixture, change: &str, parent: &str, allow: &BTreeSet<SafeguardKind>) -> String {
     shown(fixture.cabaret.add_parent(&id(change), &id(parent), allow))
@@ -152,6 +141,147 @@ fn fix_past_landed_parent_keeps_base() {
           diff +child.txt
     "#]]
     .assert_eq(&fixture.describe("child"));
+}
+
+/// `zeta` is on `birch`, a root, and on `apple`, whose place among its parents differs from that of `main`.
+#[test]
+fn base_stays_however_fixing_orders_parents() {
+    let fixture = Fixture::new();
+    fixture.solo_root("main", &[]);
+    fixture.create("apple", "main", &alice());
+    fixture.commit("apple", &[("apple.txt", "apple\n")]);
+    fixture.branch("birch", "main");
+    fixture.commit("birch", &[("birch.txt", "birch\n")]);
+    fixture.cabaret.create(&id("zeta"), "zeta", &nebts![id("apple"), id("birch")], &alice(), &short_id()).unwrap();
+    fixture.commit("zeta", &[("zeta.txt", "zeta\n")]);
+    fixture.mark_all("apple");
+    fixture.endorse("apple");
+    expect!["done"].assert_eq(&shown(fixture.cabaret.land(&id("apple"), &BTreeSet::new()).map(|_| ())));
+    expect![[r#"
+        zeta
+          parents birch main
+          owners alice@example.com
+          title zeta
+          base 96fa4f32
+          diff +zeta.txt
+    "#]]
+    .assert_eq(&fixture.describe("zeta"));
+}
+
+/// Neither `left` nor `right`, merged into `main` and `child` apart, contains the other.
+#[test]
+fn base_holds_all_that_parent_and_change_both_merged() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    for side in ["left", "right"] {
+        fixture.create(side, "main", &alice());
+        fixture.commit(side, &[(side, "new\n")]);
+    }
+    fixture.create("child", "main", &alice());
+    for merged in ["main", "child"] {
+        fixture.merge(merged, "left", &[]);
+        fixture.merge(merged, "right", &[]);
+    }
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    expect![[r#"
+        child
+          parents main
+          owners alice@example.com
+          title child
+          base 72469ab3
+          diff +child.txt
+    "#]]
+    .assert_eq(&fixture.describe("child"));
+}
+
+/// `join`, all reviewed, on `left` and `right`, both ready to land.
+fn join() -> Fixture {
+    let fixture = Fixture::new();
+    fixture.solo_root("main", &[]);
+    for side in ["left", "right"] {
+        fixture.create(side, "main", &alice());
+        fixture.commit(side, &[(side, "new\n")]);
+        fixture.mark_all(side);
+        fixture.endorse(side);
+    }
+    fixture.cabaret.create(&id("join"), "join", &nebts![id("left"), id("right")], &alice(), &short_id()).unwrap();
+    fixture.commit("join", &[("join.txt", "join\n")]);
+    fixture.mark_all("join");
+    fixture.endorse("join");
+    fixture
+}
+
+/// The parents, diff and next step of `join`, which is to review it whenever a file is unread.
+fn joined(fixture: &Fixture) -> String {
+    let (shown, page) = (fixture.describe("join"), fixture.cabaret.show_text(&id("join")).unwrap().to_string());
+    let kept = |line: &&str| ["  parents ", "  diff ", "Next step: "].iter().any(|kept| line.starts_with(kept));
+    let lines: Vec<&str> = shown.lines().chain(page.lines()).filter(kept).map(str::trim_start).collect();
+    lines.join("\n") + "\n"
+}
+
+fn land(fixture: &Fixture, change: &str) {
+    expect!["done"].assert_eq(&shown(fixture.cabaret.land(&id(change), &BTreeSet::new()).map(|_| ())));
+}
+
+#[test]
+fn join_keeps_base_as_parents_land() {
+    let fixture = join();
+    expect![[r#"
+        parents left right
+        diff +join.txt
+        Next step: [^] land parents left, right
+    "#]]
+    .assert_eq(&joined(&fixture));
+    land(&fixture, "left");
+    expect![[r#"
+        parents main right
+        diff +join.txt
+        Next step: [!r] rebase onto main
+    "#]]
+    .assert_eq(&joined(&fixture));
+    land(&fixture, "right");
+    expect![[r#"
+        parents main
+        diff +join.txt
+        Next step: [!r] rebase onto main
+    "#]]
+    .assert_eq(&joined(&fixture));
+}
+
+/// `join` is on `main` besides `right` for only as long as `right` lacks the land of `left`.
+#[test]
+fn join_leaves_trunk_once_other_parent_catches_up() {
+    let fixture = join();
+    let rebase = |change: &str| fixture.cabaret.rebase(&id(change), None, &BTreeSet::new()).unwrap();
+    land(&fixture, "left");
+    rebase("join");
+    expect![[r#"
+        parents main right
+        diff +join.txt
+        Next step: [^] land parents right
+    "#]]
+    .assert_eq(&joined(&fixture));
+    rebase("right");
+    expect![[r#"
+        parents main right
+        diff +join.txt
+        Next step: [!pf] fix parents
+    "#]]
+    .assert_eq(&joined(&fixture));
+    expect!["done"].assert_eq(&fix_parents(&fixture, "join", &BTreeSet::new()));
+    expect![[r#"
+        parents right
+        diff +join.txt
+        Next step: [!r] rebase onto right
+    "#]]
+    .assert_eq(&joined(&fixture));
+    land(&fixture, "right");
+    expect![[r#"
+        parents main
+        diff +join.txt
+        Next step: [!r] rebase onto main
+    "#]]
+    .assert_eq(&joined(&fixture));
 }
 
 #[test]

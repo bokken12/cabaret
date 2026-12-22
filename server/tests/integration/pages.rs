@@ -151,6 +151,7 @@ fn crs_lead_to_the_diff_adding_them() {
     let app = app(&fixture);
     let show = page(&app, "/change?id=asking");
     let start = show.find("<h2>CRs</h2>").unwrap();
+    assert!(show.find("<h2>Description").unwrap() < start);
     expect![[r#"
         <h2>CRs</h2>
         <ul class="stacks">
@@ -177,6 +178,30 @@ fn files_fold_under_their_folders() {
         <li><div class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
     "#]].assert_eq(&page(&app(&stack()), "/files?change=bottom&view=review"));
+}
+
+/// A folder's link stays short however many files it holds, and leads to those alone.
+#[test]
+fn folders_link_to_what_they_hold() {
+    let fixture = stack();
+    let files = ["a[1]/b/one.txt", "a[1]/b/two.txt", "a[1]/three.txt", "a1/four.txt"];
+    fixture.commit("top", &files.map(|file| (file, "text\n")));
+    let app = app(&fixture);
+    let titles = |url: &str| -> String {
+        let page = page(&app, url);
+        let rows = page.split("<summary").skip(1).filter_map(|row| row.split("<a class=\"title\" ").nth(1));
+        rows.flat_map(|row| [row.split("</a>").next().unwrap(), "\n"]).collect()
+    };
+    expect![[r#"
+        href="/folder?change=top&amp;view=diff&amp;path=a%5B1%5D">a[1]/
+        href="/folder?change=top&amp;view=diff&amp;path=a%5B1%5D%2Fb">b/
+    "#]]
+    .assert_eq(&titles("/files?change=top&view=diff"));
+    expect![[r#"
+        href="/diff?change=top&amp;view=diff&amp;path=a%5B1%5D%2Fb%2Fone.txt">a[1]/b/one.txt
+        href="/diff?change=top&amp;view=diff&amp;path=a%5B1%5D%2Fb%2Ftwo.txt">a[1]/b/two.txt
+    "#]]
+    .assert_eq(&titles("/folder?change=top&view=diff&path=a%5B1%5D%2Fb"));
 }
 
 #[test]
@@ -319,6 +344,7 @@ fn every_view_parses_back_from_its_url() {
             view: DiffView::Diff,
             paths: vec![path("a b/ü.rs"), path("c?.rs")],
         },
+        View::Folder { change: change.clone(), land: None, view: DiffView::Diff, folder: path("a b") },
         View::Page(Route::Show { change: change.clone(), land }),
         View::Page(Route::Files { view: DiffView::Diff, change: change.clone(), land }),
         View::Diff { change: change.clone(), land, view: DiffView::Diff, paths: vec![path("a b/ü.rs")] },
@@ -341,6 +367,7 @@ fn every_view_parses_back_from_its_url() {
         /edit?change=team%2Fa%26b%3Dc%2Bd&field=description
         /diff?change=team%2Fa%26b%3Dc%2Bd&view=review
         /diff?change=team%2Fa%26b%3Dc%2Bd&view=diff&path=a+b%2F%C3%BC.rs&path=c%3F.rs
+        /folder?change=team%2Fa%26b%3Dc%2Bd&view=diff&path=a+b
         /change?id=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc
         /files?change=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc&view=diff
         /diff?change=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc&view=diff&path=a+b%2F%C3%BC.rs
