@@ -8,6 +8,7 @@ use cabaret_lib::{
     safeguard::{Safeguard, SafeguardKind},
 };
 use expect_test::expect;
+use nonempty_collections::NEBTreeSet;
 
 use super::fixture::{Fixture, alice, bob, id, landed_into, short};
 
@@ -539,10 +540,19 @@ fn page_lists_changes_landed_since_bases_latest_first() {
 #[test]
 fn root_lists_only_its_latest_lands() {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[("shared.txt", "shared\n")]);
-    for i in 0..51 {
-        land_new(&fixture, &format!("change-{i}"), "main");
-    }
+    fixture.root("main", &[]);
+    let base = fixture.tip("main");
+    // Recorded rather than landed, as landing this many is slow.
+    let (commits, received): (Vec<_>, Vec<_>) = (0..51)
+        .map(|i| {
+            let change = format!("change-{i}");
+            let commit = fixture.commit("main", &[("landed.txt", &change)]);
+            let land = LogAction::Land { revision: commit, bases: NEBTreeSet::new(base), commit };
+            fixture.move_log(&change, fixture.log_commit(&[commit], i, &[land]));
+            (commit, LogAction::Receive { change: id(&change), commit })
+        })
+        .unzip();
+    fixture.move_log("main", fixture.log_commit(&commits, 51, &received));
     let landed = landed(&fixture, "main");
     let lines: Vec<&str> = landed.lines().collect();
     expect![[r#"
