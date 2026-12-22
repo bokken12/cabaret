@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/sequence.ts","revision":"7420a29fce54531aec30e31d8ac854fbff91d3d1"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
