@@ -299,9 +299,12 @@ impl Cabaret {
         })?;
         for (pull_request, merge_base) in fetched {
             if let Some((merge, _)) = merge_base {
-                fetch_revision(&repo, merge.commit)?;
                 // A squash leaves the head out of what the commit brings.
-                fetch_revision(&repo, merge.revision)?;
+                for revision in [merge.commit, merge.revision] {
+                    if !fetch_revision(&repo, revision)? {
+                        Err(format!("origin no longer has {revision}, which its forge merged"))?;
+                    }
+                }
             }
             if self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))? {
                 squashed.insert(pull_request.change()?);
@@ -384,11 +387,15 @@ impl Cabaret {
             cabaret.store.query(|txn| Ok(txn.logged(&change_id)?.landed().map(|landed| landed.commit)))
         };
         let before = landed(self)?;
-        // A commit origin's branches no longer lead to, as after a force push, may be gone from it;
-        // one that cannot be had is taken for gone, its review being of what the change no longer is.
+        // A commit origin's branches no longer lead to, as after a force push, may be gone from it,
+        // its review being of what the change no longer is.
         let repo = self.store.repo.to_thread_local();
-        let lost =
-            pull_request.approved().into_iter().filter(|commit| fetch_revision(&repo, *commit).is_err()).collect();
+        let mut lost = BTreeSet::new();
+        for commit in pull_request.approved() {
+            if !fetch_revision(&repo, commit)? {
+                lost.insert(commit);
+            }
+        }
         self.store.import_forge_events(&change_id, &pull_request.events(merge_base, &lost)?)?;
         let Some(merge) = pull_request.merge()?.filter(|merge| Some(merge.commit) != before) else { return Ok(false) };
         if landed(self)? != Some(merge.commit) {
@@ -563,11 +570,11 @@ fn github(repo: &gix::Repository) -> Result<Option<GitHub>> {
     GitHub::connect(owner, name)
 }
 
-/// Have `revision` here, fetching it from origin unless a branch already brought it. The log of a
-/// change it landed keeps it from then on.
-fn fetch_revision(repo: &gix::Repository, revision: RevisionId) -> Result<()> {
+/// Have `revision` here, fetching it from origin unless a branch already brought it, returning
+/// whether origin still has it. The log of a change it landed keeps it from then on.
+fn fetch_revision(repo: &gix::Repository, revision: RevisionId) -> Result<bool> {
     if repo.has_object(revision.0) {
-        return Ok(());
+        return Ok(true);
     }
     // A merge into a branch origin has since deleted is on none of the branches fetched.
     let fetched = Command::new("git")
@@ -576,13 +583,15 @@ fn fetch_revision(repo: &gix::Repository, revision: RevisionId) -> Result<()> {
         .args(["fetch", "--quiet", "origin"])
         .arg(revision.to_string())
         .output()?;
-    if !fetched.status.success() {
-        Err(format!(
-            "fetching {revision} from origin failed: {}",
-            String::from_utf8_lossy(&fetched.stderr).trim_end()
-        ))?;
+    let error = String::from_utf8_lossy(&fetched.stderr);
+    // What git's own server says, and GitHub's, untranslated.
+    if error.contains(&format!("not our ref {revision}")) {
+        return Ok(false);
     }
-    Ok(())
+    if !fetched.status.success() {
+        Err(format!("fetching {revision} from origin failed: {}", error.trim_end()))?;
+    }
+    Ok(true)
 }
 
 /// Origin's branches as last fetched, by the ref each is kept at. Its `HEAD`, which only names

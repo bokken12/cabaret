@@ -288,3 +288,50 @@ fn merge_commit_on_forge_is_not_squash() {
     assert!(!says_squashed(&fixture, include_str!("../../../forge/tests/unit/github_responses/merged.json")));
     assert!(fixture.snapshot("land-merge").archived);
 }
+
+/// A pull request approved at a commit no repository here has.
+fn approved_elsewhere() -> PullRequest {
+    let response = include_str!("../../../forge/tests/unit/github_responses/reviewed.json").replace(
+        r#""state": "APPROVED""#,
+        r#""state": "APPROVED", "commit": { "oid": "2222222222222222222222222222222222222222" }"#,
+    );
+    serde_json::from_str::<Response>(&response).unwrap().pull_request().unwrap()
+}
+
+/// A clone of a new origin, holding the head branch of [`approved_elsewhere`].
+fn reviewed_clone() -> (Fixture, Fixture) {
+    let origin = Fixture::bare();
+    let clone = Fixture::with_origin(&origin);
+    clone.root("main", &[]);
+    clone.branch("highlight-next-step", "main");
+    (origin, clone)
+}
+
+#[test]
+fn approval_of_commit_origin_lost_only_endorses() {
+    let (_origin, clone) = reviewed_clone();
+    clone.cabaret.import_pull_request(&approved_elsewhere(), None).unwrap();
+    expect![[r#"
+        highlight-next-step
+          parents main
+          owners github:alice github:bob
+          endorsers github:alice github:bob
+          archived
+          reviewing owners
+          title Highlight the next action beneath the lump of metadata
+          base main
+          diff (empty)
+    "#]]
+    .assert_eq(&clone.describe("highlight-next-step"));
+}
+
+/// What is imported stays as it was first written, so an approval must not lose its review to a
+/// network that is down.
+#[test]
+fn approval_is_not_imported_while_origin_cannot_be_asked_for_its_commit() {
+    let (origin, clone) = reviewed_clone();
+    drop(origin);
+    let error = clone.cabaret.import_pull_request(&approved_elsewhere(), None).unwrap_err();
+    assert!(format!("{error:?}").contains("fetching 2222222222222222222222222222222222222222 from origin failed"));
+    assert!(!clone.has_log("highlight-next-step"));
+}
