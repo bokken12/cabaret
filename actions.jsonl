@@ -1,3 +1,1 @@
-{"action":"set-title","title":"read-logs-from-archive"}
-{"action":"add-parent","parent":"sync-prunes-tracking-refs"}
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"set-title","title":"Logs can be read from an archive on origin"}
