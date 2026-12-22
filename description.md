@@ -1,0 +1,1 @@
+`merge-driver = { mergiraf = "0.20.0" }` in `.cabaret/config.toml` merges by syntax, in rebases and in the bases reviews are against. Everyone needs exactly that version; a merge needing it fails without it. The tests need mergiraf installed, at any version.
