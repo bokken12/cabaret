@@ -57,7 +57,7 @@ fn ancestor_of_parent_refuses_unless_allowed() {
     fixture.root("main", &[]);
     fixture.create("parent", "main", &alice());
     fixture.create("child", "parent", &alice());
-    expect!["refused: its parents need fixing, to parent"].assert_eq(&add_parent(
+    expect!["refused: its parents need fixing, to “parent”"].assert_eq(&add_parent(
         &fixture,
         "child",
         "main",
@@ -104,7 +104,7 @@ fn fix_past_unlanded_parent_refuses_unless_allowed() {
     fixture.create("child", "parent", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
     fixture.archive("parent");
-    expect!["refused: its diff would take in the work of parent"].assert_eq(&fix_parents(
+    expect!["refused: its diff would take in the work of “parent”"].assert_eq(&fix_parents(
         &fixture,
         "child",
         &BTreeSet::new(),
@@ -310,7 +310,7 @@ fn removal_moving_base_refuses_unless_allowed() {
     let unfixed = BTreeSet::from([SafeguardKind::ShortId, SafeguardKind::UnfixedParents]);
     fixture.cabaret.create(&id("child"), "child", &nebts![id("parent"), id("main")], &alice(), &unfixed).unwrap();
     fixture.commit("child", &[("child.txt", "child\n")]);
-    expect!["refused: its diff would take in the work of parent"].assert_eq(&remove_parent(
+    expect!["refused: its diff would take in the work of “parent”"].assert_eq(&remove_parent(
         &fixture,
         "child",
         "parent",

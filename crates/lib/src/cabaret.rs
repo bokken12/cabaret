@@ -172,10 +172,7 @@ impl Cabaret {
 
     /// What to call `change_id` in a sentence: its title, quoted, or its id when it has none.
     pub fn called(&self, change_id: &ChangeIdRef) -> Result<String> {
-        self.store.query(|txn| {
-            let title = txn.logged(change_id)?.title.as_deref();
-            Ok(title.map_or_else(|| change_id.to_string(), |title| format!("“{title}”")))
-        })
+        self.store.query(|txn| Ok(txn.named(change_id)?.to_string()))
     }
 
     pub fn snapshot<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<ChangeSnapshot> {
@@ -344,6 +341,7 @@ impl Cabaret {
 
     /// Refuse to create a change whose id an archived one has, as it would take up that one's log.
     fn check_new(&self, change_id: &ChangeIdRef) -> Result<()> {
+        // TODO-someday(joel): should an existing unarchived change not fail?
         if self.store.query(|txn| Ok(txn.logged(change_id)?.archived))? {
             Err(format!("{change_id} already exists, archived"))?;
         }
@@ -558,7 +556,7 @@ impl Cabaret {
                     continue;
                 }
                 if let Some(files) = NEBTreeSet::try_from_set(txn.change(target)?.conflicted_files()?) {
-                    txn.check(Safeguard::ParentConflicted { parent: target.clone(), files });
+                    txn.check(Safeguard::ParentConflicted { parent: txn.named(target)?, files });
                 }
             }
 
@@ -584,7 +582,7 @@ impl Cabaret {
             if change.archived {
                 return Ok(());
             }
-            if let Some(children) = NEBTreeSet::try_from_set(open_children(txn, change_id)?) {
+            if let Some(children) = NEBTreeSet::try_from_set(txn.all_named(&open_children(txn, change_id)?)?) {
                 txn.check(Safeguard::OpenChildren { children });
             }
             if change.permanent {
@@ -693,6 +691,7 @@ impl Cabaret {
                 common = &common & &txn.ancestors(parent)?;
             }
             if common.is_empty() {
+                let parents = NEBTreeSet::try_from_set(txn.all_named(&parents)?).expect("there is a parent to name");
                 txn.check(Safeguard::NoCommonAncestor { parents });
             }
             Ok(())
@@ -712,7 +711,7 @@ impl Cabaret {
             }
             change.record(LogAction::RemoveParent { parent: parent_id.to_owned() });
             if change.base()? != before {
-                txn.check(Safeguard::BaseMoves { removed: nebts![parent_id.to_owned()] });
+                txn.check(Safeguard::BaseMoves { removed: nebts![txn.named(parent_id)?] });
             }
             if change.is_root() {
                 txn.check(Safeguard::Parentless);
@@ -731,7 +730,7 @@ impl Cabaret {
             let unfixed = change.parents.clone();
             change.set_parents(&fixed);
             if change.base()? != before {
-                let removed = NEBTreeSet::try_from_set(&unfixed - &change.parents)
+                let removed = NEBTreeSet::try_from_set(txn.all_named(&(&unfixed - &change.parents))?)
                     .expect("fixing moves the base only by removing parents");
                 txn.check(Safeguard::BaseMoves { removed });
             }
@@ -866,7 +865,7 @@ impl Cabaret {
                     let parent = txn.logged(parent_id)?;
                     // A root never lands, so is as permanent as a change gets.
                     if !parent.permanent && !parent.parents.is_empty() {
-                        impermanent.insert(parent_id.clone());
+                        impermanent.insert(txn.named(parent_id)?);
                     }
                 }
                 if let Some(parents) = NEBTreeSet::try_from_set(impermanent) {

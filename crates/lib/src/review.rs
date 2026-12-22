@@ -105,7 +105,7 @@ impl Change<'_> {
         if !parent.is_root()
             && let Some(reviewers) = NEBTreeSet::try_from_set(parent.unreviewed()?)
         {
-            safeguards.push(Safeguard::ParentUnreviewed { parent: parent.id().to_owned(), reviewers });
+            safeguards.push(Safeguard::ParentUnreviewed { parent: self.txn().named(parent.id())?, reviewers });
         }
         Ok(safeguards)
     }

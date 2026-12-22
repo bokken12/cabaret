@@ -221,14 +221,9 @@ impl Visit<'_> {
                 with_cookie(redirect(&back.href()), &leave_notice(&done))
             }
             Err(Error::Refused(refused)) => {
-                let why = refused.iter().map(|safeguard| safeguard.message(|change| self.cabaret.called(change)));
-                let why = match why.collect::<Result<Vec<_>>>() {
-                    Ok(why) => why,
-                    Err(error) => return self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
-                };
                 let allow = allow.iter().copied().chain(refused.iter().map(SafeguardKind::from)).collect();
                 let again = Submission { action: action.clone(), allow, back: back.clone() };
-                let body = markup::refused(&why, &again);
+                let body = markup::refused(&refused.iter().map(ToString::to_string).collect::<Vec<_>>(), &again);
                 let body = self.document("Refused", &body).unwrap_or(body);
                 response(StatusCode::CONFLICT, HTML, body)
             }
