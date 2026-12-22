@@ -1,1 +1,2 @@
-{"action":"endorse","endorser":"me@joel.place"}
+{"action":"remove-parent","parent":"push-past-archive-reopens"}
+{"action":"add-parent","parent":"main"}
