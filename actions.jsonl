@@ -1,3 +1,1 @@
-{"action":"set-title","title":"memo"}
-{"action":"add-parent","parent":"vscode-html"}
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"set-archived","archived":true}
