@@ -1,0 +1,3 @@
+Review left on a landed change is to be read and marked there, and the extension's code allows it. Its manifest did not: on a diff of a change as it landed there was no mark button, and `!m` did nothing there or on text pages. Right-clicking a file on the HTML review page did not offer it either. All three now work as on an open change.
+
+No test covers this: the extension's tests run commands directly, which skips the conditions a manifest puts on keys and menus. Worth trying by hand on a landed change with review left.
