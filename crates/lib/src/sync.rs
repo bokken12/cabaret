@@ -157,17 +157,9 @@ impl Cabaret {
     /// began as [`SyncedAt`].
     /// The synced branches are origin's default branch and those of unarchived changes with a
     /// log, counting as such one whose branch on origin was pushed past where archiving left it;
-<<<<<<< nebula-passage-5g1w4r0k
     /// any other is fetched only as `refs/remotes/origin/*`. Returns the changes left
     /// apart from origin, each with why, and those it found squashed.
-||||||| base
-    /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
-    /// apart from origin's, each with why, and the changes it found squashed.
-=======
-    /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
-    /// apart from origin's, each with why, and the changes it found squashed.
     /// Syncs of a repository take turns, as one is refused the refs another moves while it fetches.
->>>>>>> chili-anemia-fhba476m
     pub fn sync(&self) -> Result<Synced> {
         let _turn = self.store.lock_sync()?;
         let repo = self.store.repo.to_thread_local();
@@ -396,52 +388,14 @@ impl Cabaret {
     /// why, which stops no other's.
     pub fn export_to(&self, github: &GitHub) -> Result<(bool, BTreeMap<ChangeId, String>)> {
         let mut opened = false;
-<<<<<<< nebula-passage-5g1w4r0k
         let mut refused = BTreeMap::new();
         for export in self.forge_exports()? {
             match carry_out(github, &export) {
-                Ok(()) => opened |= !export.exists,
+                Ok(()) => opened |= matches!(export.to, ExportTo::New),
                 Err(error) => {
                     refused.insert(export.change, format!("telling the forge of it failed: {error:?}"));
                 }
             }
-||||||| base
-        for ForgeExport { change, exists, title, parent, description } in self.forge_exports()? {
-            let (head, base) = (change.to_string(), parent.to_string());
-            match exists {
-                // Another device may have opened it since the last import.
-                false => {
-                    if github.find(&head, true)?.is_none() {
-                        github.open(&head, &base, &title, description.as_deref())?;
-                        opened = true;
-                    }
-                }
-                true => {
-                    let number = github
-                        .find(&head, false)?
-                        .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?;
-                    github.edit(number, &title, &base, description.as_deref().unwrap_or(""))?;
-                }
-            }
-=======
-        for ForgeExport { change, to, title, parent, description } in self.forge_exports()? {
-            let (head, base) = (change.to_string(), parent.to_string());
-            let number = match to {
-                // Another device may have opened it since the last import.
-                ExportTo::New => {
-                    if github.find(&head, true)?.is_none() {
-                        github.open(&head, &base, &title, description.as_deref())?;
-                        opened = true;
-                    }
-                    continue;
-                }
-                ExportTo::Number(number) => number,
-                ExportTo::Unnumbered => github
-                    .find(&head, false)?
-                    .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?,
-            };
-            github.edit(number, &title, &base, description.as_deref().unwrap_or(""))?;
->>>>>>> chili-anemia-fhba476m
         }
         Ok((opened, refused))
     }
@@ -622,17 +576,20 @@ impl Cabaret {
 }
 
 fn carry_out(github: &GitHub, export: &ForgeExport) -> Result<()> {
-    let ForgeExport { change, exists, title, parent, description } = export;
+    let ForgeExport { change, to, title, parent, description } = export;
     let (head, base) = (change.to_string(), parent.to_string());
-    if *exists {
-        let number = github.find(&head, false)?.ok_or("GitHub does not list it")?;
-        github.edit(number, title, &base, description.as_deref().unwrap_or(""))
-    } else if github.find(&head, true)?.is_none() {
-        github.open(&head, &base, title, description.as_deref())
-    } else {
-        // Another device opened it since the last import.
-        Ok(())
-    }
+    let number = match to {
+        // Another device may have opened it since the last import.
+        ExportTo::New => {
+            return match github.find(&head, true)? {
+                None => github.open(&head, &base, title, description.as_deref()),
+                Some(_) => Ok(()),
+            };
+        }
+        ExportTo::Number(number) => *number,
+        ExportTo::Unnumbered => github.find(&head, false)?.ok_or("GitHub does not list it")?,
+    };
+    github.edit(number, title, &base, description.as_deref().unwrap_or(""))
 }
 
 /// How many requests importing keeps in flight: each waits mostly on GitHub, and a first import
