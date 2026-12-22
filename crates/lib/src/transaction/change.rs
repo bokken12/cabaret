@@ -541,7 +541,6 @@ impl<'txn> Change<'txn> {
             written.extend(self.written_files(RevisionId(info?.id))?);
         }
 
-        let marker = format!("{} ", "<".repeat(Conflict::DEFAULT_MARKER_SIZE.into()));
         let tip = txn.repo.find_commit(self.tip.0)?.tree()?;
         let mut conflicted = BTreeSet::new();
         for path in written {
@@ -551,7 +550,7 @@ impl<'txn> Change<'txn> {
             if entry.mode().is_commit() {
                 continue;
             }
-            if entry.object()?.data.lines().any(|line| line.starts_with(marker.as_bytes())) {
+            if entry.object()?.data.lines().any(opens_conflict) {
                 conflicted.insert(path);
             }
         }
@@ -614,6 +613,13 @@ impl<'txn> Change<'txn> {
         self.tip = landed.revision;
         Ok(conflicts)
     }
+}
+
+/// Whether `line` is the marker opening a conflict, which attributes or a conflict within another
+/// may have made longer than the default.
+fn opens_conflict(line: &[u8]) -> bool {
+    let size = line.iter().take_while(|&&byte| byte == b'<').count();
+    size >= Conflict::DEFAULT_MARKER_SIZE.into() && line.get(size) == Some(&b' ')
 }
 
 /// Merge `theirs` into `ours`, which moves to the result, writing a merge commit with `commit`:

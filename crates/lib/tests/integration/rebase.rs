@@ -80,6 +80,29 @@ fn conflicts_committed_with_markers() {
 }
 
 #[test]
+fn longer_markers_are_conflicts() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[(".gitattributes", "* conflict-marker-size=9\n"), ("greeting.txt", "hello\n")]);
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    fixture.commit("main", &[("greeting.txt", "hey\n")]);
+    fixture.checkout("child");
+    rebase(&fixture, "child", None);
+    expect![[r#"
+        <<<<<<<<< child
+        hi
+        ||||||||| base
+        hello
+        =========
+        hey
+        >>>>>>>>> main
+    "#]]
+    .assert_eq(&fixture.text(fixture.tip("child"), "greeting.txt").unwrap());
+    let again = fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new());
+    expect!["Err(refused: conflicts in greeting.txt)"].assert_eq(&format!("{again:?}"));
+}
+
+#[test]
 fn git_config_does_not_alter_merges() {
     let mut fixture = Fixture::new();
     fixture.root("main", &[("attributed.txt", "hello\n"), ("greeting.txt", "hello\n")]);
