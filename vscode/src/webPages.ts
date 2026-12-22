@@ -40,10 +40,17 @@ const COMMANDS = new Map([
   ["unarchive", "cabaret.toggleArchived"],
 ]);
 
-/** The files of `link`'s view that it names. */
-async function linkedFiles(cabaret: Cabaret, link: Link & { kind: "Diff" }): Promise<ChangedFile[]> {
-  const files = await cabaret.viewFiles(link.change, link.view, link.land);
-  return link.paths.length === 0 ? files : files.filter((file) => link.paths.includes(file.path));
+/** Whether a row leading to `link` stands for `file`, itself or in the folder the row is for. */
+function names(link: Link, { path }: ChangedFile): boolean {
+  switch (link.kind) {
+    case "Diff":
+      return link.paths.length === 0 || link.paths.includes(path);
+    case "Folder":
+      return path.startsWith(`${link.folder}/`);
+    case "Page":
+    case "Line":
+      return false;
+  }
 }
 
 function linkedPage(link: string): Link & { kind: "Page" } {
@@ -105,9 +112,11 @@ class WebPage implements ActivePage {
   /** Show what `link` leads to: a page here, or diffs in the editor's own diff view. */
   async go(link: string): Promise<void> {
     const parsed = parseLink(link);
-    if (parsed.kind === "Diff") {
+    if (parsed.kind === "Diff" || parsed.kind === "Folder") {
       const cabaret = openCabaret();
-      await openFileDiffs(cabaret, parsed.view, parsed, await linkedFiles(cabaret, parsed));
+      const files = await cabaret.viewFiles(parsed.change, parsed.view, parsed.land);
+      const named = files.filter((file) => names(parsed, file));
+      await openFileDiffs(cabaret, parsed.view, parsed, named);
       return;
     }
     if (parsed.kind === "Line") {
@@ -208,11 +217,10 @@ class WebPage implements ActivePage {
     if (route.kind !== "Files") {
       throw new Error(`the ${pageKind(route)} page lists no files`);
     }
-    const links = this.selecting || this.cursor === undefined ? this.selected : [this.cursor];
-    // A folder's row leads to the files on the rows under it.
-    const paths = new Set(links.map(parseLink).flatMap((link) => (link.kind === "Diff" ? link.paths : [])));
+    const rows = this.selecting || this.cursor === undefined ? this.selected : [this.cursor];
+    const links = rows.map(parseLink);
     const files = (await openCabaret().viewFiles(route.change, route.view, route.land)).filter((file) =>
-      paths.has(file.path),
+      links.some((link) => names(link, file)),
     );
     if (files.length === 0) {
       throw new Error("no file is selected");
