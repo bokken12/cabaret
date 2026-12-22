@@ -401,8 +401,9 @@ impl Cabaret {
             check_id(txn, change_id)?;
             check_title(txn, title)?;
             if child.parents != parents {
-                // CR(joel for claude): what is "changed meanwhile", eww, give descriptive messages
-                Err(format!("{child_id}'s parents changed meanwhile; try again"))?;
+                Err(format!(
+                    "{change_id} was not created: another command changed the parents of {child_id} at the same time; try again"
+                ))?;
             }
             for parent_id in to_merge {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
@@ -501,8 +502,11 @@ impl Cabaret {
         let ops = [ChangeOp::Update(change_id), ChangeOp::Update(&parent_id)];
         self.store.transact(allow, &ops, |txn, [child, parent]| {
             child.check_open()?;
-            if *child.landing_parent()? != parent_id {
-                Err(format!("{change_id}'s parents changed meanwhile; try again"))?;
+            let now = child.landing_parent()?;
+            if *now != parent_id {
+                Err(format!(
+                    "{change_id} was not landed: another command changed its parent from {parent_id} to {now} at the same time; try again to land it into {now}"
+                ))?;
             }
             let before = parent.tip;
             let landed = parent.land(child, land_message(child))?;

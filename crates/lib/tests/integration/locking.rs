@@ -119,13 +119,13 @@ fn reparented_during(action: impl FnOnce(&Cabaret) -> Result<()> + Send) -> Stri
 
 #[test]
 fn land_refuses_parents_changed_while_it_waited() {
-    expect![[r#"Err(child's parents changed meanwhile; try again), parents {"other"}"#]]
+    expect![[r#"Err(child was not landed: another command changed its parent from main to other at the same time; try again to land it into other), parents {"other"}"#]]
         .assert_eq(&reparented_during(|cabaret| cabaret.land(&id("child"), &BTreeSet::new()).map(|_| ())));
 }
 
 #[test]
 fn create_parent_refuses_parents_changed_while_it_waited() {
-    expect![[r#"Err(child's parents changed meanwhile; try again), parents {"other"}"#]].assert_eq(&reparented_during(
+    expect![[r#"Err(between was not created: another command changed the parents of child at the same time; try again), parents {"other"}"#]].assert_eq(&reparented_during(
         |cabaret| cabaret.create_parent(&id("between"), "between", &id("child"), &alice(), &short_id()),
     ));
 }

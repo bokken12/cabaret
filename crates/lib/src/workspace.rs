@@ -55,7 +55,7 @@ impl Cabaret {
         self.store.transact_(allow, &changes, |txn, _| {
             let workspace = txn.workspace(workspace_id)?;
             if workspace.change() != held.as_ref() {
-                Err(format!("workspace {workspace_id} was switched meanwhile; try again"))?;
+                Err(format!("nothing was done: another command switched workspace {workspace_id} to a different change at the same time; try again"))?;
             }
             f(txn, workspace)
         })
