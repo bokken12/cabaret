@@ -165,6 +165,27 @@ impl<'txn> Workspace<'txn> {
         self.update_submodules(&written)
     }
 
+    /// Fail if an untracked file sits where [`Self::switch`] would write one of `tip`'s.
+    pub fn check_untracked(&self, tip: RevisionId) -> Result<()> {
+        let repo = self.repo()?;
+        let tree = repo.find_commit(tip)?.tree()?;
+        let index = repo.index_or_empty()?;
+        for path in changed_paths(&repo, Vec::new())? {
+            if index.entry_by_path(path.as_ref()).is_some() {
+                continue;
+            }
+            let path = gix::path::from_bstring(path)?;
+            for above in path.ancestors().filter(|above| !above.as_os_str().is_empty()) {
+                if let Some(entry) = tree.lookup_entry_by_path(above)?
+                    && (above == path || !entry.mode().is_tree())
+                {
+                    Err(format!("untracked {} is in the way in workspace {}", path.display(), self.id))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// How the files differ from HEAD's.
     pub fn status(&self) -> Result<Status> {
         let repo = self.repo()?;
@@ -349,7 +370,7 @@ impl<'txn> Workspace<'txn> {
     /// Write the paths that differ between `from`, which the files are at, and `to`, returning
     /// index entries for the files written and the paths whose files were removed. A submodule
     /// written is only given its directory, for [`Self::update_submodules`] to fill.
-    // TODO(joel): untracked files at paths `to` adds are overwritten; refuse or merge instead
+    /// Untracked files at paths `to` adds are overwritten, so are for the caller to have ruled out.
     fn write_paths(
         &self,
         repo: &Repository,

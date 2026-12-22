@@ -193,7 +193,7 @@ impl Cabaret {
     }
 
     /// Check out `change_id` in `workspace_id`; allowing uncommitted changes drops those to
-    /// tracked files, leaving untracked ones be.
+    /// tracked files, leaving untracked ones be. One where the change has a file is an error.
     pub fn workspace_switch(
         &self,
         workspace_id: WorkspaceIdRef<'_>,
@@ -203,10 +203,12 @@ impl Cabaret {
         self.transact_workspace(allow, workspace_id, Some(change_id), |txn, workspace| {
             txn.check_branch(change_id)?;
             let (workspace_id, change_id) = (workspace_id.into_owned(), change_id.to_owned());
-            // Untracked files are left where they are, so only changes to tracked ones are at risk.
+            // Untracked files are left where they are, so with none in the way only changes to tracked ones are at
+            // risk.
             if workspace.status()? == Status::Modified {
                 txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
             }
+            workspace.check_untracked(txn.tip(&change_id)?)?;
             txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.switch(&change_id));
             Ok(())
         })

@@ -159,6 +159,46 @@ fn switch_keeps_untracked_files() {
 }
 
 #[test]
+fn switch_refuses_untracked_files_in_the_way() {
+    let fixture = two_changes();
+    fixture.create("nested", "main", &alice());
+    fixture.commit("nested", &[("dir/file.txt", "nested\n")]);
+    let blocked = |path: &str, change: &str| {
+        let path_on_disk = fixture.path("main").join(path);
+        fs::create_dir_all(path_on_disk.parent().unwrap()).unwrap();
+        fs::write(&path_on_disk, "notes\n").unwrap();
+        let shown = switch(&fixture, change, &BTreeSet::from([SafeguardKind::Uncommitted]));
+        let shown = format!("{shown}\n{}", fixture.worktree());
+        fs::remove_file(&path_on_disk).unwrap();
+        shown
+    };
+    expect![[r#"
+        error: untracked two.txt is in the way in workspace main
+        clean
+        main.txt "main\n"
+        one.txt "one\n"
+        two.txt "notes\n"
+    "#]]
+    .assert_eq(&blocked("two.txt", "two"));
+    expect![[r#"
+        error: untracked dir is in the way in workspace main
+        clean
+        dir "notes\n"
+        main.txt "main\n"
+        one.txt "one\n"
+    "#]]
+    .assert_eq(&blocked("dir", "nested"));
+    expect![[r#"
+        error: untracked dir/file.txt/deeper is in the way in workspace main
+        clean
+        dir/file.txt/deeper "notes\n"
+        main.txt "main\n"
+        one.txt "one\n"
+    "#]]
+    .assert_eq(&blocked("dir/file.txt/deeper", "nested"));
+}
+
+#[test]
 fn switch_refuses_change_checked_out_elsewhere() {
     let fixture = two_changes();
     fixture.add_workspace("two");
