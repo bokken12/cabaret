@@ -2,7 +2,7 @@ import { type Cabaret, type ChangeId, type SafeguardKind, type WorkspaceId } fro
 import * as vscode from "vscode";
 
 import { changeItems, pickChange } from "./pickChange.js";
-import { type Outcome, type Plan, type Step } from "./sequence.js";
+import { notify, type Outcome, type Plan, type Step } from "./sequence.js";
 import { despite, words } from "./session.js";
 
 export async function rebase(cabaret: Cabaret, change: ChangeId): Promise<Step> {
@@ -211,10 +211,9 @@ export async function planLand(cabaret: Cabaret, changes: ChangeId[]): Promise<P
       if (!deleting || workspace === undefined || change === here) {
         return { report: landed, complete: true };
       }
-      if (!(await deleteWorkspace(cabaret, change))) {
-        return { report: `${landed}; kept workspace ${workspace}`, complete: true };
-      }
-      return { report: `${landed}; deleted workspace ${workspace}`, complete: true };
+      notify(landed);
+      const deleted = await deleteWorkspace(cabaret, change);
+      return { report: `${deleted ? "deleted" : "kept"} workspace ${workspace}`, complete: true };
     },
     finish: here === undefined ? undefined : () => deleteHereAndCloseFolder(cabaret, here),
   };
@@ -318,10 +317,9 @@ export async function planToggleArchived(cabaret: Cabaret, changes: ChangeId[]):
       if (!toggled.complete || !deleting || workspace === undefined || change === here) {
         return toggled;
       }
-      if (!(await deleteWorkspace(cabaret, change))) {
-        return { report: `${toggled.report}; kept workspace ${workspace}`, complete: true };
-      }
-      return { report: `${toggled.report}; deleted workspace ${workspace}`, complete: true };
+      notify(toggled.report);
+      const deleted = await deleteWorkspace(cabaret, change);
+      return { report: `${deleted ? "deleted" : "kept"} workspace ${workspace}`, complete: true };
     },
     finish: here === undefined ? undefined : () => deleteHereAndCloseFolder(cabaret, here),
   };
