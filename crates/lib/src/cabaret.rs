@@ -4,6 +4,7 @@ use std::{
     fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -13,8 +14,8 @@ use cabaret_page::{
     LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts, Text, WorkspaceState, name,
 };
 use cabaret_types::{
-    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, FileDiff, FileVersion, Hunks,
-    Identity, Land, Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
+    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Error, FileDiff, FileVersion,
+    Hunks, Identity, Land, Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
     log::LogAction,
     reading_order,
     safeguard::{MAX_TITLE, MIN_CHOSEN_ID, Safeguard, SafeguardKind},
@@ -81,7 +82,9 @@ impl Cabaret {
     /// The same repository acting as `actor`, who its writes are then attributed to and authored
     /// by, and whom its pages are rendered for.
     pub fn acting_as(&self, actor: Actor) -> Self {
-        let store = Store { repo: self.store.repo.clone(), locks: self.store.locks.clone(), actor };
+        let Store { repo, locks, virtual_merges, .. } = &self.store;
+        let store =
+            Store { repo: repo.clone(), locks: locks.clone(), virtual_merges: Arc::clone(virtual_merges), actor };
         Self { store, audience: self.audience }
     }
 
@@ -180,18 +183,6 @@ impl Cabaret {
         self.store.query(|txn| snapshot(txn, at))
     }
 
-    /// The first thing standing between `change_id` and landing, as this repository's identity
-    /// is to take it; `None` for a change that cannot land.
-    /// The parents of `change_id` that have moved on since it last took them in, none once it is
-    /// archived.
-    pub fn behind(&self, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
-        self.store.query(|txn| behind(txn, change_id))
-    }
-
-    pub fn next_step(&self, change_id: &ChangeIdRef) -> Result<Option<NextStep>> {
-        self.store.query(|txn| next_step(txn, change_id, &txn.identity()?))
-    }
-
     /// The open changes with `change_id` as a parent, the inverse of `ChangeSnapshot::parents`.
     /// Archived changes are left out: every landed change keeps what it landed into forever.
     pub fn children(&self, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
@@ -237,8 +228,10 @@ impl Cabaret {
     /// Whether pages name the keys that act on them.
     pub fn hints(&self) -> Result<Hints> { Ok(self.config::<Hints>()?.unwrap_or_default()) }
 
-    /// The page `route` names, drawn as text.
-    pub fn page_text(&self, route: &Route) -> Result<Text> { self.page(route)?.text(self.hints()?) }
+    /// The page `route` names, drawn as text for a UI, which calls changes by title.
+    pub fn page_text(&self, route: &Route) -> Result<Text> {
+        self.page(route)?.text(self.hints()?)?.calling(|change| self.called(change))
+    }
 
     /// The change's overview drawn as text without the tabs of its page: as it now is, or as a
     /// land left it.
@@ -441,9 +434,7 @@ impl Cabaret {
     ) -> Result<RevisionId> {
         self.store.update(allow, change_id, |txn, change| {
             let workspace = change.checked_out()?;
-            if change.archived {
-                Err(format!("{change_id} is archived"))?;
-            }
+            change.check_open()?;
             workspace.check_settled()?;
             let tree = workspace.saved_tree(pathspecs)?;
             if tree.0 == txn.repo.find_commit(change.tip)?.tree_id()?.detach() {
@@ -477,15 +468,21 @@ impl Cabaret {
     /// refuse, checked last so that allowing them cannot run into an error. A change with a forge change is merged
     /// by the forge instead, once the same has been weighed; see [`Self::land_through_forge`]. Once landed,
     /// the change's open children have their parents fixed, which keeps their bases since it
-    /// landed; children this repository has yet to see are left to fix their own.
+    /// landed; children this repository has yet to see, or that a safeguard refuses, are left to fix their own.
     pub fn land(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Landing> {
         let landing = match self.forge_merge(change_id, allow)? {
             Some(merge) => self.land_through_forge(&merge)?,
             None => Landing::Landed { into: self.land_recording(change_id, allow, true)? },
         };
-        if let Landing::Landed { .. } = landing {
+        if let Landing::Landed { into } = &landing {
+            let mut failed = Vec::new();
             for child in self.children(change_id)? {
-                self.fix_parents(&child, &BTreeSet::new())?;
+                if let Err(Error::Failed(error)) = self.fix_parents(&child, &BTreeSet::new()) {
+                    failed.push(format!("{child}: {error}"));
+                }
+            }
+            if !failed.is_empty() {
+                Err(format!("landed into {into}, but failed to fix the parents of {}", failed.join("; ")))?;
             }
         }
         Ok(landing)
@@ -511,9 +508,7 @@ impl Cabaret {
         let parent_id = self.store.query(|txn| Ok(txn.change(change_id)?.landing_parent()?.clone()))?;
         let ops = [ChangeOp::Update(change_id), ChangeOp::Update(&parent_id)];
         self.store.transact(allow, &ops, |txn, [child, parent]| {
-            if child.archived {
-                Err(format!("{change_id} is archived"))?;
-            }
+            child.check_open()?;
             let before = parent.tip;
             let landed = parent.land(child, land_message(child))?;
             let conflicts: BTreeSet<RepoPath> = child.conflicted_files()?.into_iter().chain(landed).collect();
@@ -541,7 +536,12 @@ impl Cabaret {
             }
             // Before review is carried, which is no part of the change as the land left it.
             let bases = child.bases()?;
-            child.record(LogAction::Land { revision: child.tip, bases, commit: parent.tip });
+            child.record(LogAction::Land {
+                revision: child.tip,
+                bases,
+                commit: parent.tip,
+                into: Some(parent_id.clone()),
+            });
             parent.record(LogAction::Receive { change: change_id.to_owned(), commit: parent.tip });
             // A root has no review to carry into.
             if !parent.is_root() {
@@ -566,6 +566,7 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<Rebase> {
         self.store.update(allow, change_id, |txn, change| {
+            change.check_open()?;
             let targets = rebase_targets(change, onto)?;
             txn.check_owner(change_id)?;
             change.check_parents_fixed()?;
@@ -648,18 +649,10 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.store.update(allow, change_id, |txn, change| {
-            if !change.owners.contains(owner) {
-                return Ok(());
-            }
-            change.record(LogAction::RemoveOwner { owner: owner.clone() });
-            if *owner != txn.identity()? {
-                txn.check(Safeguard::RemovesOthers { owners: nebts![owner.clone()] });
-            }
-            if change.owners.is_empty() {
-                txn.check(Safeguard::Ownerless);
-            }
-            Ok(())
+        self.store.update(allow, change_id, |_txn, change| {
+            let mut owners = change.owners.clone();
+            owners.remove(owner);
+            change.set_owners(&owners)
         })
     }
 
@@ -669,21 +662,7 @@ impl Cabaret {
         owners: &BTreeSet<Identity>,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.store.update(allow, change_id, |txn, change| {
-            if change.owners == *owners {
-                return Ok(());
-            }
-            let you = txn.identity()?;
-            let others = change.owners.difference(owners).filter(|owner| **owner != you).cloned().collect();
-            if let Some(others) = NEBTreeSet::try_from_set(others) {
-                txn.check(Safeguard::RemovesOthers { owners: others });
-            }
-            if owners.is_empty() {
-                txn.check(Safeguard::Ownerless);
-            }
-            change.set_owners(owners);
-            Ok(())
-        })
+        self.store.update(allow, change_id, |_txn, change| change.set_owners(owners))
     }
 
     /// Declare `parent_id` a parent of `change_id`. A parent descending from the change is an
@@ -727,12 +706,12 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
         self.store.update(allow, change_id, |txn, change| {
-            let before = change.base()?;
+            let before = change.bases()?;
             if !change.parents.contains(parent_id) {
                 return Ok(());
             }
             change.record(LogAction::RemoveParent { parent: parent_id.to_owned() });
-            if change.base()? != before {
+            if change.bases()? != before {
                 txn.check(Safeguard::BaseMoves { removed: nebts![txn.named(parent_id)?] });
             }
             if change.is_root() {
@@ -747,11 +726,11 @@ impl Cabaret {
     /// base back with it, which refuses unless allowed.
     pub fn fix_parents(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
         self.store.update(allow, change_id, |txn, change| {
-            let before = change.base()?;
+            let before = change.bases()?;
             let fixed = change.fixed_parents()?;
             let unfixed = change.parents.clone();
             change.set_parents(&fixed);
-            if change.base()? != before {
+            if change.bases()? != before {
                 let removed = NEBTreeSet::try_from_set(txn.all_named(&(&unfixed - &change.parents))?)
                     .expect("fixing moves the base only by removing parents");
                 txn.check(Safeguard::BaseMoves { removed });
@@ -877,9 +856,7 @@ impl Cabaret {
             if change.permanent == permanent {
                 return Ok(());
             }
-            if change.archived {
-                Err(format!("{change_id} is archived"))?;
-            }
+            change.check_open()?;
             txn.check_owner(change_id)?;
             if permanent {
                 let mut impermanent = BTreeSet::new();
@@ -972,7 +949,10 @@ impl Cabaret {
             for (id, change) in &changes {
                 let owner = change.owners.contains(viewer);
                 let pending = owner && !change.archived;
-                let step = if pending { next_step(txn, id, viewer)? } else { None };
+                // Those of a change no longer open went with it, or were dropped.
+                let mut crs = if change.archived { Vec::new() } else { added_crs(change, diffs(change, &[])?)? };
+                crs.retain(|cr| cr.kind == CrKind::Now);
+                let step = if pending { next_step(txn, id, viewer, &crs)? } else { None };
                 if step.as_ref().is_some_and(NextStep::blocked) {
                     blocked.insert(id.clone());
                 }
@@ -986,18 +966,17 @@ impl Cabaret {
                 // until it has long gone unmade.
                 let due = asked && (!change.archived || change.landed_at().is_some_and(fresh));
                 let files = if due { NonZeroUsize::new(change.review_diffs(viewer, &[])?.len()) } else { None };
+                let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
                 let status = match (step.as_ref().filter(|step| step.awaits(viewer)), files) {
                     (Some(NextStep::Review { .. }) | None, Some(files)) => Some(HomeStatus::Review { files }),
                     (Some(NextStep::Endorse { .. }), _) => Some(HomeStatus::Endorse),
+                    (Some(NextStep::FixCrs { .. }), _) => Some(HomeStatus::FixCrs),
                     (Some(step), _) => Some(HomeStatus::Owned { next_step: step.clone() }),
-                    (None, None) => None,
+                    (None, None) => (asking > 0).then_some(HomeStatus::FixCrs),
                 };
-                // Those of a change no longer open went with it, or were dropped.
-                let mut crs = if change.archived { Vec::new() } else { added_crs(change, diffs(change, &[])?)? };
-                crs.retain(|cr| cr.kind == CrKind::Now);
-                let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
-                if status.is_some() || asking > 0 {
-                    inbox.insert(id.clone().into(), HomeDetail { status, crs: asking });
+                if let Some(status) = status {
+                    let crs = if matches!(status, HomeStatus::FixCrs) { 0 } else { asking };
+                    inbox.insert(id.clone().into(), HomeDetail { status: Some(status), crs });
                 }
                 for (land, version, files) in landed_left(txn, change, viewer, fresh)? {
                     let key = HomeKey { change: id.clone(), land: Some(land) };
@@ -1065,7 +1044,10 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
                 (Audience::Here, None) => CheckedOut::Nowhere,
             };
             let viewer = txn.identity()?;
-            let next_step = next_step(txn, change_id, &viewer)?;
+            // Those of a change no longer open went with it, or were dropped.
+            let current = txn.change(change_id)?;
+            let crs = if change.archived { Vec::new() } else { added_crs(current, diffs(current, &[])?)? };
+            let next_step = next_step(txn, change_id, &viewer, &crs)?;
             let left_landed = landed_left(txn, txn.change(change_id)?, &viewer, |_| true)?
                 .into_iter()
                 .map(|(HomeLand { commit, .. }, landed, files)| {
@@ -1073,9 +1055,6 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
                     LeftLanded { land: Land { change: change_id.to_owned(), commit, title }, files }
                 })
                 .collect();
-            // Those of a change no longer open went with it, or were dropped.
-            let current = txn.change(change_id)?;
-            let crs = if change.archived { Vec::new() } else { added_crs(current, diffs(current, &[])?)? };
             Some(Standing { workspace, next_step, behind: behind(txn, change_id)?, viewer, left_landed, crs })
         }
     };
@@ -1236,11 +1215,13 @@ fn track_origin_head(repo: &gix::Repository) -> Result<()> {
     Ok(())
 }
 
-/// `None` for a change that cannot land: an archived one, or a root.
+/// What stands between a change adding `crs` and landing; `None` for one that cannot land: an
+/// archived one, or a root.
 fn next_step<'txn>(
     txn: &'txn Transaction<'txn>,
     change_id: &ChangeIdRef,
     viewer: &Identity,
+    crs: &[Cr],
 ) -> Result<Option<NextStep>> {
     let change = txn.change(change_id)?;
     if change.archived {
@@ -1264,23 +1245,36 @@ fn next_step<'txn>(
         return Ok(Some(NextStep::FixObligations { broken }));
     }
 
-    // Work towards landing
+    // Work towards landing, all of which is to be of what everyone else has
+    if let Some(origin) = txn.pointed(&change_id.origin_branch_ref())?
+        && !txn.is_predecessor(origin, change.tip)?
+    {
+        return Ok(Some(NextStep::Sync));
+    }
     if change.changed_files(&[])?.is_empty() {
         return Ok(Some(NextStep::AddCode));
     }
     let mut unreviewed = change.unreviewed()?;
-    if change.reviewing == Reviewing::Owners
-        && unreviewed.is_disjoint(&change.owners)
-        && change.unendorsed().is_empty()
-        && change.owners.len() < change.config()?.minimum_owners.get()
-    {
-        return Ok(Some(NextStep::AddOwners));
-    }
     let awaited = !unreviewed.is_empty();
     match change.reviewing {
         Reviewing::None => unreviewed.clear(),
         Reviewing::Owners => unreviewed.retain(|reviewer| change.owners.contains(reviewer)),
         Reviewing::All => {}
+    }
+    let crs: Vec<&Cr> = crs.iter().filter(|cr| cr.kind == CrKind::Now).collect();
+    if !crs.is_empty() {
+        let asked: BTreeSet<Identity> = crs.iter().flat_map(|cr| cr.asked_of(&change.owners)).cloned().collect();
+        // What `viewer` has to review need not wait on others to fix theirs.
+        if asked.contains(viewer) || !unreviewed.contains(viewer) {
+            return Ok(Some(NextStep::FixCrs { asked }));
+        }
+    }
+    if change.reviewing == Reviewing::Owners
+        && unreviewed.is_empty()
+        && change.unendorsed().is_empty()
+        && change.owners.len() < change.config()?.minimum_owners.get()
+    {
+        return Ok(Some(NextStep::AddOwners));
     }
     // Parents keep moving, so catching up with them waits behind what `viewer` has to do
     // themselves, but goes ahead of waiting on others, who are then spared reviewing twice.
@@ -1312,7 +1306,11 @@ fn next_step<'txn>(
             Some(Queue::Dropped { reason }) => NextStep::LandAgain { into: (*into).clone(), reason: reason.clone() },
             Some(Queue::Queued) | None => NextStep::Land { into: (*into).clone() },
         },
-        _ => NextStep::LandParents { parents },
+        // One that others are on waits for them to land in it.
+        _ => NextStep::LandParents {
+            parents: NEBTreeSet::try_from_set(txn.maximal_changes(&change.parents)?)
+                .expect("some parent is on no other"),
+        },
     }))
 }
 
@@ -1334,8 +1332,6 @@ fn stale(change: &Change<'_>) -> Result<BTreeSet<ChangeId>> {
     Ok(stale)
 }
 
-// DONE(joel): doesn't the change have the txn within it? why pass both? Same question about stale and
-// similar?
 /// The step that brings `change` up to date with its parents that have moved on, if any have.
 fn catching_up(change: &Change<'_>) -> Result<Option<NextStep>> {
     let stale = stale(change)?;
@@ -1387,8 +1383,6 @@ fn unlanded(at: ChangeAt<'_>) -> Result<&ChangeIdRef> {
     }
 }
 
-/// The files `change` changes from its base to its tip, restricted to `pathspecs` (all when
-/// empty), with the revisions holding both sides of each.
 fn sides(txn: &Transaction<'_>, diff: &FileDiff) -> Result<(Option<FileVersion>, Option<FileVersion>)> {
     let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
         let Some(revision) = revision else { return Ok(None) };
@@ -1419,7 +1413,7 @@ fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<F
 
 /// The `CR`s of every kind `diffs`, of `change`, add, in file then line order. One on a line
 /// that is also removed, but for the whitespace around it, only moved, so is not added.
-fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
+pub(crate) fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
     let roles = change.roles()?;
     let (mut removed, mut added) = (Vec::new(), Vec::new());
     for diff in diffs {
@@ -1439,7 +1433,9 @@ fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
     Ok(added)
 }
 
-fn diffs(change: &Change<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
+/// The files `change` changes from its base to its tip, restricted to `pathspecs` (all when
+/// empty), with the revisions holding both sides of each.
+pub(crate) fn diffs(change: &Change<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
     let base = change.base()?;
     let files = change.changed_files(pathspecs)?;
     Ok(files.into_iter().map(|file| FileDiff::new(file, base, change.tip)).collect())
