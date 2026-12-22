@@ -1,3 +1,1 @@
-{"action":"set-title","title":"uniform-merges"}
-{"action":"add-parent","parent":"main"}
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"set-title","title":"Merge alike whatever the user's git config"}
