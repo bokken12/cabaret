@@ -466,10 +466,10 @@ impl Cabaret {
     /// Bring `change_id`'s branch level with origin's as last fetched, returning whether origin's
     /// is then behind and so wants pushing. A branch origin is ahead of fast-forwards. One that
     /// both have committed to takes origin's by a merge, committed with any conflicts as a rebase
-    /// commits them. One whose history origin rewrote follows it when origin's branch as `seen`
-    /// before the fetch held everything the local one does, so that nothing is left behind, and
-    /// otherwise fails: that was done with git, and is fixed with git. It also fails, moving
-    /// nothing, rather than move a workspace with uncommitted changes, which is left behind
+    /// commits them, or failing over them in a root, which is never searched for conflicts. One whose history origin
+    /// rewrote follows it when origin's branch as `seen` before the fetch held everything the local one does, so
+    /// that nothing is left behind, and otherwise fails: that was done with git, and is fixed with git. It also
+    /// fails, moving nothing, rather than move a workspace with uncommitted changes, which is left behind
     /// origin until they are committed.
     // TODO-someday(joel): a fetch by another tool between the rewrite and this sync leaves `seen`
     // already rewritten, and the branch is merged with what origin dropped; telling needs a
@@ -514,7 +514,11 @@ impl Cabaret {
                 // TODO-someday(joel): two repositories merging the same pair write different commits,
                 // and so merge once more; a commit written from its parents alone would be the same.
                 let theirs: ChangeId = format!("origin/{change_id}").parse()?;
-                change.merge(&theirs, origin, "sync")?;
+                let conflicts = change.merge(&theirs, origin, "sync")?.unwrap_or_default();
+                if change.is_root() && !conflicts.is_empty() {
+                    let files = conflicts.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+                    Err(format!("conflicts with origin in {files}; merge them with git"))?;
+                }
             }
             change.follow()?;
             Ok(!rewritten && !behind)

@@ -217,6 +217,23 @@ fn merges_conflicting_branches_with_markers() {
     .assert_eq(&clone.text(clone.tip("child"), "child.txt").unwrap());
 }
 
+/// Markers in a root would never be found, as it is not searched for them.
+#[test]
+fn leaves_root_that_conflicts_with_origins() {
+    let (origin, clone) = synced();
+    clone.checkout("child");
+    origin.commit("main", &[("greeting.txt", "alice\n")]);
+    let theirs = origin.tip("main");
+    let ours = clone.commit("main", &[("greeting.txt", "bob\n")]);
+    let kept = clone.cabaret.sync().unwrap();
+    expect![[
+        r#"Synced { apart: {"main": "conflicts with origin in greeting.txt; merge them with git"}, squashed: {} }"#
+    ]]
+    .assert_eq(&format!("{kept:?}"));
+    assert_eq!(clone.tip("main"), ours);
+    assert_eq!(origin.tip("main"), theirs);
+}
+
 #[test]
 fn merges_into_clean_workspace() {
     let (origin, clone) = synced();
