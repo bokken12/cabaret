@@ -87,6 +87,8 @@ fn event_is_same_commit_whatever_log_imports_it() {
         panic!("three logs imported")
     };
     assert_eq!((fresh_event, fresh_event), (written_event, plain_event));
+    // Every device writes it for itself, so not a byte of it may change within a format.
+    expect!["b81686ca8b841922d7af86e55158c9acf0b8c401"].assert_eq(&fresh_event.to_string());
     assert!(fresh_join != written_join && written_join != plain_join && fresh_join != plain_join);
 }
 

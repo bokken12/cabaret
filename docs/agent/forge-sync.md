@@ -76,7 +76,6 @@ Every imported commit carries its forge event id. Nothing links a local write to
 
 ## Open Questions
 
-- **Owners need not review every line.** The intended end state is that an owner must endorse and is offered every file, but is not required to review each.
 - **Obligations name emails, approvals come from logins.** Until a person's identities are linked (`monorepo-deployment.md`), a `github:<login>` approval meets only what names that login.
 - **A change exported with a person's own token** has them as its forge author, so they owe no review of it, where a change they kept to Cabaret would ask them.
 - **Events imported before these rules** stay as they were recorded: importing skips an event the log holds.
@@ -89,6 +88,5 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - **A renamed login** changes the identity an old event imports under.
 - **Surfacing a local edit that lost** to a forge event.
 - **Draft and closed do not export.** Setting `reviewing: none` or archiving a change leaves its pull request as it was.
-- **No way to set a title from the CLI**, only from the editor.
 - **Deleted head branches.** GitHub may delete the branch on merge, leaving a log without a branch.
 - **Comments**, and the other objects that need outbound linkage.
