@@ -348,6 +348,7 @@ impl Cabaret {
         if title.trim().is_empty() {
             Err("a new change needs a title")?;
         }
+        // TODO-someday(joel): should an existing unarchived change not fail?
         if self.store.query(|txn| Ok(txn.logged(change_id)?.archived))? {
             Err(format!("{change_id} already exists, archived"))?;
         }
