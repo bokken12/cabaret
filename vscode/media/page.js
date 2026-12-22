@@ -151,14 +151,18 @@ document.addEventListener("contextmenu", (event) => {
   }
 });
 
-const { Enter: follow, Escape: stepOut } = fixed;
+const { Enter: followCursor, Escape: leavePage } = fixed;
 fixed.Enter = () => {
   const open = document.querySelector('.selection:not([hidden]) [data-command="cabaret.stepIn"]');
-  (open === null ? follow : () => open.click())();
+  if (open === null) {
+    followCursor();
+  } else {
+    open.click();
+  }
 };
 fixed.Escape = () => {
   if (selected.size === 0 && !extending) {
-    stepOut();
+    leavePage();
     return;
   }
   clearSelection();
