@@ -1055,21 +1055,9 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
                     LeftLanded { land: Land { change: change_id.to_owned(), commit, title }, files }
                 })
                 .collect();
-<<<<<<< raving-kindling-y952dwkh
-            // Those of a change no longer open went with it, or were dropped.
-            let current = txn.change(change_id)?;
-            let crs = if change.archived { Vec::new() } else { added_crs(current, diffs(current, &[])?)? };
             let conflicts = if change.archived { BTreeSet::new() } else { current.conflicts()? };
             let behind = behind(txn, change_id)?;
             Some(Standing { workspace, next_step, behind, viewer, left_landed, conflicts, crs })
-||||||| base
-            // Those of a change no longer open went with it, or were dropped.
-            let current = txn.change(change_id)?;
-            let crs = if change.archived { Vec::new() } else { added_crs(current, diffs(current, &[])?)? };
-            Some(Standing { workspace, next_step, behind: behind(txn, change_id)?, viewer, left_landed, crs })
-=======
-            Some(Standing { workspace, next_step, behind: behind(txn, change_id)?, viewer, left_landed, crs })
->>>>>>> main
         }
     };
     Ok(Overview { change, now, lands: viewed(txn, at)?.lands()? })
