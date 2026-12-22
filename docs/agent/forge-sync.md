@@ -15,7 +15,7 @@ The log stays the source of truth: a device without forge credentials, or offlin
 
 ### Ordering Uses No Clocks Across the Boundary
 
-Among commits ready to fold, forge events go last, and are ordered among themselves by the forge's own time.
+Among commits ready to fold, forge events go last, and are ordered among themselves by the forge's own time, then by their place in its history, since it tells time in seconds. Those of one second imported before their place was recorded fold by hash.
 
 - A local write folds after exactly the forge events it descends from, through a join.
 - A forge event beats any local write that had not seen it.

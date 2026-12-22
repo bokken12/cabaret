@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use cabaret_types::{
     ChangeIdRef, ForgeEventId, Result, RevisionId, TimestampS, TreeId,
-    log::{self, ForgeEvent, Format, LogAction, RecordedEvent},
+    log::{self, EventPlace, ForgeEvent, Format, LogAction, RecordedEvent},
 };
 use gix::{
     ObjectId, Repository, Tree,
@@ -84,8 +84,11 @@ impl LogCommit {
         Ok(Self { time: commit.time()?.seconds, parents, actions, forge_event, description })
     }
 
-    /// Where this folds among the commits whose parents are all folded, ties broken by `id`.
-    fn fold_order(&self, id: ObjectId) -> (bool, TimestampS, ObjectId) { (self.forge_event.is_some(), self.time, id) }
+    /// Where this folds among the commits whose parents are all folded: forge events last, those of
+    /// one second in the forge's order where their format says it, and any tie left broken by `id`.
+    fn fold_order(&self, id: ObjectId) -> (bool, TimestampS, Option<EventPlace>, ObjectId) {
+        (self.forge_event.is_some(), self.time, self.forge_event.as_ref().and_then(|event| event.place), id)
+    }
 }
 
 // TODO-someday(joel): every read folds the whole log. Materialize the state, stored on each log
@@ -128,7 +131,7 @@ pub(crate) fn folded(repo: &Repository, head: ObjectId) -> Result<Vec<LogCommit>
         .collect();
     let mut events = BTreeSet::new();
     let mut folded = Vec::new();
-    while let Some((_, _, id)) = ready.pop_first() {
+    while let Some((.., id)) = ready.pop_first() {
         let commit = commits.remove(&id).expect("each commit is ready once");
         if commit.forge_event.as_ref().is_none_or(|event| events.insert(event.id.clone())) {
             folded.push(commit);
@@ -345,14 +348,14 @@ pub(crate) fn import(txn: &Transaction<'_>, id: &ChangeIdRef, events: &[ForgeEve
             LogAction::SetDescription { description } => Some(description.as_deref().unwrap_or("")),
             _ => None,
         });
-        set = set.max(description.map(|description| (event.time, commit, description)));
+        set = set.max(description.map(|description| (event.time, event.place, description)));
     }
     if imported.is_empty() {
         return Ok(None);
     }
     let current = latest.map(|head| description(repo, head)).transpose()?.unwrap_or_default();
     let mut description = current.as_str();
-    if let Some((_, _, set)) = set {
+    if let Some((.., set)) = set {
         let blob = repo.write_blob(set)?.detach();
         if log.values().all(|commit| commit.description != Some(blob)) {
             description = set;
