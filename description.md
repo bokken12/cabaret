@@ -1,0 +1,1 @@
+Fixing or removing a parent refuses when the change's base moves. It compared the merge of the bases, a commit whose hash depends on the order of the parents' ids, so a change on `apple` and `birch` was refused once `apple` landed in `main`, its place among the parents having changed and nothing else. It now compares the bases themselves, which have no order.
