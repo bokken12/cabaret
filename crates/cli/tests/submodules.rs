@@ -139,7 +139,7 @@ fn submodule_left_behind_is_not_a_local_change() {
 #[test]
 fn submodule_moved_ahead_is_committed() {
     let repos = Repos::new();
-    repos.cab("app", "change create mine --parent main");
+    repos.cab("app", "change create mine --id mine --parent main");
     repos.cab("app", "workspace switch mine");
     repos.git("app/lib", "checkout --quiet v2");
     expect![[r#"
@@ -176,7 +176,7 @@ fn added_submodule_is_committed() {
 #[test]
 fn rebase_moves_submodule_with_its_parent() {
     let repos = Repos::new();
-    repos.cab("app", "change create mine --parent main");
+    repos.cab("app", "change create mine --id mine --parent main");
     repos.cab("app", "workspace add mine");
     fs::write(repos.path("app-mine/mine.txt"), "mine\n").unwrap();
     repos.cab("app-mine", "change commit");

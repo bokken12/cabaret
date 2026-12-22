@@ -1,5 +1,5 @@
 use cabaret_lib::{
-    Cabaret, ForgeCheck, ForgeSyncing, Hints, Identity, PageFormat, Prefix, Result, Scope, Setting, SyncInterval,
+    Cabaret, ForgeCheck, ForgeSyncing, Hints, Identity, PageFormat, Result, Scope, Setting, SyncInterval,
 };
 use clap::Subcommand;
 
@@ -9,12 +9,6 @@ pub enum ConfigCommand {
     Identity {
         #[command(subcommand)]
         command: SettingCommand<Identity>,
-    },
-    /// Put before the id of each change you create; strftime escapes like %Y%m%d expand to the
-    /// date it is created. Unset, there is none.
-    Prefix {
-        #[command(subcommand)]
-        command: SettingCommand<Prefix>,
     },
     /// Whether editors show keybinding hints, such as on a change's tabs; true unless set false.
     Hints {
@@ -79,7 +73,6 @@ impl ConfigCommand {
     pub fn run(self, cabaret: Cabaret) -> Result<()> {
         match self {
             ConfigCommand::Identity { command } => command.run(cabaret),
-            ConfigCommand::Prefix { command } => command.run(cabaret),
             ConfigCommand::ForgeSync { command } => command.run(cabaret),
             ConfigCommand::ForgeCheck { command } => command.run(cabaret),
             ConfigCommand::Hints { command } => command.run(cabaret),

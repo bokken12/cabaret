@@ -1,4 +1,4 @@
-use std::{borrow::Borrow, fmt, ops::Deref, str::FromStr};
+use std::{array, borrow::Borrow, fmt, ops::Deref, str::FromStr, sync::LazyLock};
 
 use gix::{
     bstr::BStr,
@@ -13,6 +13,30 @@ pub struct ChangeId(pub PartialName);
 #[derive(PartialEq, Eq, PartialOrd, Ord, RefCast)]
 #[repr(transparent)]
 pub struct ChangeIdRef(PartialNameRef);
+
+/// EFF's large word list for passphrases, less its hyphenated words: <https://www.eff.org/dice>,
+/// under CC BY 3.0 US.
+static WORDS: LazyLock<Vec<&str>> = LazyLock::new(|| include_str!("words.txt").lines().collect());
+
+/// Crockford's base32 digits, which leave out letters that look like others.
+const DIGITS: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
+
+impl ChangeId {
+    /// A new id, like `walnut-ember-7k3qx9fm`: two words to know it by, then digits that bring it
+    /// to 65 bits of entropy, so that ids made on devices yet to sync do not collide.
+    pub fn generate() -> Self {
+        let [first, second] = array::from_fn(|_| {
+            let mut bits = [0; size_of::<usize>()];
+            getrandom::fill(&mut bits).expect("the system gives random bytes");
+            // The bias of the remainder is negligible, there being so few words.
+            WORDS[usize::from_ne_bytes(bits) % WORDS.len()]
+        });
+        let mut tail = [0; 8];
+        getrandom::fill(&mut tail).expect("the system gives random bytes");
+        let tail: String = tail.iter().map(|byte| char::from(DIGITS[usize::from(byte % 32)])).collect();
+        format!("{first}-{second}-{tail}").parse().expect("words and digits make a ref name")
+    }
+}
 
 impl Borrow<ChangeIdRef> for ChangeId {
     fn borrow(&self) -> &ChangeIdRef { ChangeIdRef::ref_cast(self.0.as_ref()) }

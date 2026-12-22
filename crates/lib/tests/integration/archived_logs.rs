@@ -51,7 +51,8 @@ fn change_with_its_log_archived_is_read_by_its_id_alone() {
 #[test]
 fn name_of_change_with_its_log_archived_is_refused() {
     let (_origin, clone) = archived();
-    let created = clone.cabaret.create("team/child", &nebts![id("main")], &alice(), &BTreeSet::new());
+    let created =
+        clone.cabaret.create(&id("team/child"), "team/child", &nebts![id("main")], &alice(), &BTreeSet::new());
     let error = created.unwrap_err();
     expect!["team/child already exists, archived"].assert_eq(&format!("{error:?}"));
 }
