@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 
-use gix::{bstr::ByteSlice, diff::blob::InternedInput};
+use gix::{
+    bstr::ByteSlice,
+    diff::blob::{InternedInput, Token},
+};
 
 use crate::{
     file_version::FileVersion,
@@ -102,24 +105,35 @@ impl Cr {
         self.author.as_ref() == Some(viewer) && !self.asks(viewer, owners)
     }
 
-    /// Those on the lines that the diff from `before` to `after` adds to the file at `path`: a
-    /// missing side counts as empty, and a binary file has none.
-    pub fn added(path: &RepoPath, before: Option<&FileVersion>, after: Option<&FileVersion>) -> Vec<Self> {
+    /// Every one in the file at `path`; a binary file has none.
+    pub fn all(path: &RepoPath, file: &FileVersion) -> Vec<Self> { Self::changed(path, None, Some(file)).1 }
+
+    /// The text of those on the lines that the diff from `before` to `after` removes, and those on
+    /// the lines it adds to the file at `path`: a missing side counts as empty, and a binary file
+    /// has none.
+    pub fn changed(
+        path: &RepoPath,
+        before: Option<&FileVersion>,
+        after: Option<&FileVersion>,
+    ) -> (Vec<String>, Vec<Self>) {
         let old = before.map_or_default(|version| version.data.as_slice());
         let new = after.map_or_default(|version| version.data.as_slice());
         if is_binary(old) || is_binary(new) {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         let input = InternedInput::new(old, new);
-        line_diff(&input)
-            .hunks()
-            .flat_map(|hunk| hunk.after)
-            .filter_map(|index| {
-                let line = input.interner[input.after[index as usize]];
-                let (kind, author, asked) = parse(line)?;
-                let text = line.trim().to_str_lossy().into_owned();
-                Some(Self { path: path.clone(), line: index + 1, kind, author, asked, text })
-            })
-            .collect()
+        let diff = line_diff(&input);
+        let read = |side: &[Token], index: u32| {
+            let line = input.interner[side[index as usize]];
+            let (kind, author, asked) = parse(line)?;
+            let text = line.trim().to_str_lossy().into_owned();
+            Some(Self { path: path.clone(), line: index + 1, kind, author, asked, text })
+        };
+        let removed = diff.hunks().flat_map(|hunk| hunk.before);
+        let added = diff.hunks().flat_map(|hunk| hunk.after);
+        (
+            removed.filter_map(|index| Some(read(&input.before, index)?.text)).collect(),
+            added.filter_map(|index| read(&input.after, index)).collect(),
+        )
     }
 }

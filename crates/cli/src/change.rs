@@ -218,7 +218,7 @@ pub enum ChangeCommand {
         allow: Vec<SafeguardKind>,
         title: Option<String>,
     },
-    /// List the CRs on the lines the change adds, each as `path:line: text`: those to resolve
+    /// List the CRs the change adds, rather than moves, each as `path:line: text`: those to resolve
     /// within it. With `--soon` or `--someday`, list instead those put off, wherever in the
     /// repository the change has them. Only those asking you are listed: a `CR` or
     /// `CR(author)` asks the change's owners, a `CR(author for you@example.com)` asks you,
