@@ -1,0 +1,3 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"3fa8529caf5d0d7f15d0a5d949ecd1f1f7d409fa"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/store.rs","revision":"3fa8529caf5d0d7f15d0a5d949ecd1f1f7d409fa"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"3fa8529caf5d0d7f15d0a5d949ecd1f1f7d409fa"}
