@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"vscode/.vscode-test.mjs","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
