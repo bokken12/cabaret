@@ -262,10 +262,26 @@ fn leaves_branches_origin_rewrote_under_unpushed_commits() {
     let (origin, clone) = rewritten();
     let ours = clone.commit("child", &[("local.txt", "local\n")]);
     let theirs = origin.tip("child");
-    let kept = clone.cabaret.sync().unwrap();
-    expect![[r#"Synced { apart: {"child": "origin rewrote its history, and this branch has commits origin never had; fix it with git"}, squashed: {} }"#]]
-    .assert_eq(&format!("{kept:?}"));
-    assert_eq!(clone.tip("child"), ours);
+    // However often it syncs, as an editor does in the background.
+    for _ in 0..2 {
+        let kept = clone.cabaret.sync().unwrap();
+        expect![[r#"Synced { apart: {"child": "origin rewrote its history, and this branch has commits origin never had; fix it with git"}, squashed: {} }"#]]
+        .assert_eq(&format!("{kept:?}"));
+        assert_eq!(clone.tip("child"), ours);
+        assert_eq!(origin.tip("child"), theirs);
+    }
+}
+
+#[test]
+fn follows_origin_rewritten_once_workspace_is_clean() {
+    let (origin, clone) = rewritten();
+    let theirs = origin.tip("child");
+    clone.checkout("child");
+    clone.write("greeting.txt", "typing\n");
+    assert!(clone.cabaret.sync().unwrap().apart.contains_key(&id("child")));
+    clone.write("greeting.txt", "hello\n");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(clone.tip("child"), theirs);
     assert_eq!(origin.tip("child"), theirs);
 }
 

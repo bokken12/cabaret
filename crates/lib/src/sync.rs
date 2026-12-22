@@ -15,7 +15,7 @@ use cabaret_types::{
 use gix::{
     bstr::{BStr, ByteSlice},
     protocol::handshake::Ref,
-    refs::FullName,
+    refs::{FullName, transaction::PreviousValue},
     remote::{Direction, fetch::RefMap},
 };
 
@@ -470,9 +470,9 @@ impl Cabaret {
     /// before the fetch held everything the local one does, so that nothing is left behind, and
     /// otherwise fails: that was done with git, and is fixed with git. It also fails, moving
     /// nothing, rather than move a workspace with uncommitted changes, which is left behind
-    /// origin until they are committed.
-    // TODO-someday(joel): a fetch by another tool between the rewrite and this sync leaves `seen`
-    // already rewritten, and the branch is merged with what origin dropped; telling needs a
+    /// origin until they are committed. Failing over a rewrite puts origin's branch back to `seen`.
+    // TODO-someday(joel): a fetch by another tool, or a sync that failed before getting here, leaves
+    // `seen` already rewritten, and the branch is merged with what origin dropped; telling needs a
     // record of our own.
     // TODO-someday(joel): a local branch rewritten with git reads as one both have committed to,
     // and is merged; telling needs a record of the tip this repository last pushed.
@@ -486,7 +486,7 @@ impl Cabaret {
             self.store.transact(&BTreeSet::new(), &[insert], |_txn, [_change]| Ok(()))?;
             return Ok(false);
         }
-        self.store.transact(&BTreeSet::new(), &[ChangeOp::Branch(change_id)], |txn, [change]| {
+        let synced = self.store.transact(&BTreeSet::new(), &[ChangeOp::Branch(change_id)], |txn, [change]| {
             if txn.is_predecessor(origin, change.tip)? {
                 return Ok(change.tip != origin);
             }
@@ -518,7 +518,14 @@ impl Cabaret {
             }
             change.follow()?;
             Ok(!rewritten && !behind)
-        })
+        });
+        if let (Err(_), Some(seen)) = (&synced, seen)
+            && !self.store.query(|txn| txn.is_predecessor(seen, origin))?
+        {
+            // The next sync would otherwise take the rewrite as seen, and merge back what it dropped.
+            repo.reference(change_id.origin_branch_ref(), seen.0, PreviousValue::Any, "cabaret: left apart")?;
+        }
+        synced
     }
 }
 
