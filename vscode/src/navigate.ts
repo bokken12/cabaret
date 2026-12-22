@@ -151,27 +151,24 @@ async function diffSelected(cabaret: Cabaret, page: ActivePage): Promise<void> {
  * to review.
  */
 async function markFiles(cabaret: Cabaret, pages: Pages, { view, change, land, paths, tip }: FilesDiff): Promise<void> {
-  if (land !== undefined) {
-    throw new Error(`${change} as it landed is only read`);
-  }
   if (view === "workspace") {
     throw new Error(`${words(paths)} is uncommitted in ${change}; commit it to review it`);
   }
   // Found before marking, which takes the files out of the review view.
-  const files = await cabaret.viewFiles(change, view);
+  const files = await cabaret.viewFiles(change, view, land);
   const index = files.findLastIndex((file) => paths.includes(file.path));
   if (index === -1) {
     throw new Error(`${words(paths)} is no longer in ${change}'s diff`);
   }
-  await cabaret.mark(change, paths, tip);
+  await cabaret.mark(change, paths, tip, land);
   vscode.window.showInformationMessage(
     `Cabaret: marked ${words(paths)} of ${change} reviewed up to ${tip.slice(0, 8)}`,
   );
-  const unreviewed = new Set((await cabaret.viewFiles(change, "review")).map((file) => file.path));
+  const unreviewed = new Set((await cabaret.viewFiles(change, "review", land)).map((file) => file.path));
   const next = files[index + 1] ?? files.find((file) => unreviewed.has(file.path));
   await (next === undefined
-    ? pages.open({ kind: "Files", view, change })
-    : openFileDiff(cabaret, view, { change }, next));
+    ? pages.open({ kind: "Files", view, change, land })
+    : openFileDiff(cabaret, view, { change, land }, next));
 }
 
 /** `! m` on a diff or review page: record the selected files as reviewed up to the change's tip. */
@@ -180,11 +177,8 @@ async function markSelected(cabaret: Cabaret, pages: Pages, page: ActivePage): P
   if (route.kind !== "Files" || route.view === "workspace") {
     throw new Error(`the ${pageKind(route)} page lists nothing to review`);
   }
-  if (route.land !== undefined) {
-    throw new Error(`${route.change} as it landed is only read`);
-  }
   const paths = (await page.selectedFiles()).map((file) => file.path);
-  await cabaret.mark(route.change, paths);
+  await cabaret.mark(route.change, paths, undefined, route.land);
   vscode.window.showInformationMessage(`Cabaret: marked ${words(paths)} of ${route.change} reviewed`);
   await pages.refreshOpen();
 }

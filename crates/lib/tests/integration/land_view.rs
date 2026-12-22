@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, fmt::Write};
 
 use cabaret_lib::{
-    ChangeAt, DiffView, Identity, RevisionId, Route, Target,
+    Actor, ChangeAt, DiffView, Identity, Reviewing, RevisionId, Route, Target,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };
@@ -190,6 +190,7 @@ fn land_into_a_change_stays_as_it_was_once_that_change_lands() {
         parents feature
         owners alice@example.com
         endorsers 
+        reviewed by alice@example.com: part.txt
         diff part.txt
     "#]]
     .assert_eq(&at(&fixture, "part", part));
@@ -329,7 +330,7 @@ fn pages_of_a_land_lead_through_what_landed_in_it() {
     expect![[r#"
         Add the part · as landed
          ╭──────────┬────────────┬──────────────╮
-         │ overview │ [d] diff 1 │ [r] review 1 │
+         │ overview │ [d] diff 1 │ [r] review 0 │
         ─┘          └────────────┴──────────────┴─
 
         Id: part
@@ -351,7 +352,7 @@ fn pages_of_a_land_lead_through_what_landed_in_it() {
     expect![[r#"
         Add the part · changed lines · as landed
          ╭──────────┬────────────┬──────────────╮
-         │ overview │ [d] diff 1 │ [r] review 1 │
+         │ overview │ [d] diff 1 │ [r] review 0 │
         ─┴──────────┘            └──────────────┴─
 
         part.txt +1
@@ -384,4 +385,115 @@ fn land_its_change_does_not_record_is_not_listed() {
         recorded
     "#]]
     .assert_eq(&page[page.find("Landed:").unwrap()..]);
+}
+
+/// The files `reviewer` has left of `child`, as it is and as each of `lands` left it.
+fn left(fixture: &Fixture, reviewer: &Identity, lands: &[RevisionId]) -> String {
+    let cabaret = fixture.cabaret.acting_as(Actor::Authenticated(reviewer.clone()));
+    let child = id("child");
+    let mut out = String::new();
+    for land in std::iter::once(None).chain(lands.iter().copied().map(Some)) {
+        let diff = cabaret.view_diff(ChangeAt { change: &child, land }, DiffView::Review, &[]).unwrap();
+        let files: Vec<String> = diff.files.iter().map(|diff| diff.file.path().to_string()).collect();
+        writeln!(out, "{}: {}", if land.is_some() { "landed" } else { "current" }, files.join(" ")).unwrap();
+    }
+    out
+}
+
+fn mark(fixture: &Fixture, reviewer: &Identity, land: Option<RevisionId>, file: &str) {
+    let cabaret = fixture.cabaret.acting_as(Actor::Authenticated(reviewer.clone()));
+    cabaret.mark(ChangeAt { change: &id("child"), land }, &[file.parse().unwrap()], None).unwrap();
+}
+
+/// `child` on a trunk whose obligations have bob follow everything.
+fn followed() -> Fixture {
+    let fixture = Fixture::new();
+    let obligations = "[[rule]]\nfiles = [\"**\"]\nfollow = \"bob@example.com\"\n";
+    fixture.solo_root("main", &[(".cabaret/obligations.toml", obligations)]);
+    fixture.create("child", "main", &alice());
+    fixture.cabaret.set_permanent(&id("child"), true, &BTreeSet::new()).unwrap();
+    fixture
+}
+
+#[test]
+fn each_landed_version_is_reviewed_apart_from_the_others_and_the_current_one() {
+    let fixture = followed();
+    fixture.commit("child", &[("shared.txt", "one\n"), ("one.txt", "one\n")]);
+    let first = land(&fixture, "child");
+    fixture.commit("child", &[("shared.txt", "two\n")]);
+    let second = land(&fixture, "child");
+    fixture.commit("child", &[("shared.txt", "three\n")]);
+    fixture.cabaret.set_reviewing(&id("child"), Reviewing::All, &BTreeSet::new()).unwrap();
+    let lands = [first, second];
+    expect![[r#"
+        current: shared.txt
+        landed: one.txt shared.txt
+        landed: shared.txt
+    "#]]
+    .assert_eq(&left(&fixture, &bob(), &lands));
+
+    mark(&fixture, &bob(), None, "shared.txt");
+    expect![[r#"
+        current: 
+        landed: one.txt shared.txt
+        landed: shared.txt
+    "#]]
+    .assert_eq(&left(&fixture, &bob(), &lands));
+    mark(&fixture, &bob(), Some(first), "shared.txt");
+    expect![[r#"
+        current: 
+        landed: one.txt
+        landed: shared.txt
+    "#]]
+    .assert_eq(&left(&fixture, &bob(), &lands));
+    mark(&fixture, &bob(), Some(second), "shared.txt");
+    expect![[r#"
+        current: 
+        landed: one.txt
+        landed: 
+    "#]]
+    .assert_eq(&left(&fixture, &bob(), &lands));
+}
+
+#[test]
+fn a_landed_change_and_its_latest_land_share_their_review() {
+    let fixture = rooted();
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")]);
+    mark(&fixture, &alice(), None, "a.txt");
+    let commit = land(&fixture, "child");
+    expect![[r#"
+        current: b.txt c.txt
+        landed: b.txt c.txt
+    "#]]
+    .assert_eq(&left(&fixture, &alice(), &[commit]));
+    mark(&fixture, &alice(), None, "b.txt");
+    expect![[r#"
+        current: c.txt
+        landed: c.txt
+    "#]]
+    .assert_eq(&left(&fixture, &alice(), &[commit]));
+    mark(&fixture, &alice(), Some(commit), "c.txt");
+    expect![[r#"
+        current: 
+        landed: 
+    "#]]
+    .assert_eq(&left(&fixture, &alice(), &[commit]));
+}
+
+/// As someone reviewing on a device yet to hear of the land writes, or anyone before marks named
+/// lands.
+#[test]
+fn a_mark_of_the_very_tip_that_landed_counts_for_the_land() {
+    let fixture = rooted();
+    fixture.create("child", "main", &alice());
+    let tip = fixture.commit("child", &[("child.txt", "child\n")]);
+    let commit = land(&fixture, "child");
+    let action = LogAction::Mark { reviewer: alice(), file: "child.txt".parse().unwrap(), revision: tip, land: None };
+    fixture.move_log("child", fixture.log_commit(&[fixture.log_head("child"), tip], i64::from(i32::MAX), &[action]));
+    expect![[r#"
+        current: 
+        landed: 
+    "#]]
+    .assert_eq(&left(&fixture, &alice(), &[commit]));
 }

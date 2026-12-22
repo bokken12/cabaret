@@ -407,11 +407,17 @@ impl CabaretJs {
     }
 
     /// Record that git's user.email has reviewed `files` of `change` up to `head`, defaulting to
-    /// its tip.
+    /// its tip: of the change as it now is, or as the land that the commit `land` made left it.
     #[napi]
-    pub async fn mark(&self, change: ChangeId, files: Vec<RepoPath>, head: Option<RevisionId>) -> napi::Result<()> {
+    pub async fn mark(
+        &self,
+        change: ChangeId,
+        files: Vec<RepoPath>,
+        head: Option<RevisionId>,
+        land: Option<RevisionId>,
+    ) -> napi::Result<()> {
         let pathspecs: Vec<Pathspec> = files.iter().map(Pathspec::literal).collect();
-        self.blocking(move |cabaret| cabaret.mark(&change, &pathspecs, head).map(drop)).await
+        self.blocking(move |cabaret| cabaret.mark(ChangeAt { change: &change, land }, &pathspecs, head).map(drop)).await
     }
 
     #[napi]

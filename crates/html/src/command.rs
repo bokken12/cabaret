@@ -113,7 +113,7 @@ pub fn selection(acts: &str) -> String {
 /// under the same key comes first.
 pub fn menu(route: &Route) -> String {
     let home = matches!(route, Route::Home { .. });
-    // The workspace page's keys commit its files, and a change as it landed is only read.
+    // The workspace page's keys commit its files, and a change as it landed is only reviewed.
     let acts = match route {
         Route::Home { .. } | Route::Show { land: None, .. } => true,
         Route::Files { view, land: None, .. } => *view != DiffView::Workspace,
@@ -121,7 +121,7 @@ pub fn menu(route: &Route) -> String {
     };
     let commands = ANYWHERE.iter().chain(ON_HOME.iter().filter(|_| home)).chain(ON_CHANGE.iter().filter(|_| acts));
     let mut buttons: String = commands.map(|(label, command)| button(*command, label)).collect();
-    if let Route::Files { view: DiffView::Review, land: None, .. } = route {
+    if let Route::Files { view: DiffView::Review, .. } = route {
         buttons.push_str(&button(MARK, "Mark reviewed"));
     }
     format!("<menu hidden>{buttons}</menu>\n")

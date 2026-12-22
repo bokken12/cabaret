@@ -36,7 +36,7 @@ pub fn page(cabaret: &Cabaret, page: &ChangePage, editing: Option<Field>, host: 
                 };
                 let selection = match host {
                     Host::Browser => String::new(),
-                    Host::Editor => command::selection(&on_selected(page, *view)),
+                    Host::Editor => command::selection(&on_selected(*view)),
                 };
                 format!(
                     "{all}<ul class=\"files\">\n{}</ul>\n{selection}",
@@ -53,15 +53,15 @@ pub fn page(cabaret: &Cabaret, page: &ChangePage, editing: Option<Field>, host: 
 }
 
 /// Buttons for what an editor does with the files selected.
-fn on_selected(page: &ChangePage, view: DiffView) -> String {
+fn on_selected(view: DiffView) -> String {
     let open = command::keyless_button(command::OPEN_DIFFS, "Open diffs");
-    match (view, page.land) {
-        (DiffView::Review, None) => open + &command::button(command::MARK, "Mark reviewed"),
-        (DiffView::Workspace, _) => {
+    match view {
+        DiffView::Review => open + &command::button(command::MARK, "Mark reviewed"),
+        DiffView::Workspace => {
             open + &command::button(command::COMMIT_SELECTED, "Commit")
                 + &command::button(command::DISCARD_SELECTED, "Discard")
         }
-        (DiffView::Diff, _) | (DiffView::Review, Some(_)) => open,
+        DiffView::Diff => open,
     }
 }
 
@@ -471,20 +471,18 @@ fn counts(counts: LineCounts) -> String {
 }
 
 /// A button marking `file` reviewed up to the tip it is shown at, then leading `back`. Only
-/// the review view offers it, and not on what a land left unreviewed, which is only read.
+/// the review view offers it.
 fn mark(page: &ChangePage, view: DiffView, file: &ChangedFile, back: View) -> String {
-    let (DiffView::Review, None) = (view, page.land) else { return String::new() };
+    let DiffView::Review = view else { return String::new() };
     let paths = NEBTreeSet::new(file.path().clone());
-    let mark = Action::Mark { change: page.id.clone(), tip: page.tip, paths };
+    let mark = Action::Mark { change: page.id.clone(), land: page.land, tip: page.tip, paths };
     markup::button(&submission(mark, back), "Mark reviewed", Some("!m"))
 }
 
 fn diffs(cabaret: &Cabaret, page: &ChangePage, view: DiffView, files: &[(ChangedFile, Hunks)]) -> Result<String> {
     // Marking a file leads on to the next left to review, as the editor does.
-    let review = match (view, page.land) {
-        (DiffView::Review, None) if files.len() < page.counts.review => {
-            cabaret.view_files(&page.id, DiffView::Review, &[])?
-        }
+    let review = match view {
+        DiffView::Review if files.len() < page.counts.review => cabaret.view_files(page.at(), view, &[])?,
         _ => Vec::new(),
     };
     let after = |file: &ChangedFile| {

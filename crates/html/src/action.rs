@@ -4,7 +4,8 @@
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
-    Cabaret, ChangeId, Identity, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, safeguard::SafeguardKind,
+    Cabaret, ChangeAt, ChangeId, Identity, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId,
+    safeguard::SafeguardKind,
 };
 use nonempty_collections::NEBTreeSet;
 
@@ -18,9 +19,11 @@ pub const PATH: &str = "/act";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Mark `paths` reviewed up to `tip`, the tip the reader was shown, so that commits arriving
-    /// since are left to review.
+    /// since are left to review: of the change as it now is, or as the land that the commit
+    /// `land` made left it.
     Mark {
         change: ChangeId,
+        land: Option<RevisionId>,
         tip: RevisionId,
         paths: NEBTreeSet<RepoPath>,
     },
@@ -131,9 +134,9 @@ impl Action {
     pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<String> {
         let words = |words: Vec<String>| words.join(", ");
         Ok(match self {
-            Self::Mark { change, tip, paths } => {
+            Self::Mark { change, land, tip, paths } => {
                 let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
-                let marked = cabaret.mark(change, &pathspecs, Some(*tip))?;
+                let marked = cabaret.mark(ChangeAt { change, land: *land }, &pathspecs, Some(*tip))?;
                 format!("marked {} of {change} reviewed", words(marked.iter().map(ToString::to_string).collect()))
             }
             Self::Endorse { change } => {
@@ -213,7 +216,8 @@ impl Submission {
         let Self { action, allow, back } = self;
         let mut fields = vec![("action", action.name().to_owned()), ("change", action.change().to_string())];
         match action {
-            Action::Mark { tip, paths, .. } => {
+            Action::Mark { land, tip, paths, .. } => {
+                fields.extend(land.map(|land| ("land", land.to_string())));
                 fields.push(("tip", tip.to_string()));
                 fields.extend(paths.iter().map(|path| ("path", path.to_string())));
             }
@@ -258,6 +262,10 @@ impl Submission {
         let action = match name.as_str() {
             "mark" => Action::Mark {
                 change,
+                land: match take("land") {
+                    land if land.is_empty() => None,
+                    land => Some(one(land)?.parse().ok()?),
+                },
                 tip: one(take("tip"))?.parse().ok()?,
                 paths: NEBTreeSet::try_from_set(
                     take("path").iter().map(|path| path.parse().ok()).collect::<Option<BTreeSet<RepoPath>>>()?,

@@ -154,6 +154,9 @@ pub enum ChangeCommand {
         /// Revision reviewed up to; defaults to the change's tip.
         #[arg(long, value_parser = parse_revision, add = revision_completer())]
         tip: Option<RevisionId>,
+        /// Mark the change as the land that this commit made left it.
+        #[arg(long, value_parser = parse_revision, add = revision_completer())]
+        land: Option<RevisionId>,
         // TODO-someday(joel): accept paths relative to the working directory
         #[arg(required = true, value_hint = ValueHint::AnyPath)]
         pathspecs: Vec<Pathspec>,
@@ -310,9 +313,9 @@ impl ChangeCommand {
                 let change = or_current(change)?;
                 cabaret.set_permanent(&change, !undo, &BTreeSet::from_iter(allow))?;
             }
-            ChangeCommand::Mark { change, tip, pathspecs } => {
+            ChangeCommand::Mark { change, tip, land, pathspecs } => {
                 let change = or_current(change)?;
-                let files = cabaret.mark(&change, &pathspecs, tip)?;
+                let files = cabaret.mark(ChangeAt { change: &change, land }, &pathspecs, tip)?;
                 println!("marked {} of {change}'s files reviewed:", files.len());
                 for file in &files {
                     println!("  {file}");
