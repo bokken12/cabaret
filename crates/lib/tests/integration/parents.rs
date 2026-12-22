@@ -143,6 +143,31 @@ fn fix_past_landed_parent_keeps_base() {
     .assert_eq(&fixture.describe("child"));
 }
 
+/// `zeta` is on `birch`, a root, and on `apple`, whose place among its parents differs from that of `main`.
+#[test]
+fn base_stays_however_fixing_orders_parents() {
+    let fixture = Fixture::new();
+    fixture.solo_root("main", &[]);
+    fixture.create("apple", "main", &alice());
+    fixture.commit("apple", &[("apple.txt", "apple\n")]);
+    fixture.branch("birch", "main");
+    fixture.commit("birch", &[("birch.txt", "birch\n")]);
+    fixture.cabaret.create(&id("zeta"), "zeta", &nebts![id("apple"), id("birch")], &alice(), &short_id()).unwrap();
+    fixture.commit("zeta", &[("zeta.txt", "zeta\n")]);
+    fixture.mark_all("apple");
+    fixture.endorse("apple");
+    expect!["done"].assert_eq(&shown(fixture.cabaret.land(&id("apple"), &BTreeSet::new()).map(|_| ())));
+    expect![[r#"
+        zeta
+          parents birch main
+          owners alice@example.com
+          title zeta
+          base 96fa4f32
+          diff +zeta.txt
+    "#]]
+    .assert_eq(&fixture.describe("zeta"));
+}
+
 #[test]
 fn children_are_open_changes_with_it_as_parent() {
     let fixture = Fixture::new();
