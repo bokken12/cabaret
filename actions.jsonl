@@ -1,1 +1,4 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/node/src/lib.rs","revision":"4734b85c73d627ed74444f00015c725ea685395d"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/safeguard.rs","revision":"4734b85c73d627ed74444f00015c725ea685395d"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/app.rs","revision":"4734b85c73d627ed74444f00015c725ea685395d"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/actions.rs","revision":"4734b85c73d627ed74444f00015c725ea685395d"}
