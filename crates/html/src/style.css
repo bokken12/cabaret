@@ -441,6 +441,7 @@ details[open] > summary.row::before {
 
 button,
 input,
+select,
 textarea {
   color: inherit;
   font: inherit;
@@ -479,6 +480,7 @@ button,
 }
 
 input,
+select,
 textarea {
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--border);
@@ -576,7 +578,7 @@ h1 .edit {
   gap: 0.3rem;
 }
 
-.ask input {
+.ask :is(input, select) {
   flex: 1;
   min-width: 0;
 }

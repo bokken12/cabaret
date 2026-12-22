@@ -56,16 +56,18 @@ export function onChange(
 
 type ChangeItem = vscode.QuickPickItem & { change: ChangeId };
 
-/** Picker entries named by title, with the id dimmed beside it to tell apart changes titled alike. */
+/** Picker entries named by title, those titled alike told apart by their ids dimmed beside it. */
 export async function changeItems(
   cabaret: Cabaret,
   changes: Iterable<ChangeId>,
   current?: ChangeId,
 ): Promise<ChangeItem[]> {
   const titles = await cabaret.titles();
-  return [...changes].map((change) => {
+  const listed = [...changes];
+  return listed.map((change) => {
     const title = titles[change];
-    const notes = [title === undefined ? undefined : change, change === current ? "current" : undefined];
+    const shared = title !== undefined && listed.some((other) => other !== change && titles[other] === title);
+    const notes = [shared ? change : undefined, change === current ? "current" : undefined];
     return { label: title ?? change, description: notes.filter((note) => note !== undefined).join(" · "), change };
   });
 }

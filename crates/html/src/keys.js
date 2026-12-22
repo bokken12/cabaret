@@ -47,12 +47,14 @@ function bound(key) {
 }
 
 function press(element) {
-  if (element.matches("input, textarea")) {
+  if (element.matches("input, textarea, select")) {
     for (let fold = element.closest("details"); fold !== null; fold = fold.parentElement.closest("details")) {
       fold.open = true;
     }
     element.focus();
-    element.select();
+    if (!element.matches("select")) {
+      element.select();
+    }
   } else {
     element.click();
   }
@@ -112,7 +114,7 @@ document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog[open]") !== null) {
     return;
   }
-  if (event.target.matches("input, textarea")) {
+  if (event.target.matches("input, textarea, select")) {
     if (event.key === "Escape") {
       event.target.blur();
     } else if (event.key === "Enter" && event.shiftKey) {
