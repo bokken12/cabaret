@@ -1,0 +1,1 @@
+Removing an owner restated both safeguards that setting the owners has, on dropping others and on leaving none. They now sit in `Change::set_owners`, and removing one sets the owners without them. What is refused and what the log records are as before.
