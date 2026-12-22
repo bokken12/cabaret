@@ -27,6 +27,10 @@
   color-scheme: dark;
 }
 
+:focus-visible {
+  outline-color: var(--vscode-focusBorder);
+}
+
 /* The editor's own style for code, which stands out from prose, is not for paths and revisions. */
 code {
   background: none;
@@ -61,6 +65,15 @@ textarea {
   border-color: var(--vscode-input-border, var(--border));
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
+}
+
+/* High contrast themes leave these backgrounds unset. */
+.hunk ins {
+  background: var(--vscode-diffEditor-insertedLineBackground, color-mix(in srgb, var(--added) 15%, transparent));
+}
+
+.hunk del {
+  background: var(--vscode-diffEditor-removedLineBackground, color-mix(in srgb, var(--deleted) 15%, transparent));
 }
 
 .count {
