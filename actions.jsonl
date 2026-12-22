@@ -1,3 +1,1 @@
-{"action":"set-title","title":"home-lists-landed-versions"}
-{"action":"add-parent","parent":"review-landed-version"}
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"set-title","title":"Home lists each landed version with review left"}
