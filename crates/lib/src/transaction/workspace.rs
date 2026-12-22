@@ -473,14 +473,14 @@ fn merge_local_changes<'repo>(
     tip: RevisionId,
 ) -> Result<(Tree<'repo>, Tree<'repo>)> {
     let from = repo.find_commit(from)?.tree_id()?;
-    let to = repo.find_commit(tip)?.tree_id()?;
+    let to = repo.find_commit(tip)?.tree()?;
     let disk = repo.find_tree(disk_tree(repo, &[])?.0.0)?;
     let labels =
         Labels { ancestor: Some("base".into()), current: Some("local".into()), other: Some(change_id.as_bstr()) };
-    let merging = tree::merge_repo(repo)?;
-    let mut merge = merging.merge_trees(from, disk.id, to, labels, tree::merge_options(&merging)?)?;
-    let merged = repo.find_tree(merge.tree.write()?.detach())?;
-    Ok((disk, merged))
+    let merged = tree::merge(repo, &to, |repo, options| {
+        Ok(repo.merge_trees(from, disk.id, to.id, labels, options)?.tree.write()?.detach())
+    })?;
+    Ok((disk, repo.find_tree(merged)?))
 }
 
 /// The repository as seen from `workspace`: its HEAD, index, and working directory.

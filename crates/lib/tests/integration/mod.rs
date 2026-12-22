@@ -18,6 +18,7 @@ mod layout;
 mod locking;
 mod log;
 mod mark_all;
+mod mergiraf;
 mod missing_branch;
 mod next_step;
 mod obligations;

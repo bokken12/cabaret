@@ -188,7 +188,16 @@ follow = "dave@example.com"
 
 ### Repository-wide settings live in a root config file
 
-What every device must agree on is a file in the tree at the root, such as `.cabaret/config.toml`. The minimum number of owners is one such setting. The merge driver and conflict style are another: conflicted merges are committed, so two people who meet the same conflict must write the same tree (`conflicts.md`).
+What every device must agree on is a file in the tree at the root, such as `.cabaret/config.toml`. The minimum number of owners is one such setting. The merge driver is another: conflicted merges are committed, so two people who meet the same conflict must write the same tree (`conflicts.md`). For the same reason a user's own git config has no say in Cabaret's merges.
+
+```toml
+merge-driver = { mergiraf = "0.20.0" }
+```
+
+- The driver is one Cabaret knows how to run, never a command: the file is in the tree, so a command there would run whatever a pull request's author wrote.
+- The version is exact, and a merge that needs another fails rather than falling back to merging by lines.
+- The config read is that of the side merged in, so what the trunk settles on applies to a change as it rebases, and to the base its review is against.
+- Mergiraf is run, not linked. It is GPL, so linking it would make Cabaret's binaries GPL too.
 
 ### A description merges among Cabaret's writers and is set whole on the forge
 

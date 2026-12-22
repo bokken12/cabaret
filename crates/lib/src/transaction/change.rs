@@ -24,8 +24,6 @@ use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 
 use super::{Transaction, log, tree};
 
-/// Where the root keeps what every device is to agree on.
-const CONFIG_FILE: &str = ".cabaret/config.toml";
 /// How many lands a root tells of, whose whole history would otherwise be walked for them.
 const ROOT_LANDS: usize = 50;
 
@@ -522,10 +520,7 @@ impl<'txn> Change<'txn> {
 
     /// The repository's config as this change's tip has it.
     pub fn config(&self) -> Result<SharedConfig> {
-        let tip = self.txn.repo.find_commit(self.tip.0)?.tree()?;
-        let path: RepoPath = CONFIG_FILE.parse().expect("the config file is a path");
-        let Some(text) = tree::text(&tip, &path)? else { return Ok(SharedConfig::default()) };
-        Ok(text?.parse::<SharedConfig>().map_err(|error| format!("{CONFIG_FILE}: {error:?}"))?)
+        tree::shared_config(&self.txn.repo.find_commit(self.tip.0)?.tree()?)
     }
 
     /// The files whose tip holds conflict markers, as a conflicting [`Self::merge`] commits them
@@ -589,10 +584,6 @@ impl<'txn> Change<'txn> {
         tree::changed_files(repo, Some(&base), &tip, pathspecs)
     }
 
-    // TODO(joel): for users who are not used to stacking workflows, they may find the rebases encouraged by the change
-    // DAG to be somewhat arduous or offputting. To avoid this, it might be good if Cabaret defaulted to a more
-    // permissive merge driver. Perhaps we could integrate with mergiraf? They don't have a great interface though.
-
     /// Merge `other`, which conflicts label `label`, into this change as part of `operation`,
     /// which names the commit: `None` when it already contains `other`, else the files left
     /// conflicted. A change with nothing of its own fast-forwards instead.
@@ -652,22 +643,25 @@ fn merge_commit(
     theirs: &LabeledRevision,
     commit: impl FnOnce(TreeId, Vec<RevisionId>) -> Result<RevisionId>,
 ) -> Result<BTreeSet<RepoPath>> {
-    let repo = tree::merge_repo(&txn.repo)?;
     let labels = Labels {
         ancestor: Some("base".into()),
         current: Some(ours.label.as_bstr()),
         other: Some(theirs.label.as_bstr()),
     };
-    let mut merge = repo.merge_commits(ours.revision, theirs.revision, labels, tree::merge_options(&repo)?.into())?;
-    let tree = TreeId(merge.tree_merge.tree.write()?.detach());
-    let conflicts = merge
-        .tree_merge
-        .conflicts
-        .iter()
-        .filter(|conflict| conflict.is_unresolved(TreatAsUnresolved::default()))
-        .flat_map(|conflict| [&conflict.ours, &conflict.theirs])
-        .map(|change| RepoPath::from_bytes(change.location()))
-        .collect::<Result<_>>()?;
+    let their_tree = txn.repo.find_commit(theirs.revision)?.tree()?;
+    let (tree, conflicts) = tree::merge(&txn.repo, &their_tree, |repo, options| {
+        let mut merge = repo.merge_commits(ours.revision, theirs.revision, labels, options.into())?;
+        let tree = TreeId(merge.tree_merge.tree.write()?.detach());
+        let conflicts = merge
+            .tree_merge
+            .conflicts
+            .iter()
+            .filter(|conflict| conflict.is_unresolved(TreatAsUnresolved::default()))
+            .flat_map(|conflict| [&conflict.ours, &conflict.theirs])
+            .map(|change| RepoPath::from_bytes(change.location()))
+            .collect::<Result<_>>()?;
+        Ok((tree, conflicts))
+    })?;
 
     ours.revision = commit(tree, vec![ours.revision, theirs.revision])?;
     Ok(conflicts)
