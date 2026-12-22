@@ -1,15 +1,10 @@
 //! GitHub pull requests, read as the history of events that importing records in a change's log.
 
-<<<<<<< pushiness-scored-75bg2m5h
 use std::{
     collections::{BTreeMap, BTreeSet},
     process::Command,
+    time::Duration,
 };
-||||||| base
-use std::{collections::BTreeSet, process::Command};
-=======
-use std::{collections::BTreeSet, process::Command, time::Duration};
->>>>>>> main
 
 use cabaret_types::{
     ChangeId, ForgeChangeId, Identity, Result, Reviewing, RevisionId, TimestampS,
