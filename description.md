@@ -1,0 +1,5 @@
+Marking a file reviewed took half a second, drawing a change's page over two and home twenty, nearly all of it spent waiting on mergiraf. What someone has left to review is found by merging the change's bases into each revision they reviewed, and since this repository merges with mergiraf each such merge runs it once per file that both sides changed, at about 75 ms a run. The same merges were made again on every lookup.
+
+A merge made for review is now kept in memory for as long as the repository is open, so each is made once per window or server. Measured on this repository with a debug build: marking a file 540 ms to 12 ms, a change's page 2.6 s to 65 ms, home 20 s to 1 s.
+
+The first home in a newly opened window still makes each merge once, about 6 s here, as does every `cab` command. Keeping them on disk would mend that too, but takes deciding when they go stale, as when mergiraf is updated.
