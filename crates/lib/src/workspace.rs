@@ -203,20 +203,15 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
         self.transact_workspace(allow, workspace_id, Some(change_id), |txn, workspace| {
-            workspace.check_untracked(txn.checkout_tip(change_id)?)?;
+            let tip = txn.checkout_tip(change_id)?;
             let (workspace_id, change_id) = (workspace_id.into_owned(), change_id.to_owned());
             // Untracked files in the way have a safeguard of their own; the rest are left where they are.
             if workspace.status()? == Status::Modified {
                 txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
             }
-<<<<<<< kooky-showroom-0yqxcvz8
-||||||| base
-            workspace.check_untracked(txn.tip(&change_id)?)?;
-=======
-            if let Some(files) = NEBTreeSet::try_from_set(workspace.untracked_in_the_way(txn.tip(&change_id)?)?) {
+            if let Some(files) = NEBTreeSet::try_from_set(workspace.untracked_in_the_way(tip)?) {
                 txn.check(Safeguard::OverwritesUntracked { files });
             }
->>>>>>> sloped-revocable-k9e6n7a7
             txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.switch(&change_id));
             Ok(())
         })
