@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, safeguard::SafeguardKind};
+use cabaret_lib::{ChangeId, Error, safeguard::SafeguardKind};
 use expect_test::expect;
-use nonempty_collections::nebts;
+use nonempty_collections::{NEBTreeSet, nebts};
 
 use super::fixture::{Fixture, alice, bob, id, short_id};
 
@@ -319,4 +319,92 @@ fn removal_moving_base_refuses_unless_allowed() {
     let allow = BTreeSet::from([SafeguardKind::BaseMoves]);
     expect!["done"].assert_eq(&remove_parent(&fixture, "child", "parent", &allow));
     expect![[r#"{"main"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").parents));
+}
+
+fn set_parents(
+    fixture: &Fixture,
+    change: &str,
+    parents: &NEBTreeSet<ChangeId>,
+    allow: &BTreeSet<SafeguardKind>,
+) -> String {
+    shown(fixture.cabaret.set_parents(&id(change), parents, allow))
+}
+
+/// `left` and `right`, on `main` with a file each, and `child` on `left`.
+fn siblings() -> Fixture {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    for (change, parent) in [("left", "main"), ("right", "main"), ("child", "left")] {
+        fixture.create(change, parent, &alice());
+        fixture.commit(change, &[(&format!("{change}.txt"), "text\n")]);
+    }
+    fixture
+}
+
+#[test]
+fn set_adds_what_is_missing() {
+    let fixture = siblings();
+    fixture.create("both", "left", &alice());
+    expect!["done"].assert_eq(&set_parents(&fixture, "both", &nebts![id("left"), id("right")], &BTreeSet::new()));
+    expect![[r#"{"left", "right"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("both").parents));
+}
+
+/// Adding `middle` alone would refuse, as `child` would be on both it and its parent.
+#[test]
+fn set_judges_only_the_parents_it_leaves() {
+    let fixture = siblings();
+    fixture.create("middle", "left", &alice());
+    expect!["refused: its parents need fixing, to “middle”"].assert_eq(&add_parent(
+        &fixture,
+        "child",
+        "middle",
+        &BTreeSet::new(),
+    ));
+    expect!["done"].assert_eq(&set_parents(&fixture, "child", &nebts![id("middle")], &BTreeSet::new()));
+    expect![[r#"{"middle"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").parents));
+}
+
+#[test]
+fn set_moving_base_refuses_unless_allowed() {
+    let fixture = siblings();
+    let right = nebts![id("right")];
+    expect!["refused: its diff would take in the work of “left”"].assert_eq(&set_parents(
+        &fixture,
+        "child",
+        &right,
+        &BTreeSet::new(),
+    ));
+    expect![[r#"{"left"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").parents));
+    let allow = BTreeSet::from([SafeguardKind::BaseMoves]);
+    expect!["done"].assert_eq(&set_parents(&fixture, "child", &right, &allow));
+    expect![[r#"
+        child
+          parents right
+          owners alice@example.com
+          title child
+          base main
+          diff +child.txt +left.txt
+    "#]]
+    .assert_eq(&fixture.describe("child"));
+}
+
+#[test]
+fn set_refuses_what_adding_does() {
+    let fixture = siblings();
+    fixture.branch("other", "main");
+    fixture.create("done", "main", &alice());
+    fixture.archive("done");
+    let set = |change: &str, parents| set_parents(&fixture, change, &parents, &BTreeSet::new());
+    let refusals = [
+        set("left", nebts![id("left")]),
+        set("left", nebts![id("child")]),
+        set("right", nebts![id("done")]),
+        set("right", nebts![id("main"), id("other")]),
+    ];
+    expect![[r#"
+        error: left cannot be its own parent
+        error: child descends from left, so it cannot be its parent
+        refused: its parents need fixing, to main
+        refused: main, other share no ancestor, so it could never land"#]]
+    .assert_eq(&refusals.join("\n"));
 }

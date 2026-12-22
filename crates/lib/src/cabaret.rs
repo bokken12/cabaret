@@ -699,24 +699,7 @@ impl Cabaret {
                 return Ok(());
             }
             change.record(LogAction::AddParent { parent: parent_id.to_owned() });
-            if parent_id == change_id {
-                Err(format!("{change_id} cannot be its own parent"))?;
-            }
-            if txn.ancestors(parent_id)?.contains(change_id) {
-                Err(format!("{parent_id} descends from {change_id}, so it cannot be its parent"))?;
-            }
-            change.check_parents_fixed()?;
-            let parents = NEBTreeSet::try_from_set(change.parents.clone()).expect("a parent was just added");
-            let (first, rest) = parents.nonempty_iter().next();
-            let mut common = txn.ancestors(first)?;
-            for parent in rest {
-                common = &common & &txn.ancestors(parent)?;
-            }
-            if common.is_empty() {
-                let parents = NEBTreeSet::try_from_set(txn.all_named(&parents)?).expect("there is a parent to name");
-                txn.check(Safeguard::NoCommonAncestor { parents });
-            }
-            Ok(())
+            check_parents(txn, change)
         })
     }
 
@@ -737,6 +720,33 @@ impl Cabaret {
             }
             if change.is_root() {
                 txn.check(Safeguard::Parentless);
+            }
+            Ok(())
+        })
+    }
+
+    /// Make `parent_ids` the parents of `change_id`, refusing what adding or removing them would.
+    pub fn set_parents(
+        &self,
+        change_id: &ChangeIdRef,
+        parent_ids: &NEBTreeSet<ChangeId>,
+        allow: &BTreeSet<SafeguardKind>,
+    ) -> Result<()> {
+        self.store.update(allow, change_id, |txn, change| {
+            let parents: BTreeSet<ChangeId> = parent_ids.iter().cloned().collect();
+            if change.parents == parents {
+                return Ok(());
+            }
+            let removed = &change.parents - &parents;
+            // Adding first tells what removal does to the base from what the new parents do.
+            change.set_parents(&(&change.parents | &parents));
+            let before = change.bases()?;
+            change.set_parents(&parents);
+            check_parents(txn, change)?;
+            if change.bases()? != before {
+                let removed = NEBTreeSet::try_from_set(txn.all_named(&removed)?)
+                    .expect("the base moves only by removing parents");
+                txn.check(Safeguard::BaseMoves { removed });
             }
             Ok(())
         })
@@ -1026,6 +1036,30 @@ impl Cabaret {
 
     /// Every section of `viewer`'s home, drawn as text.
     pub fn home_text(&self, viewer: &Identity) -> Result<Text> { Text::home(&self.home(viewer)?) }
+}
+
+/// Check the parents of `change` once some are added.
+fn check_parents<'txn>(txn: &'txn Transaction<'txn>, change: &Change<'txn>) -> Result<()> {
+    for parent_id in &change.parents {
+        if **parent_id == *change.id() {
+            Err(format!("{parent_id} cannot be its own parent"))?;
+        }
+        if txn.ancestors(parent_id)?.contains(change.id()) {
+            Err(format!("{parent_id} descends from {}, so it cannot be its parent", change.id()))?;
+        }
+    }
+    change.check_parents_fixed()?;
+    let parents = NEBTreeSet::try_from_set(change.parents.clone()).expect("a parent was just added");
+    let (first, rest) = parents.nonempty_iter().next();
+    let mut common = txn.ancestors(first)?;
+    for parent in rest {
+        common = &common & &txn.ancestors(parent)?;
+    }
+    if common.is_empty() {
+        let parents = NEBTreeSet::try_from_set(txn.all_named(&parents)?).expect("there is a parent to name");
+        txn.check(Safeguard::NoCommonAncestor { parents });
+    }
+    Ok(())
 }
 
 /// Check the id of a change being created.
