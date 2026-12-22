@@ -1,0 +1,3 @@
+What the server knew of HTML (the views and their URLs, the forms and what they do, the stylesheet and keys) moves to `cabaret-html`, so that VS Code can show the same pages. The server keeps how requests arrive, who makes them, and the document around a page.
+
+The Node bindings move to `cabaret-node`, since they are to call `cabaret-html`, which depends on `cabaret-lib` where they lived. Code only moves.
