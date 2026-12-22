@@ -19,6 +19,7 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
+mod archive;
 mod change;
 mod log;
 mod merge;
@@ -28,6 +29,7 @@ mod submodule;
 mod tree;
 mod workspace;
 
+pub(crate) use archive::{ORIGIN_REF as ORIGIN_ARCHIVE_REF, REF as ARCHIVE_REF};
 pub use change::{Change, Landed, Logged, Queue};
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
@@ -208,6 +210,7 @@ impl<'txn> Transaction<'txn> {
 
     /// Every local branch is a change, whether or not anything has been logged about it, and so is
     /// every archived change whose log says where it was left, which no longer needs its branch.
+    /// One whose log is only in origin's archive is left out, still to be read by its id.
     pub fn changes(&'txn self) -> Result<BTreeSet<ChangeId>> {
         let mut changes = BTreeSet::new();
         for reference in self.repo.references()?.local_branches()? {
@@ -222,7 +225,7 @@ impl<'txn> Transaction<'txn> {
         Ok(changes)
     }
 
-    /// Every change with a log here.
+    /// Every change with a log of its own here, so none that only origin's archive has.
     pub fn logs(&self) -> Result<Vec<ChangeId>> { changes_under(&self.repo, ChangeIdRef::LOG_REF_PREFIX) }
 
     /// Fail unless `change_id` has a branch, as a workspace needs to hold it.

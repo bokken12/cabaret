@@ -1,5 +1,6 @@
 mod actor;
 mod archive;
+mod archived_logs;
 mod changed_files;
 mod commit;
 mod config;

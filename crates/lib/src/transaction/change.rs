@@ -223,6 +223,9 @@ impl Logged {
         }
     }
 
+    /// Whether the change has a log at all, wherever it is kept.
+    pub fn exists(&self) -> bool { self.head.is_some() }
+
     /// The latest land of the change.
     pub fn landed(&self) -> Option<&Landed> { self.lands.last() }
 
@@ -470,7 +473,7 @@ impl<'txn> Change<'txn> {
             message.push_str("edit description\n");
         }
         let commit = txn.commit(tree, parents, message)?;
-        Ok(Some(log::edit(&self.id, self.head, commit.0, "cabaret: metadata")))
+        log::edit(&txn.repo, &self.id, self.head, commit.0, "cabaret: metadata").map(Some)
     }
 
     /// This change's tip, which merges label by its name.

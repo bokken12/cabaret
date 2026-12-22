@@ -397,6 +397,24 @@ impl Fixture {
         out
     }
 
+    /// Keep `change`'s log only in this repository's archive, as an origin, deleting its branch.
+    pub fn move_to_archive(&self, change: &str) {
+        let head = self.log_head(change).0;
+        let hash = gix::objs::compute_hash(gix::hash::Kind::Sha1, gix::objs::Kind::Blob, change.as_bytes()).unwrap();
+        let entry = |mode: EntryKind, filename: String, oid| gix::objs::tree::Entry {
+            mode: mode.into(),
+            filename: filename.into(),
+            oid,
+        };
+        let tree = |entry| self.repo.write_object(&gix::objs::Tree { entries: vec![entry] }).unwrap().detach();
+        let shard = tree(entry(EntryKind::Commit, change.replace('/', ":"), head));
+        let root = tree(entry(EntryKind::Tree, format!("{:02x}", hash.first_byte()), shard));
+        let archive = self.commit_tree(TreeId(root), &[RevisionId(head)]);
+        self.repo.reference("refs/cabaret/archive", archive.0, PreviousValue::Any, "test").unwrap();
+        self.repo.find_reference(&id(change).log_ref()).unwrap().delete().unwrap();
+        self.delete_branch(change);
+    }
+
     /// Whether anything has been logged about `change`.
     pub fn has_log(&self, change: &str) -> bool {
         self.repo.try_find_reference(&id(change).log_ref()).unwrap().is_some()
