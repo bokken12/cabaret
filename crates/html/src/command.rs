@@ -23,6 +23,9 @@ pub struct Command {
 const fn command(id: &'static str, key: &'static str) -> Command { Command { id, key } }
 
 pub const ADD_PARENT: Command = command("cabaret.addParent", "!pa");
+pub const ARCHIVE: Command = command("cabaret.toggleArchived", "!a");
+pub const LAND: Command = command("cabaret.land", "!l");
+pub const REBASE: Command = command("cabaret.rebase", "!r");
 pub const MARK: Command = command("cabaret.mark", "!m");
 pub const CREATE_CHILD: Command = command("cabaret.createChild", "!c");
 pub const CREATE_PARENT: Command = command("cabaret.createParent", "!pc");
@@ -32,6 +35,9 @@ pub const GOTO_WORKSPACE: Command = command("cabaret.gotoWorkspace", "!wg");
 pub const COMMIT_ALL: Command = command("cabaret.commitAll", "!C");
 pub const COMMIT_SELECTED: Command = command("cabaret.commitSelected", "!c");
 pub const DISCARD_SELECTED: Command = command("cabaret.discardSelected", "!-c");
+
+/// Pressed by enter too, which leads where the cursor is unless files are selected.
+pub const OPEN_DIFFS: Command = command("cabaret.stepIn", "enter");
 
 const ANYWHERE: [(&str, Command); 4] = [
     ("Refresh", command("cabaret.refresh", "R")),
@@ -54,9 +60,9 @@ const ON_CHANGE: [(&str, Command); 15] = [
     ("Add parent", ADD_PARENT),
     ("Remove parent", command("cabaret.removeParent", "!pr")),
     ("Fix parents", command("cabaret.fixParents", "!pf")),
-    ("Land", command("cabaret.land", "!l")),
-    ("Rebase", command("cabaret.rebase", "!r")),
-    ("Archive or unarchive", command("cabaret.toggleArchived", "!a")),
+    ("Land", LAND),
+    ("Rebase", REBASE),
+    ("Archive or unarchive", ARCHIVE),
     ("Endorse or withdraw", command("cabaret.toggleEndorsed", "!e")),
     ("Widen reviewing", command("cabaret.widenReviewing", "!v")),
     ("Create workspace", CREATE_WORKSPACE),
@@ -92,6 +98,15 @@ pub fn context(host: Host, context: Context) -> String {
     };
     let context = format!(r#"{{"webviewSection":"{section}","preventDefaultContextMenuItems":true}}"#);
     format!(" data-vscode-context=\"{}\"", escape(&context))
+}
+
+/// What to do with the rows selected, `acts` as buttons, unseen until the page's script has some to
+/// count. Its other buttons are the script's own.
+pub fn selection(acts: &str) -> String {
+    format!(
+        "<menu hidden><button data-selection=\"extend\" data-key=\"V\">Select from the cursor on</button></menu>\n\
+         <div class=\"selection actions\" hidden><b></b>{acts}<button data-selection=\"clear\">Clear</button></div>\n"
+    )
 }
 
 /// Every command there are keys for on the page of `route`, unseen: what the page shows of its own
@@ -141,7 +156,7 @@ mod tests {
             .collect();
         let offered = ANYWHERE.iter().chain(&ON_HOME).chain(&ON_CHANGE).map(|(_, command)| *command);
         let unbound: Vec<_> = offered
-            .chain([COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED, MARK])
+            .chain([COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED, MARK, OPEN_DIFFS])
             .filter(|Command { id, key }| !bound.contains(&(id, (*key).to_owned())))
             .collect();
         assert!(unbound.is_empty(), "{unbound:?}");

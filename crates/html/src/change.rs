@@ -34,7 +34,14 @@ pub fn page(cabaret: &Cabaret, page: &ChangePage, editing: Option<Field>, host: 
                     }
                     _ => String::new(),
                 };
-                format!("{all}<ul class=\"files\">\n{}</ul>\n", entries(page, *view, &tree.entries(), first, host))
+                let selection = match host {
+                    Host::Browser => String::new(),
+                    Host::Editor => command::selection(&on_selected(page, *view)),
+                };
+                format!(
+                    "{all}<ul class=\"files\">\n{}</ul>\n{selection}",
+                    entries(page, *view, &tree.entries(), first, host)
+                )
             }
         },
         ChangeBody::Diff { view, files } => match files.is_empty() {
@@ -43,6 +50,19 @@ pub fn page(cabaret: &Cabaret, page: &ChangePage, editing: Option<Field>, host: 
         },
     });
     Ok(out)
+}
+
+/// Buttons for what an editor does with the files selected.
+fn on_selected(page: &ChangePage, view: DiffView) -> String {
+    let open = command::keyless_button(command::OPEN_DIFFS, "Open diffs");
+    match (view, page.land) {
+        (DiffView::Review, None) => open + &command::button(command::MARK, "Mark reviewed"),
+        (DiffView::Workspace, _) => {
+            open + &command::button(command::COMMIT_SELECTED, "Commit")
+                + &command::button(command::DISCARD_SELECTED, "Discard")
+        }
+        (DiffView::Diff, _) | (DiffView::Review, Some(_)) => open,
+    }
 }
 
 fn nothing(view: DiffView) -> String { format!("<p class=\"empty\">no {} files</p>\n", view.kind()) }

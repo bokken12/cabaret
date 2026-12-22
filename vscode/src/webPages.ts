@@ -23,8 +23,8 @@ const VIEW_TYPE = "cabaret.page";
 /** What the page's script, `media/page.js`, says happened on it. */
 type Message =
   | { kind: "ready" }
-  /** The cursor came to a row, which leads to `link` if anywhere. */
-  | { kind: "cursor"; link?: string }
+  /** The cursor is on a row, which leads to `link` if anywhere, and the rows leading to `selected` are selected. */
+  | { kind: "cursor"; link?: string; selected: string[] }
   | { kind: "follow"; link: string }
   | { kind: "command"; command: string }
   /** The button called `label` posted `body`. */
@@ -68,6 +68,7 @@ class WebPage implements ActivePage {
   /** Counts renders, so that one overtaken by a later one is dropped. */
   private renders = 0;
   private cursor: string | undefined;
+  private selected: string[] = [];
 
   constructor(
     readonly panel: vscode.WebviewPanel,
@@ -112,6 +113,7 @@ class WebPage implements ActivePage {
     this.panel.title = parsed.title;
     this.link = link;
     this.cursor = undefined;
+    this.selected = [];
     await this.render(false);
   }
 
@@ -140,6 +142,7 @@ class WebPage implements ActivePage {
         break;
       case "cursor":
         this.cursor = message.link;
+        this.selected = message.selected;
         break;
       case "follow":
         await this.go(message.link);
@@ -166,8 +169,9 @@ class WebPage implements ActivePage {
     }
   }
 
-  /** The cursor is on one row at a time; a folder's stands for the files in it. */
-  readonly selecting = false;
+  get selecting(): boolean {
+    return this.selected.length > 0;
+  }
 
   change(): ChangeId | undefined {
     const { route } = this;
@@ -178,16 +182,30 @@ class WebPage implements ActivePage {
     return link?.kind === "Page" && link.route.kind === "Show" ? link.route.change : undefined;
   }
 
-  selectedChanges(): undefined {
-    return undefined;
+  selectedChanges(): ChangeId[] | undefined {
+    if (this.route.kind !== "Home" || !this.selecting) {
+      return undefined;
+    }
+    return this.selected.map((link) => {
+      const { route } = linkedPage(link);
+      if (route.kind !== "Show") {
+        throw new Error(`${link} is selected, but is no change`);
+      }
+      return route.change;
+    });
   }
 
   async selectedFiles(): Promise<ChangedFile[]> {
-    if (this.route.kind !== "Files") {
-      throw new Error(`the ${pageKind(this.route)} page lists no files`);
+    const { route } = this;
+    if (route.kind !== "Files") {
+      throw new Error(`the ${pageKind(route)} page lists no files`);
     }
-    const link = this.cursor === undefined ? undefined : parseLink(this.cursor);
-    const files = link?.kind === "Diff" ? await linkedFiles(openCabaret(), link) : [];
+    const links = this.selecting || this.cursor === undefined ? this.selected : [this.cursor];
+    // A folder's row leads to the files on the rows under it.
+    const paths = new Set(links.map(parseLink).flatMap((link) => (link.kind === "Diff" ? link.paths : [])));
+    const files = (await openCabaret().viewFiles(route.change, route.view, route.land)).filter((file) =>
+      paths.has(file.path),
+    );
     if (files.length === 0) {
       throw new Error("no file is selected");
     }
