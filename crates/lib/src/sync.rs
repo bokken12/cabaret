@@ -143,7 +143,9 @@ impl Cabaret {
     /// log, counting as such one whose branch on origin was pushed past where archiving left it;
     /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
     /// apart from origin's, each with why, and the changes it found squashed.
+    /// Syncs of a repository take turns, as one is refused the refs another moves while it fetches.
     pub fn sync(&self) -> Result<Synced> {
+        let _turn = self.store.lock_sync()?;
         let repo = self.store.repo.to_thread_local();
         let mut remote = repo.find_remote("origin")?;
         let logs = format!("{}*", ChangeIdRef::LOG_REF_PREFIX);
