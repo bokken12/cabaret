@@ -3,13 +3,9 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
+use cabaret_html::view::{Field, View};
 use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, Target, safeguard::SafeguardKind};
-use cabaret_server::{
-    app::App,
-    auth::Auth,
-    sync::Schedule,
-    view::{Field, View},
-};
+use cabaret_server::{app::App, auth::Auth, sync::Schedule};
 use expect_test::expect;
 use http::{
     Method, Request, Response,

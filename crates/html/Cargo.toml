@@ -1,0 +1,15 @@
+[package]
+name = "cabaret-html"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+cabaret-lib.workspace = true
+form_urlencoded.workspace = true
+nonempty-collections.workspace = true
+
+[lints]
+workspace = true

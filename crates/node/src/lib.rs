@@ -1,5 +1,7 @@
+//! The core as a Node add-on, for the VS Code extension.
+
+#![cfg(feature = "napi")]
 // The napi boundary requires owned values for JS primitives.
-// TODO-someday(joel): move js wrapper to a separate crate?
 #![allow(clippy::needless_pass_by_value)]
 
 use std::{
@@ -8,17 +10,14 @@ use std::{
     sync::Arc,
 };
 
-use cabaret_config::SyncInterval;
-use cabaret_page::{DiffView, Route, Text};
-use cabaret_types::{
-    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Landing, Pathspec, RepoPath, Result,
-    Reviewing, RevisionId, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
+use cabaret_lib::{
+    Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, DiffView, Error, Identity, Landing,
+    Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Route, SyncInterval, Text, ViewDiff, WorkspaceId,
+    safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
 use nonempty_collections::NEBTreeSet;
-
-use crate::cabaret::{Cabaret, Rebase};
 
 /// Transaction locks are tempfiles, so a host exiting mid-transaction, as an extension host does
 /// on reload, would leave them held. The cleanup is the signal-safe one, as other threads may
@@ -63,7 +62,7 @@ fn placement(cabaret: &Cabaret, change: &ChangeIdRef) -> Result<Placement> {
     })
 }
 
-/// A [`cabaret_types::safeguard::Safeguard`] as a frontend presents it.
+/// A [`cabaret_lib::safeguard::Safeguard`] as a frontend presents it.
 #[napi(object, object_from_js = false)]
 pub struct Safeguard {
     pub kind: SafeguardKind,
@@ -81,7 +80,7 @@ fn attempt<T>(result: Result<T>) -> Result<Either<T, Refused>> {
     match result {
         Ok(done) => Ok(Either::A(done)),
         Err(Error::Refused(refused)) => {
-            let present = |safeguard: cabaret_types::safeguard::Safeguard| Safeguard {
+            let present = |safeguard: cabaret_lib::safeguard::Safeguard| Safeguard {
                 kind: SafeguardKind::from(&safeguard),
                 message: safeguard.to_string(),
             };

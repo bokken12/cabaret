@@ -29,6 +29,7 @@ new_without_default = "allow"
 [workspace.dependencies]
 cabaret-config = { path = "crates/config" }
 cabaret-forge = { path = "crates/forge" }
+cabaret-html = { path = "crates/html" }
 cabaret-lib = { path = "crates/lib" }
 cabaret-page = { path = "crates/page" }
 cabaret-types = { path = "crates/types" }

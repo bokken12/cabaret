@@ -2,12 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{DiffView, Reviewing, Route, safeguard::SafeguardKind};
-use cabaret_server::{
+use cabaret_html::{
     action::{Action, Submission},
-    app::{App, Provenance},
     view::View,
 };
+use cabaret_lib::{DiffView, Reviewing, Route, safeguard::SafeguardKind};
+use cabaret_server::app::{App, Provenance};
 use expect_test::expect;
 use http::{
     HeaderMap, HeaderName, Method, Response,
