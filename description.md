@@ -1,0 +1,3 @@
+Every device is meant to fold a log alike, but this was tested only on hand-built logs of two or three commits, and only by title. Now three devices write titles, owners, parents, marks and archivings, import forge events and merge with each other at random; their logs are then joined in four orders, and the change must read the same each time.
+
+It passes on 50 seeds. Replacing the fold with one that follows the order of parents fails it on seed 1.
