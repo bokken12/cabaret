@@ -1,2 +1,1 @@
-{"action":"remove-parent","parent":"long-title"}
-{"action":"add-parent","parent":"main"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/cli/tests/submodules.rs","revision":"c8e65299b2833aa8b6ebb94b0cb6f7304b0e2508"}
