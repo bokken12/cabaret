@@ -59,9 +59,13 @@ impl WorkspaceCommand {
                 cabaret.workspace_switch(workspace.to_ref(), &switch_to, &BTreeSet::from_iter(allow))?;
             }
             WorkspaceCommand::List => {
+                let titles = cabaret.titles()?;
                 for (workspace, change) in cabaret.workspaces()? {
                     match change {
-                        Some(change) => println!("{workspace}\t{change}"),
+                        Some(change) => match titles.get(&change) {
+                            Some(title) => println!("{workspace}\t{change}\t{title}"),
+                            None => println!("{workspace}\t{change}"),
+                        },
                         None => println!("{workspace}\t(detached)"),
                     }
                 }
