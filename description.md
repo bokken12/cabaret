@@ -1,0 +1,5 @@
+A change on `left` and `right` lost its base when `left` landed in `main`. Fixing its parents gave `main` and `right`, then dropped `main` because `right` is on it, though `right` had yet to take in the land. The change was then measured without the work of `left`: the fix was refused, and once allowed, its reviewers were asked to read that work again.
+
+A parent that another is on is now dropped only once the other has all that this change shares with it. Until then the change is on both, and its base, diff and review stay as they were. The next step names only the parents still to land, so not `main`. The tests walk a join through both lands, with and without `right` catching up in between.
+
+With two parents such a change cannot land and has no pull request until `right` has landed or caught up, as for any change with several parents. The decision is written down in `open-questions.md`.
