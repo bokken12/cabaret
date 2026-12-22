@@ -37,8 +37,9 @@ fn creating_an_archived_change_is_refused() {
     fixture.root("main", &[]);
     fixture.create("child", "main", &alice());
     fixture.archive("child");
+    fixture.delete_branch("child");
     let error = fixture.cabaret.create("child", &nebts![id("main")], &alice(), &BTreeSet::new()).unwrap_err();
-    expect!["child already exists"].assert_eq(&format!("{error:?}"));
+    expect!["child already exists, archived"].assert_eq(&format!("{error:?}"));
 }
 
 #[test]
@@ -49,7 +50,7 @@ fn creating_child_of_archived_change_refuses_unless_allowed() {
     fixture.archive("done");
     let error = fixture.cabaret.create("child", &nebts![id("done")], &alice(), &BTreeSet::new()).unwrap_err();
     expect!["refused: its parents need fixing, to main"].assert_eq(&format!("{error:?}"));
-    expect![[r#"["done", "main"]"#]].assert_eq(&format!("{:?}", fixture.cabaret.changes().unwrap()));
+    expect![[r#"{"done", "main"}"#]].assert_eq(&format!("{:?}", fixture.cabaret.changes().unwrap()));
     let allow = BTreeSet::from([SafeguardKind::UnfixedParents]);
     fixture.cabaret.create("child", &nebts![id("done")], &alice(), &allow).unwrap();
     expect![[r#"{"done"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").parents));

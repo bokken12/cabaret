@@ -159,7 +159,9 @@ impl CabaretJs {
     pub fn new(dir: String) -> napi::Result<Self> { Ok(Self { cabaret: Arc::new(Cabaret::open(&dir)?) }) }
 
     #[napi]
-    pub async fn changes(&self) -> napi::Result<Vec<ChangeId>> { self.blocking(Cabaret::changes).await }
+    pub async fn changes(&self) -> napi::Result<Vec<ChangeId>> {
+        Ok(self.blocking(Cabaret::changes).await?.into_iter().collect())
+    }
 
     /// The title of every change that has one, by change id.
     #[napi]

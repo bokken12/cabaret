@@ -1,9 +1,12 @@
-//! A change exists by its branch, so one without is not to be written; but its log can outlive or
-//! precede the branch, and what other changes need of it there is still read.
+//! An open change exists by its branch, so one without is not to be written; but its log can
+//! outlive or precede the branch, and what other changes need of it there is still read. An
+//! archived one is where its log says archiving left it, and needs no branch.
 
 use std::collections::BTreeSet;
 
 use cabaret_forge::github::Response;
+use cabaret_lib::log::{ForgeEvent, LogAction};
+use expect_test::expect;
 
 use super::fixture::{Fixture, alice, id};
 
@@ -45,10 +48,54 @@ fn archived_parent_without_branch_can_be_fixed_past() {
 }
 
 #[test]
-fn change_without_branch_is_not_written() {
+fn open_change_without_branch_is_not_written() {
+    let fixture = landed_parent();
+    fixture.delete_branch("child");
+    assert!(!fixture.cabaret.changes().unwrap().contains(&id("child")));
+    assert!(fixture.cabaret.set_title(&id("child"), Some("Titled".into())).is_err());
+}
+
+#[test]
+fn archived_change_is_the_same_without_its_branch() {
+    let fixture = landed_parent();
+    let before = fixture.state();
+    fixture.delete_branch("parent");
+    assert_eq!(fixture.state(), before);
+}
+
+#[test]
+fn archived_change_without_branch_is_not_checked_out() {
     let fixture = landed_parent();
     fixture.delete_branch("parent");
-    assert!(fixture.cabaret.set_title(&id("parent"), Some("Titled".into())).is_err());
+    let error = fixture.cabaret.workspace_add(&id("parent"), None).unwrap_err();
+    expect!["parent has no branch to check out"].assert_eq(&format!("{error:?}"));
+}
+
+#[test]
+fn unarchiving_gives_back_a_branch_where_the_change_was_left() {
+    let fixture = landed_parent();
+    let tip = fixture.tip("parent");
+    fixture.delete_branch("parent");
+    fixture.cabaret.unarchive(&id("parent"), &BTreeSet::new()).unwrap();
+    fixture.commit("parent", &[("more.txt", "more\n")]);
+    assert_eq!(fixture.parents(fixture.tip("parent")), [tip]);
+    assert!(!fixture.snapshot("parent").archived);
+}
+
+/// A forge says of what it merges that it closed it too, naming no revision.
+#[test]
+fn closing_what_was_merged_leaves_it_where_it_merged() {
+    let fixture = landed_parent();
+    let tip = fixture.tip("parent");
+    let closed = ForgeEvent {
+        id: "closed-1".parse().unwrap(),
+        author: alice(),
+        time: i64::MAX / 2,
+        actions: vec![LogAction::Archive { tip: None }],
+    };
+    fixture.cabaret.import_forge_events(&id("parent"), &[closed]).unwrap();
+    fixture.delete_branch("parent");
+    assert_eq!(fixture.tip("parent"), tip);
 }
 
 #[test]
