@@ -1,2 +1,3 @@
-{"action":"endorse","endorser":"me@joel.place"}
-{"action":"set-reviewing","reviewing":"all"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/log.rs","revision":"63072218c4f7a21353918508f4b86308f857f61f"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/import.rs","revision":"63072218c4f7a21353918508f4b86308f857f61f"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"63072218c4f7a21353918508f4b86308f857f61f"}
