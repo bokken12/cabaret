@@ -381,14 +381,17 @@ impl CabaretJs {
         .await
     }
 
-    // TODO-someday(joel): add allow?
     /// Create a change titled `title` as a parent of `child`, owned by git's user.email, returning its id.
     #[napi]
-    pub async fn create_parent(&self, title: String, child: ChangeId) -> napi::Result<ChangeId> {
+    pub async fn create_parent(
+        &self,
+        title: String,
+        child: ChangeId,
+        allow: BTreeSet<SafeguardKind>,
+    ) -> napi::Result<Either<ChangeId, Refused>> {
         self.blocking(move |cabaret| {
             let id = ChangeId::generate();
-            cabaret.create_parent(&id, &title, &child, &cabaret.identity()?, &BTreeSet::new())?;
-            Ok(id)
+            attempt(cabaret.create_parent(&id, &title, &child, &cabaret.identity()?, &allow).map(|()| id))
         })
         .await
     }
@@ -471,8 +474,13 @@ impl CabaretJs {
     }
 
     #[napi]
-    pub async fn set_title(&self, change: ChangeId, title: Option<String>) -> napi::Result<()> {
-        self.blocking(move |cabaret| cabaret.set_title(&change, title)).await
+    pub async fn set_title(
+        &self,
+        change: ChangeId,
+        title: Option<String>,
+        allow: BTreeSet<SafeguardKind>,
+    ) -> napi::Result<Either<(), Refused>> {
+        self.blocking(move |cabaret| attempt(cabaret.set_title(&change, title, &allow))).await
     }
 
     #[napi]

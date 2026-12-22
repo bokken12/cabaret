@@ -85,7 +85,7 @@ fn takes_origin_logs_and_branches() {
 fn pushes_local_logs() {
     let (origin, clone) = synced();
     clone.create("local", "main", &bob());
-    clone.cabaret.set_title(&id("child"), Some("Retitled".into())).unwrap();
+    clone.cabaret.set_title(&id("child"), Some("Retitled".into()), &BTreeSet::new()).unwrap();
     clone.cabaret.sync().unwrap();
     assert_eq!(origin.log_head("local"), clone.log_head("local"));
     assert_eq!(origin.log_head("child"), clone.log_head("child"));
@@ -105,7 +105,7 @@ fn writes_that_did_not_see_each_other_merge() {
     let (origin, clone) = synced();
     origin.cabaret.add_owner(&id("child"), &carol()).unwrap();
     origin.cabaret.set_description(&id("child"), Some("Described at origin.".into())).unwrap();
-    clone.cabaret.set_title(&id("child"), Some("Retitled".into())).unwrap();
+    clone.cabaret.set_title(&id("child"), Some("Retitled".into()), &BTreeSet::new()).unwrap();
     clone.cabaret.sync().unwrap();
     assert_eq!(origin.log_head("child"), clone.log_head("child"));
     expect![[r#"
@@ -148,7 +148,7 @@ fn conflicting_descriptions_keep_both() {
 fn syncing_again_changes_nothing() {
     let (origin, clone) = synced();
     origin.cabaret.add_owner(&id("child"), &carol()).unwrap();
-    clone.cabaret.set_title(&id("child"), Some("Retitled".into())).unwrap();
+    clone.cabaret.set_title(&id("child"), Some("Retitled".into()), &BTreeSet::new()).unwrap();
     clone.cabaret.sync().unwrap();
     let merged = clone.log_head("child");
     clone.cabaret.sync().unwrap();
@@ -276,7 +276,7 @@ fn reports_branches_origin_refuses_and_pushes_rest() {
     let before = origin.tip("main");
     clone.commit("main", &[("main.txt", "main\n")]);
     clone.commit("child", &[("child.txt", "child\n")]);
-    clone.cabaret.set_title(&id("child"), Some("Retitled".into())).unwrap();
+    clone.cabaret.set_title(&id("child"), Some("Retitled".into()), &BTreeSet::new()).unwrap();
     let kept = clone.cabaret.sync().unwrap();
     expect![[r#"Synced { apart: {"main": "origin refused it: [remote rejected] (hook declined)"}, squashed: {} }"#]]
         .assert_eq(&format!("{kept:?}"));

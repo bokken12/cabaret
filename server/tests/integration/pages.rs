@@ -333,7 +333,7 @@ fn landed_change_is_read_as_it_landed() {
     fixture.cabaret.land(&id("behind"), &allow).unwrap();
     let commit = fixture.tip("bottom");
     fixture.cabaret.unarchive(&id("behind"), &BTreeSet::new()).unwrap();
-    fixture.cabaret.set_title(&id("behind"), Some("Since renamed".into())).unwrap();
+    fixture.cabaret.set_title(&id("behind"), Some("Since renamed".into()), &BTreeSet::new()).unwrap();
     let app = app(&fixture);
     // The land's commit is made when the test runs.
     let page = |url: &str| {

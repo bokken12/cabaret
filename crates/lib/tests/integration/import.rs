@@ -1,5 +1,7 @@
 //! Importing a forge change's events into a change's log, and a pull request's history as them.
 
+use std::collections::BTreeSet;
+
 use cabaret_forge::github::{PullRequest, Response, Updated};
 use cabaret_lib::{
     Identity,
@@ -65,7 +67,7 @@ fn event_is_same_commit_whatever_log_imports_it() {
     let event = renamed("renamed-2", 30, "Renamed");
     let fresh = child();
     let written = child();
-    written.cabaret.set_title(&id("child"), Some("Titled here".into())).unwrap();
+    written.cabaret.set_title(&id("child"), Some("Titled here".into()), &BTreeSet::new()).unwrap();
     written.cabaret.import_forge_events(&id("child"), &[renamed("renamed-1", 20, "Renamed before")]).unwrap();
     let plain = Fixture::new();
     plain.root("main", &[]);
@@ -154,7 +156,7 @@ fn closed_pull_request_is_imported_only_into_log_already_there() {
     let fixture = branches();
     let closed = listed("rebase-outcome", false, false);
     assert!(!fixture.cabaret.imports(&closed).unwrap());
-    fixture.cabaret.set_title(&id("rebase-outcome"), Some("Titled here".into())).unwrap();
+    fixture.cabaret.set_title(&id("rebase-outcome"), Some("Titled here".into()), &BTreeSet::new()).unwrap();
     assert!(fixture.cabaret.imports(&closed).unwrap());
     fixture.cabaret.import_pull_request(&retargeted(), None).unwrap();
     expect![[r#"Some("Report a conflicted rebase as its outcome, not a failure")"#]]

@@ -79,7 +79,34 @@ fn creating_without_a_title_is_refused() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     let error = fixture.cabaret.create(&id("child"), " ", &nebts![id("main")], &alice(), &BTreeSet::new()).unwrap_err();
-    expect!["a new change needs a title"].assert_eq(&format!("{error:?}"));
+    expect!["a title cannot be blank"].assert_eq(&format!("{error:?}"));
+}
+
+#[test]
+fn long_title_is_refused_unless_allowed() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    let parents = nebts![id("main")];
+    let create = |change: &str, title: &str, allow: &[SafeguardKind]| {
+        let allow = allow.iter().copied().collect();
+        fixture.cabaret.create(&id(change), title, &parents, &alice(), &allow)
+    };
+    // Counted in characters, not bytes.
+    create("longest", &"é".repeat(60), &[]).unwrap();
+    let long = "a".repeat(61);
+    let refused = expect!["refused: its title is 61 characters, over 60; detail belongs in the description"];
+    refused.assert_eq(&format!("{:?}", create("long", &long, &[]).unwrap_err()));
+    let retitled = fixture.cabaret.set_title(&id("longest"), Some(long.clone()), &BTreeSet::new());
+    refused.assert_eq(&format!("{:?}", retitled.unwrap_err()));
+    create("long", &long, &[SafeguardKind::LongTitle]).unwrap();
+}
+
+#[test]
+fn title_of_two_lines_is_refused() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    let error = fixture.cabaret.set_title(&id("main"), Some("One\ntwo".into()), &BTreeSet::new()).unwrap_err();
+    expect!["a title is one line"].assert_eq(&format!("{error:?}"));
 }
 
 #[test]

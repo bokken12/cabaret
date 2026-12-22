@@ -7,6 +7,9 @@ use strum::{Display, EnumDiscriminants, EnumString, VariantNames};
 
 use crate::{identity::Identity, named_change::NamedChange, repo_path::RepoPath, workspace_id::WorkspaceId};
 
+/// The most characters a title may have without [`Safeguard::LongTitle`] refusing it.
+pub const MAX_TITLE: usize = 60;
+
 /// Any action's safeguard.
 #[derive(Debug, Clone, PartialEq, Eq, EnumDiscriminants)]
 #[strum_discriminants(
@@ -27,6 +30,8 @@ pub enum Safeguard {
     FewOwners { owners: usize, minimum: usize },
     /// Parents that will land and be archived, leaving a permanent change nowhere lasting to land.
     ImpermanentParents { parents: NEBTreeSet<NamedChange> },
+    /// The title is too long to read at a glance in the lists and messages that name the change.
+    LongTitle { length: usize },
     // TODO-someday(joel): perhaps this should be made impossible by inserting a trivial ancestor?
     /// The change's parents share no ancestor, so they could never coalesce into one to land into.
     NoCommonAncestor { parents: NEBTreeSet<NamedChange> },
@@ -73,6 +78,9 @@ impl fmt::Display for Safeguard {
                 write!(f, "it has fewer owners ({owners}) than the {minimum} it is to have")
             }
             Self::ImpermanentParents { parents } => write!(f, "parents not permanent: {}", joined(parents)),
+            Self::LongTitle { length } => {
+                write!(f, "its title is {length} characters, over {MAX_TITLE}; detail belongs in the description")
+            }
             Self::NoCommonAncestor { parents } => {
                 write!(f, "{} share no ancestor, so it could never land", joined(parents))
             }

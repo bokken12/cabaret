@@ -55,7 +55,12 @@ export async function createParent(cabaret: Cabaret, child: ChangeId): Promise<O
   if (title === undefined) {
     return undefined;
   }
-  const parent = await cabaret.createParent(title, child);
+  const creating = (allow: Set<SafeguardKind>) => cabaret.createParent(title, child, allow);
+  const created = await despite(`Create ${title}`, "Create Anyway", creating);
+  if (created === undefined) {
+    return undefined;
+  }
+  const parent = created.done;
   return {
     report: `created ${await cabaret.called(parent)} as parent of ${calledChild}`,
     show: { kind: "Show", change: parent },

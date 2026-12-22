@@ -85,14 +85,14 @@ fn land_keeps_what_was_set_then_whatever_is_set_since() {
     let fixture = rooted();
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
-    fixture.cabaret.set_title(&id("child"), Some("As landed".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("As landed".into()), &BTreeSet::new()).unwrap();
     fixture.cabaret.set_description(&id("child"), Some("Described before.\n".into())).unwrap();
     fixture.mark_all("child");
     fixture.endorse("child");
     let commit = land(&fixture, "child");
 
     fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
-    fixture.cabaret.set_title(&id("child"), Some("Since renamed".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Since renamed".into()), &BTreeSet::new()).unwrap();
     fixture.cabaret.set_description(&id("child"), Some("Described after.\n".into())).unwrap();
     fixture.cabaret.add_owner(&id("child"), &bob()).unwrap();
     fixture.cabaret.unendorse(&id("child")).unwrap();
@@ -116,13 +116,13 @@ fn each_land_of_a_permanent_change_shows_only_what_it_added() {
     fixture.create("staging", "main", &alice());
     fixture.cabaret.set_permanent(&id("staging"), true, &BTreeSet::new()).unwrap();
     fixture.commit("staging", &[("one.txt", "one\n")]);
-    fixture.cabaret.set_title(&id("staging"), Some("First batch".into())).unwrap();
+    fixture.cabaret.set_title(&id("staging"), Some("First batch".into()), &BTreeSet::new()).unwrap();
     let first = land(&fixture, "staging");
 
     fixture.commit("main", &[("main.txt", "main\n")]);
     fixture.cabaret.rebase(&id("staging"), None, &BTreeSet::new()).unwrap();
     fixture.commit("staging", &[("two.txt", "two\n"), ("one.txt", "one, revised\n")]);
-    fixture.cabaret.set_title(&id("staging"), Some("Second batch".into())).unwrap();
+    fixture.cabaret.set_title(&id("staging"), Some("Second batch".into()), &BTreeSet::new()).unwrap();
     let second = land(&fixture, "staging");
     fixture.commit("staging", &[("three.txt", "three\n")]);
 
@@ -233,7 +233,7 @@ fn squash_on_forge_shows_the_change_as_the_forge_merged_it() {
     fixture.create("child", "main", &alice());
     let base = fixture.tip("main");
     let revision = fixture.commit("child", &[("child.txt", "child\n")]);
-    fixture.cabaret.set_title(&id("child"), Some("Squashed".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Squashed".into()), &BTreeSet::new()).unwrap();
     fixture.cabaret.set_description(&id("child"), Some("Described here.\n".into())).unwrap();
     let commit = fixture.commit("main", &[("child.txt", "child\n"), ("other.txt", "other\n")]);
     let merged = ForgeEvent {
@@ -289,13 +289,13 @@ fn pages_of_a_land_lead_through_what_landed_in_it() {
     fixture.create("feature", "main", &alice());
     fixture.commit("feature", &[("feature.txt", "feature\n")]);
     fixture.create("part", "feature", &alice());
-    fixture.cabaret.set_title(&id("part"), Some("Add the part".into())).unwrap();
+    fixture.cabaret.set_title(&id("part"), Some("Add the part".into()), &BTreeSet::new()).unwrap();
     fixture.commit("part", &[("part.txt", "part\n")]);
     let part = land(&fixture, "part");
     fixture.cabaret.set_description(&id("feature"), Some("Built from parts.\n".into())).unwrap();
     let feature = land(&fixture, "feature");
     fixture.cabaret.unarchive(&id("feature"), &BTreeSet::new()).unwrap();
-    fixture.cabaret.set_title(&id("feature"), Some("Since renamed".into())).unwrap();
+    fixture.cabaret.set_title(&id("feature"), Some("Since renamed".into()), &BTreeSet::new()).unwrap();
 
     expect![[r#"
         feature · as landed
@@ -511,13 +511,13 @@ fn asked_of_bob(fixture: &Fixture) -> String {
 #[test]
 fn landed_versions_with_review_left_stay_listed_until_each_is_reviewed() {
     let fixture = followed();
-    fixture.cabaret.set_title(&id("child"), Some("First batch".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("First batch".into()), &BTreeSet::new()).unwrap();
     fixture.commit("child", &[("shared.txt", "one\n"), ("one.txt", "one\n")]);
     let first = land(&fixture, "child");
-    fixture.cabaret.set_title(&id("child"), Some("Second batch".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Second batch".into()), &BTreeSet::new()).unwrap();
     fixture.commit("child", &[("shared.txt", "two\n")]);
     let second = land(&fixture, "child");
-    fixture.cabaret.set_title(&id("child"), Some("Third batch".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Third batch".into()), &BTreeSet::new()).unwrap();
     fixture.commit("child", &[("shared.txt", "three\n")]);
     fixture.cabaret.set_reviewing(&id("child"), Reviewing::All, &BTreeSet::new()).unwrap();
     expect![[r#"

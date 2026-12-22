@@ -15,7 +15,7 @@ fn archived() -> (Fixture, Fixture) {
     let origin = Fixture::bare();
     origin.solo_root("main", &[]);
     origin.create("team/child", "main", &alice());
-    origin.cabaret.set_title(&id("team/child"), Some("Add child".into())).unwrap();
+    origin.cabaret.set_title(&id("team/child"), Some("Add child".into()), &BTreeSet::new()).unwrap();
     origin.commit("team/child", &[("child.txt", "child\n")]);
     let allow = BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::Unendorsed]);
     origin.cabaret.land(&id("team/child"), &allow).unwrap();
