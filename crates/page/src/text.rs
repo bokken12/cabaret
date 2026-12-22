@@ -621,10 +621,10 @@ impl fmt::Display for Text {
     }
 }
 
-/// What a change is called wherever it is shown: its title, or its id when it has none.
 /// What a heading says of a change shown as a land left it.
 const AS_LANDED: &str = " · as landed";
 
 pub fn as_landed(land: Option<RevisionId>) -> &'static str { land.map_or("", |_| AS_LANDED) }
 
+/// What a change is called wherever it is shown: its title, or its id when it has none.
 pub fn name(id: &ChangeIdRef, title: Option<&str>) -> String { title.map_or_else(|| id.to_string(), str::to_owned) }
