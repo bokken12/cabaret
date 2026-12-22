@@ -125,7 +125,7 @@ export function activate(context: vscode.ExtensionContext) {
     action("cabaret.commitSelected", pages, (cabaret, change) => commitSelected(cabaret, pages, change)),
     action("cabaret.discardSelected", pages, (cabaret, change) => discardSelected(cabaret, pages, change)),
     sequencedAction("cabaret.createWorkspace", pages, async (cabaret, change) => ({
-      report: `created a workspace for ${change} at ${await cabaret.workspaceAdd(change)}`,
+      report: `created a workspace for ${await cabaret.called(change)} at ${await cabaret.workspaceAdd(change)}`,
       complete: true,
     })),
     plannedSequence("cabaret.deleteWorkspace", pages, planDeleteWorkspaces),

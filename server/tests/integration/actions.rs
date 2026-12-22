@@ -44,8 +44,8 @@ fn form(html: &str, label: &str, typed: &[(&str, &str)]) -> String {
             // Opening with a line break that is not part of it.
             unescape(field.split_once(">\n").unwrap().1)
         } else if field.starts_with("select") {
-            let (_, chosen) = form.split_once("<option selected>").unwrap();
-            unescape(chosen.split_once('<').unwrap().0)
+            // A choice starts out unmade.
+            String::new()
         } else {
             attribute("value").unwrap_or_default()
         };
@@ -225,7 +225,7 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
     expect![[r#"
         <div class="actions">
           <button data-key="!e">Endorse</button>
-          <button data-key="!r">Rebase onto bottom</button></div>
+          <button data-key="!r">Rebase onto “bottom”</button></div>
         <div class="fact" data-row><dt>Status</dt><dd><span class="badge">open</span>
           <button>Archive</button>
           <button>Make permanent</button></dd></div>
@@ -236,11 +236,11 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
           <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary>
           <input name="owner" data-key="!oa" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
-        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a class="id" href="/change?id=bottom">bottom</a>
-          <button title="Remove bottom" aria-label="Remove bottom">×</button></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary>
-          <input name="parent" data-key="!pa" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind"><option value="main"></datalist><button>Add parent</button></details></dd></div>
+        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a href="/change?id=bottom">bottom</a>
+          <button title="Remove “bottom”" aria-label="Remove “bottom”">×</button></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary>
+          <select name="parent" data-key="!pa" required><option value="" selected disabled>change</option><option value="behind">behind</option><option value="main">main</option></select><button>Add parent</button></details></dd></div>
         <div class="fact" data-row><dt>Tip</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
-        <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code> <span class="badge blocked">behind bottom</span></dd></div>
+        <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code> <span class="badge blocked">behind “bottom”</span></dd></div>
     "#]].assert_eq(&controls(&app, change));
     // What a press comes to, pressed again past any safeguard that refuses it.
     let done = |label: &str, typed: &[(&str, &str)]| {
@@ -252,14 +252,17 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
         let notice = response.headers()[SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
         format!("{}{} {notice}", if refused { "refused, then " } else { "" }, response.status().as_u16())
     };
-    expect!["303 cabaret_notice=top+reviewing%3A+owners"].assert_eq(&done("owners", &[]));
-    expect!["refused, then 303 cabaret_notice=added+behind+as+a+parent+of+top"]
+    expect!["303 cabaret_notice=%E2%80%9Ctop%E2%80%9D+reviewing%3A+owners"].assert_eq(&done("owners", &[]));
+    expect!["refused, then 303 cabaret_notice=added+%E2%80%9Cbehind%E2%80%9D+as+a+parent+of+%E2%80%9Ctop%E2%80%9D"]
         .assert_eq(&done("Add parent", &[("parent", "behind")]));
-    expect!["303 cabaret_notice=removed+bottom+as+a+parent+of+top"].assert_eq(&done("Remove bottom", &[]));
-    expect!["303 cabaret_notice=endorsed+top"].assert_eq(&done("Endorse", &[]));
-    expect!["303 cabaret_notice=withdrew+endorsement+of+top"].assert_eq(&done("Withdraw endorsement", &[]));
-    expect!["refused, then 303 cabaret_notice=top+is+now+permanent"].assert_eq(&done("Make permanent", &[]));
-    expect!["refused, then 303 cabaret_notice=archived+top"].assert_eq(&done("Archive", &[]));
+    expect!["303 cabaret_notice=removed+%E2%80%9Cbottom%E2%80%9D+as+a+parent+of+%E2%80%9Ctop%E2%80%9D"]
+        .assert_eq(&done("Remove “bottom”", &[]));
+    expect!["303 cabaret_notice=endorsed+%E2%80%9Ctop%E2%80%9D"].assert_eq(&done("Endorse", &[]));
+    expect!["303 cabaret_notice=withdrew+endorsement+of+%E2%80%9Ctop%E2%80%9D"]
+        .assert_eq(&done("Withdraw endorsement", &[]));
+    expect!["refused, then 303 cabaret_notice=%E2%80%9Ctop%E2%80%9D+is+now+permanent"]
+        .assert_eq(&done("Make permanent", &[]));
+    expect!["refused, then 303 cabaret_notice=archived+%E2%80%9Ctop%E2%80%9D"].assert_eq(&done("Archive", &[]));
     expect![[r#"
         <div class="actions"></div>
         <div class="fact" data-row><dt>Status</dt><dd><span class="badge">archived</span>
@@ -271,13 +274,13 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
           <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary>
           <input name="owner" data-key="!oa" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
-        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a class="id" href="/change?id=behind">behind</a>
-          <button title="Remove behind" aria-label="Remove behind">×</button></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary>
-          <input name="parent" data-key="!pa" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="bottom"><option value="main"></datalist><button>Add parent</button></details></dd></div>
+        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a href="/change?id=behind">behind</a>
+          <button title="Remove “behind”" aria-label="Remove “behind”">×</button></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary>
+          <select name="parent" data-key="!pa" required><option value="" selected disabled>change</option><option value="bottom">bottom</option><option value="main">main</option></select><button>Add parent</button></details></dd></div>
         <div class="fact" data-row><dt>Tip</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
         <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
     "#]].assert_eq(&controls(&app, change));
-    expect!["303 cabaret_notice=unarchived+top"].assert_eq(&done("Unarchive", &[]));
+    expect!["303 cabaret_notice=unarchived+%E2%80%9Ctop%E2%80%9D"].assert_eq(&done("Unarchive", &[]));
 }
 
 #[test]
@@ -394,13 +397,13 @@ fn a_change_behind_its_parent_offers_to_rebase() {
     let actions = behind.lines().find(|line| line.contains("class=\"actions\"")).unwrap();
     expect![[r#"
         <div class="actions"><span class="primary">
-        <form method="post" action="/act"><input type="hidden" name="action" value="rebase"><input type="hidden" name="change" value="behind"><input type="hidden" name="back" value="/change?id=behind"><button data-key="!r">Rebase onto bottom</button></form></span></div>"#]].assert_eq(&actions.replace("<form", "\n<form"));
-    let rebased = post(&app, &form(get(&app, "/change?id=behind").body(), "Rebase onto bottom", &[]));
+        <form method="post" action="/act"><input type="hidden" name="action" value="rebase"><input type="hidden" name="change" value="behind"><input type="hidden" name="back" value="/change?id=behind"><button data-key="!r">Rebase onto “bottom”</button></form></span></div>"#]].assert_eq(&actions.replace("<form", "\n<form"));
+    let rebased = post(&app, &form(get(&app, "/change?id=behind").body(), "Rebase onto “bottom”", &[]));
     expect![[r#"
         (
             303,
             "/change?id=behind",
-            "cabaret_notice=rebased+behind+onto+bottom; Path=/; Max-Age=60; HttpOnly; SameSite=Lax",
+            "cabaret_notice=rebased+%E2%80%9Cbehind%E2%80%9D+onto+%E2%80%9Cbottom%E2%80%9D; Path=/; Max-Age=60; HttpOnly; SameSite=Lax",
         )
     "#]]
     .assert_debug_eq(&(rebased.status().as_u16(), location(&rebased), &rebased.headers()[SET_COOKIE]));
@@ -424,7 +427,7 @@ fn a_change_ready_to_land_offers_to() {
         (
             303,
             Some(
-                "cabaret_notice=landed+solo+into+main; Path=/; Max-Age=60; HttpOnly; SameSite=Lax",
+                "cabaret_notice=landed+%E2%80%9Csolo%E2%80%9D+into+main; Path=/; Max-Age=60; HttpOnly; SameSite=Lax",
             ),
         )
     "#]]
@@ -441,12 +444,12 @@ fn the_page_after_an_action_says_what_it_did() {
     let done =
         post(&app, &form(get(&app, "/diff?change=feature&view=review&path=one.txt").body(), "Mark reviewed", &[]));
     let left = done.headers()[SET_COOKIE].to_str().unwrap().split_once(';').unwrap().0.to_owned();
-    expect!["cabaret_notice=marked+one.txt+of+feature+reviewed"].assert_eq(&left);
+    expect!["cabaret_notice=marked+one.txt+of+%E2%80%9Cfeature%E2%80%9D+reviewed"].assert_eq(&left);
     let back = app.respond(&request(Method::GET, location(&done)).header(COOKIE, &left).body(String::new()).unwrap());
     let said: Vec<&str> = back.body().lines().filter(|line| line.contains("class=\"notice\"")).collect();
     expect![[r#"
         [
-            "<p class=\"notice\" role=\"status\">marked one.txt of feature reviewed</p>",
+            "<p class=\"notice\" role=\"status\">marked one.txt of “feature” reviewed</p>",
         ]
     "#]]
     .assert_debug_eq(&said);

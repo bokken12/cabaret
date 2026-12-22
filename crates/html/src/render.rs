@@ -22,14 +22,14 @@ pub fn page(cabaret: &Cabaret, view: &View, host: Host) -> Result<String> {
         }
     };
     let body = match &page {
-        Page::Home { home, section } => home::page(home, *section, host)?,
+        Page::Home { home, section } => home::page(cabaret, home, *section, host)?,
         Page::Change(page) => change::page(cabaret, page, editing, host)?,
     };
     let hints = match cabaret.hints()? {
         Hints::Shown => " hints",
         Hints::Hidden => "",
     };
-    let up = view.up().map_or_default(|up| markup::up(&up));
+    let up = view.up().map(|up| markup::up(cabaret, &up)).transpose()?.unwrap_or_default();
     let menu = match (host, view.route()) {
         (Host::Editor, Some(route)) => command::menu(&route),
         _ => String::new(),

@@ -87,10 +87,16 @@ pub const PAGE_KEYS: &str = cabaret_html::KEYS;
 /// Where a link on an HTML page leads.
 #[napi(discriminant = "kind", object_from_js = false)]
 pub enum Link {
-    /// To a page, called `title`.
-    Page { title: String, route: Route },
+    Page {
+        route: Route,
+    },
     /// To the diffs of `paths` among the files `change`'s `view` diffs, all of them when empty.
-    Diff { change: ChangeId, land: Option<RevisionId>, view: DiffView, paths: Vec<RepoPath> },
+    Diff {
+        change: ChangeId,
+        land: Option<RevisionId>,
+        view: DiffView,
+        paths: Vec<RepoPath>,
+    },
 }
 
 fn view(href: &str) -> Result<View> { Ok(View::from_href(href).ok_or_else(|| format!("no page is at {href}"))?) }
@@ -98,10 +104,9 @@ fn view(href: &str) -> Result<View> { Ok(View::from_href(href).ok_or_else(|| for
 #[napi]
 pub fn parse_link(href: String) -> napi::Result<Link> {
     let view = view(&href)?;
-    let title = view.title();
     Ok(match (view.route(), view) {
         (_, View::Diff { change, land, view, paths }) => Link::Diff { change, land, view, paths },
-        (Some(route), View::Page(_) | View::Edit { .. }) => Link::Page { title, route },
+        (Some(route), View::Page(_) | View::Edit { .. }) => Link::Page { route },
         (None, View::Page(_) | View::Edit { .. }) => unreachable!("only diffs show no page"),
     })
 }
@@ -109,6 +114,13 @@ pub fn parse_link(href: String) -> napi::Result<Link> {
 /// The link to `route`'s page.
 #[napi]
 pub fn page_link(route: Route) -> String { View::Page(route).href() }
+
+/// A page, and what its tab is called.
+#[napi(object, object_from_js = false)]
+pub struct HtmlPage {
+    pub title: String,
+    pub html: String,
+}
 
 /// What a form on an HTML page did, and the link to return to.
 #[napi(object, object_from_js = false)]
@@ -170,6 +182,12 @@ impl CabaretJs {
         Ok(titles.into_iter().map(|(change, title)| (change.to_string(), title)).collect())
     }
 
+    /// What to call `change` in a sentence: its title, quoted, or its id when it has none.
+    #[napi]
+    pub async fn called(&self, change: ChangeId) -> napi::Result<String> {
+        self.blocking(move |cabaret| cabaret.called(&change)).await
+    }
+
     #[napi]
     pub async fn current_change(&self) -> napi::Result<Option<ChangeId>> {
         self.blocking(Cabaret::current_change).await
@@ -207,11 +225,16 @@ impl CabaretJs {
     /// The page `link` leads to as HTML, as git's user.email sees it. A failure is shown in its
     /// place.
     #[napi]
-    pub async fn html_page(&self, link: String) -> napi::Result<String> {
+    pub async fn html_page(&self, link: String) -> napi::Result<HtmlPage> {
         self.blocking(move |cabaret| {
             let view = view(&link)?;
-            Ok(render::page(cabaret, &view, Host::Editor)
-                .unwrap_or_else(|error| markup::message(&format!("unavailable ({error:?})"))))
+            let page = view
+                .title(cabaret)
+                .and_then(|title| Ok(HtmlPage { title, html: render::page(cabaret, &view, Host::Editor)? }));
+            Ok(page.unwrap_or_else(|error| HtmlPage {
+                title: "Unavailable".to_owned(),
+                html: markup::message(&format!("unavailable ({error:?})")),
+            }))
         })
         .await
     }

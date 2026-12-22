@@ -110,7 +110,6 @@ class WebPage implements ActivePage {
       await openFileDiffs(cabaret, parsed.view, parsed, await linkedFiles(cabaret, parsed));
       return;
     }
-    this.panel.title = parsed.title;
     this.link = link;
     this.cursor = undefined;
     this.selected = [];
@@ -122,10 +121,11 @@ class WebPage implements ActivePage {
     const render = ++this.renders;
     const { link } = this;
     this.rendering();
-    const html = await openCabaret().htmlPage(link);
+    const { title, html } = await openCabaret().htmlPage(link);
     if (render !== this.renders) {
       return;
     }
+    this.panel.title = title;
     this.page = { link, html };
     if (this.ready) {
       await this.panel.webview.postMessage({ ...this.page, refreshing });
@@ -245,9 +245,9 @@ export class WebPages implements Pages, vscode.WebviewPanelSerializer<State> {
     return vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, this);
   }
 
-  private create(title: string): vscode.WebviewPanel {
+  private create(): vscode.WebviewPanel {
     const options = { enableFindWidget: true, retainContextWhenHidden: true };
-    return vscode.window.createWebviewPanel(VIEW_TYPE, title, vscode.ViewColumn.Active, options);
+    return vscode.window.createWebviewPanel(VIEW_TYPE, "Cabaret", vscode.ViewColumn.Active, options);
   }
 
   private adopt(panel: vscode.WebviewPanel, link: string): WebPage {
@@ -285,16 +285,19 @@ export class WebPages implements Pages, vscode.WebviewPanelSerializer<State> {
   async open(route: Route): Promise<void> {
     const link = pageLink(route);
     await replacingActive(async () => {
-      const page = this.shown ?? this.adopt(this.create(linkedPage(link).title), link);
+      const page = this.shown ?? this.adopt(this.create(), link);
       await page.go(link);
       page.panel.reveal();
       await this.arrival();
     });
   }
 
-  /** Once the panel's is the active tab, which the editor makes it in its own time. */
+  /** Once the panel's is the active tab, titled for its page, which the editor makes it in its own time. */
   private async arrival(): Promise<void> {
-    const arrived = () => this.shown === undefined || isPageTab(vscode.window.tabGroups.activeTabGroup.activeTab);
+    const arrived = () => {
+      const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+      return this.shown === undefined || (isPageTab(tab) && tab?.label === this.shown.panel.title);
+    };
     if (arrived()) {
       return;
     }

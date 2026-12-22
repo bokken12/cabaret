@@ -4,7 +4,7 @@
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, Identity, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId,
+    Cabaret, ChangeAt, ChangeId, Identity, Landing, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId,
     safeguard::SafeguardKind,
 };
 use nonempty_collections::NEBTreeSet;
@@ -133,27 +133,33 @@ impl Action {
     /// Carry it out, returning what was done in a line for whoever asked.
     pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<String> {
         let words = |words: Vec<String>| words.join(", ");
+        let called = cabaret.called(self.change())?;
         Ok(match self {
             Self::Mark { change, land, tip, paths } => {
                 let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
                 let marked = cabaret.mark(ChangeAt { change, land: *land }, &pathspecs, Some(*tip))?;
-                format!("marked {} of {change} reviewed", words(marked.iter().map(ToString::to_string).collect()))
+                format!("marked {} of {called} reviewed", words(marked.iter().map(ToString::to_string).collect()))
             }
             Self::Endorse { change } => {
                 cabaret.endorse(change, allow)?;
-                format!("endorsed {change}")
+                format!("endorsed {called}")
             }
             Self::Unendorse { change } => {
                 cabaret.unendorse(change)?;
-                format!("withdrew endorsement of {change}")
+                format!("withdrew endorsement of {called}")
             }
-            Self::Land { change } => cabaret.land(change, allow)?.report(change),
+            Self::Land { change } => match cabaret.land(change, allow)? {
+                Landing::Landed { into } => format!("landed {called} into {}", cabaret.called(&into)?),
+                Landing::Queued { into } => format!("queued {called} to land into {}", cabaret.called(&into)?),
+            },
             Self::Rebase { change } => {
                 let Rebase { merged, conflicts, remaining } = cabaret.rebase(change, None, allow)?;
-                let ids = |ids: BTreeSet<ChangeId>| words(ids.iter().map(ToString::to_string).collect());
+                let all = |ids: BTreeSet<ChangeId>| -> Result<String> {
+                    Ok(words(ids.iter().map(|id| cabaret.called(id)).collect::<Result<_>>()?))
+                };
                 let mut done = match merged.is_empty() {
-                    true => format!("{change} is already up to date"),
-                    false => format!("rebased {change} onto {}", ids(merged)),
+                    true => format!("{called} is already up to date"),
+                    false => format!("rebased {called} onto {}", all(merged)?),
                 };
                 if !conflicts.is_empty() {
                     let files = words(conflicts.iter().map(ToString::to_string).collect());
@@ -161,50 +167,50 @@ impl Action {
                         .expect("writing to a string cannot fail");
                 }
                 if !remaining.is_empty() {
-                    write!(done, " before rebasing again onto {}", ids(remaining))
+                    write!(done, " before rebasing again onto {}", all(remaining)?)
                         .expect("writing to a string cannot fail");
                 }
                 done
             }
             Self::SetReviewing { change, reviewing } => {
                 cabaret.set_reviewing(change, *reviewing, allow)?;
-                format!("{change} reviewing: {reviewing}")
+                format!("{called} reviewing: {reviewing}")
             }
             Self::Archive { change } => {
                 cabaret.archive(change, allow)?;
-                format!("archived {change}")
+                format!("archived {called}")
             }
             Self::Unarchive { change } => {
                 cabaret.unarchive(change, allow)?;
-                format!("unarchived {change}")
+                format!("unarchived {called}")
             }
             Self::SetPermanent { change, permanent } => {
                 cabaret.set_permanent(change, *permanent, allow)?;
-                format!("{change} is {} permanent", if *permanent { "now" } else { "no longer" })
+                format!("{called} is {} permanent", if *permanent { "now" } else { "no longer" })
             }
             Self::AddParent { change, parent } => {
                 cabaret.add_parent(change, parent, allow)?;
-                format!("added {parent} as a parent of {change}")
+                format!("added {} as a parent of {called}", cabaret.called(parent)?)
             }
             Self::RemoveParent { change, parent } => {
                 cabaret.remove_parent(change, parent, allow)?;
-                format!("removed {parent} as a parent of {change}")
+                format!("removed {} as a parent of {called}", cabaret.called(parent)?)
             }
             Self::AddOwner { change, owner } => {
                 cabaret.add_owner(change, owner)?;
-                format!("added {owner} as an owner of {change}")
+                format!("added {owner} as an owner of {called}")
             }
             Self::RemoveOwner { change, owner } => {
                 cabaret.remove_owner(change, owner, allow)?;
-                format!("removed {owner} as an owner of {change}")
+                format!("removed {owner} as an owner of {called}")
             }
             Self::SetTitle { change, title } => {
                 cabaret.set_title(change, title.clone())?;
-                format!("set the title of {change}")
+                format!("set the title of {called}")
             }
             Self::SetDescription { change, description } => {
                 cabaret.set_description(change, description.clone())?;
-                format!("set the description of {change}")
+                format!("set the description of {called}")
             }
         })
     }
