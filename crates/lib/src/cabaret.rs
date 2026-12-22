@@ -408,6 +408,7 @@ impl Cabaret {
             check_id(txn, change_id)?;
             check_title(txn, title)?;
             if child.parents != parents {
+                // CR(joel for claude): what is "changed meanwhile", eww, give descriptive messages
                 Err(format!("{child_id}'s parents changed meanwhile; try again"))?;
             }
             for parent_id in to_merge {
