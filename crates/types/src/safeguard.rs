@@ -5,7 +5,12 @@ use std::{collections::BTreeSet, fmt};
 use nonempty_collections::NEBTreeSet;
 use strum::{Display, EnumDiscriminants, EnumString, VariantNames};
 
-use crate::{change_id::ChangeId, identity::Identity, repo_path::RepoPath, workspace_id::WorkspaceId};
+use crate::{
+    change_id::{ChangeId, ChangeIdRef},
+    identity::Identity,
+    repo_path::RepoPath,
+    workspace_id::WorkspaceId,
+};
 
 /// Any action's safeguard.
 #[derive(Debug, Clone, PartialEq, Eq, EnumDiscriminants)]
@@ -63,40 +68,59 @@ fn joined(items: impl IntoIterator<Item: fmt::Display>) -> String {
     items.into_iter().map(|item| item.to_string()).collect::<Vec<_>>().join(", ")
 }
 
-impl fmt::Display for Safeguard {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::BaseMoves { removed } => write!(f, "its diff would take in the work of {}", joined(removed)),
-            Self::BrokenObligations { files } => write!(f, "broken obligations in {}", joined(files)),
-            Self::Conflicted { files } => write!(f, "conflicts in {}", joined(files)),
-            Self::FewOwners { owners, minimum } => {
-                write!(f, "it has fewer owners ({owners}) than the {minimum} it is to have")
+impl Safeguard {
+    /// Why this refuses, calling each change it names what `called` says.
+    pub fn message<E>(&self, called: impl Fn(&ChangeIdRef) -> Result<String, E>) -> Result<String, E> {
+        let all = |changes: &mut dyn Iterator<Item = &ChangeId>| -> Result<String, E> {
+            Ok(joined(changes.map(|change| called(change)).collect::<Result<Vec<_>, E>>()?))
+        };
+        Ok(match self {
+            Self::BaseMoves { removed } => {
+                format!("its diff would take in the work of {}", all(&mut removed.iter())?)
             }
-            Self::ImpermanentParents { parents } => write!(f, "parents not permanent: {}", joined(parents)),
+            Self::BrokenObligations { files } => format!("broken obligations in {}", joined(files)),
+            Self::Conflicted { files } => format!("conflicts in {}", joined(files)),
+            Self::FewOwners { owners, minimum } => {
+                format!("it has fewer owners ({owners}) than the {minimum} it is to have")
+            }
+            Self::ImpermanentParents { parents } => {
+                format!("parents not permanent: {}", all(&mut parents.iter())?)
+            }
             Self::NoCommonAncestor { parents } => {
-                write!(f, "{} share no ancestor, so it could never land", joined(parents))
+                format!("{} share no ancestor, so it could never land", all(&mut parents.iter())?)
             }
             Self::NonOwner { you, owners } => match owners.is_empty() {
-                true => write!(f, "you ({you}) are not an owner (it has no owners)"),
-                false => write!(f, "you ({you}) are not an owner (owners: {})", joined(owners)),
+                true => format!("you ({you}) are not an owner (it has no owners)"),
+                false => format!("you ({you}) are not an owner (owners: {})", joined(owners)),
             },
-            Self::OpenChildren { children } => write!(f, "children still landing into it: {}", joined(children)),
-            Self::Ownerless => f.write_str("it would have no owners"),
-            Self::ParentConflicted { parent, files } => write!(f, "{parent} has conflicts in {}", joined(files)),
-            Self::Parentless => f.write_str("it would have nowhere to land"),
-            Self::ParentUnreviewed { parent, reviewers } => {
-                write!(f, "files of {parent} left to review by: {}", joined(reviewers))
+            Self::OpenChildren { children } => {
+                format!("children still landing into it: {}", all(&mut children.iter())?)
             }
-            Self::Permanent => f.write_str("it is permanent"),
-            Self::RemovesOthers { owners } => write!(f, "{} would no longer own it", joined(owners)),
-            Self::Uncommitted { workspace } => write!(f, "workspace {workspace} has uncommitted changes"),
-            Self::Unendorsed { owners } => write!(f, "owners not yet endorsed: {}", joined(owners)),
+            Self::Ownerless => "it would have no owners".to_owned(),
+            Self::ParentConflicted { parent, files } => {
+                format!("{} has conflicts in {}", called(parent)?, joined(files))
+            }
+            Self::Parentless => "it would have nowhere to land".to_owned(),
+            Self::ParentUnreviewed { parent, reviewers } => {
+                format!("files of {} left to review by: {}", called(parent)?, joined(reviewers))
+            }
+            Self::Permanent => "it is permanent".to_owned(),
+            Self::RemovesOthers { owners } => format!("{} would no longer own it", joined(owners)),
+            Self::Uncommitted { workspace } => format!("workspace {workspace} has uncommitted changes"),
+            Self::Unendorsed { owners } => format!("owners not yet endorsed: {}", joined(owners)),
             Self::UnfixedParents { fixed } => match fixed.is_empty() {
-                true => f.write_str("its parents need fixing, to none"),
-                false => write!(f, "its parents need fixing, to {}", joined(fixed)),
+                true => "its parents need fixing, to none".to_owned(),
+                false => format!("its parents need fixing, to {}", all(&mut fixed.iter())?),
             },
-            Self::UnpushedSubmodules { submodules } => write!(f, "unpushed commits in {}", joined(submodules)),
-            Self::Unreviewed { reviewers } => write!(f, "files left to review by: {}", joined(reviewers)),
-        }
+            Self::UnpushedSubmodules { submodules } => format!("unpushed commits in {}", joined(submodules)),
+            Self::Unreviewed { reviewers } => format!("files left to review by: {}", joined(reviewers)),
+        })
+    }
+}
+
+/// Changes by their ids; see [`Safeguard::message`] to call them otherwise.
+impl fmt::Display for Safeguard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message(|change| Ok::<_, fmt::Error>(change.to_string()))?)
     }
 }
