@@ -87,7 +87,7 @@ fn unreviewed_change_is_read_as_part_of_unreviewed_parent() {
         message "{\"action\":\"receive\",\"change\":\"child\",\"commit\":\"landed\"}\n"
         actions.jsonl "{\"action\":\"receive\",\"change\":\"child\",\"commit\":\"landed\"}\n"
         description.md ""
-        format "v1"
+        format "v2"
     "#]]
     .assert_eq(&wrote(&fixture, "mid", &[("landed", fixture.tip("mid"))]));
     expect!["[]"].assert_eq(&left(&fixture, "child"));
@@ -181,14 +181,14 @@ fn nothing_is_carried_into_root() {
         message "{\"action\":\"receive\",\"change\":\"mid\",\"commit\":\"landed\"}\n"
         actions.jsonl "{\"action\":\"receive\",\"change\":\"mid\",\"commit\":\"landed\"}\n"
         description.md ""
-        format "v1"
+        format "v2"
     "#]]
     .assert_eq(&wrote(&fixture, "main", &[("landed", fixture.tip("main"))]));
     expect![[r#"
-        message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
-        actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
+        message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"archive\",\"tip\":\"tip\"}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"archive\",\"tip\":\"tip\"}\n"
         description.md ""
-        format "v1"
+        format "v2"
     "#]]
     .assert_eq(&wrote(&fixture, "mid", &[before[0], before[1], ("landed", fixture.tip("main"))]));
 }
@@ -396,4 +396,13 @@ fn change_merged_on_forge_is_listed_as_landed_in_its_parent() {
         child
     "#]]
     .assert_eq(&landed(&fixture, "mid"));
+}
+
+#[test]
+fn permanent_change_merged_on_forge_stays_open() {
+    let fixture = stack();
+    fixture.cabaret.set_permanent(&id("child"), true, &BTreeSet::from([SafeguardKind::ImpermanentParents])).unwrap();
+    merge_on_forge(&fixture);
+    let child = fixture.snapshot("child");
+    assert!(child.permanent && !child.archived);
 }

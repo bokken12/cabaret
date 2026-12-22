@@ -5,8 +5,8 @@ use std::{
 };
 
 use cabaret_types::{
-    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, RepoPath, Result, RevisionId, TreeId, WorkspaceId,
-    WorkspaceIdRef,
+    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, RepoPath, Result, RevisionId, SharedConfig, TimestampS,
+    TreeId, WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
 };
 use elsa::{FrozenBTreeMap, FrozenVec};
@@ -15,10 +15,11 @@ use gix::{
     bstr::{BString, ByteSlice},
     lock::Marker,
     objs::Commit,
-    refs::TargetRef,
+    refs::{FullName, TargetRef},
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
+pub(crate) mod archive;
 mod change;
 mod log;
 mod memo;
@@ -29,7 +30,7 @@ mod submodule;
 mod tree;
 mod workspace;
 
-pub use change::{Change, Logged, Queue};
+pub use change::{Change, Landed, Logged, Queue};
 pub use memo::Memos;
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
@@ -141,22 +142,76 @@ impl<'txn> Transaction<'txn> {
         Ok(self.changes.insert(change_id.to_owned(), Box::new(Change::load(self, change_id)?)))
     }
 
-    /// Where `change_id`'s branch pointed when first asked for.
-    pub fn tip(&self, change_id: &ChangeIdRef) -> Result<RevisionId> {
+    /// Where `change_id`'s branch points; `None` without one here.
+    pub fn branch(&self, change_id: &ChangeIdRef) -> Result<Option<RevisionId>> {
+        self.pointed(&change_id.branch_ref())
+    }
+
+    /// The commit the ref `name` points at, if there is one.
+    pub fn pointed(&self, name: &FullName) -> Result<Option<RevisionId>> {
+        let Some(reference) = self.repo.try_find_reference(name)? else { return Ok(None) };
+        Ok(Some(RevisionId(reference.into_fully_peeled_id()?.detach())))
+    }
+
+    /// Where archiving left `change_id`, whatever has become of its branch, or for an open change
+    /// where its branch pointed when first asked for.
+    pub fn tip(&'txn self, change_id: &ChangeIdRef) -> Result<RevisionId> {
         if let Some(&tip) = self.tips.borrow().get(change_id) {
             return Ok(tip);
         }
-        let tip = RevisionId(self.repo.find_reference(&change_id.branch_ref())?.peel_to_commit()?.id);
+        let logged = self.logged(change_id)?;
+        let tip = match logged.archive_tip.filter(|_| logged.archived) {
+            Some(tip) => tip,
+            None => self.branch(change_id)?.ok_or_else(|| format!("{change_id} has no branch"))?,
+        };
         self.tips.borrow_mut().insert(change_id.to_owned(), tip);
         Ok(tip)
     }
 
-    /// What `change_id`'s log said of it when first asked for.
+    /// What `change_id`'s log said of it when first asked for, but that one whose branch has been
+    /// pushed past where archiving left it is open; see [`Self::pushed_past`].
     pub fn logged(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Logged> {
         if let Some(logged) = self.logs.get(change_id) {
             return Ok(logged);
         }
-        Ok(self.logs.insert(change_id.to_owned(), Box::new(Logged::load(&self.repo, change_id)?)))
+        let mut logged = Logged::load(&self.repo, change_id)?;
+        if logged.archived
+            && let Some(branch) = self.branch(change_id)?
+        {
+            logged.archived = !self.pushed_past(&logged, branch)?;
+        }
+        Ok(self.logs.insert(change_id.to_owned(), Box::new(logged)))
+    }
+
+    /// Whether origin's branch for the archived change `change_id` was pushed past where archiving
+    /// left it.
+    pub fn reopened_on_origin(&'txn self, change_id: &ChangeIdRef) -> Result<bool> {
+        let logged = self.logged(change_id)?;
+        match self.pointed(&change_id.origin_branch_ref())? {
+            Some(branch) if logged.archived => self.pushed_past(logged, branch),
+            _ => Ok(false),
+        }
+    }
+
+    /// Whether `branch`, a branch of the archived change `logged`, has work on it that archiving
+    /// did not know of, as when someone commits while another lands: commits in neither what was
+    /// archived nor the change's parents, here or on origin. An archive that does not say what it
+    /// left is not told apart from its branch, so is never pushed past.
+    pub fn pushed_past(&self, logged: &Logged, branch: RevisionId) -> Result<bool> {
+        let Some(left) = logged.archive_tip else { return Ok(false) };
+        if branch == left {
+            return Ok(false);
+        }
+        for parent in &logged.parents {
+            for name in [parent.branch_ref(), parent.origin_branch_ref()] {
+                if let Some(parent) = self.pointed(&name)?
+                    && self.is_predecessor(branch, parent)?
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(!self.is_predecessor(branch, left)?)
     }
 
     /// `workspace_id`'s workspace as committed when first asked for.
@@ -167,13 +222,43 @@ impl<'txn> Transaction<'txn> {
         Ok(self.workspaces.insert(workspace_id.into_owned(), Box::new(Workspace::load(self, workspace_id)?)))
     }
 
-    /// Every local branch is a change, whether or not anything has been logged about it.
-    pub fn changes(&self) -> Result<Vec<ChangeId>> {
-        let mut changes = Vec::new();
+    /// Every local branch is a change, whether or not anything has been logged about it, and so is
+    /// every archived change whose log says where it was left, which no longer needs its branch.
+    /// One whose log is only in origin's archive is left out, still to be read by its id.
+    pub fn changes(&'txn self) -> Result<BTreeSet<ChangeId>> {
+        let mut changes = BTreeSet::new();
         for reference in self.repo.references()?.local_branches()? {
-            changes.push(reference?.name().shorten().to_str()?.parse()?);
+            changes.insert(reference?.name().shorten().to_str()?.parse()?);
+        }
+        for change_id in self.logs()? {
+            let logged = self.logged(&change_id)?;
+            if logged.archived && logged.archive_tip.is_some() {
+                changes.insert(change_id);
+            }
         }
         Ok(changes)
+    }
+
+    /// Every change with a log of its own here, so none that only origin's archive has.
+    pub fn logs(&self) -> Result<Vec<ChangeId>> { changes_under(&self.repo, ChangeIdRef::LOG_REF_PREFIX) }
+
+    /// Fail unless `change_id` has a branch, as a workspace needs to hold it.
+    pub fn check_branch(&self, change_id: &ChangeIdRef) -> Result<()> {
+        if self.branch(change_id)?.is_none() {
+            Err(format!("{change_id} has no branch to check out"))?;
+        }
+        Ok(())
+    }
+
+    /// The time before which nothing having happened to an archived change makes it a quiet one, as
+    /// the config of the trunk has it.
+    pub fn quiet_since(&'txn self) -> Result<TimestampS> {
+        let trunk = self.default_branch()?;
+        let config = match self.branch(&trunk)? {
+            Some(_) => self.change(&trunk)?.config()?,
+            None => SharedConfig::default(),
+        };
+        Ok(jiff::Timestamp::now().as_second() - i64::from(config.quiet_days) * 24 * 60 * 60)
     }
 
     /// `change_id` and every change it lands through.
@@ -329,6 +414,16 @@ impl<'txn> Transaction<'txn> {
         }
         Ok(maximal)
     }
+}
+
+/// The changes named by the refs under `prefix`.
+pub(crate) fn changes_under(repo: &Repository, prefix: &str) -> Result<Vec<ChangeId>> {
+    let mut changes = Vec::new();
+    for reference in repo.references()?.prefixed(prefix)? {
+        let name = reference?.name().as_bstr().to_str()?.to_owned();
+        changes.push(name.strip_prefix(prefix).expect("listed by this prefix").parse()?);
+    }
+    Ok(changes)
 }
 
 /// `identity` as git records the author of a commit, named by the identity itself since nothing

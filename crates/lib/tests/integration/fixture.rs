@@ -12,12 +12,13 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fmt::Write as _,
     fs,
+    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
 };
 
 use cabaret_lib::{
     Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Identity, Landing, Pathspec, Reviewing, RevisionId, TreeId,
-    log::{self, LogAction},
+    log::{self, Format, LogAction},
     safeguard::SafeguardKind,
 };
 use expect_test::expect;
@@ -162,7 +163,7 @@ impl Fixture {
         RevisionId(self.repo.write_object(&commit).unwrap().detach())
     }
 
-    fn move_branch(&self, change: &str, revision: RevisionId) {
+    pub fn move_branch(&self, change: &str, revision: RevisionId) {
         self.repo.reference(id(change).branch_ref(), revision.0, PreviousValue::Any, "fixture").unwrap();
     }
 
@@ -181,6 +182,12 @@ impl Fixture {
 
     /// A plain git branch at `parent`'s tip, with no log: someone else's work, made without cabaret.
     pub fn branch(&self, change: &str, parent: &str) { self.move_branch(change, self.tip(parent)); }
+
+    /// Where `change`'s branch points, whatever its log says; `None` when it has none.
+    pub fn branch_tip(&self, change: &str) -> Option<RevisionId> {
+        let branch = self.repo.try_find_reference(&id(change).branch_ref()).unwrap()?;
+        Some(RevisionId(branch.into_fully_peeled_id().unwrap().detach()))
+    }
 
     /// Delete `change`'s branch, as git would, leaving its log.
     pub fn delete_branch(&self, change: &str) {
@@ -220,8 +227,10 @@ impl Fixture {
     pub fn endorse(&self, change: &str) { self.cabaret.endorse(&id(change), &BTreeSet::new()).unwrap(); }
 
     /// Commit `files` on top of `change`'s tip, carrying the rest of its tree forward.
-    pub fn commit(&self, change: &str, files: Files) -> RevisionId {
-        let tip = self.tip(change);
+    pub fn commit(&self, change: &str, files: Files) -> RevisionId { self.commit_on(change, self.tip(change), files) }
+
+    /// [`Self::commit`] on `tip` instead, wherever `change`'s branch is or whether it has one.
+    pub fn commit_on(&self, change: &str, tip: RevisionId, files: Files) -> RevisionId {
         let mut all = self.files_at(tip);
         for (path, content) in files {
             all.insert((*path).into(), (*content).into());
@@ -268,13 +277,7 @@ impl Fixture {
     }
 
     /// Refuse pushes to `change`'s branch, as a forge protecting it would.
-    pub fn protect(&self, change: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        let hook = self.repo.git_dir().join("hooks/update");
-        fs::create_dir_all(hook.parent().unwrap()).unwrap();
-        fs::write(&hook, format!("#!/bin/sh\n[ \"$1\" != refs/heads/{change} ]\n")).unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    pub fn protect(&self, change: &str) { self.hook("update", &format!("[ \"$1\" != refs/heads/{change} ]")); }
 
     /// Point HEAD at `change` and materialize its tip in the worktree and index.
     pub fn checkout(&self, change: &str) { self.populate(&self.repo, change); }
@@ -380,6 +383,60 @@ impl Fixture {
         format!("{} <{}>", author.name, author.email)
     }
 
+    /// Its branches, and every ref of Cabaret's.
+    pub fn refs(&self) -> String { self.refs_under(&["refs/heads/", "refs/remotes/origin/", "refs/cabaret/"]) }
+
+    fn refs_under(&self, prefixes: &[&str]) -> String {
+        let mut out = String::new();
+        for prefix in prefixes {
+            for reference in self.repo.references().unwrap().prefixed(*prefix).unwrap() {
+                writeln!(out, "{}", reference.unwrap().name().as_bstr()).unwrap();
+            }
+        }
+        out
+    }
+
+    /// Where git keeps this repository.
+    pub fn repo_dir(&self) -> String { self.repo.common_dir().display().to_string() }
+
+    /// Have the shell run `script` before each push from here that writes origin's archive.
+    pub fn before_archiving(&self, script: &str) {
+        self.hook("pre-push", &format!("if grep -q refs/cabaret/archive; then {script}; fi"));
+    }
+
+    /// Refuse, as an origin, any push that would delete the ref `name`.
+    pub fn refuse_deleting(&self, name: &str) {
+        self.hook("update", &format!("test \"$1\" != {name} || test -n \"$(echo $3 | tr -d 0)\""));
+    }
+
+    fn hook(&self, name: &str, script: &str) {
+        let hook = self.repo.common_dir().join("hooks").join(name);
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// The refs that keep origin's branches and logs as last fetched.
+    pub fn tracked(&self) -> String { self.refs_under(&["refs/remotes/origin/", "refs/cabaret/remotes/origin/"]) }
+
+    /// Keep `change`'s log only in this repository's archive, as an origin, deleting its branch.
+    pub fn move_to_archive(&self, change: &str) {
+        let head = self.log_head(change).0;
+        let hash = gix::objs::compute_hash(gix::hash::Kind::Sha1, gix::objs::Kind::Blob, change.as_bytes()).unwrap();
+        let entry = |mode: EntryKind, filename: String, oid| gix::objs::tree::Entry {
+            mode: mode.into(),
+            filename: filename.into(),
+            oid,
+        };
+        let tree = |entry| self.repo.write_object(&gix::objs::Tree { entries: vec![entry] }).unwrap().detach();
+        let shard = tree(entry(EntryKind::Commit, change.replace('/', ":"), head));
+        let root = tree(entry(EntryKind::Tree, format!("{:02x}", hash.first_byte()), shard));
+        let archive = self.commit_tree(TreeId(root), &[RevisionId(head)]);
+        self.repo.reference("refs/cabaret/archive", archive.0, PreviousValue::Any, "test").unwrap();
+        self.repo.find_reference(&id(change).log_ref()).unwrap().delete().unwrap();
+        self.delete_branch(change);
+    }
+
     /// Whether anything has been logged about `change`.
     pub fn has_log(&self, change: &str) -> bool {
         self.repo.try_find_reference(&id(change).log_ref()).unwrap().is_some()
@@ -404,10 +461,15 @@ impl Fixture {
 
     /// A log commit of `actions` on `parents` at `seconds`, as another device might have written.
     pub fn log_commit(&self, parents: &[RevisionId], seconds: i64, actions: &[LogAction]) -> RevisionId {
+        self.stored_commit(log::LATEST, parents, seconds, &log::render(actions).unwrap())
+    }
+
+    /// A log commit storing its actions as `stored`, the text a Cabaret writing `format` left.
+    pub fn stored_commit(&self, format: Format, parents: &[RevisionId], seconds: i64, stored: &str) -> RevisionId {
         let files = BTreeMap::from([
-            ("actions.jsonl".into(), log::render(actions).unwrap()),
+            ("actions.jsonl".into(), stored.into()),
             ("description.md".into(), String::new()),
-            ("format".into(), log::LATEST.name().into()),
+            ("format".into(), format.name().into()),
         ]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
@@ -500,9 +562,7 @@ impl Fixture {
     pub fn state(&self) -> String {
         let head = self.repo.head_name().unwrap().expect("fixture HEAD is a branch");
         let mut out = format!("HEAD {}\n", head.shorten());
-        let mut changes = self.cabaret.changes().unwrap();
-        changes.sort();
-        for change in changes {
+        for change in self.cabaret.changes().unwrap() {
             out.push_str(&self.show(&change.to_string()));
         }
         out

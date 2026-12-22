@@ -24,6 +24,9 @@ use super::{Change, Memos, Transaction, Workspace, log};
 pub enum ChangeOp<'a> {
     // TODO(joel): convert tuple-struct to named?
     Update(&'a ChangeIdRef),
+    /// Move the change's branch from wherever it points, even for a change that archiving left
+    /// elsewhere, which is then read as the open one that branch would make it.
+    Branch(&'a ChangeIdRef),
     /// Make the change's branch, whatever its log already holds.
     Insert {
         id: &'a ChangeIdRef,
@@ -40,7 +43,7 @@ pub enum ChangeOp<'a> {
 impl<'a> ChangeOp<'a> {
     fn id(&self) -> &'a ChangeIdRef {
         match self {
-            ChangeOp::Update(id) | ChangeOp::Insert { id, .. } | ChangeOp::Log { id, .. } => id,
+            ChangeOp::Update(id) | ChangeOp::Branch(id) | ChangeOp::Insert { id, .. } | ChangeOp::Log { id, .. } => id,
         }
     }
 
@@ -50,6 +53,9 @@ impl<'a> ChangeOp<'a> {
     fn before<'txn>(&self, txn: &'txn Transaction<'txn>) -> Result<Change<'txn>> {
         match self {
             ChangeOp::Update(id) => Ok(txn.change(id)?.clone()),
+            ChangeOp::Branch(id) => {
+                Change::fold(txn, id, txn.branch(id)?.ok_or_else(|| format!("{id} has no branch"))?)
+            }
             ChangeOp::Insert { id, .. } if txn.repo.try_find_reference(&id.branch_ref())?.is_some() => {
                 Err(format!("{id} already exists"))?
             }
@@ -141,7 +147,7 @@ impl Store {
             let (expected, message) = match op {
                 ChangeOp::Insert { .. } => (PreviousValue::MustNotExist, "cabaret: create"),
                 _ if change.tip == before.tip => continue,
-                ChangeOp::Update(_) => {
+                ChangeOp::Update(_) | ChangeOp::Branch(_) => {
                     (PreviousValue::MustExistAndMatch(Target::Object(before.tip.0)), "cabaret: update")
                 }
                 ChangeOp::Log { id, .. } => panic!("{id} was declared for its log, so its branch cannot move"),
@@ -209,10 +215,14 @@ impl Store {
     }
 
     // TODO(joel): think about this?
-    /// Move `id`'s log by the ref edit `f` makes, if any. A transaction of its own: such an edit
-    /// joins log commits written elsewhere rather than taking actions now, so no in-flight change
-    /// can express it, and the change may have no branch yet.
-    fn edit_log(&self, id: &ChangeIdRef, f: impl FnOnce(&Transaction<'_>) -> Result<Option<RefEdit>>) -> Result<()> {
+    /// Move or delete a ref of `id`'s by the edit `f` makes, if any. A transaction of its own: such
+    /// an edit joins or drops what is kept elsewhere rather than taking actions now, so no in-flight
+    /// change can express it, and the change may have no branch yet.
+    fn edit_log(
+        &self,
+        id: &ChangeIdRef,
+        f: impl for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<Option<RefEdit>>,
+    ) -> Result<()> {
         let allow = BTreeSet::new();
         let txn = Transaction::new(self.repo.to_thread_local(), &self.memos, &self.actor, self.lock([id])?, &allow);
         if let Some(edit) = f(&txn)? {
@@ -224,6 +234,21 @@ impl Store {
     /// Bring `id`'s log up to date with origin's; see [`log::merge_origin`].
     pub fn merge_origin_log(&self, id: &ChangeIdRef) -> Result<()> {
         self.edit_log(id, |txn| log::merge_origin(txn, id))
+    }
+
+    /// Bring `id`'s log level with origin's archive; see [`log::merge_archived`].
+    pub fn merge_archived_log(&self, id: &ChangeIdRef) -> Result<()> {
+        self.edit_log(id, |txn| log::merge_archived(txn, id))
+    }
+
+    /// Delete the branch of `id`, whose log only origin's archive has, unless a workspace holds it
+    /// or it has work the archive does not keep.
+    pub fn drop_archived_branch(&self, id: &ChangeIdRef) -> Result<()> {
+        self.edit_log(id, |txn| {
+            let logged = txn.logged(id)?;
+            let kept = !logged.archived || logged.archive_tip.is_none() || txn.workspace_holding(id)?.is_some();
+            Ok(txn.branch(id)?.filter(|_| !kept).map(|branch| log::delete(id.branch_ref(), branch.0)))
+        })
     }
 
     /// Record in `id`'s log those of `events` it does not yet hold; see [`log::import`].

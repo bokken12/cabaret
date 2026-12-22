@@ -119,10 +119,10 @@ fn land_recorded_in_log_of_landed_change() {
         log = log.replace(&revision.to_string(), &format!("<{name}>"));
     }
     expect![[r#"
-        message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
-        actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"set-archived\",\"archived\":true}\n"
+        message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
         description.md ""
-        format "v1"
+        format "v2"
     "#]].assert_eq(&log);
 }
 

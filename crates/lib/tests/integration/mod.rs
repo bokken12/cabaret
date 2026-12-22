@@ -1,5 +1,6 @@
 mod actor;
 mod archive;
+mod archived_logs;
 mod changed_files;
 mod commit;
 mod config;
@@ -24,6 +25,8 @@ mod obligations;
 mod owners;
 mod parents;
 mod permanence;
+mod pushed_past;
+mod quiet_logs;
 mod rebase;
 mod review;
 mod review_check;

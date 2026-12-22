@@ -233,7 +233,7 @@ fn malformed_config_fails_naming_it() {
           |
         1 | owners = 1
           | ^^^^^^
-        unknown field `owners`, expected `minimum-owners`
+        unknown field `owners`, expected `minimum-owners` or `quiet-days`
     "#]]
     .assert_eq(&format!("{:?}", endorsed.unwrap_err()));
 }

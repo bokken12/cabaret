@@ -188,8 +188,7 @@ fn unknown_pages_and_failures_say_so() {
     expect![[r#"404 <p class="empty">no such page</p>"#]].assert_eq(&shown("/nowhere"));
     expect![[r#"404 <p class="empty">no such page</p>"#]].assert_eq(&shown("/change?id=bottom&extra=1"));
     expect![[r#"404 <p class="empty">no such page</p>"#]].assert_eq(&shown("/files?change=bottom&view=sideways"));
-    expect![[r#"500 <p class="empty">The ref partially named &quot;refs/heads/missing&quot; could not be found</p>"#]]
-        .assert_eq(&shown("/change?id=missing"));
+    expect![[r#"500 <p class="empty">missing has no branch</p>"#]].assert_eq(&shown("/change?id=missing"));
     assert_eq!(app.respond(&request(Method::POST, "/").body(String::new()).unwrap()).status(), 405);
     // What the server's device has checked out is nothing to those it answers.
     expect![[r#"500 <p class="empty">home has no workspaces here</p>"#]].assert_eq(&shown("/home?section=workspaces"));

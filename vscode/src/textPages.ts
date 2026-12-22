@@ -376,9 +376,11 @@ class TextPage implements ActivePage {
     if (this.route.kind !== "Home" || !this.selecting) {
       return undefined;
     }
-    const targets = this.selectedTargets().filter((target) => target.kind === "Change");
+    const targets = this.selectedTargets().flatMap((target) =>
+      target.kind === "Change" && target.land === undefined ? [target] : [],
+    );
     if (targets.length === 0) {
-      throw new Error("no change is selected");
+      throw new Error("no change is selected, other than as it landed");
     }
     const changes = targets.filter(({ context }) => !context).map(({ change }) => change);
     if (changes.length === 0) {

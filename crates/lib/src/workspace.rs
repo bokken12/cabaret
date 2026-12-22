@@ -105,6 +105,7 @@ impl Cabaret {
             None => self.default_workspace_path(change_id)?,
         };
         self.store.update(&BTreeSet::new(), change_id, |txn, _change| {
+            txn.check_branch(change_id)?;
             let (path, change_id) = (path.clone(), change_id.to_owned());
             txn.defer(move |txn| Workspace::create(txn, &path, &change_id));
             Ok(())
@@ -200,6 +201,7 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
         self.transact_workspace(allow, workspace_id, Some(change_id), |txn, workspace| {
+            txn.check_branch(change_id)?;
             let (workspace_id, change_id) = (workspace_id.into_owned(), change_id.to_owned());
             // Untracked files are left where they are, so only changes to tracked ones are at risk.
             if workspace.status()? == Status::Modified {

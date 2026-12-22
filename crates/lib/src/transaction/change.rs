@@ -7,7 +7,7 @@ use std::{
 
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, Identity, Land, Lands, Pathspec, RepoPath,
-    Result, Reviewing, RevisionId, SharedConfig, TreeId,
+    Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
     log::{LogAction, render},
     safeguard::Safeguard,
 };
@@ -19,7 +19,11 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 
-use super::{Transaction, log, merge, tree};
+use super::{
+    Transaction,
+    log::{self, LogCommit},
+    merge, tree,
+};
 
 /// Where the root keeps what every device is to agree on.
 const CONFIG_FILE: &str = ".cabaret/config.toml";
@@ -35,6 +39,16 @@ pub struct Landed {
     pub bases: NEBTreeSet<RevisionId>,
     /// The commit that landed it in its parent.
     pub commit: RevisionId,
+    pub time: TimestampS,
+}
+
+/// One reviewer's review of a change as a land left it, made since that land.
+#[derive(Clone, Debug, Default)]
+pub struct LandReview {
+    /// The revision they last reviewed each file at.
+    files: BTreeMap<RepoPath, RevisionId>,
+    /// When they last marked one.
+    latest: TimestampS,
 }
 
 /// Where a change stands with its forge's merge queue.
@@ -61,7 +75,7 @@ pub struct ForgeChange {
 pub struct Change<'txn> {
     txn: &'txn Transaction<'txn>,
     id: ChangeId,
-    /// The revision the branch points at.
+    /// The revision the branch points at, or for an archived change where archiving left it.
     pub tip: RevisionId,
     logged: Logged,
     /// The actions taken since this was read, which its transaction writes.
@@ -86,6 +100,10 @@ pub struct Logged {
     pub title: Option<String>,
     pub description: Option<String>,
     pub archived: bool,
+    /// Where archiving left the change, which is its tip for as long as it stays archived. `None`
+    /// for one not archived, or whose archive did not say. One whose branch was since pushed past
+    /// this is open without its log having said so.
+    pub archive_tip: Option<RevisionId>,
     pub permanent: bool,
     pub reviewing: Reviewing,
     pub owners: BTreeSet<Identity>,
@@ -100,8 +118,11 @@ pub struct Logged {
     /// Who opened the change's forge change, having written it there; `None` for a change with
     /// no forge change, or whose forge change a Cabaret opened for it.
     pub forge_author: Option<Identity>,
-    /// The latest land of the change, which stays after an unarchiving; see [`Change::landed_at`].
-    pub landed: Option<Landed>,
+    /// Every land of the change, latest last, which stay after an unarchiving; see
+    /// [`Change::landed_at`].
+    pub lands: Vec<Landed>,
+    /// Review since a land of the change as that left it, by the commit that landed it.
+    pub land_review: BTreeMap<RevisionId, BTreeMap<Identity, LandReview>>,
     /// Where the change stands with its forge's merge queue since it was last queued there;
     /// `None` for one never queued. A land leaves this as it was, the change then being archived.
     // TODO-someday(joel): a change dropped from the queue reads so until it is queued again,
@@ -118,20 +139,37 @@ impl Logged {
     pub(crate) fn load(repo: &Repository, id: &ChangeIdRef) -> Result<Self> {
         let Some(head) = log::head(repo, id)? else { return Ok(Self::default()) };
         let mut logged = Self { head: Some(head), ..Self::default() };
-        for action in log::folded(repo, head)?.iter().flat_map(|commit| &commit.actions) {
-            logged.apply(action);
+        for commit in log::folded(repo, head)? {
+            for action in &commit.actions {
+                logged.replay(&commit, action);
+            }
         }
         logged.description = Some(log::description(repo, head)?).filter(|text| !text.is_empty());
         Ok(logged)
     }
 
-    fn apply(&mut self, action: &LogAction) {
+    /// Take in `action` of `commit`. A forge closes whatever it merges, which a permanent change
+    /// stays open through.
+    fn replay(&mut self, commit: &LogCommit, action: &LogAction) {
+        if commit.forge_event.is_some() && self.permanent && matches!(action, LogAction::Archive { .. }) {
+            return;
+        }
+        self.apply(action, commit.time);
+    }
+
+    /// Take in `action`, taken at `time`.
+    fn apply(&mut self, action: &LogAction, time: TimestampS) {
         match action {
             LogAction::AddOwner { owner } => {
                 self.owners.insert(owner.clone());
             }
             LogAction::AddParent { parent } => {
                 self.parents.insert(parent.clone());
+            }
+            LogAction::Archive { tip } => {
+                self.archived = true;
+                // A forge says that it closed what it merged, and only of the merge says where.
+                self.archive_tip = tip.or(self.archive_tip);
             }
             LogAction::Dequeue { reason } => self.queue = Some(Queue::Dropped { reason: reason.clone() }),
             LogAction::Endorse { endorser } => {
@@ -142,10 +180,20 @@ impl Logged {
                 self.review.entry(reviewer.clone()).or_default().remove(file);
             }
             LogAction::Land { revision, bases, commit } => {
-                self.landed = Some(Landed { revision: *revision, bases: bases.clone(), commit: *commit });
+                // A land made through the forge is written both by whoever asked for it and as its event.
+                self.lands.retain(|landed| landed.commit != *commit);
+                self.lands.push(Landed { revision: *revision, bases: bases.clone(), commit: *commit, time });
             }
-            LogAction::Mark { reviewer, file, revision } => {
-                self.review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
+            LogAction::Mark { reviewer, file, revision, land } => {
+                let files = match land {
+                    Some(land) => {
+                        let review = self.land_review.entry(*land).or_default().entry(reviewer.clone()).or_default();
+                        review.latest = review.latest.max(time);
+                        &mut review.files
+                    }
+                    None => self.review.entry(reviewer.clone()).or_default(),
+                };
+                files.insert(file.clone(), *revision);
             }
             LogAction::MarkAll { reviewer, revision } => {
                 self.review.remove(reviewer);
@@ -160,16 +208,42 @@ impl Logged {
             LogAction::RemoveParent { parent } => {
                 self.parents.remove(parent);
             }
-            LogAction::SetArchived { archived } => self.archived = *archived,
             LogAction::SetDescription { description } => self.description.clone_from(description),
             LogAction::SetForgeAuthor { author } => self.forge_author = Some(author.clone()),
             LogAction::SetPermanent { permanent } => self.permanent = *permanent,
             LogAction::SetReviewing { reviewing } => self.reviewing = *reviewing,
             LogAction::SetTitle { title } => self.title.clone_from(title),
+            LogAction::Unarchive => {
+                self.archived = false;
+                self.archive_tip = None;
+            }
             LogAction::Unendorse { endorser } => {
                 self.endorsers.remove(endorser);
             }
         }
+    }
+
+    /// Whether the change has a log at all, wherever it is kept.
+    pub fn exists(&self) -> bool { self.head.is_some() }
+
+    /// The latest commit of its log; `None` for a change without one.
+    pub(crate) fn head(&self) -> Option<ObjectId> { self.head }
+
+    /// The latest land of the change.
+    pub fn landed(&self) -> Option<&Landed> { self.lands.last() }
+
+    /// Take the review made since `land` of the change as that left it into `review`, for reading
+    /// the change so.
+    fn take_land_review(&mut self, land: RevisionId) {
+        for (reviewer, review) in self.land_review.get(&land).into_iter().flatten() {
+            self.review.entry(reviewer.clone()).or_default().extend(review.files.clone());
+        }
+    }
+
+    /// When `land` was made, or `reviewer` last marked a file of the change as it left it since.
+    pub fn last_reviewed(&self, land: &Landed, reviewer: &Identity) -> TimestampS {
+        let review = self.land_review.get(&land.commit).and_then(|review| review.get(reviewer));
+        review.map_or(land.time, |review| review.latest.max(land.time))
     }
 }
 
@@ -180,14 +254,22 @@ struct LabeledRevision {
 }
 
 impl<'txn> Change<'txn> {
-    /// `id` as committed, which must have a branch.
+    /// `id` as committed, which must have a tip; see [`Transaction::tip`].
     pub(crate) fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
         Self::fold(txn, id, txn.tip(id)?)
     }
 
-    /// `id` as its log has it but with its branch at `tip`, wherever that is.
+    /// `id` as its log has it but with its branch at `tip`, wherever that is, and so archived only
+    /// if that is where archiving left it.
     pub(crate) fn fold(txn: &'txn Transaction<'txn>, id: &ChangeIdRef, tip: RevisionId) -> Result<Self> {
-        Ok(Self::new(txn, id.to_owned(), tip, txn.logged(id)?.clone()))
+        let mut change = Self::new(txn, id.to_owned(), tip, txn.logged(id)?.clone());
+        if let Some(left) = change.logged.archive_tip {
+            change.logged.archived = left == tip;
+        }
+        if let Some(land) = change.landed_at().map(|landed| landed.commit) {
+            change.logged.take_land_review(land);
+        }
+        Ok(change)
     }
 
     fn new(txn: &'txn Transaction<'txn>, id: ChangeId, tip: RevisionId, logged: Logged) -> Self {
@@ -196,10 +278,11 @@ impl<'txn> Change<'txn> {
 
     /// `id` as the land that `commit` made left it, `None` if its log records no such land: at the
     /// tip that landed, wherever its branch is now if it has one, and as what its log folds to up
-    /// to that land, so with whatever was written without seeing the land yet folds before it. It
-    /// reads as archived even where the land left it open, so that it stays measured against what
-    /// the land recorded; see [`Self::landed_at`]. Its description is the file as the latest of
-    /// Cabaret's own writes folded by then had it, forge events holding none.
+    /// to that land, so with whatever was written without seeing the land yet folds before it, and
+    /// with the review made of it since. It reads as archived even where the land left it open, so
+    /// that it stays measured against what the land recorded; see [`Self::landed_at`]. Its
+    /// description is the file as the latest of Cabaret's own writes folded by then had it, forge
+    /// events holding none.
     pub fn at_land(txn: &'txn Transaction<'txn>, id: &ChangeIdRef, commit: RevisionId) -> Result<Option<Self>> {
         let Some(head) = log::head(&txn.repo, id)? else { return Ok(None) };
         let folded = log::folded(&txn.repo, head)?;
@@ -209,20 +292,29 @@ impl<'txn> Change<'txn> {
         };
         let Some(tip) = folded.iter().flat_map(|commit| &commit.actions).find_map(is_land) else { return Ok(None) };
         let mut logged = Logged { head: Some(head), ..Logged::default() };
+        let mut landed = false;
         for log_commit in &folded {
+            if landed {
+                for action in log_commit.actions.iter().filter(|action| reviews(action, tip, commit)) {
+                    logged.replay(log_commit, action);
+                }
+                continue;
+            }
             if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
                 let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
                 logged.description = Some(text).filter(|text| !text.is_empty());
             }
             for action in &log_commit.actions {
-                logged.apply(action);
-                if is_land(action).is_some() {
-                    logged.archived = true;
-                    return Ok(Some(Self::new(txn, id.to_owned(), tip, logged)));
+                if !landed || reviews(action, tip, commit) {
+                    logged.replay(log_commit, action);
                 }
+                landed |= is_land(action).is_some();
             }
         }
-        unreachable!("the land was just found")
+        assert!(landed, "the land was just found");
+        logged.archived = true;
+        logged.take_land_review(commit);
+        Ok(Some(Self::new(txn, id.to_owned(), tip, logged)))
     }
 
     /// This change with its branch at `tip` instead.
@@ -248,7 +340,7 @@ impl<'txn> Change<'txn> {
     /// The land the change is archived by: its latest, while it stays archived where that landed
     /// it. One reopened or committed to since is a change like any other again.
     pub fn landed_at(&self) -> Option<&Landed> {
-        self.landed.as_ref().filter(|landed| self.archived && landed.revision == self.tip)
+        self.landed().filter(|landed| self.archived && landed.revision == self.tip)
     }
 
     /// The change's forge change. `None` when its log holds no forge event, so none is known. Where
@@ -280,7 +372,7 @@ impl<'txn> Change<'txn> {
             title: self.title.clone(),
             description: self.description.clone(),
             archived: self.archived,
-            landed: self.landed.as_ref().map(|landed| landed.commit),
+            landed: self.landed().map(|landed| landed.commit),
             permanent: self.permanent,
             reviewing: self.reviewing,
             owners: self.owners.clone(),
@@ -336,7 +428,7 @@ impl<'txn> Change<'txn> {
     /// Take `action`: the change reads as the action leaves it, and its transaction writes the
     /// action to the log.
     pub fn record(&mut self, action: LogAction) {
-        self.logged.apply(&action);
+        self.logged.apply(&action, jiff::Timestamp::now().as_second());
         self.recorded.push(action);
     }
 
@@ -364,27 +456,30 @@ impl<'txn> Change<'txn> {
         }
     }
 
-    /// Write what was recorded as a commit on the one this was read from: the actions, and the
-    /// description as it now is. Returns the ref edit that publishes it, or `None` when nothing
-    /// was recorded. The edit expects the commit this was read from, so a concurrent write fails
-    /// rather than being overwritten.
+    /// The ref edit that publishes what was recorded, or `None` when nothing was. It expects the
+    /// commit this was read from, so a concurrent write fails rather than being overwritten.
     pub(crate) fn write(&self) -> Result<Option<RefEdit>> {
         if self.recorded.is_empty() && !self.described {
             return Ok(None);
         }
+        let commit = self.commit_log()?;
+        log::edit(&self.txn.repo, &self.id, self.head, commit.0, "cabaret: metadata").map(Some)
+    }
 
+    /// Write what was recorded as a commit on the one this was read from, which no ref yet holds:
+    /// the actions, and the description as it now is.
+    pub(crate) fn commit_log(&self) -> Result<RevisionId> {
         let txn = self.txn;
         let text = render(&self.recorded)?;
         let tree = log::write_tree(&txn.repo, &text, self.description.as_deref().unwrap_or(""), None)?;
 
-        let referenced: BTreeSet<RevisionId> = self.recorded.iter().filter_map(LogAction::revision).collect();
+        let referenced: BTreeSet<RevisionId> = self.recorded.iter().flat_map(LogAction::revisions).collect();
         let parents = self.head.map(RevisionId).into_iter().chain(referenced).collect();
         let mut message = text;
         if self.described {
             message.push_str("edit description\n");
         }
-        let commit = txn.commit(tree, parents, message)?;
-        Ok(Some(log::edit(&self.id, self.head, commit.0, "cabaret: metadata")))
+        txn.commit(tree, parents, message)
     }
 
     /// This change's tip, which merges label by its name.
@@ -623,6 +718,16 @@ impl<'txn> Change<'txn> {
         let conflicts = merge_commit(txn, &mut landed, &other.labeled(), commit)?;
         self.tip = landed.revision;
         Ok(conflicts)
+    }
+}
+
+/// Whether `action`, folded after the land of `tip` as `commit`, is review of what landed: it names
+/// the land, or is of that very tip, as by someone who had yet to see it land.
+fn reviews(action: &LogAction, tip: RevisionId, commit: RevisionId) -> bool {
+    match action {
+        LogAction::Mark { land: Some(land), .. } => *land == commit,
+        LogAction::Mark { revision, land: None, .. } | LogAction::MarkAll { revision, .. } => *revision == tip,
+        _ => false,
     }
 }
 

@@ -77,7 +77,18 @@ An endorsement holds however the change evolves. It vouches for the change's int
 
 A change keeps its name and its log at `refs/cabaret/changes/<name>` after it is archived, since review of a landed change is common and is written to that log like any other. Names do not collide because creation puts a prefix on them, from the creator or the date, so two changes titled "fix typo" have different ids.
 
-Refs should not accumulate for ever. A cleanup, separate from archiving, moves a log somewhere that does not cost a ref once the change is archived and nothing has been written to its log for some days or weeks. Moving the log at the moment of archiving was turned down. Question 18 keeps how.
+### Logs of quiet changes move to one archive ref
+
+Refs should not accumulate for ever: every fetch lists them all. Archiving moves nothing, as review of a landed change is common. Once an archived change is quiet its log moves into `refs/cabaret/archive`, and its branch is deleted.
+
+- Quiet is `quiet-days` in `.cabaret/config.toml` (30 unless set) with nothing written to the log. No open change may be on it, and its branch may hold nothing that archiving did not know of.
+- One ref for all, whose commits take each log's head as a parent and whose tree finds that head by change id. One ref per period would need a search across them.
+- Whichever device syncs does it, so there is no role to configure. One atomic push updates the archive and deletes the refs, each only if origin still has it as last seen, so the loser of a race changes nothing.
+- Only origin's archive counts. A device never writes its own ahead of the push, so there are never two to merge.
+- Sync drops a log the archive holds all of before it pushes, so a stale device does not put it back. A Cabaret from before the archive does, and the next sync of a newer one takes it out again.
+- A write after the move, such as a late review, gives the log its ref back, continuing from the archived head, until it is quiet again.
+- A name whose log is archived is refused for a new change. One made with git or on the forge can still meet an old log, and then reads as that change with commits pushed past it.
+- Home and the list of changes leave archived logs out. The change still opens by its id, and is still listed where it landed.
 
 ### The trunk is a parent everyone has reviewed
 
@@ -123,14 +134,15 @@ Review state and comments are written to origin, so reviewing needs push access,
 
 A commit never counts as its author's review of it: reviewing your own work is a separate step from writing it. After any commit each owner has files to review again. An owner who is not around, such as an agent whose session ended, is handled by the safeguards that already allow landing past outstanding review, or by handing the work back: a person who edits an agent's change should have an agent review those edits, even one without the original session.
 
-### Work left on a landed change stays archived until someone unarchives it
+### Commits pushed past a land reopen the change
 
 Commits can reach a change after it landed, most often from a device that had not yet heard of the land.
 
-- Committing to a change known to be archived is a safeguard. A commit made before the device learned of the archive needs none, and is kept.
-- Nothing is unarchived on its own, since a land seen late would otherwise reopen changes at random.
-- An archived change whose tip its parent does not contain shows as holding unlanded work, to its owners, with unarchiving as the next step.
-- Unarchiving makes it an ordinary open change, to be reviewed and landed again. Its earlier forge change is merged and cannot be reopened, so export opens a new one from the same branch, and the change's forge state is that of its latest forge change.
+- A change whose branch holds commits that neither what was archived nor its parents have is open, whatever its log says, and asks for review and landing of those commits alone. Nothing records this: it is read from the branch, which says what an open change contains, while the log says what already happened to it.
+- This replaces leaving it archived, marked as holding unlanded work, until someone unarchived it: that hid work from everyone but its owners. A land seen late reopens nothing by itself, only where there are commits it did not land.
+- Landing or archiving it again closes it. A branch moved to somewhere within its parent, as git may leave one after a merge, stays archived.
+- Committing with `cab` to a change known to be archived is refused.
+- The change's earlier forge change is merged and cannot be reopened, so export opens a new one from the same branch, and the change's forge state is that of its latest forge change.
 
 ### Sync moves only clean workspaces
 
@@ -260,7 +272,7 @@ The description last sent to a forge change is kept in the log. An imported body
 Review is carried across a land into a parent with parents of its own (`carry_review` in `crates/lib/src/review.rs`), and never into a root. Left open:
 
 - Review left on a landed change is measured against what its land recorded, so it stays to be read and marked there. A land performed by the forge records nothing yet, so a change merged there still presents no diff.
-- Home looks through every landed change for review left, a cost that grows with the repository's history.
+- Home looks through every landed change for review left, until its log is archived. That cost grows with how much lands in `quiet-days`.
 
 ### 6. Obligations that a change edits
 
@@ -308,16 +320,9 @@ Decided: the forge performs the land whenever the change has a forge change, wha
 
 ## Changes And Their Names
 
-### 18. Cleaning up dead logs
+### 18. Purging what a log keeps
 
-Decided: a log stays at its name until its change is archived and long inactive, then moves somewhere that costs no ref. Left open:
-
-- Where to. Origin only serves what a ref reaches, so the candidates are one ref per period whose commit holds many logs, or one archive ref that takes each dead log's head as a parent.
-- Who runs it, and how long inactive is. Open children should also hold a log in place.
-- A device that has not synced since still holds the log under its old name, and pushes are not forced, so its next push puts the ref back on origin. The move needs to be something a stale device learns of and then does not push.
-- A write that arrives after the move, such as a late review or a revert (question 13): whether it brings the log back.
-- A prefix is applied by `cab change create`. A branch made with git or on the forge has whatever name it was given, so a name can still meet an old log. Refusing to start a change on a name that has one would close this.
-- A mark's commit takes the reviewed revision as a parent, so a log keeps every reviewed revision reachable for as long as it exists. A commit that was reviewed and then force-pushed away, say because it held a secret, survives on origin under the log.
+A mark's commit takes the reviewed revision as a parent, so a log keeps every reviewed revision reachable for as long as it exists. A commit that was reviewed and then force-pushed away, say because it held a secret, survives on origin under the log. Once the log is archived, removing it takes rewriting the archive rather than deleting one ref.
 
 ## Comments
 

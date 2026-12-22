@@ -7,10 +7,11 @@ use crate::{ForgeEventId, RevisionId, TimestampS, error::Result, identity::Ident
 
 // TODO-someday(joel): move log to its own crate?
 mod v1;
+mod v2;
 
 /// An action as the latest format stores it, which is how everything but reading older formats
 /// knows it.
-pub use v1::Action as LogAction;
+pub use v2::Action as LogAction;
 
 /// How a log commit is stored. Logs last as long as their repository, so a format never changes
 /// once a Cabaret has written it: storing anything differently takes a new one, read by
@@ -18,6 +19,7 @@ pub use v1::Action as LogAction;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     V1,
+    V2,
 }
 
 impl Format {
@@ -26,6 +28,7 @@ impl Format {
     pub fn named(name: &str) -> Option<Self> {
         match name {
             "v1" => Some(Self::V1),
+            "v2" => Some(Self::V2),
             _ => None,
         }
     }
@@ -34,19 +37,24 @@ impl Format {
     pub fn name(self) -> &'static str {
         match self {
             Self::V1 => "v1",
+            Self::V2 => "v2",
         }
     }
 }
 
 impl LogAction {
-    /// The revision this refers to, which its commit takes as a parent so that it is fetched and
-    /// kept for as long as the log is. A land's commit holds all the land refers to.
-    pub fn revision(&self) -> Option<RevisionId> {
-        match self {
-            LogAction::Land { commit, .. } | LogAction::Receive { commit, .. } => Some(*commit),
-            LogAction::Mark { revision, .. } | LogAction::MarkAll { revision, .. } => Some(*revision),
-            _ => None,
-        }
+    /// The revisions this refers to, which its commit takes as parents so that they are fetched
+    /// and kept for as long as the log is. The bases of a land are in the history of its revision.
+    pub fn revisions(&self) -> impl Iterator<Item = RevisionId> {
+        let (one, other) = match self {
+            LogAction::Archive { tip } => (*tip, None),
+            // A squash leaves the revision out of what the commit holds.
+            LogAction::Land { revision, commit, .. } => (Some(*revision), Some(*commit)),
+            LogAction::Mark { revision, .. } | LogAction::MarkAll { revision, .. } => (Some(*revision), None),
+            LogAction::Receive { commit, .. } => (Some(*commit), None),
+            _ => (None, None),
+        };
+        one.into_iter().chain(other)
     }
 }
 
@@ -71,12 +79,13 @@ fn lines<T: DeserializeOwned>(text: &str) -> Result<Vec<T>> {
 /// The actions a log commit of `format` stores as `text`, in the order they were taken.
 pub fn parse(format: Format, text: &str) -> Result<Vec<LogAction>> {
     match format {
-        Format::V1 => lines(text),
+        Format::V1 => Ok(lines::<v1::Action>(text)?.into_iter().map(LogAction::from).collect()),
+        Format::V2 => lines(text),
     }
 }
 
 /// The format [`render`] writes.
-pub const LATEST: Format = Format::V1;
+pub const LATEST: Format = Format::V2;
 
 /// `actions` as the latest format stores them: one JSON object per line.
 pub fn render(actions: &[LogAction]) -> Result<String> {

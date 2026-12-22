@@ -3,7 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{RevisionId, log::LogAction};
+use cabaret_lib::{
+    RevisionId,
+    log::{Format, LogAction},
+};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, id, short};
@@ -19,7 +22,7 @@ fn child() -> Fixture {
 fn title(title: &str) -> LogAction { LogAction::SetTitle { title: Some(title.into()) } }
 
 fn mark(revision: RevisionId) -> LogAction {
-    LogAction::Mark { reviewer: alice(), file: "greeting.txt".parse().unwrap(), revision }
+    LogAction::Mark { reviewer: alice(), file: "greeting.txt".parse().unwrap(), revision, land: None }
 }
 
 #[test]
@@ -82,12 +85,29 @@ fn a_log_commit_must_take_what_it_refers_to_as_a_parent() {
 }
 
 #[test]
+fn land_in_first_format_reads_without_its_revision_as_a_parent() {
+    let fixture = child();
+    let base = fixture.tip("main");
+    let tip = fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    let landed = fixture.commit("main", &[("greeting.txt", "hi\n")]);
+    let stored = format!(
+        "{{\"action\":\"land\",\"revision\":\"{tip}\",\"bases\":[\"{base}\"],\"commit\":\"{landed}\"}}\n\
+         {{\"action\":\"set-archived\",\"archived\":true}}\n"
+    );
+    let parents = [fixture.log_head("child"), landed];
+    fixture.move_log("child", fixture.stored_commit(Format::V1, &parents, 10, &stored));
+    let snapshot = fixture.snapshot("child");
+    assert!(snapshot.archived);
+    assert_eq!(snapshot.landed, Some(landed));
+}
+
+#[test]
 fn log_commit_in_later_format_takes_newer_cabaret_to_read() {
     let fixture = child();
-    let later = fixture.formatted_commit(Some("v2"), &[fixture.log_head("child")], 10);
+    let later = fixture.formatted_commit(Some("v3"), &[fixture.log_head("child")], 10);
     fixture.move_log("child", later);
     let error = fixture.cabaret.snapshot(&id("child")).unwrap_err();
-    expect!["log commit LATER is written in format v2, which takes a newer Cabaret than this one to read"]
+    expect!["log commit LATER is written in format v3, which takes a newer Cabaret than this one to read"]
         .assert_eq(&format!("{error:?}").replace(&later.to_string(), "LATER"));
 }
 

@@ -12,12 +12,17 @@ use cabaret_types::{
     log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
-use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
+use gix::{
+    bstr::{BStr, ByteSlice},
+    protocol::handshake::Ref,
+    refs::FullName,
+    remote::{Direction, fetch::RefMap},
+};
 
 use crate::{
     cabaret::{Cabaret, land_message},
     review::carry_review,
-    transaction::{Change, ChangeOp, Status},
+    transaction::{Change, ChangeOp, Status, archive, changes_under},
 };
 
 /// A forge change as its change says it should be, where it is not yet so: edited to match where
@@ -108,7 +113,7 @@ impl Cabaret {
         };
         self.sync()?;
         self.store.query(|txn| {
-            if txn.logged(change)?.landed.as_ref().map(|landed| landed.commit) != Some(commit) {
+            if txn.logged(change)?.landed().map(|landed| landed.commit) != Some(commit) {
                 Err(format!("the forge landed {change} as {commit}, which syncing has yet to record; sync again"))?;
             }
             Ok(Landing::Landed { into: parent.clone() })
@@ -118,34 +123,43 @@ impl Cabaret {
     pub fn has_origin(&self) -> bool { self.store.repo.to_thread_local().remote_names().contains(b"origin".as_bstr()) }
 
     /// Exchange logs and branches with origin, so that both end up having seen every write either
-    /// has: fetch origin's, merge each of its logs into the local one, import what its forge
+    /// has: fetch origin's, forgetting what it no longer has, merge each of its logs into the
+    /// local one, drop what its archive holds (see [`Self::drop_archived`]), import what its forge
     /// changes have seen happen (see [`Self::import_forge`]), bring each synced branch level with
     /// origin's, push every local log and each synced branch origin is behind on, then tell the
-    /// forge what your changes say that it does not (see [`Self::export_forge`]) and whether
-    /// each forge change's review lets it land (see [`Self::post_review_checks`]), and record
-    /// when it began as [`SyncedAt`].
+    /// forge what your changes say that it does not (see [`Self::export_forge`]) and whether each
+    /// forge change's review lets it land (see [`Self::post_review_checks`]), move the logs of
+    /// quiet changes to origin's archive (see [`Self::archive_quiet_logs`]), and record when it
+    /// began as [`SyncedAt`].
     /// The synced branches are origin's default branch and those of unarchived changes with a
-    /// log; any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
+    /// log, counting as such one whose branch on origin was pushed past where archiving left it;
+    /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
     /// apart from origin's, each with why, and the changes it found squashed.
     pub fn sync(&self) -> Result<Synced> {
         let repo = self.store.repo.to_thread_local();
         let mut remote = repo.find_remote("origin")?;
         let logs = format!("{}*", ChangeIdRef::LOG_REF_PREFIX);
         let origin_logs = format!("+{logs}:{}*", ChangeIdRef::ORIGIN_LOG_REF_PREFIX);
-        remote.replace_refspecs(["+refs/heads/*:refs/remotes/origin/*", origin_logs.as_str()], Direction::Fetch)?;
+        // A pattern, as gix takes a ref named in full for one origin must have.
+        let archived = format!("+{}*:{}*", archive::REF, archive::ORIGIN_REF);
+        let refspecs = ["+refs/heads/*:refs/remotes/origin/*", &origin_logs, &archived];
+        remote.replace_refspecs(refspecs, Direction::Fetch)?;
         let seen = origin_branches(&repo)?;
         let started = SyncedAt(jiff::Timestamp::now().as_second());
         // Only asked for, so that origin advertises which branch it holds as HEAD.
         let head = gix::refspec::parse("HEAD".into(), gix::refspec::parse::Operation::Fetch)?.to_owned();
         let options = gix::remote::ref_map::Options { extra_refspecs: vec![head], ..Default::default() };
-        let fetched = remote
-            .connect(Direction::Fetch)?
-            .prepare_fetch(gix::progress::Discard, options)?
-            .receive(gix::progress::Discard, &gix::interrupt::IS_INTERRUPTED)?;
+        let connection = remote.connect(Direction::Fetch)?;
+        let fetch = connection.prepare_fetch(gix::progress::Discard, options)?;
+        // Before receiving, as a branch once named `a` is in the way of one now named `a/b`.
+        prune_origin(&repo, fetch.ref_map())?;
+        let fetched = fetch.receive(gix::progress::Discard, &gix::interrupt::IS_INTERRUPTED)?;
 
         for change_id in changes_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
             self.store.merge_origin_log(&change_id)?;
         }
+        // Before pushing, which would give back its ref to every log another device archived.
+        self.drop_archived()?;
         let mut squashed = self.import_forge()?;
 
         let mut synced = BTreeSet::new();
@@ -158,8 +172,13 @@ impl Cabaret {
             }
         }
         self.store.query(|txn| {
-            for change_id in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
+            for change_id in txn.logs()? {
                 if !txn.logged(&change_id)?.archived {
+                    synced.insert(change_id);
+                }
+            }
+            for change_id in changes_under(&txn.repo, "refs/remotes/origin/")? {
+                if txn.reopened_on_origin(&change_id)? {
                     synced.insert(change_id);
                 }
             }
@@ -191,6 +210,7 @@ impl Cabaret {
             squashed.extend(self.import_forge()?);
         }
         self.post_review_checks()?;
+        self.archive_quiet_logs()?;
         cabaret_config::set(&repo, Scope::Local, &started)?;
         Ok(Synced { apart, squashed })
     }
@@ -200,7 +220,7 @@ impl Cabaret {
     /// change has no log, or its branch is not at `head`, so that its review is of other commits.
     pub fn review_check(&self, change_id: &ChangeIdRef, head: RevisionId) -> Result<Option<CommitStatus>> {
         self.store.query(|txn| {
-            if txn.repo.try_find_reference(&change_id.log_ref())?.is_none() || txn.tip(change_id)? != head {
+            if !txn.logged(change_id)?.exists() || txn.tip(change_id)? != head {
                 return Ok(None);
             }
             Ok(Some(match txn.change(change_id).and_then(Change::review_left) {
@@ -344,7 +364,7 @@ impl Cabaret {
             return Ok(false);
         }
         let change_id: ChangeId = pull_request.head_ref_name.parse()?;
-        let known = self.store.repo.to_thread_local().try_find_reference(&change_id.log_ref())?.is_some();
+        let known = self.store.query(|txn| Ok(txn.logged(&change_id)?.exists()))?;
         Ok(pull_request.open || known)
     }
 
@@ -361,7 +381,7 @@ impl Cabaret {
     pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
         let change_id = pull_request.change()?;
         let landed = |cabaret: &Self| {
-            cabaret.store.query(|txn| Ok(txn.logged(&change_id)?.landed.as_ref().map(|landed| landed.commit)))
+            cabaret.store.query(|txn| Ok(txn.logged(&change_id)?.landed().map(|landed| landed.commit)))
         };
         let before = landed(self)?;
         // A commit origin's branches no longer lead to, as after a force push, may be gone from it;
@@ -466,7 +486,7 @@ impl Cabaret {
             self.store.transact(&BTreeSet::new(), &[insert], |_txn, [_change]| Ok(()))?;
             return Ok(false);
         }
-        self.store.update(&BTreeSet::new(), change_id, |txn, change| {
+        self.store.transact(&BTreeSet::new(), &[ChangeOp::Branch(change_id)], |txn, [change]| {
             if txn.is_predecessor(origin, change.tip)? {
                 return Ok(change.tip != origin);
             }
@@ -578,6 +598,33 @@ fn origin_branches(repo: &gix::Repository) -> Result<BTreeMap<FullName, Revision
     Ok(branches)
 }
 
+/// Forget what was last fetched of the logs and branches origin no longer has, going by
+/// `ref_map`, what it has now. A branch that is also here is kept as it was: it is what tells one
+/// deleted on origin, which is not to be pushed back unless committed to since, from one origin
+/// never had.
+fn prune_origin(repo: &gix::Repository, ref_map: &RefMap) -> Result<()> {
+    let held: BTreeSet<&BStr> =
+        ref_map.mappings.iter().filter_map(|mapping| mapping.local.as_ref()).map(|local| local.as_bstr()).collect();
+    let mut gone = Vec::new();
+    for tracking in origin_branches(repo)?.into_keys() {
+        let branch = tracking.as_bstr().strip_prefix(b"refs/remotes/origin/").expect("listed by this prefix");
+        let here = repo.try_find_reference(&branch.to_str()?.parse::<ChangeId>()?.branch_ref())?.is_some();
+        if !here && !held.contains(tracking.as_bstr()) {
+            gone.push(tracking);
+        }
+    }
+    for change_id in changes_under(repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
+        let tracking = change_id.origin_log_ref();
+        if !held.contains(tracking.as_bstr()) {
+            gone.push(tracking);
+        }
+    }
+    for tracking in gone {
+        repo.find_reference(&tracking)?.delete()?;
+    }
+    Ok(())
+}
+
 /// The branches a `git push --porcelain` was refused, each with origin's reason, such as a
 /// protected branch or a push that raced another. The other refs of a push still land, so a
 /// refused branch is one more left apart. A refused log, or a push that failed without refusing
@@ -595,14 +642,4 @@ fn refused_branches(pushed: &Output) -> Result<BTreeMap<ChangeId, String>> {
         Err(format!("pushing to origin failed: {}", String::from_utf8_lossy(&pushed.stderr).trim_end()))?;
     }
     Ok(refused)
-}
-
-/// The changes named by the refs under `prefix`.
-fn changes_under(repo: &gix::Repository, prefix: &str) -> Result<Vec<ChangeId>> {
-    let mut changes = Vec::new();
-    for reference in repo.references()?.prefixed(prefix)? {
-        let name = reference?.name().as_bstr().to_str()?.to_owned();
-        changes.push(name.strip_prefix(prefix).expect("listed by this prefix").parse()?);
-    }
-    Ok(changes)
 }

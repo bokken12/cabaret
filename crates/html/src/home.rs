@@ -62,15 +62,22 @@ fn state(tree: &HomeTree<'_>) -> &'static str {
 }
 
 fn row(tree: &HomeTree<'_>) -> String {
-    let (id, title) = (tree.id, tree.node.title.as_deref());
-    let mut out =
-        format!("<a class=\"title\" href=\"{}\">{}</a>", escape(&View::show(id).href()), escape(&name(id, title)));
+    let (id, title) = (&tree.id.change, tree.node.title.as_deref());
+    let land = tree.id.land.map(|land| land.commit);
+    let mut out = format!(
+        "<a class=\"title\" href=\"{}\">{}</a>",
+        escape(&View::Page(Route::Show { change: id.clone(), land }).href()),
+        escape(&name(id, title))
+    );
     // Its name already where it is untitled, or titled by its id.
     if title.is_some_and(|title| title != id.to_string()) {
         out.push_str(&format!("<span class=\"id\">{}</span>", escape(&id.to_string())));
     }
+    if land.is_some() {
+        out.push_str("<span class=\"badge\">as landed</span>");
+    }
     if !tree.other_parents.is_empty() {
-        let parents: Vec<_> = tree.other_parents.iter().map(|parent| change_link(parent)).collect();
+        let parents: Vec<_> = tree.other_parents.iter().map(|parent| change_link(&parent.change)).collect();
         out.push_str(&format!("<span class=\"also\">also on {}</span>", parents.join(", ")));
     }
     if let Some(detail) = &tree.node.detail {
