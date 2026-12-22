@@ -1,0 +1,3 @@
+GitHub tells time in whole seconds, and tools act twice within one. Events of the same second folded in order of their commits' hashes, so of two renames, retargetings or edits of the body, either could win, and nothing later corrected it: what the forge was taken to say was wrong in the same way.
+
+They now fold by the place format v3 records. Events imported in an earlier format have none, and fold as they did.
