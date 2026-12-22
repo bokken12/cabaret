@@ -7,7 +7,7 @@ use cabaret_lib::{Actor, safeguard::SafeguardKind};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, alice, id, short_id};
 
 /// Origin with `team/child` landed on `main`, titled and unreviewed, its log archived, and a
 /// repository of hers that first synced after.
@@ -51,8 +51,7 @@ fn change_with_its_log_archived_is_read_by_its_id_alone() {
 #[test]
 fn name_of_change_with_its_log_archived_is_refused() {
     let (_origin, clone) = archived();
-    let created =
-        clone.cabaret.create(&id("team/child"), "team/child", &nebts![id("main")], &alice(), &BTreeSet::new());
+    let created = clone.cabaret.create(&id("team/child"), "team/child", &nebts![id("main")], &alice(), &short_id());
     let error = created.unwrap_err();
     expect!["team/child already exists, archived"].assert_eq(&format!("{error:?}"));
 }

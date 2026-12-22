@@ -79,7 +79,7 @@ A change keeps its id and its log at `refs/cabaret/changes/<id>` after it is arc
 
 - What a person enters is the title, which may repeat and change. Frontends call a change by it, and ids are for machines and the CLI. So it is to be short: one over 60 characters is refused by a safeguard, though one from a forge is taken as it is.
 - The id carries nothing of the title, which it would contradict after a retitle. Its two words are to recognise it by, and its digits make it unique.
-- It is also the branch's name, so one can be given instead, for trunks and where a forge's rules look at branch names.
+- It is also the branch's name, so one can be given instead, for trunks and where a forge's rules look at branch names. One under 10 characters is refused by a safeguard: a low bar that catches the likes of `fix-typo` without judging the rest.
 
 ### Logs of quiet changes move to one archive ref
 

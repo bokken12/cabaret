@@ -15,6 +15,10 @@ use crate::{
 /// The most characters a title may have without [`Safeguard::LongTitle`] refusing it.
 pub const MAX_TITLE: usize = 60;
 
+/// The fewest characters an id may have without [`Safeguard::ShortId`] refusing it. Low, to catch
+/// only what is surely too short; generated ids are well clear of it.
+pub const MIN_CHOSEN_ID: usize = 10;
+
 /// Any action's safeguard.
 #[derive(Debug, Clone, PartialEq, Eq, EnumDiscriminants)]
 #[strum_discriminants(
@@ -56,6 +60,9 @@ pub enum Safeguard {
     Permanent,
     /// Owners other than you would be removed, and may lose track of the change.
     RemovesOthers { owners: NEBTreeSet<Identity> },
+    /// The id chosen for a new change is so short that another device may well choose it too, and
+    /// changes with one id have their logs merged.
+    ShortId { id: ChangeId },
     /// A workspace has changes not yet committed, which deleting it would forget.
     Uncommitted { workspace: WorkspaceId },
     /// Owners have not endorsed the change, so it is not ready to land.
@@ -114,6 +121,9 @@ impl Safeguard {
             }
             Self::Permanent => "it is permanent".to_owned(),
             Self::RemovesOthers { owners } => format!("{} would no longer own it", joined(owners)),
+            Self::ShortId { id } => {
+                format!("{id} is under {MIN_CHOSEN_ID} characters, so may be chosen twice; leave it to be generated")
+            }
             Self::Uncommitted { workspace } => format!("workspace {workspace} has uncommitted changes"),
             Self::Unendorsed { owners } => format!("owners not yet endorsed: {}", joined(owners)),
             Self::UnfixedParents { fixed } => match fixed.is_empty() {

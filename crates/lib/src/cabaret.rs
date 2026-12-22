@@ -17,7 +17,7 @@ use cabaret_types::{
     Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
     log::LogAction,
     reading_order,
-    safeguard::{MAX_TITLE, Safeguard, SafeguardKind},
+    safeguard::{MAX_TITLE, MIN_CHOSEN_ID, Safeguard, SafeguardKind},
 };
 use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
@@ -365,6 +365,7 @@ impl Cabaret {
         let tip = self.store.query(|txn| txn.tip(first))?;
         let insert = ChangeOp::Insert { id: change_id, tip };
         self.store.transact(allow, &[insert], |txn, [change]| {
+            check_id(txn, change_id);
             check_title(txn, title)?;
             for parent_id in rest {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
@@ -396,6 +397,7 @@ impl Cabaret {
         let tip = self.store.query(|txn| txn.tip(first))?;
         let ops = [ChangeOp::Insert { id: change_id, tip }, ChangeOp::Update(child_id)];
         self.store.transact(allow, &ops, |txn, [change, child]| {
+            check_id(txn, change_id);
             check_title(txn, title)?;
             for parent_id in to_merge {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
@@ -1004,6 +1006,13 @@ impl Cabaret {
 
     /// Every section of `viewer`'s home, drawn as text.
     pub fn home_text(&self, viewer: &Identity) -> Result<Text> { Text::home(&self.home(viewer)?) }
+}
+
+/// Check the id of a change being created.
+fn check_id(txn: &Transaction<'_>, change_id: &ChangeIdRef) {
+    if change_id.to_string().chars().count() < MIN_CHOSEN_ID {
+        txn.check(Safeguard::ShortId { id: change_id.to_owned() });
+    }
 }
 
 /// Check a title someone gives; one a forge gives is taken as it is.
