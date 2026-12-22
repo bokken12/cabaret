@@ -1,2 +1,2 @@
-{"action":"remove-parent","parent":"read-logs-from-archive"}
-{"action":"add-parent","parent":"main"}
+{"action":"land","revision":"2043eb0e5d81d119a1902f60b84c907ab1e13c42","bases":["b0a19d3ee2fd7717275fb2bec663b6fe368a739a"],"commit":"b54d3cae40623fa35a1cb8b39e6dd168b58c1116"}
+{"action":"set-archived","archived":true}
