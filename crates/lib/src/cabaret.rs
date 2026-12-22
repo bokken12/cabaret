@@ -957,7 +957,10 @@ impl Cabaret {
             for (id, change) in &changes {
                 let owner = change.owners.contains(viewer);
                 let pending = owner && !change.archived;
-                let step = if pending { next_step(txn, id, viewer)? } else { None };
+                // Those of a change no longer open went with it, or were dropped.
+                let mut crs = if change.archived { Vec::new() } else { added_crs(change, diffs(change, &[])?)? };
+                crs.retain(|cr| cr.kind == CrKind::Now);
+                let step = if pending { next_step(txn, id, viewer, &crs)? } else { None };
                 if step.as_ref().is_some_and(NextStep::blocked) {
                     blocked.insert(id.clone());
                 }
@@ -977,9 +980,6 @@ impl Cabaret {
                     (Some(step), _) => Some(HomeStatus::Owned { next_step: step.clone() }),
                     (None, None) => None,
                 };
-                // Those of a change no longer open went with it, or were dropped.
-                let mut crs = if change.archived { Vec::new() } else { added_crs(change, diffs(change, &[])?)? };
-                crs.retain(|cr| cr.kind == CrKind::Now);
                 let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
                 if status.is_some() || asking > 0 {
                     inbox.insert(id.clone().into(), HomeDetail { status, crs: asking });
@@ -1050,7 +1050,10 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
                 (Audience::Here, None) => CheckedOut::Nowhere,
             };
             let viewer = txn.identity()?;
-            let next_step = next_step(txn, change_id, &viewer)?;
+            // Those of a change no longer open went with it, or were dropped.
+            let current = txn.change(change_id)?;
+            let crs = if change.archived { Vec::new() } else { added_crs(current, diffs(current, &[])?)? };
+            let next_step = next_step(txn, change_id, &viewer, &crs)?;
             let left_landed = landed_left(txn, txn.change(change_id)?, &viewer, |_| true)?
                 .into_iter()
                 .map(|(HomeLand { commit, .. }, landed, files)| {
@@ -1058,9 +1061,6 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
                     LeftLanded { land: Land { change: change_id.to_owned(), commit, title }, files }
                 })
                 .collect();
-            // Those of a change no longer open went with it, or were dropped.
-            let current = txn.change(change_id)?;
-            let crs = if change.archived { Vec::new() } else { added_crs(current, diffs(current, &[])?)? };
             Some(Standing { workspace, next_step, behind: behind(txn, change_id)?, viewer, left_landed, crs })
         }
     };
@@ -1221,11 +1221,13 @@ fn track_origin_head(repo: &gix::Repository) -> Result<()> {
     Ok(())
 }
 
-/// `None` for a change that cannot land: an archived one, or a root.
+/// What stands between a change adding `crs` and landing; `None` for one that cannot land: an
+/// archived one, or a root.
 fn next_step<'txn>(
     txn: &'txn Transaction<'txn>,
     change_id: &ChangeIdRef,
     viewer: &Identity,
+    crs: &[Cr],
 ) -> Result<Option<NextStep>> {
     let change = txn.change(change_id)?;
     if change.archived {
@@ -1259,18 +1261,26 @@ fn next_step<'txn>(
         return Ok(Some(NextStep::AddCode));
     }
     let mut unreviewed = change.unreviewed()?;
-    if change.reviewing == Reviewing::Owners
-        && unreviewed.is_disjoint(&change.owners)
-        && change.unendorsed().is_empty()
-        && change.owners.len() < change.config()?.minimum_owners.get()
-    {
-        return Ok(Some(NextStep::AddOwners));
-    }
     let awaited = !unreviewed.is_empty();
     match change.reviewing {
         Reviewing::None => unreviewed.clear(),
         Reviewing::Owners => unreviewed.retain(|reviewer| change.owners.contains(reviewer)),
         Reviewing::All => {}
+    }
+    let crs: Vec<&Cr> = crs.iter().filter(|cr| cr.kind == CrKind::Now).collect();
+    if !crs.is_empty() {
+        let asked: BTreeSet<Identity> = crs.iter().flat_map(|cr| cr.asked_of(&change.owners)).cloned().collect();
+        // What `viewer` has to review need not wait on others to fix theirs.
+        if asked.contains(viewer) || !unreviewed.contains(viewer) {
+            return Ok(Some(NextStep::FixCrs { asked }));
+        }
+    }
+    if change.reviewing == Reviewing::Owners
+        && unreviewed.is_empty()
+        && change.unendorsed().is_empty()
+        && change.owners.len() < change.config()?.minimum_owners.get()
+    {
+        return Ok(Some(NextStep::AddOwners));
     }
     // Parents keep moving, so catching up with them waits behind what `viewer` has to do
     // themselves, but goes ahead of waiting on others, who are then spared reviewing twice.
@@ -1405,7 +1415,7 @@ fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<F
 
 /// The `CR`s of every kind `diffs`, of `change`, add, in file then line order. One on a line
 /// that is also removed, but for the whitespace around it, only moved, so is not added.
-fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
+pub(crate) fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
     let roles = change.roles()?;
     let (mut removed, mut added) = (Vec::new(), Vec::new());
     for diff in diffs {
@@ -1427,7 +1437,7 @@ fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
 
 /// The files `change` changes from its base to its tip, restricted to `pathspecs` (all when
 /// empty), with the revisions holding both sides of each.
-fn diffs(change: &Change<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
+pub(crate) fn diffs(change: &Change<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
     let base = change.base()?;
     let files = change.changed_files(pathspecs)?;
     Ok(files.into_iter().map(|file| FileDiff::new(file, base, change.tip)).collect())
