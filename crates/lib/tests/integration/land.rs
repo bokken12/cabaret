@@ -304,6 +304,17 @@ fn unreviewed_refuses_unless_allowed() {
 }
 
 #[test]
+fn crs_left_refuse_unless_allowed() {
+    let fixture = diverged();
+    fixture.commit("child", &[("later.txt", "CR-soon: polish\n")]);
+    fixture.commit("child", &[("asks.txt", "CR: finish\n")]);
+    fixture.mark_all("child");
+    expect!["refused: CRs left to fix in asks.txt"].assert_eq(&land(&fixture, "child"));
+    let allow = BTreeSet::from([SafeguardKind::UnfixedCrs]);
+    expect!["landed into main"].assert_eq(&land_allowing(&fixture, "child", &allow));
+}
+
+#[test]
 fn unendorsed_refuses_unless_allowed() {
     let fixture = diverged();
     fixture.cabaret.unendorse(&id("child")).unwrap();

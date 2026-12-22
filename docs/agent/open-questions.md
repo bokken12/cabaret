@@ -335,10 +335,9 @@ A mark's commit takes the reviewed revision as a parent, so a log keeps every re
 
 ### 20. Comments in the log
 
-Decided: a `CR` in the code is the main comment, and forge comments are imported as comments on the change. Left open:
+Decided: a `CR` in the code is the main comment, and forge comments are imported as comments on the change. The `CR`s a change adds, but for `CR-soon` and `CR-someday`, are to be fixed before it lands: fixing them comes ahead of endorsing, and landing with any left is refused by a safeguard. Left open:
 
 - Whether Cabaret users write log comments themselves, or say such things in the description.
-- Whose `CR`s block a land: only those added within the change, as `cab change crs` searches?
 - Writing a `CR` needs a workspace for a change the reviewer may only be reading.
 
 ## Committing And Syncing
