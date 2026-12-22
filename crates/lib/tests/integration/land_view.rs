@@ -8,7 +8,7 @@ use cabaret_lib::{
     safeguard::SafeguardKind,
 };
 use expect_test::expect;
-use nonempty_collections::NEBTreeSet;
+use nonempty_collections::{NEBTreeSet, nebts};
 
 use super::fixture::{Fixture, alice, bob, id, landed_into};
 
@@ -578,4 +578,36 @@ fn a_landed_change_is_listed_once_until_it_is_reopened() {
         Left to review: child · as landed  1 file
     "#]]
     .assert_eq(&asked_of_bob(&fixture));
+}
+
+/// Bob's inbox on `child`, landed once long ago and again now, reopened since: what is left of each
+/// stays there until it has gone quiet, which the older has unless Bob has marked some of it since.
+#[test]
+fn review_left_on_a_land_leaves_home_once_it_goes_quiet() {
+    let fixture = followed();
+    let inbox = || fixture.cabaret.home_text(&bob()).unwrap().to_string().split("\n\n").next().unwrap().to_owned();
+    let base = fixture.tip("main");
+    let old = fixture.commit("child", &[("one.txt", "one\n"), ("two.txt", "two\n")]);
+    let commit = fixture.merge("main", "child", &[]);
+    let action = LogAction::Land { revision: old, bases: nebts![base], commit };
+    fixture.move_log("child", fixture.log_commit(&[fixture.log_head("child"), old, commit], 1000, &[action]));
+    fixture.commit("child", &[("three.txt", "three\n")]);
+    land(&fixture, "child");
+    expect![[r#"
+        Inbox
+        ○   child · as landed  1 file"#]]
+    .assert_eq(&inbox());
+
+    mark(&fixture, &bob(), Some(commit), "one.txt");
+    expect![[r#"
+        Inbox
+        ○   child · as landed  1 file
+        ○   child · as landed  1 file"#]]
+    .assert_eq(&inbox());
+
+    fixture.commit("main", &[(".cabaret/config.toml", "minimum-owners = 1\nquiet-days = 0\n")]);
+    expect![[r#"
+        Inbox
+        nothing waiting on bob@example.com"#]]
+    .assert_eq(&inbox());
 }
