@@ -1,11 +1,13 @@
 use std::{fmt::Write as _, num::NonZeroUsize, time::Duration};
 
 use cabaret_page::{
-    Home, HomeDetail, HomeGraph, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, NextStep, Target, Text,
-    WorkspaceState,
+    Home, HomeDetail, HomeGraph, HomeKey, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, NextStep, Target,
+    Text, WorkspaceState,
 };
 use cabaret_types::{ChangeId, Identity};
 use expect_test::{Expect, expect};
+
+fn key(id: &str) -> HomeKey { id.parse::<ChangeId>().unwrap().into() }
 
 /// Nodes are (id, selected, space-separated parents). Parents that are not listed as nodes are
 /// dropped.
@@ -19,24 +21,20 @@ fn graph(nodes: &[(&str, bool, &str)]) -> HomeGraph {
                 detail: selected.then_some(HomeDetail { status: None, todos: 0 }),
                 archived: false,
                 blocked: false,
-                parents: parents
-                    .split_whitespace()
-                    .filter(|parent| ids.contains(parent))
-                    .map(|parent| parent.parse().unwrap())
-                    .collect(),
+                parents: parents.split_whitespace().filter(|parent| ids.contains(parent)).map(key).collect(),
             };
-            (id.parse().unwrap(), node)
+            (key(id), node)
         })
         .collect();
     HomeGraph { nodes }
 }
 
 fn detailed(graph: &mut HomeGraph, id: &str, detail: impl Into<HomeDetail>) {
-    graph.nodes.get_mut(&id.parse::<ChangeId>().unwrap()).unwrap().detail = Some(detail.into());
+    graph.nodes.get_mut(&key(id)).unwrap().detail = Some(detail.into());
 }
 
 fn titled(graph: &mut HomeGraph, id: &str, title: &str) {
-    graph.nodes.get_mut(&id.parse::<ChangeId>().unwrap()).unwrap().title = Some(title.into());
+    graph.nodes.get_mut(&key(id)).unwrap().title = Some(title.into());
 }
 
 /// Every row leads to the change it labels, as context exactly when unselected, and folds are
@@ -49,7 +47,11 @@ fn check(nodes: &[(&str, bool, &str)], expect: &Expect) {
         let Some(Target::Change { change, context, land: None }) = &line.target else {
             panic!("a home row leads to its change")
         };
-        assert_eq!(*context, graph.nodes[change].detail.is_none(), "{change} is context exactly when unselected");
+        assert_eq!(
+            *context,
+            graph.nodes[&HomeKey::from(change.clone())].detail.is_none(),
+            "{change} is context exactly when unselected"
+        );
         let text: String = line.segments.iter().map(|segment| segment.text.as_str()).collect();
         assert!(text.contains(&change.to_string()), "{text:?} does not label {change}");
     }
@@ -216,9 +218,9 @@ fn a_pushed_label_is_marked() {
 fn nested(trees: &[HomeTree<'_>], indent: usize) -> String {
     let mut out = String::new();
     for tree in trees {
-        write!(out, "{:indent$}{}", "", tree.id).unwrap();
+        write!(out, "{:indent$}{}", "", tree.id.change).unwrap();
         for parent in &tree.other_parents {
-            write!(out, " +{parent}").unwrap();
+            write!(out, " +{}", parent.change).unwrap();
         }
         out.push('\n');
         out.push_str(&nested(&tree.children, indent + 2));
@@ -697,7 +699,7 @@ fn blocked_change_keeps_its_tag_on_next_step() {
     let mut graph = graph(&[("stuck", true, "")]);
     let files = nonempty_collections::NEBTreeSet::new("a.txt".parse().unwrap());
     detailed(&mut graph, "stuck", HomeStatus::Owned { next_step: NextStep::ResolveConflicts { files } });
-    graph.nodes.get_mut(&"stuck".parse::<ChangeId>().unwrap()).unwrap().blocked = true;
+    graph.nodes.get_mut(&key("stuck")).unwrap().blocked = true;
     expect![[r#"
         ○   [Blocked|stuck]  [Blocked|resolve conflicts in a.txt] => change:stuck
     "#]]

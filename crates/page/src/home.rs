@@ -9,11 +9,11 @@ use std::{
     time::Duration,
 };
 
-use cabaret_types::{ChangeId, Identity, Result};
+use cabaret_types::{ChangeId, Identity, Result, RevisionId};
 
 use crate::{
     page::NextStep,
-    text::{Fold, Line, Segment, Tab, Tag, Target, Text, name},
+    text::{Fold, Line, Segment, Tab, Tag, Target, Text, as_landed, name},
 };
 
 /// What a section says of a change it is about, in the column beside its title.
@@ -48,6 +48,26 @@ pub enum WorkspaceState {
     Missing,
 }
 
+/// What a row of a home graph is of: a change as it now is, or as a land since moved on from left
+/// it. Ordered by change, as it now is first, then by when it landed.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HomeKey {
+    pub change: ChangeId,
+    pub land: Option<HomeLand>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HomeLand {
+    /// Which of the change's lands it is, counting from its first.
+    pub nth: usize,
+    /// The commit that made it.
+    pub commit: RevisionId,
+}
+
+impl From<ChangeId> for HomeKey {
+    fn from(change: ChangeId) -> Self { Self { change, land: None } }
+}
+
 /// A change in a home graph: one the graph is about, or an open ancestor shown as context.
 pub struct HomeNode {
     pub title: Option<String>,
@@ -57,20 +77,20 @@ pub struct HomeNode {
     /// Its next step is for its owners to fix its tip: that holds conflicts or broken obligations.
     pub blocked: bool,
     /// Parents that are themselves nodes of the same graph.
-    pub parents: BTreeSet<ChangeId>,
+    pub parents: BTreeSet<HomeKey>,
 }
 
 /// A selection of changes and their ancestors, closed under `parents`.
 pub struct HomeGraph {
-    pub nodes: BTreeMap<ChangeId, HomeNode>,
+    pub nodes: BTreeMap<HomeKey, HomeNode>,
 }
 
 /// A change of a [`HomeGraph`] with the changes stacked on it, for a frontend that nests them.
 pub struct HomeTree<'a> {
-    pub id: &'a ChangeId,
+    pub id: &'a HomeKey,
     pub node: &'a HomeNode,
     /// The parents it is not drawn under, for a change with several.
-    pub other_parents: Vec<&'a ChangeId>,
+    pub other_parents: Vec<&'a HomeKey>,
     pub children: Vec<HomeTree<'a>>,
 }
 
@@ -79,9 +99,9 @@ impl HomeGraph {
     pub fn forest(&self) -> Result<Vec<HomeTree<'_>>> {
         fn tree<'a>(
             graph: &'a HomeGraph,
-            id: &'a ChangeId,
-            children: &BTreeMap<&'a ChangeId, Vec<&'a ChangeId>>,
-            under: Option<&ChangeId>,
+            id: &'a HomeKey,
+            children: &BTreeMap<&'a HomeKey, Vec<&'a HomeKey>>,
+            under: Option<&HomeKey>,
         ) -> HomeTree<'a> {
             let node = &graph.nodes[id];
             HomeTree {
@@ -98,7 +118,7 @@ impl HomeGraph {
         }
 
         let depths = depths(self)?;
-        let mut children: BTreeMap<&ChangeId, Vec<&ChangeId>> = BTreeMap::new();
+        let mut children: BTreeMap<&HomeKey, Vec<&HomeKey>> = BTreeMap::new();
         let mut roots = Vec::new();
         for (id, node) in &self.nodes {
             // The first by id of those equally deep.
@@ -263,7 +283,8 @@ impl Text {
     /// `○` marks the changes the graph is about, `◌` ancestors shown as context, and `»` a label
     /// that plumbing pushed right of its depth position. Each change is labelled by its title, or
     /// its id when untitled, and tagged apart when archived. What the graph says of the changes
-    /// it is about stands in a column two spaces past the widest label.
+    /// it is about stands in a column two spaces past the widest label. A row of a change as a land
+    /// left it says so after its label.
     /// Connected components render one after another, each starting with a root on the left
     /// margin; every row leads to its change, and a change whose stack sits directly below it
     /// folds that stack away.
@@ -274,8 +295,12 @@ impl Text {
             rows.extend(draw(graph, &component, &depths)?);
         }
 
-        let labels: Vec<String> = rows.iter().map(|row| label(row.id, graph.nodes[row.id].title.as_deref())).collect();
-        let width = |row: &Row, label: &str| row.art.chars().count() + usize::from(row.pushed) + label.chars().count();
+        let labels: Vec<String> =
+            rows.iter().map(|row| label(&row.id.change, graph.nodes[row.id].title.as_deref())).collect();
+        let landed = |row: &Row| as_landed(row.id.land.map(|land| land.commit));
+        let width = |row: &Row, label: &str| {
+            row.art.chars().count() + usize::from(row.pushed) + label.chars().count() + landed(row).chars().count()
+        };
         let column = rows.iter().zip(&labels).map(|(row, label)| width(row, label)).max().unwrap_or(0) + 2;
 
         let lines = rows
@@ -295,12 +320,19 @@ impl Text {
                 };
                 let gap = column - width(row, &label);
                 line = line.push(Segment::tagged(label, tag));
+                if row.id.land.is_some() {
+                    line = line.push(Segment::tagged(landed(row), Tag::Muted));
+                }
                 let detail = node.detail.as_ref().map_or_else(Vec::new, HomeDetail::segments);
                 if !detail.is_empty() {
                     line = line.push(Segment::plain(" ".repeat(gap)));
                     line.segments.extend(detail);
                 }
-                line.leading_to(Target::Change { change: row.id.clone(), context: node.detail.is_none(), land: None })
+                line.leading_to(Target::Change {
+                    change: row.id.change.clone(),
+                    context: node.detail.is_none(),
+                    land: row.id.land.map(|land| land.commit),
+                })
             })
             .collect();
         Ok(Self { lines, folds: folds(graph, &rows), ..Self::default() })
@@ -367,7 +399,7 @@ impl HomeStatus {
 /// disjoint: a block starting inside another belongs to a descendant, whose own descendants
 /// the outer block already spans.
 fn folds(graph: &HomeGraph, rows: &[Row]) -> Vec<Fold> {
-    let row_of: BTreeMap<&ChangeId, usize> = rows.iter().enumerate().map(|(r, row)| (row.id, r)).collect();
+    let row_of: BTreeMap<&HomeKey, usize> = rows.iter().enumerate().map(|(r, row)| (row.id, r)).collect();
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); rows.len()];
     for (r, row) in rows.iter().enumerate() {
         for parent in &graph.nodes[row.id].parents {
@@ -408,20 +440,20 @@ fn folds(graph: &HomeGraph, rows: &[Row]) -> Vec<Fold> {
 struct Row<'a> {
     art: String,
     pushed: bool,
-    id: &'a ChangeId,
+    id: &'a HomeKey,
 }
 
 /// Depth is the longest parent chain below a change; roots sit at depth 0.
-fn depths(graph: &HomeGraph) -> Result<BTreeMap<&ChangeId, usize>> {
+fn depths(graph: &HomeGraph) -> Result<BTreeMap<&HomeKey, usize>> {
     fn visit<'a>(
         graph: &'a HomeGraph,
-        id: &'a ChangeId,
-        memo: &mut BTreeMap<&'a ChangeId, Option<usize>>,
+        id: &'a HomeKey,
+        memo: &mut BTreeMap<&'a HomeKey, Option<usize>>,
     ) -> Result<usize> {
         if let Some(state) = memo.get(id) {
             return match state {
                 Some(depth) => Ok(*depth),
-                None => Err(format!("parent cycle involving {id}").into()),
+                None => Err(format!("parent cycle involving {}", id.change).into()),
             };
         }
         memo.insert(id, None);
@@ -441,8 +473,8 @@ fn depths(graph: &HomeGraph) -> Result<BTreeMap<&ChangeId, usize>> {
 }
 
 /// Changes grouped by connectivity over parent edges, ordered by smallest id.
-fn components(graph: &HomeGraph) -> Vec<Vec<&ChangeId>> {
-    let mut neighbors: BTreeMap<&ChangeId, Vec<&ChangeId>> = BTreeMap::new();
+fn components(graph: &HomeGraph) -> Vec<Vec<&HomeKey>> {
+    let mut neighbors: BTreeMap<&HomeKey, Vec<&HomeKey>> = BTreeMap::new();
     for (id, node) in &graph.nodes {
         neighbors.entry(id).or_default();
         for parent in &node.parents {
@@ -475,9 +507,9 @@ fn components(graph: &HomeGraph) -> Vec<Vec<&ChangeId>> {
 
 /// Parents-before-children order, following each stack depth-first so linear runs stay
 /// contiguous. Siblings order by id.
-fn order_rows<'a>(graph: &'a HomeGraph, component: &[&'a ChangeId]) -> Vec<&'a ChangeId> {
-    let mut children: BTreeMap<&ChangeId, Vec<&ChangeId>> = BTreeMap::new();
-    let mut pending: BTreeMap<&ChangeId, usize> = BTreeMap::new();
+fn order_rows<'a>(graph: &'a HomeGraph, component: &[&'a HomeKey]) -> Vec<&'a HomeKey> {
+    let mut children: BTreeMap<&HomeKey, Vec<&HomeKey>> = BTreeMap::new();
+    let mut pending: BTreeMap<&HomeKey, usize> = BTreeMap::new();
     for &id in component {
         let node = &graph.nodes[id];
         pending.insert(id, node.parents.len());
@@ -487,7 +519,7 @@ fn order_rows<'a>(graph: &'a HomeGraph, component: &[&'a ChangeId]) -> Vec<&'a C
     }
 
     let mut rows = Vec::new();
-    let mut stack: Vec<&ChangeId> =
+    let mut stack: Vec<&HomeKey> =
         pending.iter().filter(|&(_, &parents)| parents == 0).map(|(&id, _)| id).rev().collect();
     while let Some(id) = stack.pop() {
         rows.push(id);
@@ -507,11 +539,11 @@ fn order_rows<'a>(graph: &'a HomeGraph, component: &[&'a ChangeId]) -> Vec<&'a C
 
 fn draw<'a>(
     graph: &'a HomeGraph,
-    component: &[&'a ChangeId],
-    depths: &BTreeMap<&ChangeId, usize>,
+    component: &[&'a HomeKey],
+    depths: &BTreeMap<&HomeKey, usize>,
 ) -> Result<Vec<Row<'a>>> {
     let rows = order_rows(graph, component);
-    let row_of: BTreeMap<&ChangeId, usize> = rows.iter().enumerate().map(|(r, &id)| (id, r)).collect();
+    let row_of: BTreeMap<&HomeKey, usize> = rows.iter().enumerate().map(|(r, &id)| (id, r)).collect();
     let cols: Vec<usize> = rows.iter().map(|&id| 2 * depths[id]).collect();
 
     let mut drawer = Drawer::new(rows.len());
@@ -529,7 +561,7 @@ fn draw<'a>(
         parents.sort_unstable();
         for rp in parents {
             if !drawer.edge(rp, cols[rp], r, cols[r], last_child_row[&rp] == r) {
-                return Err(format!("could not route a parent edge into {id}").into());
+                return Err(format!("could not route a parent edge into {}", id.change).into());
             }
         }
     }

@@ -1,12 +1,12 @@
 //! What pages show, as data for each frontend to present in its own way: drawn as [`Text`], or as
 //! whatever richer a frontend has.
 
-use std::{collections::BTreeSet, fmt, path::PathBuf};
+use std::{collections::BTreeSet, fmt, num::NonZeroUsize, path::PathBuf};
 
 use cabaret_config::Hints;
 use cabaret_types::{
-    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Hunks, Identity, Lands, LineCounts, RepoPath, Result,
-    RevisionId,
+    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Hunks, Identity, Land, Lands, LineCounts, RepoPath,
+    Result, RevisionId,
 };
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
@@ -62,6 +62,15 @@ pub struct Standing {
     pub next_step: Option<NextStep>,
     /// The parents whose latest commits it has yet to take.
     pub behind: BTreeSet<ChangeId>,
+    /// The lands since moved on from that the viewer has yet to finish reviewing, in the order
+    /// they were made.
+    pub left_landed: Vec<LeftLanded>,
+}
+
+/// A change as a land left it, with files left to review.
+pub struct LeftLanded {
+    pub land: Land,
+    pub files: NonZeroUsize,
 }
 
 impl ChangePage {

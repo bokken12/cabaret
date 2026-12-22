@@ -467,3 +467,34 @@ fn an_action_asks_for_a_sync() {
     submit(&app, "/change?id=feature", "owners", &[]);
     assert!(woken.try_recv().is_ok());
 }
+
+/// A landed version the change has moved on from is listed on home and the change's page until its
+/// files are marked from their diffs there.
+#[test]
+fn a_landed_version_is_reviewed_from_where_it_is_listed() {
+    let fixture = feature();
+    let allow = BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::Unendorsed]);
+    fixture.cabaret.land(&id("feature"), &allow).unwrap();
+    let commit = fixture.tip("main").to_string();
+    fixture.cabaret.unarchive(&id("feature"), &BTreeSet::new()).unwrap();
+    let app = app(&fixture);
+    // The land's commit is made when the test runs.
+    let listed = |url: &str| -> String {
+        let page = get(&app, url).into_body().replace(&commit, "COMMIT");
+        page.split_inclusive('\n').filter(|line| line.contains("land=COMMIT")).collect()
+    };
+    expect![[r#"
+        <li><div class="row archived" data-row><a class="title" href="/change?id=feature&amp;land=COMMIT">feature</a><span class="badge">as landed</span><span class="detail"><span class="badge">review 2 files</span></span></div></li>
+    "#]].assert_eq(&listed("/"));
+    expect![[r#"
+        <li><div class="row" data-row><a class="title" href="/change?id=feature&amp;land=COMMIT">feature</a><span class="detail"><span class="badge">review 2 files</span></span></div></li>
+    "#]].assert_eq(&listed("/change?id=feature"));
+
+    let review = format!("/files?change=feature&land={commit}&view=review");
+    let diff = |path: &str| format!("/diff?change=feature&land={commit}&view=review&path={path}");
+    let next = submit(&app, &diff("one.txt"), "Mark reviewed", &[]);
+    assert_eq!(next, format!("303 {}", diff("src%2Ftwo.txt")));
+    assert_eq!(submit(&app, &diff("src%2Ftwo.txt"), "Mark reviewed", &[]), format!("303 {review}"));
+    expect![[""]].assert_eq(&listed("/"));
+    expect![[""]].assert_eq(&listed("/change?id=feature"));
+}

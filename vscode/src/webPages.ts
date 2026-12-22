@@ -186,13 +186,17 @@ class WebPage implements ActivePage {
     if (this.route.kind !== "Home" || !this.selecting) {
       return undefined;
     }
-    return this.selected.map((link) => {
+    const changes = this.selected.flatMap((link) => {
       const { route } = linkedPage(link);
       if (route.kind !== "Show") {
         throw new Error(`${link} is selected, but is no change`);
       }
-      return route.change;
+      return route.land === undefined ? [route.change] : [];
     });
+    if (changes.length === 0) {
+      throw new Error("no change is selected, other than as it landed");
+    }
+    return changes;
   }
 
   async selectedFiles(): Promise<ChangedFile[]> {
