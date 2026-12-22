@@ -420,7 +420,7 @@ impl<'txn> Change<'txn> {
     pub fn check_parents_fixed(&self) -> Result<()> {
         let fixed = self.fixed_parents()?;
         if fixed != self.parents {
-            self.txn.check(Safeguard::UnfixedParents { fixed });
+            self.txn.check(Safeguard::UnfixedParents { fixed: self.txn.all_named(&fixed)? });
         }
         Ok(())
     }

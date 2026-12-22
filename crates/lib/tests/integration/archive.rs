@@ -38,7 +38,11 @@ fn unarchive(fixture: &Fixture, change: &str, allow: &BTreeSet<SafeguardKind>) -
 #[test]
 fn open_children_refuse_unless_allowed() {
     let fixture = stacked();
-    expect!["refused: children still landing into it: child"].assert_eq(&archive(&fixture, "parent", &BTreeSet::new()));
+    expect!["refused: children still landing into it: “child”"].assert_eq(&archive(
+        &fixture,
+        "parent",
+        &BTreeSet::new(),
+    ));
     let allow = BTreeSet::from([SafeguardKind::OpenChildren]);
     expect!["done"].assert_eq(&archive(&fixture, "parent", &allow));
     expect![[r#"{"parent"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").parents));
@@ -68,6 +72,6 @@ fn redundant_parent_refuses_unarchiving_unless_allowed() {
     let allow = BTreeSet::from([SafeguardKind::UnfixedParents]);
     fixture.cabaret.add_parent(&id("child"), &id("main"), &allow).unwrap();
     fixture.archive("child");
-    expect!["refused: its parents need fixing, to parent"].assert_eq(&unarchive(&fixture, "child", &BTreeSet::new()));
+    expect!["refused: its parents need fixing, to “parent”"].assert_eq(&unarchive(&fixture, "child", &BTreeSet::new()));
     expect!["done"].assert_eq(&unarchive(&fixture, "child", &allow));
 }

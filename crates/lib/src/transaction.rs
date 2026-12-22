@@ -5,8 +5,8 @@ use std::{
 };
 
 use cabaret_types::{
-    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, RepoPath, Result, RevisionId, SharedConfig, TimestampS,
-    TreeId, WorkspaceId, WorkspaceIdRef,
+    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, NamedChange, RepoPath, Result, RevisionId,
+    SharedConfig, TimestampS, TreeId, WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
 };
 use elsa::{FrozenBTreeMap, FrozenVec};
@@ -176,6 +176,19 @@ impl<'txn> Transaction<'txn> {
             logged.archived = !self.pushed_past(&logged, branch)?;
         }
         Ok(self.logs.insert(change_id.to_owned(), Box::new(logged)))
+    }
+
+    /// `change_id` with its title, which its log tells whether or not it has a branch.
+    pub fn named(&'txn self, change_id: &ChangeIdRef) -> Result<NamedChange> {
+        Ok(NamedChange { id: change_id.to_owned(), title: self.logged(change_id)?.title.clone() })
+    }
+
+    /// Each of `change_ids` with its title.
+    pub fn all_named<'a>(
+        &'txn self,
+        change_ids: impl IntoIterator<Item = &'a ChangeId>,
+    ) -> Result<BTreeSet<NamedChange>> {
+        change_ids.into_iter().map(|change_id| self.named(change_id)).collect()
     }
 
     /// Whether origin's branch for the archived change `change_id` was pushed past where archiving

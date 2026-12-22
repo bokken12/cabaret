@@ -263,7 +263,7 @@ fn unreviewed_parent_refuses_unless_allowed() {
     let fixture = conflicting();
     fixture.commit("mid", &[("greeting.txt", "hi\n")]);
     fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
-    expect!["refused: files of mid left to review by: alice@example.com"].assert_eq(&land(&fixture, "child"));
+    expect!["refused: files of “mid” left to review by: alice@example.com"].assert_eq(&land(&fixture, "child"));
     expect!["landed into mid"].assert_eq(&land_allowing(
         &fixture,
         "child",
