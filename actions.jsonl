@@ -1,10 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/store.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mod.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/pushed_past.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/pages.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
