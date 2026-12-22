@@ -294,13 +294,7 @@ impl<'txn> Change<'txn> {
         let mut logged = Logged { head: Some(head), ..Logged::default() };
         let mut landed = false;
         for log_commit in &folded {
-            if landed {
-                for action in log_commit.actions.iter().filter(|action| reviews(action, tip, commit)) {
-                    logged.replay(log_commit, action);
-                }
-                continue;
-            }
-            if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
+            if !landed && let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
                 let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
                 logged.description = Some(text).filter(|text| !text.is_empty());
             }
