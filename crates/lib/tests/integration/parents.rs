@@ -1,12 +1,6 @@
 use std::collections::BTreeSet;
 
-<<<<<<< dusk-amazingly-1qdva98a
-use cabaret_lib::{ChangeId, Error, safeguard::SafeguardKind};
-||||||| base
-use cabaret_lib::{Error, safeguard::SafeguardKind};
-=======
-use cabaret_lib::safeguard::SafeguardKind;
->>>>>>> main
+use cabaret_lib::{ChangeId, safeguard::SafeguardKind};
 use expect_test::expect;
 use nonempty_collections::{NEBTreeSet, nebts};
 
