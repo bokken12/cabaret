@@ -1,1 +1,6 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/export.rs","revision":"03157e285a4c782da8191b320d588628c2471a7d"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_review.rs","revision":"03157e285a4c782da8191b320d588628c2471a7d"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"03157e285a4c782da8191b320d588628c2471a7d"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/workspace.rs","revision":"03157e285a4c782da8191b320d588628c2471a7d"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/tests/unit/text.rs","revision":"03157e285a4c782da8191b320d588628c2471a7d"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/actions.rs","revision":"03157e285a4c782da8191b320d588628c2471a7d"}
