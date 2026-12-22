@@ -322,9 +322,9 @@ impl Cabaret {
         self.store.query(|txn| view_diff(txn, self.audience, at, view, pathspecs))
     }
 
-    /// The `CR`s of every kind on the lines `change_id` adds from its base to its tip, in file
-    /// then line order. They are searched for anew each time, so there is nothing kept to fall
-    /// out of date.
+    /// The `CR`s of every kind `change_id` adds, rather than moves, from its base to its tip, in
+    /// file then line order. They are searched for anew each time, so there is nothing kept to
+    /// fall out of date.
     pub fn added_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
         self.store.query(|txn| added_crs(txn.change(change_id)?))
     }
@@ -335,7 +335,7 @@ impl Cabaret {
         self.store.query(|txn| {
             let mut crs = Vec::new();
             txn.each_file(txn.tip(change_id)?, |path, file| {
-                crs.extend(Cr::added(&path, None, Some(&file)));
+                crs.extend(Cr::all(&path, &file));
                 Ok(())
             })?;
             Ok(crs)
@@ -1365,15 +1365,25 @@ fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<F
     Ok(reading_order(files, |diff| diff.file.path()))
 }
 
-/// The `CR`s of every kind on the lines `change` adds from its base to its tip, in file then
-/// line order.
+/// The `CR`s of every kind `change` adds from its base to its tip, in file then line order. One on
+/// a line that is also removed, but for the whitespace around it, only moved, so is not added.
 fn added_crs(change: &Change<'_>) -> Result<Vec<Cr>> {
-    let mut crs = Vec::new();
+    let (mut removed, mut added) = (Vec::new(), Vec::new());
     for diff in diffs(change, &[])? {
         let (before, after) = sides(change.txn(), &diff)?;
-        crs.extend(Cr::added(diff.file.path(), before.as_ref(), after.as_ref()));
+        let (file_removed, file_added) = Cr::changed(diff.file.path(), before.as_ref(), after.as_ref());
+        removed.extend(file_removed);
+        added.extend(file_added);
     }
-    Ok(crs)
+    // Each removed line accounts for one added, so that a copy is still added.
+    added.retain(|cr| match removed.iter().position(|text| *text == cr.text) {
+        Some(index) => {
+            removed.swap_remove(index);
+            false
+        }
+        None => true,
+    });
+    Ok(added)
 }
 
 fn diffs(change: &Change<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {

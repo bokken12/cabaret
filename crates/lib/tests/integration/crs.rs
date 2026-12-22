@@ -49,6 +49,41 @@ fn added_only_on_added_lines() {
 }
 
 #[test]
+fn added_none_by_moving_those_of_the_base() {
+    expect![[""]].assert_eq(&crs(
+        &[
+            ("indented.rs", "one();\n// CR: indented\ntwo();\n"),
+            ("swapped.rs", "one();\n// CR: swapped\ntwo();\n"),
+            ("from.rs", "one();\n// CR: to another file\ntwo();\n"),
+        ],
+        &[
+            ("indented.rs", "if x {\n    one();\n    // CR: indented\n    two();\n}\n"),
+            ("swapped.rs", "two();\n// CR: swapped\none();\n"),
+            ("from.rs", "one();\ntwo();\n"),
+            ("to.rs", "three();\n    // CR: to another file\n"),
+        ],
+    ));
+}
+
+#[test]
+fn added_by_copying_or_rewording_those_of_the_base() {
+    expect![[r#"
+        copied.rs:3: Now asking owners: // CR: copied
+        moved_twice.rs:2: Now asking owners: // CR: moved
+        reworded.rs:1: Now asking owners: // CR: precise
+    "#]]
+    .assert_eq(&crs(
+        &[("copied.rs", "// CR: copied\n"), ("moved.rs", "// CR: moved\n"), ("reworded.rs", "// CR: vague\n")],
+        &[
+            ("copied.rs", "// CR: copied\nf();\n// CR: copied\n"),
+            ("moved.rs", "f();\n"),
+            ("moved_twice.rs", "// CR: moved\n// CR: moved\n"),
+            ("reworded.rs", "// CR: precise\n"),
+        ],
+    ));
+}
+
+#[test]
 fn kind_from_a_word_of_its_own() {
     expect![[r#"
         file.md:1: Now asking owners: CR
