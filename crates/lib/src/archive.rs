@@ -12,7 +12,7 @@ use gix::{ObjectId, refs::transaction::PreviousValue};
 
 use crate::{
     cabaret::Cabaret,
-    transaction::{Change, Transaction, archive, changes_under},
+    transaction::{Change, Transaction, archive, changes_under, logs_under},
 };
 
 /// The most logs one push takes in, as each takes a few of the arguments a command can have. The
@@ -39,7 +39,7 @@ impl Cabaret {
         if archive::latest(&repo)?.is_none() {
             return Ok(());
         }
-        for change_id in changes_under(&repo, ChangeIdRef::LOG_REF_PREFIX)? {
+        for change_id in logs_under(&repo, ChangeIdRef::LOG_REF_PREFIX)? {
             self.store.merge_archived_log(&change_id)?;
         }
         for change_id in changes_under(&repo, "refs/heads/")? {
@@ -90,7 +90,7 @@ impl Cabaret {
 /// left it. Also those archived already that a device yet to know of it pushed back.
 fn quiet_logs<'txn>(txn: &'txn Transaction<'txn>) -> Result<Vec<Move>> {
     let mut candidates: BTreeSet<ChangeId> = txn.logs()?.into_iter().collect();
-    candidates.extend(changes_under(&txn.repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)?);
+    candidates.extend(logs_under(&txn.repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)?);
     let mut archived = Vec::new();
     for change_id in candidates {
         if txn.logged(&change_id)?.archived && !txn.reopened_on_origin(&change_id)? {

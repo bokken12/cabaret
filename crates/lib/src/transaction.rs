@@ -248,7 +248,7 @@ impl<'txn> Transaction<'txn> {
     }
 
     /// Every change with a log of its own here, so none that only origin's archive has.
-    pub fn logs(&self) -> Result<Vec<ChangeId>> { changes_under(&self.repo, ChangeIdRef::LOG_REF_PREFIX) }
+    pub fn logs(&self) -> Result<Vec<ChangeId>> { logs_under(&self.repo, ChangeIdRef::LOG_REF_PREFIX) }
 
     /// Fail unless `change_id` has a branch, as a workspace needs to hold it.
     pub fn check_branch(&self, change_id: &ChangeIdRef) -> Result<()> {
@@ -424,12 +424,21 @@ impl<'txn> Transaction<'txn> {
     }
 }
 
-/// The changes named by the refs under `prefix`.
+/// The changes whose branches are the refs under `prefix`.
 pub(crate) fn changes_under(repo: &Repository, prefix: &str) -> Result<Vec<ChangeId>> {
+    named_under(repo, prefix, |name| Ok(name.parse()?))
+}
+
+/// The changes whose logs are the refs under `prefix`.
+pub(crate) fn logs_under(repo: &Repository, prefix: &str) -> Result<Vec<ChangeId>> {
+    named_under(repo, prefix, ChangeId::from_log_name)
+}
+
+fn named_under(repo: &Repository, prefix: &str, read: impl Fn(&str) -> Result<ChangeId>) -> Result<Vec<ChangeId>> {
     let mut changes = Vec::new();
     for reference in repo.references()?.prefixed(prefix)? {
         let name = reference?.name().as_bstr().to_str()?.to_owned();
-        changes.push(name.strip_prefix(prefix).expect("listed by this prefix").parse()?);
+        changes.push(read(name.strip_prefix(prefix).expect("listed by this prefix"))?);
     }
     Ok(changes)
 }

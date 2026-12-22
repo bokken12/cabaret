@@ -7,6 +7,8 @@ use gix::{
 use ref_cast::RefCast;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::error::Result;
+
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ChangeId(pub PartialName);
 
@@ -35,6 +37,15 @@ impl ChangeId {
         getrandom::fill(&mut tail).expect("the system gives random bytes");
         let tail: String = tail.iter().map(|byte| char::from(DIGITS[usize::from(byte % 32)])).collect();
         format!("{first}-{second}-{tail}").parse().expect("words and digits make a ref name")
+    }
+
+    /// The change whose [`ChangeIdRef::log_name`] is `name`.
+    pub fn from_log_name(name: &str) -> Result<Self> {
+        let id: Self = name.replace("%2F", "/").replace("%25", "%").parse()?;
+        if id.log_name() != name {
+            Err(format!("no change has its log at {name}"))?;
+        }
+        Ok(id)
     }
 }
 
@@ -72,13 +83,17 @@ impl ChangeIdRef {
             .expect("a partial name is valid under refs/remotes/origin/")
     }
 
+    /// What the change's log is kept as: its id with each `/` escaped. A log outlives its branch, so
+    /// that of `a` would otherwise be in the way of that of `a/b`.
+    pub fn log_name(&self) -> String { self.to_string().replace('%', "%25").replace('/', "%2F") }
+
     pub fn log_ref(&self) -> FullName {
-        FullName::try_from(format!("{}{self}", Self::LOG_REF_PREFIX))
+        FullName::try_from(format!("{}{}", Self::LOG_REF_PREFIX, self.log_name()))
             .expect("a partial name is valid under refs/cabaret/changes/")
     }
 
     pub fn origin_log_ref(&self) -> FullName {
-        FullName::try_from(format!("{}{self}", Self::ORIGIN_LOG_REF_PREFIX))
+        FullName::try_from(format!("{}{}", Self::ORIGIN_LOG_REF_PREFIX, self.log_name()))
             .expect("a partial name is valid under refs/cabaret/remotes/origin/changes/")
     }
 

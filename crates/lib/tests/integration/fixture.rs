@@ -432,7 +432,7 @@ impl Fixture {
             oid,
         };
         let tree = |entries| self.repo.write_object(&gix::objs::Tree { entries }).unwrap().detach();
-        let shard = tree(vec![entry(EntryKind::Commit, change.replace('/', ":"), head)]);
+        let shard = tree(vec![entry(EntryKind::Commit, id(change).log_name(), head)]);
         let format = self.repo.write_blob("v1").unwrap().detach();
         let root = tree(vec![
             entry(EntryKind::Tree, format!("{:02x}", hash.first_byte()), shard),

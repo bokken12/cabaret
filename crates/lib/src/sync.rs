@@ -22,7 +22,7 @@ use gix::{
 use crate::{
     cabaret::{Cabaret, land_message},
     review::carry_review,
-    transaction::{Change, ChangeOp, Status, archive, changes_under},
+    transaction::{Change, ChangeOp, Status, archive, changes_under, logs_under},
 };
 
 /// A forge change as its change says it should be, where it is not yet so: edited to match where
@@ -155,7 +155,7 @@ impl Cabaret {
         prune_origin(&repo, fetch.ref_map())?;
         let fetched = fetch.receive(gix::progress::Discard, &gix::interrupt::IS_INTERRUPTED)?;
 
-        for change_id in changes_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
+        for change_id in logs_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
             self.store.merge_origin_log(&change_id)?;
         }
         // Before pushing, which would give back its ref to every log another device archived.
@@ -613,7 +613,7 @@ fn prune_origin(repo: &gix::Repository, ref_map: &RefMap) -> Result<()> {
             gone.push(tracking);
         }
     }
-    for change_id in changes_under(repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
+    for change_id in logs_under(repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
         let tracking = change_id.origin_log_ref();
         if !held.contains(tracking.as_bstr()) {
             gone.push(tracking);

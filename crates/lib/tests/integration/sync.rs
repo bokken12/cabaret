@@ -335,6 +335,29 @@ fn forgets_what_origin_no_longer_has() {
 }
 
 #[test]
+fn change_can_be_named_under_one_whose_branch_is_gone() {
+    let (origin, archiver) = synced();
+    let other = Fixture::with_origin(&origin);
+    assert!(other.cabaret.sync().unwrap().apart.is_empty());
+    origin.create("fix", "main", &alice());
+    archiver.cabaret.sync().unwrap();
+    archiver.archive("fix");
+    for fixture in [&archiver, &origin] {
+        fixture.delete_branch("fix");
+    }
+
+    other.create("fix/typo", "main", &alice());
+    for clone in [&archiver, &other, &archiver] {
+        assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    }
+    for fixture in [&origin, &archiver, &other] {
+        assert!(fixture.snapshot("fix").archived);
+        assert_eq!(fixture.log_head("fix/typo"), other.log_head("fix/typo"));
+        assert!(fixture.branch_tip("fix/typo").is_some());
+    }
+}
+
+#[test]
 fn branch_deleted_on_origin_comes_back_only_once_committed_to() {
     let (origin, clone) = synced();
     origin.delete_branch("child");

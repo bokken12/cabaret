@@ -25,12 +25,11 @@ const FORMAT_FILE: &str = "format";
 const FORMAT: &str = "v1";
 
 /// Where in the archive's tree `id`'s log head is: spread over directories by hash, as a flat tree
-/// is written whole for each change taken in. A `:`, which no ref's name holds, stands for `/`,
-/// lest the change `a` be in the way of `a/b`.
+/// is written whole for each change taken in.
 fn path(id: &ChangeIdRef) -> Result<[String; 2]> {
     let name = id.to_string();
     let hash = gix::objs::compute_hash(gix::hash::Kind::Sha1, gix::objs::Kind::Blob, name.as_bytes())?;
-    Ok([format!("{:02x}", hash.first_byte()), name.replace('/', ":")])
+    Ok([format!("{:02x}", hash.first_byte()), id.log_name()])
 }
 
 /// The archive's latest commit as last fetched; `None` where origin has yet to have one.
