@@ -246,8 +246,6 @@ pub enum ChangeCommand {
 impl ParentsCommand {
     fn run(self, cabaret: &Cabaret, change: &ChangeId) -> Result<()> {
         match self {
-            // XCR(joel): I'd rather implement these than remove them? (except for the misspelling)
-            // claude: done, all three.
             ParentsCommand::Show => {
                 for parent in &cabaret.snapshot(change)?.parents {
                     println!("{parent}");
