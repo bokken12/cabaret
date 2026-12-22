@@ -1,3 +1,1 @@
-{"action":"set-title","title":"web-crates"}
-{"action":"add-parent","parent":"page-data"}
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"set-title","title":"Share the web pages and Node bindings as crates"}
