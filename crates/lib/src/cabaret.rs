@@ -14,7 +14,7 @@ use cabaret_page::{
 };
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity, Land,
-    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, SharedConfig, Todo, TodoKind, ViewDiff,
+    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
     log::LogAction,
     reading_order,
     safeguard::{Safeguard, SafeguardKind},
@@ -922,11 +922,7 @@ impl Cabaret {
             // TODO-someday(joel): a next step, the files left to review, the `TODO`s added and a
             // workspace's status are each worked out afresh for every change on every render; keep them by the refs
             // they were read from.
-            let quiet = match changes.get(&trunk) {
-                Some(trunk) => trunk.config()?,
-                None => SharedConfig::default(),
-            };
-            let quiet = jiff::Timestamp::now().as_second() - i64::from(quiet.quiet_days) * 24 * 60 * 60;
+            let quiet = txn.quiet_since()?;
             let mut landed = BTreeMap::new();
             let mut inbox = BTreeMap::new();
             let mut outbox = BTreeMap::new();

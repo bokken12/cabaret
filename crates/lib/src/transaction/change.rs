@@ -226,6 +226,9 @@ impl Logged {
     /// Whether the change has a log at all, wherever it is kept.
     pub fn exists(&self) -> bool { self.head.is_some() }
 
+    /// The latest commit of its log; `None` for a change without one.
+    pub(crate) fn head(&self) -> Option<ObjectId> { self.head }
+
     /// The latest land of the change.
     pub fn landed(&self) -> Option<&Landed> { self.lands.last() }
 
@@ -453,15 +456,19 @@ impl<'txn> Change<'txn> {
         }
     }
 
-    /// Write what was recorded as a commit on the one this was read from: the actions, and the
-    /// description as it now is. Returns the ref edit that publishes it, or `None` when nothing
-    /// was recorded. The edit expects the commit this was read from, so a concurrent write fails
-    /// rather than being overwritten.
+    /// The ref edit that publishes what was recorded, or `None` when nothing was. It expects the
+    /// commit this was read from, so a concurrent write fails rather than being overwritten.
     pub(crate) fn write(&self) -> Result<Option<RefEdit>> {
         if self.recorded.is_empty() && !self.described {
             return Ok(None);
         }
+        let commit = self.commit_log()?;
+        log::edit(&self.txn.repo, &self.id, self.head, commit.0, "cabaret: metadata").map(Some)
+    }
 
+    /// Write what was recorded as a commit on the one this was read from, which no ref yet holds:
+    /// the actions, and the description as it now is.
+    pub(crate) fn commit_log(&self) -> Result<RevisionId> {
         let txn = self.txn;
         let text = render(&self.recorded)?;
         let tree = log::write_tree(&txn.repo, &text, self.description.as_deref().unwrap_or(""), None)?;
@@ -472,8 +479,7 @@ impl<'txn> Change<'txn> {
         if self.described {
             message.push_str("edit description\n");
         }
-        let commit = txn.commit(tree, parents, message)?;
-        log::edit(&txn.repo, &self.id, self.head, commit.0, "cabaret: metadata").map(Some)
+        txn.commit(tree, parents, message)
     }
 
     /// This change's tip, which merges label by its name.

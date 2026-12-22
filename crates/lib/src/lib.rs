@@ -1,3 +1,4 @@
+mod archive;
 mod cabaret;
 mod config;
 mod review;

@@ -18,7 +18,7 @@ use gix::{
     },
     objs::tree::{Entry, EntryKind},
     refs::{
-        Target,
+        FullName, Target,
         transaction::{Change as RefChange, LogChange, PreviousValue, RefEdit, RefLog},
     },
 };
@@ -209,12 +209,48 @@ pub(crate) fn description(repo: &Repository, id: ObjectId) -> Result<String> {
     Ok(file(&repo.find_commit(id)?.tree()?, DESCRIPTION_FILE)?.unwrap_or_default())
 }
 
-/// The ref edit taking `id`'s log to one that has seen origin's, as last fetched: `None` when it
-/// already has, origin's itself when that has seen all of this one, else a merge of the two. The
-/// edit expects the head this read, so a concurrent write fails rather than being overwritten.
-pub(crate) fn merge_origin(txn: &Transaction<'_>, id: &ChangeIdRef) -> Result<Option<RefEdit>> {
+/// Whether the log ending at `head` holds all of the one ending at `other`.
+fn holds(repo: &Repository, head: ObjectId, other: ObjectId) -> Result<bool> {
+    Ok(head == other || commits(repo, head)?.contains_key(&other))
+}
+
+/// The ref edit bringing `id`'s log level with origin's archive, as last fetched: `None` when it
+/// has no ref of its own here or has seen all the archive holds of it, its deletion when the
+/// archive holds all of it, else a merge of the two.
+pub(crate) fn merge_archived(txn: &Transaction<'_>, id: &ChangeIdRef) -> Result<Option<RefEdit>> {
     let repo = &txn.repo;
-    let other = repo.find_reference(&id.origin_log_ref())?.peel_to_id()?.detach();
+    let Some(own) = repo.try_find_reference(&id.log_ref())? else { return Ok(None) };
+    let own = own.into_fully_peeled_id()?.detach();
+    let Some(archived) = archive::head(repo, id)? else { return Ok(None) };
+    if !holds(repo, archived, own)? {
+        return merge(txn, id, archived);
+    }
+    Ok(Some(delete(id.log_ref(), own)))
+}
+
+/// The edit deleting the ref `name`, which is to be at `at`.
+pub(crate) fn delete(name: FullName, at: ObjectId) -> RefEdit {
+    RefEdit {
+        change: RefChange::Delete {
+            expected: PreviousValue::MustExistAndMatch(Target::Object(at)),
+            log: RefLog::AndReference,
+        },
+        name,
+        deref: false,
+    }
+}
+
+/// [`merge`] of origin's log for `id`, as last fetched.
+pub(crate) fn merge_origin(txn: &Transaction<'_>, id: &ChangeIdRef) -> Result<Option<RefEdit>> {
+    let other = txn.repo.find_reference(&id.origin_log_ref())?.peel_to_id()?.detach();
+    merge(txn, id, other)
+}
+
+/// The ref edit taking `id`'s log to one that has seen the one ending at `other`: `None` when it
+/// already has, `other` itself when that has seen all of this one, else a merge of the two. The
+/// edit expects the head this read, so a concurrent write fails rather than being overwritten.
+fn merge(txn: &Transaction<'_>, id: &ChangeIdRef, other: ObjectId) -> Result<Option<RefEdit>> {
+    let repo = &txn.repo;
     let Some(local) = head(repo, id)? else { return edit(repo, id, None, other, "cabaret: sync").map(Some) };
     let ours = commits(repo, local)?;
     if ours.contains_key(&other) {
