@@ -422,18 +422,9 @@ impl<'txn> Change<'txn> {
     /// Owners who have not endorsed the change, since every owner is to approve it before it lands.
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
 
-<<<<<<< rack-suction-8r4rf92n
     /// What fixing the parents leaves: archived ones replaced by what has their work, and those
-    /// already an ancestor of another dropped. An archived change lands no more, so keeps its own.
-||||||| base
-    /// What fixing the parents leaves: archived ones replaced by their own parents, and those
-    /// already an ancestor of another dropped. An archived change's parents are what it landed
-    /// into, so stay as they are.
-=======
-    /// What fixing the parents leaves: archived ones replaced by their own parents, and those
     /// already an ancestor of another dropped, once that other has all that this change took from
-    /// them. An archived change's parents are what it landed into, so stay as they are.
->>>>>>> kilometer-filler-gxwx874y
+    /// them. An archived change lands no more, so keeps its own.
     pub fn fixed_parents(&self) -> Result<BTreeSet<ChangeId>> {
         if self.archived {
             return Ok(self.parents.clone());
