@@ -2,14 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{
-    Error, Identity, Reviewing, Scope,
+use cabaret_lib::{Identity, Reviewing, Scope,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, alice, bob, id, outcome};
 
 fn feature() -> Fixture {
     let fixture = Fixture::new();
@@ -19,14 +18,9 @@ fn feature() -> Fixture {
 }
 
 fn set_reviewing(fixture: &Fixture, reviewing: Reviewing, allow: &BTreeSet<SafeguardKind>) -> String {
-    match fixture.cabaret.set_reviewing(&id("feature"), reviewing, allow) {
-        Ok(()) => format!("reviewing: {}", fixture.snapshot("feature").reviewing),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
+    outcome(fixture.cabaret.set_reviewing(&id("feature"), reviewing, allow), |()| {
+        format!("reviewing: {}", fixture.snapshot("feature").reviewing)
+    })
 }
 
 #[test]
