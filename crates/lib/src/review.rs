@@ -145,19 +145,20 @@ pub fn carry_review<'txn>(child: &mut Change<'txn>, parent: &mut Change<'txn>, b
     let left_of_child = child.left_to_review()?;
     let left_before = parent.at(before).left_to_review()?;
     let left_landed = parent.left_to_review()?;
+    let landed = parent.tip;
     let none = BTreeSet::new();
     let reviewers: BTreeSet<&Identity> =
         left_of_child.keys().chain(left_before.keys()).chain(left_landed.keys()).collect();
     for reviewer in reviewers {
         let [left_of_child, left_before, left_landed] =
             [&left_of_child, &left_before, &left_landed].map(|left| left.get(reviewer).unwrap_or(&none));
-        let (change, files) = match left_of_child.is_empty() || left_before.is_empty() {
-            true => (&mut *parent, left_landed - left_before),
-            false => (&mut *child, left_of_child.clone()),
+        let (land, change, files) = match left_of_child.is_empty() || left_before.is_empty() {
+            true => (None, &mut *parent, left_landed - left_before),
+            false => (Some(landed), &mut *child, left_of_child.clone()),
         };
         let revision = change.tip;
         for file in files {
-            change.record(LogAction::Mark { reviewer: reviewer.clone(), file, revision, land: None });
+            change.record(LogAction::Mark { reviewer: reviewer.clone(), file, revision, land });
         }
     }
     Ok(())

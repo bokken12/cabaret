@@ -353,9 +353,11 @@ fn every_submission_parses_back_from_its_fields() {
     let actions = [
         Action::Mark {
             change: change.clone(),
+            land: None,
             tip,
             paths: nebts!["a b.rs".parse().unwrap(), "c&d.rs".parse().unwrap()],
         },
+        Action::Mark { change: change.clone(), land: Some(tip), tip, paths: nebts!["a".parse().unwrap()] },
         Action::Endorse { change: change.clone() },
         Action::Unendorse { change: change.clone() },
         Action::Rebase { change: change.clone() },

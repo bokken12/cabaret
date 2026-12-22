@@ -108,7 +108,7 @@ impl Cabaret {
         };
         self.sync()?;
         self.store.query(|txn| {
-            if txn.logged(change)?.landed.as_ref().map(|landed| landed.commit) != Some(commit) {
+            if txn.logged(change)?.landed().map(|landed| landed.commit) != Some(commit) {
                 Err(format!("the forge landed {change} as {commit}, which syncing has yet to record; sync again"))?;
             }
             Ok(Landing::Landed { into: parent.clone() })
@@ -361,7 +361,7 @@ impl Cabaret {
     pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
         let change_id = pull_request.change()?;
         let landed = |cabaret: &Self| {
-            cabaret.store.query(|txn| Ok(txn.logged(&change_id)?.landed.as_ref().map(|landed| landed.commit)))
+            cabaret.store.query(|txn| Ok(txn.logged(&change_id)?.landed().map(|landed| landed.commit)))
         };
         let before = landed(self)?;
         // A commit origin's branches no longer lead to, as after a force push, may be gone from it;

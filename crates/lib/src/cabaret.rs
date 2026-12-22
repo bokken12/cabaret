@@ -725,20 +725,25 @@ impl Cabaret {
         })
     }
 
-    /// Record that this repository's identity has reviewed the files of `change_id` that
-    /// `pathspecs` match up to `head`, by default the change's tip, returning them. Each pathspec
+    /// Record that this repository's identity has reviewed the files of `at`'s change that
+    /// `pathspecs` match up to `head`, by default its tip, returning them. Each pathspec
     /// matches among the files left to review and those marked before, since re-marking a reviewed
-    /// file is harmless, and is refused if it matches none.
-    pub fn mark(
+    /// file is harmless, and is refused if it matches none. Review of a change as a land left it
+    /// is kept with that land, whatever becomes of the change since.
+    pub fn mark<'a>(
         &self,
-        change_id: &ChangeIdRef,
+        at: impl Into<ChangeAt<'a>>,
         pathspecs: &[Pathspec],
         head: Option<RevisionId>,
     ) -> Result<BTreeSet<RepoPath>> {
+        let at = at.into();
+        let change_id = at.change;
         self.store.update(&BTreeSet::new(), change_id, |txn, change| {
-            let revision = head.unwrap_or(change.tip);
+            let reviewed = viewed(txn, at)?;
+            let land = reviewed.landed_at().map(|landed| landed.commit);
+            let revision = head.unwrap_or(reviewed.tip);
             let you = txn.identity()?;
-            let left: Vec<ChangedFile> = change.review_diffs(&you, &[])?.into_iter().map(|diff| diff.file).collect();
+            let left: Vec<ChangedFile> = reviewed.review_diffs(&you, &[])?.into_iter().map(|diff| diff.file).collect();
             let mut files = BTreeSet::new();
             let mut unmatched = Vec::new();
             for pathspec in pathspecs {
@@ -748,7 +753,13 @@ impl Cabaret {
                 matched
                     .extend(left.iter().filter(|file| file.paths().any(&mut included)).map(|file| file.path().clone()));
                 matched.extend(
-                    change.review.get(&you).into_iter().flat_map(BTreeMap::keys).filter(|path| included(path)).cloned(),
+                    reviewed
+                        .review
+                        .get(&you)
+                        .into_iter()
+                        .flat_map(BTreeMap::keys)
+                        .filter(|path| included(path))
+                        .cloned(),
                 );
                 if matched.is_empty() {
                     unmatched.push(format!("'{}'", pathspec.0.path()));
@@ -762,7 +773,7 @@ impl Cabaret {
                 ))?;
             }
             for file in &files {
-                change.record(LogAction::Mark { reviewer: you.clone(), file: file.clone(), revision, land: None });
+                change.record(LogAction::Mark { reviewer: you.clone(), file: file.clone(), revision, land });
             }
             Ok(files)
         })
