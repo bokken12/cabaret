@@ -417,7 +417,7 @@ fn conflicted_parent_refuses_unless_allowed() {
     fixture.create("grandchild", "child", &alice());
     fixture.commit("grandchild", &[("grandchild.txt", "grandchild\n")]);
     fixture.commit("child", &[("child.txt", "child\n")]);
-    expect!["refused: child has conflicts in greeting.txt"].assert_eq(&rebase(&fixture, "grandchild", None));
+    expect!["refused: “child” has conflicts in greeting.txt"].assert_eq(&rebase(&fixture, "grandchild", None));
     let allow = BTreeSet::from([SafeguardKind::ParentConflicted]);
     expect![[r#"Rebase { merged: {"child"}, conflicts: {}, remaining: {} }"#]].assert_eq(&rebase_allowing(
         &fixture,

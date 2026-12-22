@@ -42,7 +42,7 @@ fn names_each_thing_left_until_none_is() {
         &expect![[r#"
             files left to review by: alice@example.com, bob@example.com
             owners not yet endorsed: alice@example.com
-            files of mid left to review by: alice@example.com
+            files of “mid” left to review by: alice@example.com
         "#]],
     );
     review(&fixture, "child");
