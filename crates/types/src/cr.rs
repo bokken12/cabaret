@@ -10,6 +10,7 @@ use crate::{
     identity::Identity,
     line_diff::{is_binary, line_diff},
     repo_path::RepoPath,
+    roles::{RoleName, Roles},
 };
 
 /// How soon a `CR` asks to be done, as what follows the word says.
@@ -30,8 +31,8 @@ pub enum Asked {
     /// The owners of the change it is read in: a `CR`, alone or signed as `CR(author)`.
     Owners,
     /// Whoever a `CR(author for them)` names, or the author of an `XCR(author)`, who is to
-    /// confirm what was done about it.
-    Identity(Identity),
+    /// confirm what was done about it: any one of them, for a role.
+    People(BTreeSet<Identity>),
 }
 
 /// What opens a comment, leaving out forms ending in another, as `<!--` does.
@@ -46,16 +47,16 @@ const WORDS: [(&[u8], bool); 2] = [(b"CR", false), (b"XCR", true)];
 struct Parsed {
     marker: Range<usize>,
     kind: CrKind,
-    author: Option<Identity>,
+    author: Option<BTreeSet<Identity>>,
     asked: Asked,
 }
 
 /// What the first `CR` or `XCR` in `line` that asks anything asks, if any does.
-fn parse(line: &[u8]) -> Option<Parsed> {
+fn parse(line: &[u8], roles: &Roles) -> Option<Parsed> {
     WORDS
         .into_iter()
         .flat_map(|(word, done)| {
-            line.find_iter(word).filter_map(move |start| parse_word(line, start..start + word.len(), done))
+            line.find_iter(word).filter_map(move |start| parse_word(line, start..start + word.len(), done, roles))
         })
         .min_by_key(|parsed| parsed.marker.start)
 }
@@ -68,9 +69,15 @@ fn opens(before: &[u8], marked: bool) -> bool {
     OPENERS.iter().any(|open| opener.ends_with(open)) || (marked && (before.is_empty() || BULLETS.contains(&opener)))
 }
 
+/// Whoever `name` names: the people of the role it is among `roles`, or else the identity it is.
+fn people(name: &str, roles: &Roles) -> Option<BTreeSet<Identity>> {
+    let role = name.parse::<RoleName>().ok().and_then(|role| roles.members(&role).ok());
+    role.cloned().or_else(|| Some(BTreeSet::from([name.parse().ok()?])))
+}
+
 /// What the `word` of `line` asks, if it stands as a word of its own where one may ask. An `XCR` asks only signed:
 /// there is otherwise no one to confirm it.
-fn parse_word(line: &[u8], word: Range<usize>, done: bool) -> Option<Parsed> {
+fn parse_word(line: &[u8], word: Range<usize>, done: bool, roles: &Roles) -> Option<Parsed> {
     const SUFFIXES: [(&[u8], CrKind); 3] =
         [(b"-someday", CrKind::Someday), (b"-soon", CrKind::Soon), (b"", CrKind::Now)];
     let in_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
@@ -88,11 +95,11 @@ fn parse_word(line: &[u8], word: Range<usize>, done: bool) -> Option<Parsed> {
         Some((author, addressee)) => (Some(author), Some(addressee)),
         None => (names, None),
     };
-    let identity = |name: Option<&str>| name?.trim().parse::<Identity>().ok();
-    let author = identity(author);
+    let whom = |name: Option<&str>| people(name?.trim(), roles);
+    let author = whom(author);
     let asked = match done {
-        false => identity(addressee).map_or(Asked::Owners, Asked::Identity),
-        true => Asked::Identity(author.clone()?),
+        false => whom(addressee).map_or(Asked::Owners, Asked::People),
+        true => Asked::People(author.clone()?),
     };
     Some(Parsed { marker: word.start..end, kind, author, asked })
 }
@@ -108,8 +115,8 @@ pub struct Cr {
     /// code units editors count in.
     pub marker: Range<u32>,
     pub kind: CrKind,
-    /// Who signed it, if anyone.
-    pub author: Option<Identity>,
+    /// Whoever it is signed as, if anyone.
+    pub author: Option<BTreeSet<Identity>>,
     pub asked: Asked,
     /// The line, without the whitespace around it.
     pub text: String,
@@ -117,30 +124,30 @@ pub struct Cr {
 
 impl Cr {
     /// Whether this asks `viewer`, as one of the `owners` of the change it is read in or not.
-    // TODO-soon(joel): a name that is a role's is to ask each identity the role holds.
     pub fn asks(&self, viewer: &Identity, owners: &BTreeSet<Identity>) -> bool {
         match &self.asked {
             Asked::Owners => owners.contains(viewer),
-            Asked::Identity(identity) => identity == viewer,
+            Asked::People(people) => people.contains(viewer),
         }
     }
 
     /// Whether `viewer` wrote this and waits on another to act on it.
     pub fn awaited_by(&self, viewer: &Identity, owners: &BTreeSet<Identity>) -> bool {
-        self.author.as_ref() == Some(viewer) && !self.asks(viewer, owners)
+        self.author.as_ref().is_some_and(|author| author.contains(viewer)) && !self.asks(viewer, owners)
     }
 
-    /// Every one in the file at `path` holding `data`; a binary file has none.
-    pub fn all(path: &RepoPath, data: &[u8]) -> Vec<Self> {
+    /// Every one in the file at `path` holding `data`, naming people by `roles` or identity; a
+    /// binary file has none.
+    pub fn all(path: &RepoPath, data: &[u8], roles: &Roles) -> Vec<Self> {
         if is_binary(data) {
             return Vec::new();
         }
-        (1..).zip(data.lines()).filter_map(|(number, line)| Self::read(path, number, line)).collect()
+        (1..).zip(data.lines()).filter_map(|(number, line)| Self::read(path, number, line, roles)).collect()
     }
 
     /// The one on `line` of the file at `path`, if any, which is its line `number`.
-    fn read(path: &RepoPath, number: u32, line: &[u8]) -> Option<Self> {
-        let Parsed { marker, kind, author, asked } = parse(line)?;
+    fn read(path: &RepoPath, number: u32, line: &[u8], roles: &Roles) -> Option<Self> {
+        let Parsed { marker, kind, author, asked } = parse(line, roles)?;
         let column = |byte: usize| line[..byte].to_str_lossy().encode_utf16().count().try_into().expect("a line fits");
         let marker = column(marker.start)..column(marker.end);
         let text = line.trim().to_str_lossy().into_owned();
@@ -154,6 +161,7 @@ impl Cr {
         path: &RepoPath,
         before: Option<&FileVersion>,
         after: Option<&FileVersion>,
+        roles: &Roles,
     ) -> (Vec<String>, Vec<Self>) {
         let old = before.map_or_default(|version| version.data.as_slice());
         let new = after.map_or_default(|version| version.data.as_slice());
@@ -162,7 +170,8 @@ impl Cr {
         }
         let input = InternedInput::new(old, new);
         let diff = line_diff(&input);
-        let read = |side: &[Token], index: u32| Self::read(path, index + 1, input.interner[side[index as usize]]);
+        let read =
+            |side: &[Token], index: u32| Self::read(path, index + 1, input.interner[side[index as usize]], roles);
         let removed = diff.hunks().flat_map(|hunk| hunk.before);
         let added = diff.hunks().flat_map(|hunk| hunk.after);
         (

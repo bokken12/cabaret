@@ -1,8 +1,8 @@
 //! The `CR`s a change adds or has, found by searching its diff or its files.
 
-use std::fmt::Write;
+use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_lib::{Asked, Cr};
+use cabaret_lib::{Asked, Cr, Identity};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, carol, id};
@@ -21,7 +21,7 @@ fn render(crs: Vec<Cr>) -> String {
     for Cr { path, line, kind, asked, text, .. } in crs {
         let asked = match asked {
             Asked::Owners => "owners".to_owned(),
-            Asked::Identity(identity) => identity.to_string(),
+            Asked::People(people) => people.iter().map(Identity::to_string).collect::<Vec<_>>().join(", "),
         };
         writeln!(out, "{path}:{line}: {kind:?} asking {asked}: {text}").unwrap();
     }
@@ -276,4 +276,41 @@ fn asks_whom_it_names_or_else_the_owners() {
         file.rs:4: Now asking carol@example.com: // XCR(carol@example.com): carol's
     "#]]
     .assert_eq(&asked(carol()));
+}
+
+#[test]
+fn a_role_names_everyone_in_it() {
+    let roles = [(".cabaret/roles/al", "alice@example.com\n"), (".cabaret/roles/team", "al\nbob@example.com\n")];
+    let fixture = edited(
+        &roles,
+        &[(
+            "file.rs",
+            "// CR(al): signed\n// CR(al for team): the team's\n// XCR(al): alice's\n// XCR(nobody): no role\n",
+        )],
+    );
+    let crs = fixture.cabaret.added_crs(&id("change")).unwrap();
+    let owners = fixture.snapshot("change").owners;
+    let awaited: Vec<_> = crs.iter().filter(|cr| cr.awaited_by(&alice(), &BTreeSet::new())).cloned().collect();
+    assert!(crs.iter().all(|cr| !cr.asks(&carol(), &owners)));
+    expect![[r#"
+        file.rs:1: Now asking owners: // CR(al): signed
+        file.rs:2: Now asking alice@example.com, bob@example.com: // CR(al for team): the team's
+        file.rs:3: Now asking alice@example.com: // XCR(al): alice's
+        file.rs:4: Now asking nobody: // XCR(nobody): no role
+    "#]]
+    .assert_eq(&render(crs));
+    expect![[r#"
+        file.rs:1: Now asking owners: // CR(al): signed
+    "#]]
+    .assert_eq(&render(awaited));
+}
+
+/// Roles that cannot be read are for the change's obligations to report.
+#[test]
+fn a_broken_role_names_nobody() {
+    let edits = [(".cabaret/roles/al", "not a member\n"), ("file.rs", "// XCR(al): alice's\n")];
+    expect![[r#"
+        file.rs:1: Now asking al: // XCR(al): alice's
+    "#]]
+    .assert_eq(&crs(&[], &edits));
 }

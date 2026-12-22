@@ -13,7 +13,7 @@ use std::{
 use cabaret_html::{action::Submission, command::Host, markup, render, view::View};
 use cabaret_lib::{
     Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, DiffView, Error, Identity,
-    Landing, PageFormat, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Route, SyncInterval, Text,
+    Landing, PageFormat, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Roles, Route, SyncInterval, Text,
     ViewDiff, WorkspaceId, safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
@@ -253,7 +253,11 @@ impl CabaretJs {
                 None => cabaret.current_change()?,
             };
             let at = change.as_deref().map(|change| ChangeAt { change, land });
-            placed(cabaret, at, Cr::all(&path, text.as_bytes()))
+            let crs = match at {
+                Some(at) => cabaret.text_crs(at, &path, &text)?,
+                None => Cr::all(&path, text.as_bytes(), &Roles::default()),
+            };
+            placed(cabaret, at, crs)
         })
         .await
     }
