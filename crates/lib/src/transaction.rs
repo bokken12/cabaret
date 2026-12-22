@@ -377,8 +377,9 @@ impl<'txn> Transaction<'txn> {
         Ok(())
     }
 
-    /// `None` when `one` and `two` share no history.
-    pub fn merge_base(&self, one: RevisionId, two: RevisionId) -> Result<Option<RevisionId>> {
+    /// The best common ancestors of `one` and `two`, none when they share no history. There are
+    /// several when each has merged the same revisions apart from the other.
+    pub fn merge_bases(&self, one: RevisionId, two: RevisionId) -> Result<BTreeSet<RevisionId>> {
         let commit_graph = match self.commit_graph.get() {
             Some(opened) => opened,
             None => {
@@ -387,11 +388,12 @@ impl<'txn> Transaction<'txn> {
             }
         };
         let mut graph = self.repo.revision_graph(commit_graph.as_ref());
-        Ok(self.repo.merge_base_with_graph(one, two, &mut graph)?.map(|id| RevisionId(id.detach())))
+        let bases = self.repo.merge_bases_many_with_graph(one, &[two.0], &mut graph)?;
+        Ok(bases.into_iter().map(|id| RevisionId(id.detach())).collect())
     }
 
     pub fn is_predecessor(&self, predecessor: RevisionId, successor: RevisionId) -> Result<bool> {
-        Ok(self.merge_base(predecessor, successor)? == Some(predecessor))
+        Ok(self.merge_bases(predecessor, successor)?.contains(&predecessor))
     }
 
     /// The members of `revisions` that precede no other member.
