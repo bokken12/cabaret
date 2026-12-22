@@ -1,3 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/change.rs","revision":"eb808ae55e71251e557136a12772b02236e8c06b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/package.json","revision":"eb808ae55e71251e557136a12772b02236e8c06b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/pageContext.ts","revision":"eb808ae55e71251e557136a12772b02236e8c06b"}
+{"action":"add-owner","owner":"me@joel.place"}
