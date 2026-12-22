@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Actor, safeguard::SafeguardKind};
+use cabaret_lib::{Actor, DiffView, safeguard::SafeguardKind};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
@@ -60,7 +60,7 @@ fn name_of_change_with_its_log_archived_is_refused() {
 fn writing_to_archived_log_gives_it_a_ref_again() {
     let (origin, clone) = archived();
     assert!(!clone.has_log("team/child"));
-    assert_eq!(clone.cabaret.review_files(&id("team/child"), &[]).unwrap().len(), 1);
+    assert_eq!(clone.cabaret.view_files(&id("team/child"), DiffView::Review, &[]).unwrap().len(), 1);
     clone.mark_all("team/child");
     clone.cabaret.sync().unwrap();
     for fixture in [&origin, &clone] {
@@ -68,5 +68,5 @@ fn writing_to_archived_log_gives_it_a_ref_again() {
         assert!(fixture.snapshot("team/child").archived);
     }
     assert_eq!(origin.log_head("team/child"), clone.log_head("team/child"));
-    assert_eq!(clone.cabaret.review_files(&id("team/child"), &[]).unwrap().len(), 0);
+    assert_eq!(clone.cabaret.view_files(&id("team/child"), DiffView::Review, &[]).unwrap().len(), 0);
 }

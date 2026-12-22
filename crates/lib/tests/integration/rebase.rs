@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, safeguard::SafeguardKind};
+use cabaret_lib::{DiffView, Error, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, id, worktree};
@@ -105,7 +105,7 @@ fn driver_named_by_the_repository_merges() {
     "#]]
     .assert_eq(&fixture.text(fixture.tip("child"), "merged.txt").unwrap());
     // The base review is against was merged alike.
-    expect!["[]"].assert_eq(&format!("{:?}", fixture.cabaret.review_files(&id("child"), &[]).unwrap()));
+    expect!["[]"].assert_eq(&format!("{:?}", fixture.cabaret.view_files(&id("child"), DiffView::Review, &[]).unwrap()));
 }
 
 #[test]

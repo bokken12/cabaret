@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Actor, Cabaret, HomeSection, Identity, Pathspec, Route};
+use cabaret_lib::{Actor, Cabaret, DiffView, HomeSection, Identity, Pathspec, Route};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, carol, id};
@@ -90,6 +90,6 @@ fn each_actor_sees_their_own_pages() {
         .assert_eq(&next_step(&fixture.cabaret));
     expect!["Next step: [r] review by carol@example.com"].assert_eq(&next_step(&as_carol));
 
-    let left = |cabaret: &Cabaret| cabaret.review_files(&id("shared"), &[]).unwrap().len();
+    let left = |cabaret: &Cabaret| cabaret.view_files(&id("shared"), DiffView::Review, &[]).unwrap().len();
     assert_eq!((left(&fixture.cabaret), left(&as_carol)), (0, 1));
 }

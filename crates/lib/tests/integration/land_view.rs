@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, fmt::Write};
 
 use cabaret_lib::{
-    Actor, ChangeAt, DiffView, Identity, Reviewing, RevisionId, Route, Target,
+    Actor, ChangeAt, DiffView, Hints, Identity, Reviewing, RevisionId, Route, Target,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };
@@ -144,7 +144,7 @@ fn each_land_of_a_permanent_change_shows_only_what_it_added() {
         diff one.txt two.txt
     "#]]
     .assert_eq(&at(&fixture, "staging", second));
-    let now = fixture.cabaret.changed_files(&id("staging"), &[]).unwrap();
+    let now = fixture.cabaret.view_files(&id("staging"), DiffView::Diff, &[]).unwrap();
     expect![[r#"["three.txt"]"#]]
         .assert_eq(&format!("{:?}", now.iter().map(|file| file.path().to_string()).collect::<Vec<_>>()));
 }
@@ -346,7 +346,9 @@ fn pages_of_a_land_lead_through_what_landed_in_it() {
     .assert_eq(&shown(&fixture, &Route::Show { change: id("part"), land: Some(part) }));
     let diff = fixture
         .cabaret
-        .diff_text(ChangeAt { change: &id("part"), land: Some(part) }, DiffView::Diff, &[])
+        .diff_page(ChangeAt { change: &id("part"), land: Some(part) }, DiffView::Diff, &[])
+        .unwrap()
+        .text(Hints::default())
         .unwrap()
         .to_string();
     expect![[r#"

@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_lib::Actor;
+use cabaret_lib::{Actor, DiffView};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, id};
@@ -36,7 +36,7 @@ fn land(fixture: &Fixture) { fixture.cabaret.land(&id("child"), &BTreeSet::new()
 fn child(fixture: &Fixture) -> String {
     let status = if fixture.snapshot("child").archived { "archived" } else { "open" };
     let mut out = status.to_owned();
-    for file in fixture.cabaret.changed_files(&id("child"), &[]).unwrap() {
+    for file in fixture.cabaret.view_files(&id("child"), DiffView::Diff, &[]).unwrap() {
         write!(out, " {}", file.path()).unwrap();
     }
     out

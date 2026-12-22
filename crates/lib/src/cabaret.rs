@@ -211,11 +211,6 @@ impl Cabaret {
         self.store.query(|txn| txn.change(change_id)?.base())
     }
 
-    pub fn changed_files<'a>(&self, at: impl Into<ChangeAt<'a>>, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        let at = at.into();
-        self.store.query(|txn| viewed(txn, at)?.changed_files(pathspecs))
-    }
-
     /// The page `route` names, as this repository's identity sees it.
     pub fn page(&self, route: &Route) -> Result<Page> {
         let (at, view) = match route {
@@ -245,22 +240,6 @@ impl Cabaret {
     pub fn show_text<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<Text> {
         let at = at.into();
         Ok(self.store.query(|txn| overview(txn, self.audience, at))?.text(at.change, self.hints()?))
-    }
-
-    /// The files of `at` this repository's identity has left to review, restricted to
-    /// `pathspecs` (all when empty); see [`review_diffs`].
-    pub fn review_files<'a>(&self, at: impl Into<ChangeAt<'a>>, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        let at = at.into();
-        self.store.query(|txn| {
-            let diffs = viewed(txn, at)?.review_diffs(&txn.identity()?, pathspecs)?;
-            Ok(diffs.into_iter().map(|diff| diff.file).collect())
-        })
-    }
-
-    /// The files the workspace holding `change_id` has on disk that differ from the change's tip,
-    /// restricted to `pathspecs` (all when empty): what [`Self::commit`] would record.
-    pub fn workspace_files(&self, change_id: &ChangeIdRef, pathspecs: &[Pathspec]) -> Result<Vec<ChangedFile>> {
-        self.store.query(|txn| txn.change(change_id)?.checked_out()?.changed_files(pathspecs))
     }
 
     /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty).
@@ -298,11 +277,6 @@ impl Cabaret {
                 .collect::<Result<Vec<_>>>()?;
             Ok(Page::Change(change_page(txn, self.audience, at, ChangeBody::Diff { view, files })?))
         })
-    }
-
-    /// [`Self::diff_page`] drawn as text.
-    pub fn diff_text<'a>(&self, at: impl Into<ChangeAt<'a>>, view: DiffView, pathspecs: &[Pathspec]) -> Result<Text> {
-        self.diff_page(at, view, pathspecs)?.text(self.hints()?)
     }
 
     /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty), with the
