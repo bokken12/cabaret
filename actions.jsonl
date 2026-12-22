@@ -1,3 +1,3 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"26b9ef32a44b998445e0a5563bdc2a6c86df6044"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/export.rs","revision":"26b9ef32a44b998445e0a5563bdc2a6c86df6044"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_through_forge.rs","revision":"26b9ef32a44b998445e0a5563bdc2a6c86df6044"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"c0488f2dd70b54f047bda48178add6fafdc9ce94"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/export.rs","revision":"c0488f2dd70b54f047bda48178add6fafdc9ce94"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_through_forge.rs","revision":"c0488f2dd70b54f047bda48178add6fafdc9ce94"}
