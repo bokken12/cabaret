@@ -109,7 +109,9 @@ fn change_page() {
     expect![[r#"
         <a class="up" rel="up" href="/">‹ Home</a>
         <header class="heading">
+        <div>
         <h1 data-row data-cursor>bottom<a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit title" aria-label="Edit title">✎</a></h1>
+        </div>
         </header>
         <nav class="tabs"><a href="/change?id=bottom" aria-current="page">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review">Review <span class="count">2</span></a></nav>
         <section class="next" data-row>
@@ -139,7 +141,9 @@ fn files_fold_under_their_folders() {
     expect![[r#"
         <a class="up" rel="up" href="/change?id=bottom">‹ bottom</a>
         <header class="heading">
+        <div>
         <h1>bottom</h1>
+        </div>
         </header>
         <nav class="tabs"><a href="/change?id=bottom">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page">Review <span class="count">2</span></a></nav>
         <ul class="files">
@@ -154,7 +158,9 @@ fn diff_folds_files_and_hunks() {
     expect![[r#"
         <a class="up" rel="up" href="/files?change=bottom&amp;view=diff">‹ bottom</a>
         <header class="heading">
+        <div>
         <h1>bottom</h1>
+        </div>
         </header>
         <nav class="tabs"><a href="/change?id=bottom">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff" aria-current="page">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review">Review <span class="count">2</span></a></nav>
         <details class="diff" open>
@@ -350,8 +356,10 @@ fn landed_change_is_read_as_it_landed() {
     expect![[r#"
         <a class="up" rel="up" href="/change?id=behind">‹ behind</a>
         <header class="heading">
+        <div>
         <h1>behind</h1>
         <p><a class="id" href="/change?id=behind">behind</a><span class="badge">as landed</span></p>
+        </div>
         </header>
         <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT" aria-current="page">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">Review <span class="count none">0</span></a></nav>
         <div class="columns">
@@ -372,8 +380,10 @@ fn landed_change_is_read_as_it_landed() {
     expect![[r#"
         <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ behind as landed</a>
         <header class="heading">
+        <div>
         <h1>behind</h1>
         <p><a class="id" href="/change?id=behind">behind</a><span class="badge">as landed</span></p>
+        </div>
         </header>
         <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff" aria-current="page">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">Review <span class="count none">0</span></a></nav>
         <ul class="files">
@@ -383,8 +393,10 @@ fn landed_change_is_read_as_it_landed() {
     expect![[r#"
         <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ behind as landed</a>
         <header class="heading">
+        <div>
         <h1>behind</h1>
         <p><a class="id" href="/change?id=behind">behind</a><span class="badge">as landed</span></p>
+        </div>
         </header>
         <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review" aria-current="page">Review <span class="count none">0</span></a></nav>
         <p class="empty">no unreviewed files</p>
@@ -392,8 +404,10 @@ fn landed_change_is_read_as_it_landed() {
     expect![[r#"
         <a class="up" rel="up" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">‹ behind as landed</a>
         <header class="heading">
+        <div>
         <h1>behind</h1>
         <p><a class="id" href="/change?id=behind">behind</a><span class="badge">as landed</span></p>
+        </div>
         </header>
         <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff" aria-current="page">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">Review <span class="count none">0</span></a></nav>
         <details class="diff" open>
