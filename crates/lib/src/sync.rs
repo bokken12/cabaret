@@ -73,11 +73,8 @@ pub struct Synced {
 
 /// What to say of a [squashed](Synced::squashed) change, `called` as its reader knows it.
 pub fn squashed_note(called: &impl Display) -> String {
-    // CR(joel for claude): this seems like a terrible way to describe the impact, attempting to be too metaphorical or
-    // something. What does "meet" mean? Maybe "this may cause additional conflicts", "this may require duplicate
-    // review", or similar?
     format!(
-        "squashed {called}: the forge landed it without its history, so whatever was built on it meets its work again when rebasing"
+        "the forge squashed {called} when landing it, so changes built on it may have extra conflicts when rebased, and need some of its files reviewed again"
     )
 }
 /// What importing learned the forge had made of the changes imported.
