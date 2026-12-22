@@ -369,48 +369,43 @@ impl Cabaret {
     }
 
     /// Record `pull_request`'s history in the log of the change named for its head branch.
-    /// `merge_base` is as [`PullRequest::events`] takes it. Where this is how the log learns of
-    /// its merge, the parent records it and review is carried into the parent, as landing here
-    /// does both, which takes the merge's revisions to be here. Returns whether the merge so learned of squashed the
-    /// change.
-    // TODO-someday(joel): a failure between recording the merge and telling the parent leaves it
-    // untold and review uncarried, the log by then knowing of the merge; one write of both
-    // would not.
+    /// `merge_base` is as [`PullRequest::events`] takes it. The parent then receives its merge, if
+    /// it has yet to; see [`Self::receive_forge_merge`]. Returns whether a merge so received
+    /// squashed the change.
     // TODO-someday(joel): two devices importing a merge before either has the other's log each
     // carry review, from what each then knows its reviewers to have left.
     pub fn import_pull_request(&self, pull_request: &PullRequest, merge_base: Option<RevisionId>) -> Result<bool> {
         let change_id = pull_request.change()?;
-        let landed = |cabaret: &Self| {
-            cabaret.store.query(|txn| Ok(txn.logged(&change_id)?.landed().map(|landed| landed.commit)))
-        };
-        let before = landed(self)?;
         // A commit origin's branches no longer lead to, as after a force push, may be gone from it;
         // one that cannot be had is taken for gone, its review being of what the change no longer is.
         let repo = self.store.repo.to_thread_local();
         let lost =
             pull_request.approved().into_iter().filter(|commit| fetch_revision(&repo, *commit).is_err()).collect();
         self.store.import_forge_events(&change_id, &pull_request.events(merge_base, &lost)?)?;
-        let Some(merge) = pull_request.merge()?.filter(|merge| Some(merge.commit) != before) else { return Ok(false) };
-        if landed(self)? != Some(merge.commit) {
-            return Ok(false);
-        }
-        self.receive_forge_merge(&change_id, &pull_request.base_ref_name.parse::<ChangeId>()?, merge)?;
-        Ok(merge.squashed)
+        let Some(merge) = pull_request.merge()? else { return Ok(false) };
+        let received = self.receive_forge_merge(&change_id, &pull_request.base_ref_name.parse::<ChangeId>()?, merge)?;
+        Ok(received && merge.squashed)
     }
 
     /// Have `parent_id` record the forge's `merge` of `change_id` into it, and carry review
-    /// across it; see [`carry_review`]. Both are read as the merge left them, since neither branch
-    /// need have caught up with it, or be here at all.
-    fn receive_forge_merge(&self, change_id: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<()> {
+    /// across it, as landing here does; see [`carry_review`]. Both are read as the merge left them, since
+    /// neither branch need have caught up with it, or be here at all, though its revisions must be.
+    /// Returns whether it was yet to: the parent's log says, as the change's knew of the merge
+    /// first, and a failure in between leaves the parent untold.
+    fn receive_forge_merge(&self, change_id: &ChangeIdRef, parent_id: &ChangeIdRef, merge: Merge) -> Result<bool> {
         let logs =
             [ChangeOp::Log { id: change_id, tip: merge.revision }, ChangeOp::Log { id: parent_id, tip: merge.commit }];
         self.store.transact(&BTreeSet::new(), &logs, |_txn, [child, parent]| {
+            let landed = child.landed().is_some_and(|landed| landed.commit == merge.commit);
+            if !landed || parent.received.contains_key(&merge.commit) {
+                return Ok(false);
+            }
             parent.record(LogAction::Receive { change: change_id.to_owned(), commit: merge.commit });
             // A root has no review to carry into.
-            if parent.is_root() {
-                return Ok(());
+            if !parent.is_root() {
+                carry_review(child, parent, merge.onto)?;
             }
-            carry_review(child, parent, merge.onto)
+            Ok(true)
         })
     }
 

@@ -333,9 +333,9 @@ fn landed_change_reopened_is_measured_against_its_parent_again() {
 }
 
 /// Have the forge merge `child` into `mid` by a merge commit worded as the forge words one, as importing its forge
-/// change's history then learns. Nothing here asked for the merge, as when a merge queue makes it or
-/// someone does on the forge's own site. Returns that history.
-fn merge_on_forge(fixture: &Fixture) -> PullRequest {
+/// change's history will learn. Nothing here asked for the merge, as when a merge queue makes it or
+/// someone does on the forge's own site. Returns that history, and what the merge was made onto.
+fn merge_on_forge(fixture: &Fixture) -> (PullRequest, RevisionId) {
     let (onto, revision) = (fixture.tip("mid"), fixture.tip("child"));
     let commit = fixture.merge("mid", "child", &[]);
     let response = include_str!("../../../forge/tests/unit/github_responses/merged.json")
@@ -344,10 +344,14 @@ fn merge_on_forge(fixture: &Fixture) -> PullRequest {
         .replace("ecff322c3282dac2510273c494688eb1aceda18a", &onto.to_string())
         .replace("578710b716c3a9700a1c9e7f5c185699015ea811", &revision.to_string())
         .replace("5ae78b878b3994d76a4b723f5894aefbd9f7b833", &commit.to_string());
-    let pull_request = serde_json::from_str::<Response>(&response).unwrap().pull_request().unwrap();
+    (serde_json::from_str::<Response>(&response).unwrap().pull_request().unwrap(), onto)
+}
+
+/// Import what [`merge_on_forge`] did.
+fn import_merge_on_forge(fixture: &Fixture) {
+    let (pull_request, onto) = merge_on_forge(fixture);
     fixture.cabaret.import_pull_request(&pull_request, Some(onto)).unwrap();
-    assert_eq!(fixture.snapshot("child").landed, Some(commit));
-    pull_request
+    assert_eq!(fixture.snapshot("child").landed, Some(fixture.tip("mid")));
 }
 
 #[test]
@@ -355,7 +359,7 @@ fn change_merged_on_forge_is_reviewed_in_reviewed_parent() {
     let fixture = stack();
     review(&fixture, "mid");
     review(&fixture, "child");
-    merge_on_forge(&fixture);
+    import_merge_on_forge(&fixture);
     expect!["[]"].assert_eq(&left(&fixture, "mid"));
 }
 
@@ -363,7 +367,7 @@ fn change_merged_on_forge_is_reviewed_in_reviewed_parent() {
 fn unreviewed_change_merged_on_forge_keeps_its_review_out_of_reviewed_parent() {
     let fixture = stack();
     review(&fixture, "mid");
-    merge_on_forge(&fixture);
+    import_merge_on_forge(&fixture);
     expect!["[]"].assert_eq(&left(&fixture, "mid"));
     expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "child"));
 }
@@ -372,18 +376,36 @@ fn unreviewed_change_merged_on_forge_keeps_its_review_out_of_reviewed_parent() {
 fn change_merged_on_forge_is_left_in_parent_with_review_left() {
     let fixture = stack();
     review(&fixture, "child");
-    merge_on_forge(&fixture);
+    import_merge_on_forge(&fixture);
     expect![[r#"["mid.txt"]"#]].assert_eq(&left(&fixture, "mid"));
 }
 
 #[test]
 fn merge_on_forge_imported_again_carries_no_more_review() {
     let fixture = stack();
-    let pull_request = merge_on_forge(&fixture);
+    let (pull_request, onto) = merge_on_forge(&fixture);
+    let import = || fixture.cabaret.import_pull_request(&pull_request, Some(onto)).unwrap();
+    import();
     let carried = (left(&fixture, "mid"), left(&fixture, "child"));
     expect![[r#"("[\"child.txt\", \"mid.txt\"]", "[]")"#]].assert_eq(&format!("{carried:?}"));
-    fixture.cabaret.import_pull_request(&pull_request, Some(fixture.parents(fixture.tip("mid"))[0])).unwrap();
+    import();
     assert_eq!(carried, (left(&fixture, "mid"), left(&fixture, "child")));
+}
+
+#[test]
+fn merge_on_forge_whose_parent_could_not_be_told_is_received_by_the_next_import() {
+    let fixture = stack();
+    review(&fixture, "mid");
+    review(&fixture, "child");
+    let (pull_request, onto) = merge_on_forge(&fixture);
+    let import = || fixture.cabaret.import_pull_request(&pull_request, Some(onto));
+    let main = fixture.tip("main");
+    fixture.delete_branch("main");
+    import().unwrap_err();
+    assert!(fixture.snapshot("child").archived);
+    fixture.move_branch("main", main);
+    import().unwrap();
+    expect!["[]"].assert_eq(&left(&fixture, "mid"));
 }
 
 /// The lands `change`'s page lists.
@@ -395,7 +417,7 @@ fn landed(fixture: &Fixture, change: &str) -> String {
 #[test]
 fn change_merged_on_forge_is_listed_as_landed_in_its_parent() {
     let fixture = stack();
-    merge_on_forge(&fixture);
+    import_merge_on_forge(&fixture);
     expect![[r#"
         child
     "#]]
@@ -406,7 +428,7 @@ fn change_merged_on_forge_is_listed_as_landed_in_its_parent() {
 fn permanent_change_merged_on_forge_stays_open() {
     let fixture = stack();
     fixture.cabaret.set_permanent(&id("child"), true, &BTreeSet::from([SafeguardKind::ImpermanentParents])).unwrap();
-    merge_on_forge(&fixture);
+    import_merge_on_forge(&fixture);
     let child = fixture.snapshot("child");
     assert!(child.permanent && !child.archived);
 }
