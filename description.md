@@ -1,0 +1,3 @@
+A page was its drawing: lines of tagged segments, which the web UI then picked apart again to find the tabs, fields and controls to put in their place. `Page` now holds what a page shows (a home and the section showing, or a change with its overview, files or diffs), and `Page::text` draws it as `Text`, the lines the CLI and VS Code display.
+
+No rendering changes. The web UI still reads the drawn text; rendering it from the data follows.
