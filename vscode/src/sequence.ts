@@ -14,9 +14,13 @@ export type Step = { report: string; complete: boolean };
  */
 export type Plan = { order?: ChangeId[]; step: (change: ChangeId) => Promise<Step>; finish?: () => Promise<void> };
 
+function notify(report: string): void {
+  void vscode.window.showInformationMessage(`Cabaret: ${report}`);
+}
+
 /**
  * Like `action`, but over a selection on the home page `run` goes through the selected changes
- * top down, stopping at the first it cannot complete.
+ * top down, notifying of each as it is done and stopping at the first it cannot complete.
  */
 export function sequencedAction(
   name: string,
@@ -47,26 +51,22 @@ export function plannedSequence(
       return;
     }
     const order = planned.order ?? changes;
-    const reports: string[] = [];
     try {
       for (const [index, change] of order.entries()) {
         const { report, complete } = await planned.step(change);
-        reports.push(report);
+        notify(report);
         const skipped = order.slice(index + 1);
         if (!complete) {
           if (skipped.length > 0) {
-            reports.push(`stopped before ${words(skipped)}`);
+            notify(`stopped before ${words(skipped)}`);
           }
           return;
         }
       }
       await planned.finish?.();
     } finally {
-      // A failure partway through still leaves the earlier steps done, so report and show them.
-      if (reports.length > 0) {
-        vscode.window.showInformationMessage(`Cabaret: ${reports.join("; ")}`);
-        await pages.refreshOpen();
-      }
+      // A failure partway through still leaves the earlier steps done, so show them.
+      await pages.refreshOpen();
     }
   });
 }
@@ -95,7 +95,7 @@ export function action(
       return;
     }
     const { report, show } = typeof outcome === "string" ? { report: outcome, show: undefined } : outcome;
-    vscode.window.showInformationMessage(`Cabaret: ${report}`);
+    notify(report);
     await (show === undefined ? pages.refreshOpen() : pages.open(show));
   });
 }
