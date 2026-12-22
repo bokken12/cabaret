@@ -403,8 +403,8 @@ impl<'txn> Change<'txn> {
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
 
     /// What fixing the parents leaves: archived ones replaced by their own parents, and those
-    /// already an ancestor of another dropped. An archived change's parents are what it landed
-    /// into, so stay as they are.
+    /// already an ancestor of another dropped, once that other has all that this change took from
+    /// them. An archived change's parents are what it landed into, so stay as they are.
     pub fn fixed_parents(&self) -> Result<BTreeSet<ChangeId>> {
         if self.archived {
             return Ok(self.parents.clone());
@@ -420,7 +420,27 @@ impl<'txn> Change<'txn> {
                 candidates.insert(candidate_id);
             }
         }
-        self.txn.maximal_changes(&candidates)
+        let mut fixed = candidates.clone();
+        for descendant in &candidates {
+            for ancestor in &self.txn.ancestors(descendant)? & &candidates {
+                if ancestor != *descendant && self.shares_through(&ancestor, descendant)? {
+                    fixed.remove(&ancestor);
+                }
+            }
+        }
+        Ok(fixed)
+    }
+
+    /// Whether `descendant` has all that this change shares with `ancestor`, which is not so while
+    /// it has yet to catch up with a land this change already had the work of.
+    fn shares_through(&self, ancestor: &ChangeIdRef, descendant: &ChangeIdRef) -> Result<bool> {
+        let (txn, tip) = (self.txn, self.txn.tip(descendant)?);
+        for shared in txn.merge_bases(self.tip, txn.tip(ancestor)?)? {
+            if !txn.is_predecessor(shared, tip)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Parents in need of fixing make for a base and a landing target the change does not mean.
