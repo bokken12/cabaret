@@ -1,2 +1,2 @@
-{"action":"remove-parent","parent":"review-landed-version"}
-{"action":"add-parent","parent":"main"}
+{"action":"land","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5","bases":["164c0ef2626df005feccb46d5b49f315d34589ee"],"commit":"8c2adad03fa3e8f609b1d3da9c69e8dbdac5a744"}
+{"action":"set-archived","archived":true}
