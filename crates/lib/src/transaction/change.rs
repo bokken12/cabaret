@@ -3,6 +3,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Deref,
+    sync::Mutex,
 };
 
 use cabaret_types::{
@@ -248,10 +249,15 @@ impl Logged {
 }
 
 /// A revision under the name a merge labels its conflicts by.
-struct LabeledRevision {
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LabeledRevision {
     label: ChangeId,
     revision: RevisionId,
 }
+
+/// The virtual merges made of one revision with another, which are the same each time but slow to
+/// make: a driver is a program run for each file.
+pub type VirtualMerges = Mutex<BTreeMap<[LabeledRevision; 2], RevisionId>>;
 
 impl<'txn> Change<'txn> {
     /// `id` as committed, which must have a tip; see [`Transaction::tip`].
@@ -605,9 +611,18 @@ impl<'txn> Change<'txn> {
     /// `start` with each of `bases` merged in as this change merges its parents, so that a
     /// conflict reads as it does in this change's own merges.
     fn merged(&self, start: RevisionId, bases: &NEVec<LabeledRevision>) -> Result<RevisionId> {
+        let Transaction { repo, virtual_merges, .. } = self.txn;
         let mut merged = LabeledRevision { label: self.id.clone(), revision: start };
         for base in bases {
-            merge(self.txn, &mut merged, base, |tree, parents| virtual_commit(&self.txn.repo, tree, parents))?;
+            let key = [merged.clone(), base.clone()];
+            let kept = virtual_merges.lock().expect("no holder panics").get(&key).copied();
+            // No ref holds one, so git may since have pruned it.
+            if let Some(kept) = kept.filter(|kept| repo.has_object(kept.0)) {
+                merged.revision = kept;
+                continue;
+            }
+            merge(self.txn, &mut merged, base, |tree, parents| virtual_commit(repo, tree, parents))?;
+            virtual_merges.lock().expect("no holder panics").insert(key, merged.revision);
         }
         Ok(merged.revision)
     }

@@ -4,6 +4,7 @@ use std::{
     fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -81,7 +82,9 @@ impl Cabaret {
     /// The same repository acting as `actor`, who its writes are then attributed to and authored
     /// by, and whom its pages are rendered for.
     pub fn acting_as(&self, actor: Actor) -> Self {
-        let store = Store { repo: self.store.repo.clone(), locks: self.store.locks.clone(), actor };
+        let Store { repo, locks, virtual_merges, .. } = &self.store;
+        let store =
+            Store { repo: repo.clone(), locks: locks.clone(), virtual_merges: Arc::clone(virtual_merges), actor };
         Self { store, audience: self.audience }
     }
 
