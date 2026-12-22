@@ -1254,7 +1254,12 @@ fn next_step<'txn>(
         return Ok(Some(NextStep::FixObligations { broken }));
     }
 
-    // Work towards landing
+    // Work towards landing, all of which is to be of what everyone else has
+    if let Some(origin) = txn.pointed(&change_id.origin_branch_ref())?
+        && !txn.is_predecessor(origin, change.tip)?
+    {
+        return Ok(Some(NextStep::Sync));
+    }
     if change.changed_files(&[])?.is_empty() {
         return Ok(Some(NextStep::AddCode));
     }

@@ -260,3 +260,25 @@ fn pages_call_changes_by_title() {
     "#]]
     .assert_eq(&naming(&fixture, &Route::Home { section: HomeSection::Outbox }));
 }
+
+#[test]
+fn change_kept_behind_origin_is_synced_before_it_is_reviewed() {
+    let origin = Fixture::bare();
+    origin.root("main", &[("greeting.txt", "hello\n")]);
+    origin.create("child", "main", &alice());
+    origin.commit("child", &[("child.txt", "child\n")]);
+    origin.request_review("child");
+    let clone = Fixture::with_origin(&origin);
+    clone.cabaret.sync().unwrap();
+    clone.checkout("child");
+    clone.write("greeting.txt", "hello, bob\n");
+    origin.commit("child", &[("child.txt", "grown\n")]);
+    expect!["review by alice@example.com"].assert_eq(&next_step(&clone, "child"));
+    clone.cabaret.sync().unwrap();
+    expect!["sync with origin"].assert_eq(&next_step(&clone, "child"));
+    clone.write("greeting.txt", "hello\n");
+    clone.cabaret.sync().unwrap();
+    expect!["review by alice@example.com"].assert_eq(&next_step(&clone, "child"));
+    clone.commit("child", &[("child.txt", "ahead\n")]);
+    expect!["review by alice@example.com"].assert_eq(&next_step(&clone, "child"));
+}

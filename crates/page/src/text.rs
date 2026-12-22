@@ -564,6 +564,7 @@ impl NextStep {
             | Self::Queued { .. }
             | Self::ResolveConflicts { .. }
             | Self::FixObligations { .. }
+            | Self::Sync
             | Self::RequestReview
             | Self::AddOwners => None,
         }
