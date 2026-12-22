@@ -14,7 +14,7 @@ export type Step = { report: string; complete: boolean };
  */
 export type Plan = { order?: ChangeId[]; step: (change: ChangeId) => Promise<Step>; finish?: () => Promise<void> };
 
-function notify(report: string): void {
+export function notify(report: string): void {
   void vscode.window.showInformationMessage(`Cabaret: ${report}`);
 }
 
