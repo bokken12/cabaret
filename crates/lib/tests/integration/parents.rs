@@ -174,7 +174,7 @@ fn created_parent_sits_between_child_and_its_parents() {
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("b", "2")]);
     fixture.commit("main", &[("c", "3")]);
-    fixture.cabaret.create_parent("parent", &id("child"), &alice(), &BTreeSet::new()).unwrap();
+    fixture.cabaret.create_parent(&id("parent"), "parent", &id("child"), &alice(), &BTreeSet::new()).unwrap();
     let parent = fixture.snapshot("parent");
     expect![[r#"{"main"}"#]].assert_eq(&format!("{:?}", parent.parents));
     expect![[r#"{Identity("alice@example.com")}"#]].assert_eq(&format!("{:?}", parent.owners));
@@ -195,7 +195,8 @@ fn created_parent_sits_between_child_and_its_parents() {
 fn created_parent_requires_base() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
-    let error = fixture.cabaret.create_parent("parent", &id("main"), &alice(), &BTreeSet::new()).unwrap_err();
+    let error =
+        fixture.cabaret.create_parent(&id("parent"), "parent", &id("main"), &alice(), &BTreeSet::new()).unwrap_err();
     expect!["main has no base to create a parent from"].assert_eq(&format!("{error:?}"));
 }
 
@@ -207,7 +208,7 @@ fn created_on_several_parents_starts_at_their_merge() {
     fixture.commit("left", &[("left.txt", "left\n")]);
     fixture.create("right", "main", &alice());
     fixture.commit("right", &[("right.txt", "right\n")]);
-    fixture.cabaret.create("join", &nebts![id("left"), id("right")], &alice(), &BTreeSet::new()).unwrap();
+    fixture.cabaret.create(&id("join"), "join", &nebts![id("left"), id("right")], &alice(), &BTreeSet::new()).unwrap();
     expect![[r#"
         join
           parents left right
@@ -227,7 +228,7 @@ fn created_on_conflicting_parents_carries_the_conflict() {
     fixture.commit("left", &[("file.txt", "left\n")]);
     fixture.create("right", "main", &alice());
     fixture.commit("right", &[("file.txt", "right\n")]);
-    fixture.cabaret.create("join", &nebts![id("left"), id("right")], &alice(), &BTreeSet::new()).unwrap();
+    fixture.cabaret.create(&id("join"), "join", &nebts![id("left"), id("right")], &alice(), &BTreeSet::new()).unwrap();
     expect![[r#"
         join
           parents left right
@@ -308,7 +309,7 @@ fn removal_moving_base_refuses_unless_allowed() {
     fixture.create("parent", "main", &bob());
     fixture.commit("parent", &[("parent.txt", "parent\n")]);
     let unfixed = BTreeSet::from([SafeguardKind::UnfixedParents]);
-    fixture.cabaret.create("child", &nebts![id("parent"), id("main")], &alice(), &unfixed).unwrap();
+    fixture.cabaret.create(&id("child"), "child", &nebts![id("parent"), id("main")], &alice(), &unfixed).unwrap();
     fixture.commit("child", &[("child.txt", "child\n")]);
     expect!["refused: its diff would take in the work of parent"].assert_eq(&remove_parent(
         &fixture,

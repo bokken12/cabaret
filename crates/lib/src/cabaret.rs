@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use cabaret_config::{Hints, Prefix, SyncedAt};
+use cabaret_config::{Hints, SyncedAt};
 use cabaret_page::{
     ChangeBody, ChangePage, CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeKey, HomeLand, HomeNode, HomeStatus,
     LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts, Text, WorkspaceState, name,
@@ -19,7 +19,6 @@ use cabaret_types::{
     reading_order,
     safeguard::{Safeguard, SafeguardKind},
 };
-use jiff::ZonedDateTime;
 use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
 use crate::{
@@ -335,75 +334,77 @@ impl Cabaret {
         })
     }
 
-    /// The id a change named `name` is created under: `name` behind the configured prefix. One
-    /// an archived change has is refused, since the new change would take up its log.
-    fn claim(&self, name: &str) -> Result<ChangeId> {
-        let change_id = self.config::<Prefix>()?.unwrap_or_default().apply(name, &ZonedDateTime::now())?;
-        if self.store.query(|txn| Ok(txn.logged(&change_id)?.archived))? {
+    /// Refuse to create a change that could not be told apart: one without a title, or whose id an
+    /// archived change has, as the new change would take up its log.
+    fn check_new(&self, change_id: &ChangeIdRef, title: &str) -> Result<()> {
+        if title.trim().is_empty() {
+            Err("a new change needs a title")?;
+        }
+        if self.store.query(|txn| Ok(txn.logged(change_id)?.archived))? {
             Err(format!("{change_id} already exists, archived"))?;
         }
-        Ok(change_id)
+        Ok(())
     }
 
-    /// Create a change named `name` on `parent_ids`, returning its id. Safeguards not in `allow`
-    /// refuse, before anything is merged.
+    /// Create `change_id`, titled `title`, on `parent_ids`. Safeguards not in `allow` refuse, before
+    /// anything is merged.
     pub fn create(
         &self,
-        name: &str,
+        change_id: &ChangeIdRef,
+        title: &str,
         parent_ids: &NEBTreeSet<ChangeId>,
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
-    ) -> Result<ChangeId> {
-        let change_id = self.claim(name)?;
+    ) -> Result<()> {
+        self.check_new(change_id, title)?;
         let (first, rest) = parent_ids.nonempty_iter().next();
         let tip = self.store.query(|txn| txn.tip(first))?;
-        let insert = ChangeOp::Insert { id: &change_id, tip };
+        let insert = ChangeOp::Insert { id: change_id, tip };
         self.store.transact(allow, &[insert], |txn, [change]| {
             for parent_id in rest {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
             }
-            change.record(LogAction::SetTitle { title: Some(name.to_owned()) });
+            change.record(LogAction::SetTitle { title: Some(title.to_owned()) });
             for parent in parent_ids {
                 change.record(LogAction::AddParent { parent: parent.clone() });
             }
             change.record(LogAction::AddOwner { owner: owner.clone() });
             change.check_parents_fixed()
-        })?;
-        Ok(change_id)
+        })
     }
 
-    /// Create a change named `name` between `child_id` and its parents, returning its id.
+    /// Create `change_id`, titled `title`, between `child_id` and its parents.
     pub fn create_parent(
         &self,
-        name: &str,
+        change_id: &ChangeIdRef,
+        title: &str,
         child_id: &ChangeIdRef,
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
-    ) -> Result<ChangeId> {
-        let change_id = self.claim(name)?;
+    ) -> Result<()> {
+        self.check_new(change_id, title)?;
         // TODO-someday(joel): currently non-atomic to build tip
         let parents = self.store.query(|txn| Ok(txn.change(child_id)?.parents.clone()))?;
         let mut to_merge = parents.iter();
         let first = to_merge.next().ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
 
         let tip = self.store.query(|txn| txn.tip(first))?;
-        let ops = [ChangeOp::Insert { id: &change_id, tip }, ChangeOp::Update(child_id)];
+        let ops = [ChangeOp::Insert { id: change_id, tip }, ChangeOp::Update(child_id)];
         self.store.transact(allow, &ops, |txn, [change, child]| {
             for parent_id in to_merge {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
             }
-            change.record(LogAction::SetTitle { title: Some(name.to_owned()) });
+            change.record(LogAction::SetTitle { title: Some(title.to_owned()) });
             change.set_parents(&parents);
             change.record(LogAction::AddOwner { owner: owner.clone() });
-            child.set_parents(&BTreeSet::from([change_id.clone()]));
+            child.set_parents(&BTreeSet::from([change_id.to_owned()]));
             Ok(())
-        })?;
-        Ok(change_id)
+        })
     }
 
     /// Record what the workspace holding `change_id` has on disk at the paths `pathspecs` match,
-    /// all when empty, as a new commit on the change, returning it. The commit is named for the
-    /// change and nothing more: commits are for the computer, not for reading.
+    /// all when empty, as a new commit on the change, returning it. The commit is titled as the
+    /// change is and says nothing more: commits are for the computer, not for reading.
     pub fn commit(
         &self,
         change_id: &ChangeIdRef,
@@ -422,7 +423,7 @@ impl Cabaret {
             }
             let before = change.conflicted_files()?;
             // The tip is made from the workspace's files, so they stay as they are: only the index moves.
-            change.tip = txn.commit(tree, vec![change.tip], change_id.as_bstr())?;
+            change.tip = txn.commit(tree, vec![change.tip], name(change_id, change.title.as_deref()))?;
             let added = change.conflicted_files()?.difference(&before).cloned().collect();
             if let Some(files) = NEBTreeSet::try_from_set(added) {
                 txn.check(Safeguard::Conflicted { files });

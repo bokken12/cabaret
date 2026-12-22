@@ -363,26 +363,34 @@ impl CabaretJs {
         self.blocking(move |cabaret| cabaret.discard(&change, &pathspecs)).await
     }
 
-    /// Create a change named `name` as a child of `parent`, owned by git's user.email.
+    /// Create a change titled `title` on `parent`, owned by git's user.email, returning its id:
+    /// `id`, or a generated one when none is called for.
     #[napi]
     pub async fn create(
         &self,
-        name: String,
+        title: String,
         parent: ChangeId,
         allow: BTreeSet<SafeguardKind>,
+        id: Option<ChangeId>,
     ) -> napi::Result<Either<ChangeId, Refused>> {
         self.blocking(move |cabaret| {
+            let id = id.unwrap_or_else(ChangeId::generate);
             let parents = NEBTreeSet::new(parent);
-            attempt(cabaret.create(&name, &parents, &cabaret.identity()?, &allow))
+            attempt(cabaret.create(&id, &title, &parents, &cabaret.identity()?, &allow).map(|()| id))
         })
         .await
     }
 
     // TODO-someday(joel): add allow?
-    /// Create a change named `name` as a parent of `child`, owned by git's user.email, returning its id.
+    /// Create a change titled `title` as a parent of `child`, owned by git's user.email, returning its id.
     #[napi]
-    pub async fn create_parent(&self, name: String, child: ChangeId) -> napi::Result<ChangeId> {
-        self.blocking(move |cabaret| cabaret.create_parent(&name, &child, &cabaret.identity()?, &BTreeSet::new())).await
+    pub async fn create_parent(&self, title: String, child: ChangeId) -> napi::Result<ChangeId> {
+        self.blocking(move |cabaret| {
+            let id = ChangeId::generate();
+            cabaret.create_parent(&id, &title, &child, &cabaret.identity()?, &BTreeSet::new())?;
+            Ok(id)
+        })
+        .await
     }
 
     #[napi]

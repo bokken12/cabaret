@@ -73,9 +73,13 @@ A change reads roles from its own tree, as it does obligations, and the same rul
 
 An endorsement holds however the change evolves. It vouches for the change's intent; reviewing every file at its current revision is what catches later commits, and every owner must do that too. A forge approval, which can say nothing finer, means the same thing.
 
-### A change's name is unique, and its log stays put while it is in use
+### A change's id is generated, and its log stays put while it is in use
 
-A change keeps its name and its log at `refs/cabaret/changes/<name>` after it is archived, since review of a landed change is common and is written to that log like any other. Names do not collide because creation puts a prefix on them, from the creator or the date, so two changes titled "fix typo" have different ids.
+A change keeps its id and its log at `refs/cabaret/changes/<id>` after it is archived, since review of a landed change is common and is written to that log like any other. Two changes with one id would have their logs merged, and devices can create changes without having synced, so ids are generated, like `walnut-ember-7k3qx9fm`, with 65 bits of entropy:
+
+- What a person enters is the title, which may repeat and change. Frontends call a change by it, and ids are for machines and the CLI.
+- The id carries nothing of the title, which it would contradict after a retitle. Its two words are to recognise it by, and its digits make it unique.
+- It is also the branch's name, so one can be given instead, for trunks and where a forge's rules look at branch names.
 
 ### Logs of quiet changes move to one archive ref
 

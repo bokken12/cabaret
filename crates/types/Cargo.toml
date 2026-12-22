@@ -10,6 +10,7 @@ license.workspace = true
 napi = ["dep:napi", "dep:napi-derive"]
 
 [dependencies]
+getrandom.workspace = true
 gix.workspace = true
 nonempty-collections.workspace = true
 napi = { workspace = true, optional = true }
