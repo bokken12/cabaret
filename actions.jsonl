@@ -1,3 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"f78472a778a34271df8d9cff81950125a88b2173"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/log.rs","revision":"f78472a778a34271df8d9cff81950125a88b2173"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/quiet_logs.rs","revision":"f78472a778a34271df8d9cff81950125a88b2173"}
+{"action":"add-owner","owner":"me@joel.place"}
