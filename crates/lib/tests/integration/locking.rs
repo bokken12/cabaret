@@ -4,9 +4,11 @@
 
 use std::{collections::BTreeSet, thread, time::Duration};
 
-use cabaret_types::WorkspaceId;
+use cabaret_lib::{Cabaret, Result};
+use cabaret_types::{WorkspaceId, log::LogAction};
+use expect_test::expect;
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, alice, id, short_id};
 
 fn parent_and_child() -> Fixture {
     let fixture = Fixture::new();
@@ -90,4 +92,40 @@ fn discard_waits_for_change_of_workspace() {
         discard.join().unwrap().unwrap();
     });
     assert!(!fixture.exists("scratch.txt"));
+}
+
+/// What `action` on `child` comes to when another process, holding its lock, moves it from `main` to `other` meanwhile.
+fn reparented_during(action: impl FnOnce(&Cabaret) -> Result<()> + Send) -> String {
+    let fixture = Fixture::new();
+    fixture.solo_root("main", &[]);
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.mark_all("child");
+    fixture.endorse("child");
+    fixture.branch("other", "main");
+    let lock = fixture.hold_lock("child");
+    thread::scope(|scope| {
+        let action = scope.spawn(|| action(&fixture.cabaret));
+        thread::sleep(Duration::from_millis(500));
+        assert!(!action.is_finished(), "the action ran despite the held lock");
+        let actions = [LogAction::RemoveParent { parent: id("main") }, LogAction::AddParent { parent: id("other") }];
+        let seconds = jiff::Timestamp::now().as_second();
+        fixture.move_log("child", fixture.log_commit(&[fixture.log_head("child")], seconds, &actions));
+        drop(lock);
+        let outcome = action.join().unwrap();
+        format!("{outcome:?}, parents {:?}", fixture.snapshot("child").parents)
+    })
+}
+
+#[test]
+fn land_refuses_parents_changed_while_it_waited() {
+    expect![[r#"Err(child's parents changed meanwhile; try again), parents {"other"}"#]]
+        .assert_eq(&reparented_during(|cabaret| cabaret.land(&id("child"), &BTreeSet::new()).map(|_| ())));
+}
+
+#[test]
+fn create_parent_refuses_parents_changed_while_it_waited() {
+    expect![[r#"Err(child's parents changed meanwhile; try again), parents {"other"}"#]].assert_eq(&reparented_during(
+        |cabaret| cabaret.create_parent(&id("between"), "between", &id("child"), &alice(), &short_id()),
+    ));
 }

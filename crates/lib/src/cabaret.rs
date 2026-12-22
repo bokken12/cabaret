@@ -361,15 +361,6 @@ impl Cabaret {
         self.store.query(|txn| Ok(Cr::all(path, text.as_bytes(), &viewed(txn, at)?.roles()?)))
     }
 
-    /// Refuse to create a change whose id an archived one has, as it would take up that one's log.
-    fn check_new(&self, change_id: &ChangeIdRef) -> Result<()> {
-        // TODO-someday(joel): should an existing unarchived change not fail?
-        if self.store.query(|txn| Ok(txn.logged(change_id)?.archived))? {
-            Err(format!("{change_id} already exists, archived"))?;
-        }
-        Ok(())
-    }
-
     /// Create `change_id`, titled `title`, on `parent_ids`. Safeguards not in `allow` refuse, before
     /// anything is merged.
     pub fn create(
@@ -380,12 +371,11 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.check_new(change_id)?;
         let (first, rest) = parent_ids.nonempty_iter().next();
         let tip = self.store.query(|txn| txn.tip(first))?;
         let insert = ChangeOp::Insert { id: change_id, tip };
         self.store.transact(allow, &[insert], |txn, [change]| {
-            check_id(txn, change_id);
+            check_id(txn, change_id)?;
             check_title(txn, title)?;
             for parent_id in rest {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
@@ -408,8 +398,6 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.check_new(change_id)?;
-        // TODO-someday(joel): currently non-atomic to build tip
         let parents = self.store.query(|txn| Ok(txn.change(child_id)?.parents.clone()))?;
         let mut to_merge = parents.iter();
         let first = to_merge.next().ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
@@ -417,8 +405,11 @@ impl Cabaret {
         let tip = self.store.query(|txn| txn.tip(first))?;
         let ops = [ChangeOp::Insert { id: change_id, tip }, ChangeOp::Update(child_id)];
         self.store.transact(allow, &ops, |txn, [change, child]| {
-            check_id(txn, change_id);
+            check_id(txn, change_id)?;
             check_title(txn, title)?;
+            if child.parents != parents {
+                Err(format!("{child_id}'s parents changed meanwhile; try again"))?;
+            }
             for parent_id in to_merge {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
             }
@@ -513,6 +504,9 @@ impl Cabaret {
         self.store.transact(allow, &ops, |txn, [child, parent]| {
             if child.archived {
                 Err(format!("{change_id} is archived"))?;
+            }
+            if *child.landing_parent()? != parent_id {
+                Err(format!("{change_id}'s parents changed meanwhile; try again"))?;
             }
             let before = parent.tip;
             let landed = parent.land(child, land_message(child))?;
@@ -1028,11 +1022,16 @@ impl Cabaret {
     pub fn home_text(&self, viewer: &Identity) -> Result<Text> { Text::home(&self.home(viewer)?) }
 }
 
-/// Check the id of a change being created.
-fn check_id(txn: &Transaction<'_>, change_id: &ChangeIdRef) {
+/// Check the id of a change being created. One an archived change has would take up that one's log.
+fn check_id<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result<()> {
+    // TODO-someday(joel): should an existing unarchived change not fail?
+    if txn.logged(change_id)?.archived {
+        Err(format!("{change_id} already exists, archived"))?;
+    }
     if change_id.to_string().chars().count() < MIN_CHOSEN_ID {
         txn.check(Safeguard::ShortId { id: change_id.to_owned() });
     }
+    Ok(())
 }
 
 /// Check a title someone gives; one a forge gives is taken as it is.
