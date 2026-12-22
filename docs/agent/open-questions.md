@@ -123,14 +123,15 @@ Review state and comments are written to origin, so reviewing needs push access,
 
 A commit never counts as its author's review of it: reviewing your own work is a separate step from writing it. After any commit each owner has files to review again. An owner who is not around, such as an agent whose session ended, is handled by the safeguards that already allow landing past outstanding review, or by handing the work back: a person who edits an agent's change should have an agent review those edits, even one without the original session.
 
-### Work left on a landed change stays archived until someone unarchives it
+### Commits pushed past a land reopen the change
 
 Commits can reach a change after it landed, most often from a device that had not yet heard of the land.
 
-- Committing to a change known to be archived is a safeguard. A commit made before the device learned of the archive needs none, and is kept.
-- Nothing is unarchived on its own, since a land seen late would otherwise reopen changes at random.
-- An archived change whose tip its parent does not contain shows as holding unlanded work, to its owners, with unarchiving as the next step.
-- Unarchiving makes it an ordinary open change, to be reviewed and landed again. Its earlier forge change is merged and cannot be reopened, so export opens a new one from the same branch, and the change's forge state is that of its latest forge change.
+- A change whose branch holds commits that neither what was archived nor its parents have is open, whatever its log says, and asks for review and landing of those commits alone. Nothing records this: it is read from the branch, which says what an open change contains, while the log says what already happened to it.
+- This replaces leaving it archived, marked as holding unlanded work, until someone unarchived it: that hid work from everyone but its owners. A land seen late reopens nothing by itself, only where there are commits it did not land.
+- Landing or archiving it again closes it. A branch moved to somewhere within its parent, as git may leave one after a merge, stays archived.
+- Committing with `cab` to a change known to be archived is refused.
+- The change's earlier forge change is merged and cannot be reopened, so export opens a new one from the same branch, and the change's forge state is that of its latest forge change.
 
 ### Sync moves only clean workspaces
 
