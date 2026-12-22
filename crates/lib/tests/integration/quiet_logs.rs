@@ -1,7 +1,7 @@
 //! The logs of quiet changes moving into origin's archive, and what devices that did not see it
 //! happen do to it.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, thread};
 
 use cabaret_lib::{Actor, Identity, log::LogAction};
 use expect_test::expect;
@@ -200,32 +200,39 @@ fn commit_pushed_after_the_move_reopens_the_change() {
     }
 }
 
-/// Whatever order devices write and sync in, all end up having seen every write.
+/// Whatever order devices write and sync in, all end up having seen every write. The orders are
+/// tried at once, as each mostly waits on git.
 #[test]
 fn every_order_of_syncing_keeps_every_write() {
-    for seed in 0..3_u64 {
-        let (_origin, clones) = shared::<3>(AT_ONCE);
-        land(&clones[0], "child");
-        let mut written = BTreeSet::from([alice()]);
-        let mut choose = choices(seed);
-        for step in 0..10 {
-            let clone = &clones[choose(clones.len())];
-            match choose(2) {
-                0 => sync(clone),
-                _ => {
-                    let owner = owner(&format!("owner-{step}"));
-                    clone.cabaret.add_owner(&id("child"), &owner).unwrap();
-                    written.insert(owner);
-                }
+    thread::scope(|scope| {
+        for seed in 0..3 {
+            scope.spawn(move || keeps_every_write(seed));
+        }
+    });
+}
+
+fn keeps_every_write(seed: u64) {
+    let (_origin, clones) = shared::<3>(AT_ONCE);
+    land(&clones[0], "child");
+    let mut written = BTreeSet::from([alice()]);
+    let mut choose = choices(seed);
+    for step in 0..10 {
+        let clone = &clones[choose(clones.len())];
+        match choose(2) {
+            0 => sync(clone),
+            _ => {
+                let owner = owner(&format!("owner-{step}"));
+                clone.cabaret.add_owner(&id("child"), &owner).unwrap();
+                written.insert(owner);
             }
         }
-        for clone in clones.iter().chain(&clones) {
-            sync(clone);
-        }
-        for clone in &clones {
-            let child = clone.snapshot("child");
-            assert_eq!(child.owners, written, "seed {seed}");
-            assert!(child.archived, "seed {seed}");
-        }
+    }
+    for clone in clones.iter().chain(&clones) {
+        sync(clone);
+    }
+    for clone in &clones {
+        let child = clone.snapshot("child");
+        assert_eq!(child.owners, written, "seed {seed}");
+        assert!(child.archived, "seed {seed}");
     }
 }

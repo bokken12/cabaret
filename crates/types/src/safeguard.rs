@@ -64,6 +64,8 @@ pub enum Safeguard {
     Uncommitted { workspace: WorkspaceId },
     /// Owners have not endorsed the change, so it is not ready to land.
     Unendorsed { owners: NEBTreeSet<Identity> },
+    /// The change adds `CR`s, not put off for later, that are still to be fixed.
+    UnfixedCrs { files: NEBTreeSet<RepoPath> },
     /// Fixing the parents would change them: some are archived, or already an ancestor of another.
     UnfixedParents { fixed: BTreeSet<NamedChange> },
     /// Submodules of a workspace hold commits on no remote, which deleting it would lose.
@@ -111,6 +113,7 @@ impl fmt::Display for Safeguard {
             }
             Self::Uncommitted { workspace } => write!(f, "workspace {workspace} has uncommitted changes"),
             Self::Unendorsed { owners } => write!(f, "owners not yet endorsed: {}", joined(owners)),
+            Self::UnfixedCrs { files } => write!(f, "CRs left to fix in {}", joined(files)),
             Self::UnfixedParents { fixed } => match fixed.is_empty() {
                 true => f.write_str("its parents need fixing, to none"),
                 false => write!(f, "its parents need fixing, to {}", joined(fixed)),

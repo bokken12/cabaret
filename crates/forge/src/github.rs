@@ -1,10 +1,14 @@
 //! GitHub pull requests, read as the history of events that importing records in a change's log.
 
-use std::{collections::BTreeSet, process::Command};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    process::Command,
+    time::Duration,
+};
 
 use cabaret_types::{
-    ChangeId, Identity, Result, Reviewing, RevisionId, TimestampS,
-    log::{ForgeEvent, LogAction},
+    ChangeId, ForgeChangeId, Identity, Result, Reviewing, RevisionId, TimestampS,
+    log::{EventPlace, ForgeEvent, LogAction},
 };
 use curl::easy::{Easy, List};
 use nonempty_collections::NEBTreeSet;
@@ -66,6 +70,7 @@ pub struct Repository<P = PullRequest> {
 #[serde(rename_all = "camelCase")]
 pub struct PullRequest {
     pub id: String,
+    pub number: ForgeChangeId,
     pub created_at: String,
     pub title: String,
     pub is_draft: bool,
@@ -291,8 +296,22 @@ fn account(login: &str) -> Identity { Identity(format!("github:{login}")) }
 
 fn time(timestamp: &str) -> Result<TimestampS> { Ok(timestamp.parse::<jiff::Timestamp>()?.as_second()) }
 
-fn event(id: &str, at: &str, actor: Option<&Actor>, actions: Vec<LogAction>) -> Result<ForgeEvent> {
-    Ok(ForgeEvent { id: id.parse()?, author: identity(actor), time: time(at)?, actions })
+/// Makes a pull request's events, given them in order, telling those of one second apart.
+#[derive(Clone)]
+struct Events {
+    forge_change: ForgeChangeId,
+    /// How many events there have been in each second.
+    counts: BTreeMap<TimestampS, u32>,
+}
+
+impl Events {
+    fn next(&mut self, id: &str, at: &str, actor: Option<&Actor>, actions: Vec<LogAction>) -> Result<ForgeEvent> {
+        let time = time(at)?;
+        let count = self.counts.entry(time).or_default();
+        let place = EventPlace { forge_change: self.forge_change, nth: *count };
+        *count += 1;
+        Ok(ForgeEvent { id: id.parse()?, place, author: identity(actor), time, actions })
+    }
 }
 
 impl PullRequest {
@@ -371,7 +390,8 @@ impl PullRequest {
         });
         let draft = draft.unwrap_or(self.is_draft);
         let author = self.author.as_ref().filter(|author| !author.is_bot()).map(|author| account(&author.login));
-        let mut actions = Vec::new();
+        // An earlier pull request from the branch may have been closed, archiving the change.
+        let mut actions = vec![LogAction::Unarchive];
         if let Some(author) = &author {
             actions.push(LogAction::AddOwner { owner: author.clone() });
             actions.push(LogAction::SetForgeAuthor { author: author.clone() });
@@ -385,11 +405,17 @@ impl PullRequest {
             LogAction::SetReviewing { reviewing: reviewing(draft) },
         ]);
         actions.extend(opened_with.map(|description| LogAction::SetDescription { description }));
-        let mut events = vec![event(&self.id, &self.created_at, self.author.as_ref(), actions)?];
+        let mut in_timeline = Events { forge_change: self.number, counts: BTreeMap::new() };
+        let mut events = vec![in_timeline.next(&self.id, &self.created_at, self.author.as_ref(), actions)?];
+        // Counted apart, as GitHub does not say how they interleave and neither sets what the other does.
+        let mut in_edits = in_timeline.clone();
         let land = match (self.merge()?, merge_base) {
-            (Some(merge), Some(base)) => {
-                Some(LogAction::Land { revision: merge.revision, bases: NEBTreeSet::new(base), commit: merge.commit })
-            }
+            (Some(merge), Some(base)) => Some(LogAction::Land {
+                revision: merge.revision,
+                bases: NEBTreeSet::new(base),
+                commit: merge.commit,
+                into: Some(self.base_ref_name.parse()?),
+            }),
             (Some(_), None) => Err(format!("pull request {} was merged, so takes a merge base to read", self.id))?,
             (None, _) => None,
         };
@@ -407,11 +433,15 @@ impl PullRequest {
                 };
             }
             let reading = Reading { author: author.as_ref(), land: land.as_ref(), lost, asked_by_app: &asked_by_app };
-            events.extend(item.event(&reading)?);
+            events.extend(item.event(&reading, &mut in_timeline)?);
         }
-        for edit in edits.iter().rev().filter(|edit| edit.deleted_at.is_none()) {
+        for edit in edits.iter().rev() {
             let actions = vec![LogAction::SetDescription { description: description(edit.diff.as_deref()) }];
-            events.push(event(&edit.id, &edit.edited_at, edit.editor.as_ref(), actions)?);
+            let event = in_edits.next(&edit.id, &edit.edited_at, edit.editor.as_ref(), actions)?;
+            // Counted all the same, as another device may have imported those after it before it was deleted.
+            if edit.deleted_at.is_none() {
+                events.push(event);
+            }
         }
         Ok(events)
     }
@@ -442,7 +472,7 @@ struct Reading<'a> {
 
 impl TimelineItem {
     /// `None` for an event that changes nothing a change records.
-    fn event(&self, reading: &Reading<'_>) -> Result<Option<ForgeEvent>> {
+    fn event(&self, reading: &Reading<'_>, events: &mut Events) -> Result<Option<ForgeEvent>> {
         let &Reading { author, land, lost, asked_by_app } = reading;
         let by_app = |actor: &Option<Actor>| actor.as_ref().is_some_and(Actor::is_bot);
         let (id, at, actor, actions) = match self {
@@ -524,14 +554,14 @@ impl TimelineItem {
             | Self::ReviewDismissedEvent { .. }
             | Self::Other => return Ok(None),
         };
-        event(id, at, actor.as_ref(), actions).map(Some)
+        events.next(id, at, actor.as_ref(), actions).map(Some)
     }
 }
 
 /// A pull request as listing finds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Updated {
-    pub number: u64,
+    pub number: ForgeChangeId,
     pub open: bool,
     pub head_ref_name: String,
     /// Whether the head branch lives in a fork rather than beside the base.
@@ -542,7 +572,7 @@ pub struct Updated {
 
 #[derive(Debug, Deserialize)]
 struct Listed {
-    number: u64,
+    number: ForgeChangeId,
     state: String,
     updated_at: String,
     head: ListedBranch,
@@ -850,7 +880,7 @@ impl GitHub {
     }
 
     /// Pull request `number` with every page of its events and of its body's edits.
-    pub fn pull_request(&self, number: u64) -> Result<PullRequest> {
+    pub fn pull_request(&self, number: ForgeChangeId) -> Result<PullRequest> {
         let mut events = Page::default();
         let mut edits = Page::default();
         loop {
@@ -882,7 +912,7 @@ impl GitHub {
 
     /// The number of the pull request whose head is the branch `head` of this repository: the
     /// open one, or unless only `open` will do, whichever changed most recently.
-    pub fn find(&self, head: &str, open: bool) -> Result<Option<u64>> {
+    pub fn find(&self, head: &str, open: bool) -> Result<Option<ForgeChangeId>> {
         let state = match open {
             true => "open",
             false => "all",
@@ -911,7 +941,7 @@ impl GitHub {
     }
 
     /// Set pull request `number`'s title, base branch and body.
-    pub fn edit(&self, number: u64, title: &str, base: &str, body: &str) -> Result<()> {
+    pub fn edit(&self, number: ForgeChangeId, title: &str, base: &str, body: &str) -> Result<()> {
         let url = format!("{}/repos/{}/{}/pulls/{number}", self.api, self.owner, self.name);
         let fields = json!({ "title": title, "base": base, "body": body });
         self.request::<IgnoredAny>("PATCH", &url, Some(&serde_json::to_vec(&fields)?))?;
@@ -926,7 +956,7 @@ impl GitHub {
     // for a squash instead, and the caller told so.
     // TODO-someday(joel): a queue refuses a pull request whose required checks have yet to pass;
     // it is to be asked to merge once they do, as GitHub's auto-merge does.
-    pub fn merge(&self, number: u64, base: &str, head: RevisionId, title: &str, message: &str) -> Result<Merged> {
+    pub fn merge(&self, number: ForgeChangeId, base: &str, head: RevisionId, title: &str, message: &str) -> Result<Merged> {
         let variables = json!({ "owner": self.owner, "name": self.name, "number": number });
         let queueing: Queueing = self.graphql::<Data<Queueing>>(QUEUEING_QUERY, &variables)?.pull_request()?;
         if queueing.base_ref_name != base {
@@ -984,6 +1014,10 @@ impl GitHub {
     }
 }
 
+/// How long a request may go with nothing arriving, connecting included, before it fails: past
+/// the ten seconds after which GitHub itself gives up on answering one.
+const STALLED: Duration = Duration::from_secs(30);
+
 /// What GitHub answers to `method` at `url`, sent with `body` if given, as whoever `token`
 /// authenticates and in the media type asked for by `accept`.
 fn request<T: DeserializeOwned>(
@@ -1005,6 +1039,10 @@ fn request<T: DeserializeOwned>(
     headers.append("User-Agent: cabaret")?;
     let mut easy = Easy::new();
     easy.url(url)?;
+    easy.connect_timeout(STALLED)?;
+    // Not a limit on the whole, which would fail a long answer that is still arriving.
+    easy.low_speed_limit(1)?;
+    easy.low_speed_time(STALLED)?;
     easy.http_headers(headers)?;
     if let Some(body) = body {
         easy.post_fields_copy(body)?;

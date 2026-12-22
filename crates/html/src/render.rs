@@ -20,6 +20,10 @@ pub fn page(cabaret: &Cabaret, view: &View, host: Host) -> Result<String> {
             let pathspecs: Vec<_> = paths.iter().map(Pathspec::literal).collect();
             (cabaret.diff_page(cabaret_lib::ChangeAt { change, land: *land }, *view, &pathspecs)?, None)
         }
+        View::Folder { change, land, view, folder } => {
+            let at = cabaret_lib::ChangeAt { change, land: *land };
+            (cabaret.diff_page(at, *view, &[Pathspec::literal(folder)])?, None)
+        }
         View::Line { change, path, line: _ } => {
             (cabaret.diff_page(change, DiffView::Diff, &[Pathspec::literal(path)])?, None)
         }
