@@ -8,7 +8,7 @@ use cabaret_forge::github::Response;
 use cabaret_lib::log::{ForgeEvent, LogAction};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, PLACE, alice, id};
 
 /// `child` on `parent` on `main`, `parent` landed.
 fn landed_parent() -> Fixture {
@@ -89,6 +89,7 @@ fn closing_what_was_merged_leaves_it_where_it_merged() {
     let tip = fixture.tip("parent");
     let closed = ForgeEvent {
         id: "closed-1".parse().unwrap(),
+        place: PLACE,
         author: alice(),
         time: i64::MAX / 2,
         actions: vec![LogAction::Archive { tip: None }],

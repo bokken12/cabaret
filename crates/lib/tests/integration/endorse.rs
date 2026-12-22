@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, safeguard::SafeguardKind};
+use cabaret_lib::safeguard::SafeguardKind;
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, alice, id, outcome};
 
 /// `feature`, owned by alice, adds a file on `main`.
 fn feature() -> Fixture {
@@ -17,14 +17,9 @@ fn feature() -> Fixture {
 }
 
 fn endorse(fixture: &Fixture, allow: &BTreeSet<SafeguardKind>) -> String {
-    match fixture.cabaret.endorse(&id("feature"), allow) {
-        Ok(()) => format!("endorsers: {:?}", fixture.snapshot("feature").endorsers),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
+    outcome(fixture.cabaret.endorse(&id("feature"), allow), |()| {
+        format!("endorsers: {:?}", fixture.snapshot("feature").endorsers)
+    })
 }
 
 #[test]
