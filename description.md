@@ -1,0 +1,3 @@
+Home worked out the changed files, conflicts and `TODO`s of every change afresh on each render, several times over. Each follows from commits alone, so a repository now keeps them for as long as the process has it open, shared by everyone a server acts as. An obligation rule also reads its patterns once per change rather than once per file.
+
+On a monorepo with two changes of 4-5k files, home went from 3.0s to 1.5s cold and 0.06s warm.
