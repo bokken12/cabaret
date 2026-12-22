@@ -1,9 +1,12 @@
 use std::{fmt, str::FromStr};
 
+use serde::{Deserialize, Deserializer, Serialize};
+
 use crate::Error;
 
 /// The id a forge gives one event in a forge change's history, such as a rename or a review.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(transparent)]
 pub struct ForgeEventId(String);
 
 impl fmt::Display for ForgeEventId {
@@ -18,5 +21,12 @@ impl FromStr for ForgeEventId {
             Err(format!("{id:?} cannot be a forge event id"))?;
         }
         Ok(Self(id.to_owned()))
+    }
+}
+
+impl<'de> Deserialize<'de> for ForgeEventId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let id = String::deserialize(deserializer)?;
+        id.parse().map_err(|error| serde::de::Error::custom(format!("{error:?}")))
     }
 }

@@ -4,11 +4,11 @@
 use std::collections::BTreeSet;
 
 use cabaret_forge::github::{PullRequest, Response};
-use cabaret_lib::{DiffView, Error, Identity, RevisionId, Scope, safeguard::SafeguardKind};
+use cabaret_lib::{DiffView, Identity, RevisionId, Scope, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::{
-    fixture::{Fixture, alice, bob, id, landed_into, short},
+    fixture::{Fixture, alice, bob, id, landed_into, outcome, short},
     view_diff::view_diff,
 };
 
@@ -37,13 +37,9 @@ fn left(fixture: &Fixture, change: &str) -> String {
 }
 
 fn land(fixture: &Fixture, change: &str, allow: &[SafeguardKind]) -> String {
-    match fixture.cabaret.land(&id(change), &allow.iter().copied().collect::<BTreeSet<_>>()) {
-        Ok(landing) => format!("landed into {}", landed_into(landing)),
-        Err(Error::Refused(refused)) => {
-            format!("refused: {}", refused.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
+    outcome(fixture.cabaret.land(&id(change), &allow.iter().copied().collect::<BTreeSet<_>>()), |landing| {
+        format!("landed into {}", landed_into(landing))
+    })
 }
 
 /// What the latest write to `change`'s log did, naming the revisions in `names`.
@@ -87,7 +83,7 @@ fn unreviewed_change_is_read_as_part_of_unreviewed_parent() {
         message "{\"action\":\"receive\",\"change\":\"child\",\"commit\":\"landed\"}\n"
         actions.jsonl "{\"action\":\"receive\",\"change\":\"child\",\"commit\":\"landed\"}\n"
         description.md ""
-        format "v2"
+        format "v3"
     "#]]
     .assert_eq(&wrote(&fixture, "mid", &[("landed", fixture.tip("mid"))]));
     expect!["[]"].assert_eq(&left(&fixture, "child"));
@@ -181,14 +177,14 @@ fn nothing_is_carried_into_root() {
         message "{\"action\":\"receive\",\"change\":\"mid\",\"commit\":\"landed\"}\n"
         actions.jsonl "{\"action\":\"receive\",\"change\":\"mid\",\"commit\":\"landed\"}\n"
         description.md ""
-        format "v2"
+        format "v3"
     "#]]
     .assert_eq(&wrote(&fixture, "main", &[("landed", fixture.tip("main"))]));
     expect![[r#"
-        message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"archive\",\"tip\":\"tip\"}\n"
-        actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\"}\n{\"action\":\"archive\",\"tip\":\"tip\"}\n"
+        message "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\",\"into\":\"main\"}\n{\"action\":\"archive\",\"tip\":\"tip\"}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"tip\",\"bases\":[\"base\"],\"commit\":\"landed\",\"into\":\"main\"}\n{\"action\":\"archive\",\"tip\":\"tip\"}\n"
         description.md ""
-        format "v2"
+        format "v3"
     "#]]
     .assert_eq(&wrote(&fixture, "mid", &[before[0], before[1], ("landed", fixture.tip("main"))]));
 }

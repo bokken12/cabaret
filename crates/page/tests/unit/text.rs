@@ -71,11 +71,6 @@ fn describe(target: &Target) -> String {
         Target::Title { change } => format!("title:{change}"),
         Target::Description { change } => format!("description:{change}"),
         Target::Owners { change } => format!("owners:{change}"),
-        Target::Endorsers { change } => format!("endorsers:{change}"),
-        Target::Bases { change } => format!("bases:{change}"),
-        Target::Status { change } => format!("status:{change}"),
-        Target::Reviewing { change } => format!("reviewing:{change}"),
-        Target::Parents { change } => format!("parents:{change}"),
     }
 }
 
@@ -128,13 +123,13 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
         [Heading|Add the parser] => title:add-parser
 
         [Label|Id:] [ChangeId|add-parser]
-        [Label|Status:] open => status:add-parser
+        [Label|Status:] open
         [Label|Owners:] alice@example.com, bob@example.com => owners:add-parser
-        [Label|Endorsed by:] [Muted|(none)] => endorsers:add-parser
-        [Label|Reviewing:] none => reviewing:add-parser
-        [Label|Parents:] [ChangeId>change:lexer|lexer], [ChangeId>change:tokens|tokens] => parents:add-parser
+        [Label|Endorsed by:] [Muted|(none)]
+        [Label|Reviewing:] none
+        [Label|Parents:] [ChangeId>change:lexer|lexer], [ChangeId>change:tokens|tokens]
         [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
-        [Label|Bases:] [Revision|1111111111111111111111111111111111111111], [Revision|2222222222222222222222222222222222222222] => bases:add-parser
+        [Label|Bases:] [Revision|1111111111111111111111111111111111111111], [Revision|2222222222222222222222222222222222222222]
         [Label|Workspace:] /repo/add-parser
 
 
@@ -191,13 +186,13 @@ fn a_bare_show_page_marks_what_is_missing() {
         [Heading|bare] => title:bare
 
         [Label|Id:] [ChangeId|bare]
-        [Label|Status:] open => status:bare
+        [Label|Status:] open
         [Label|Owners:] [Muted|(none)] => owners:bare
-        [Label|Endorsed by:] [Muted|(none)] => endorsers:bare
-        [Label|Reviewing:] none => reviewing:bare
-        [Label|Parents:] [Muted|(none)] => parents:bare
+        [Label|Endorsed by:] [Muted|(none)]
+        [Label|Reviewing:] none
+        [Label|Parents:] [Muted|(none)]
         [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
-        [Label|Bases:] [Muted|(none)] => bases:bare
+        [Label|Bases:] [Muted|(none)]
         [Label|Workspace:] [Muted|(none)]
 
 
@@ -250,13 +245,13 @@ fn show_page_of_landed_change_shows_commit_that_landed_it() {
         [Heading|feature] => title:feature
 
         [Label|Id:] [ChangeId|feature]
-        [Label|Status:] archived => status:feature
+        [Label|Status:] archived
         [Label|Owners:] [Muted|(none)] => owners:feature
-        [Label|Endorsed by:] [Muted|(none)] => endorsers:feature
-        [Label|Reviewing:] none => reviewing:feature
-        [Label|Parents:] [ChangeId>change:trunk|trunk] => parents:feature
+        [Label|Endorsed by:] [Muted|(none)]
+        [Label|Reviewing:] none
+        [Label|Parents:] [ChangeId>change:trunk|trunk]
         [Label|Tip:] [Revision|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]
-        [Label|Bases:] [Revision|1111111111111111111111111111111111111111] => bases:feature
+        [Label|Bases:] [Revision|1111111111111111111111111111111111111111]
         [Label|Landed at:] [Revision|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb]
         [Label|Workspace:] [Muted|(none)]
 
@@ -596,7 +591,7 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
 }
 
 #[test]
-fn crs_stand_out_when_they_ask_the_viewer() {
+fn crs_follow_the_description_and_stand_out_when_they_ask_the_viewer() {
     let path = "src/lib.rs".parse().unwrap();
     let page = Text::show(
         &"parser".parse::<ChangeId>().unwrap(),
@@ -611,14 +606,15 @@ fn crs_stand_out_when_they_ask_the_viewer() {
         },
         Hints::Hidden,
     );
-    let start = page.lines.iter().position(|line| line.segments.iter().any(|label| label.text == "CRs:")).unwrap();
+    let start =
+        page.lines.iter().position(|line| line.segments.iter().any(|label| label.text == "(no description)")).unwrap();
     expect![[r#"
+        [Muted|(no description)] => description:parser
+
         [Label|CRs:]
         src/lib.rs:1:[Accent| // CR: asks owners] => line:parser:src/lib.rs:1
         src/lib.rs:3: // CR(alice@example.com for bob@example.com): asks bob => line:parser:src/lib.rs:3
         src/lib.rs:4:[Muted| // CR-soon: later] => line:parser:src/lib.rs:4
-
-        [Muted|(no description)] => description:parser
     "#]]
     .assert_eq(&markup(&Text { lines: page.lines[start..].to_vec(), ..Text::default() }));
 }
@@ -742,7 +738,7 @@ fn a_land_page_shows_the_change_as_it_landed_and_changes_nothing() {
         [Muted| │][Heading>change:lexer@cccc| overview ][Muted|│][>files:diff:lexer@cccc| [d] diff 2 ][Muted|│][Muted>files:review:lexer@cccc| [r] review 0 ][Muted|│]
         [Muted|─┘          └────────────┴──────────────┴─]
 
-        [Label|Id:] [ChangeId>change:lexer|lexer]
+        [Label|Id:] [ChangeId|lexer] => change:lexer
         [Label|Landed in:] [ChangeId>change:trunk|trunk]
         [Label|Landed at:] [Revision|cccccccccccccccccccccccccccccccccccccccc]
         [Label|Owners:] alice@example.com

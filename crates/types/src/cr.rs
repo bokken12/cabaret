@@ -123,12 +123,17 @@ pub struct Cr {
 }
 
 impl Cr {
+    /// Everyone this asks, where `owners` are those of the change it is read in.
+    pub fn asked_of<'a>(&'a self, owners: &'a BTreeSet<Identity>) -> &'a BTreeSet<Identity> {
+        match &self.asked {
+            Asked::Owners => owners,
+            Asked::People(people) => people,
+        }
+    }
+
     /// Whether this asks `viewer`, as one of the `owners` of the change it is read in or not.
     pub fn asks(&self, viewer: &Identity, owners: &BTreeSet<Identity>) -> bool {
-        match &self.asked {
-            Asked::Owners => owners.contains(viewer),
-            Asked::People(people) => people.contains(viewer),
-        }
+        self.asked_of(owners).contains(viewer)
     }
 
     /// Whether `viewer` wrote this and waits on another to act on it.

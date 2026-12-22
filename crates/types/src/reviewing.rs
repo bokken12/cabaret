@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumString, VariantNames};
 
-/// Who a change is up for review by. Owners review every file of their changes; once files carry
-/// review obligations of their own, `All` will also ask those obligated.
+/// Who a change is up for review by. Owners review every file of their changes; `All` also asks
+/// those its files' obligations name.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Display, EnumString, VariantNames)]
 #[serde(rename_all = "kebab-case")]
 #[strum(serialize_all = "kebab-case")]
