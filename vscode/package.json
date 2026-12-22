@@ -196,7 +196,7 @@
       "editor/title": [
         {
           "command": "cabaret.mark",
-          "when": "resourceScheme == 'cabaret-blob' && cabaret.view != 'workspace' && !cabaret.landed",
+          "when": "resourceScheme == 'cabaret-blob' && cabaret.view != 'workspace'",
           "group": "navigation"
         }
       ],
@@ -301,12 +301,12 @@
       {
         "command": "cabaret.mark",
         "key": "shift+1 m",
-        "when": "editorTextFocus && (cabaret.page == 'diff' || cabaret.page == 'review') && (!vim.active || vim.mode == 'Normal' || vim.mode == 'Visual' || vim.mode == 'VisualLine') && !cabaret.landed"
+        "when": "editorTextFocus && (cabaret.page == 'diff' || cabaret.page == 'review') && (!vim.active || vim.mode == 'Normal' || vim.mode == 'Visual' || vim.mode == 'VisualLine')"
       },
       {
         "command": "cabaret.mark",
         "key": "shift+1 m",
-        "when": "editorTextFocus && cabaret.page == 'file' && cabaret.view != 'workspace' && !editorHasSelection && (!vim.active || vim.mode == 'Normal') && !cabaret.landed"
+        "when": "editorTextFocus && cabaret.page == 'file' && cabaret.view != 'workspace' && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
       },
       {
         "command": "cabaret.refresh",

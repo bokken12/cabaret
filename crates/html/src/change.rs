@@ -472,9 +472,9 @@ fn entries(
 ) -> String {
     let mut out = String::new();
     // Files are to be marked where they are read, so marking them from here is offered less openly.
-    let context = match (view, page.land) {
-        (DiffView::Review, None) => command::context(host, Context::Unreviewed),
-        _ => String::new(),
+    let context = match view {
+        DiffView::Review => command::context(host, Context::Unreviewed),
+        DiffView::Diff | DiffView::Workspace => String::new(),
     };
     // Acting on the row the cursor is on, as pressing them moves it there.
     let commit = match view {
