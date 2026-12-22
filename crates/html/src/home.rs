@@ -25,7 +25,9 @@ pub fn page(home: &Home, section: HomeSection, host: Host) -> Result<String> {
     } else {
         out.push_str(&stacks(&forest, "stacks", host));
         if host == Host::Editor {
-            out.push_str(&command::selection());
+            let acts =
+                [("Rebase", command::REBASE), ("Land", command::LAND), ("Archive or unarchive", command::ARCHIVE)];
+            out.push_str(&command::selection(&acts.map(|(label, act)| command::button(act, label)).concat()));
         }
     }
     if let Some(freshness) = home.freshness() {

@@ -13,7 +13,7 @@ const leads = (row) => row?.querySelector("a")?.getAttribute("href") ?? undefine
 const folds = () => [...document.querySelectorAll("details:not(.ask)")];
 const foldLeads = (fold) => leads(fold.querySelector("summary"));
 
-/** The changes selected, to act on together. */
+/** The changes or files selected, to act on together. */
 let selected = new Set();
 /** The row a selection runs from when extended. */
 let anchor;
@@ -21,7 +21,7 @@ let anchor;
 let extending = false;
 
 /** Rows shown as context are not the section's to act on. */
-const selectable = (row) => row.matches(".stacks .row:not(.context)");
+const selectable = (row) => row.matches(":is(.stacks, .files) .row:not(.context)");
 
 function select(rows) {
   for (const row of selected) {
@@ -107,14 +107,25 @@ document.addEventListener("cursor", () => {
   tell();
 });
 
-// Before the cursor comes to what is pressed, which is not to extend the selection there.
-document.addEventListener("pointerdown", () => (extending = false), true);
+// Before the cursor comes to what is pressed, which is not to extend the selection there, and whose
+// own button is not to act on a selection it is no part of.
+document.addEventListener(
+  "pointerdown",
+  ({ target }) => {
+    extending = false;
+    const row = target.closest("button")?.closest("[data-row]") ?? null;
+    if (row !== null && !selected.has(row)) {
+      clearSelection();
+    }
+  },
+  true,
+);
 
 // As lists do: shift selects up to a row, and the platform's modifier adds or removes one.
 document.addEventListener(
   "click",
   (event) => {
-    const row = event.target.closest(".stacks [data-row]");
+    const row = event.target.closest(":is(.stacks, .files) [data-row]");
     if (row === null || !(event.shiftKey || event.metaKey || event.ctrlKey)) {
       return;
     }
@@ -140,7 +151,11 @@ document.addEventListener("contextmenu", (event) => {
   }
 });
 
-const stepOut = fixed.Escape;
+const { Enter: follow, Escape: stepOut } = fixed;
+fixed.Enter = () => {
+  const open = document.querySelector('.selection:not([hidden]) [data-command="cabaret.stepIn"]');
+  (open === null ? follow : () => open.click())();
+};
 fixed.Escape = () => {
   if (selected.size === 0 && !extending) {
     stepOut();

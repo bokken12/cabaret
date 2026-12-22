@@ -36,6 +36,9 @@ pub const COMMIT_ALL: Command = command("cabaret.commitAll", "!C");
 pub const COMMIT_SELECTED: Command = command("cabaret.commitSelected", "!c");
 pub const DISCARD_SELECTED: Command = command("cabaret.discardSelected", "!-c");
 
+/// Pressed by enter too, which leads where the cursor is unless files are selected.
+pub const OPEN_DIFFS: Command = command("cabaret.stepIn", "enter");
+
 const ANYWHERE: [(&str, Command); 4] = [
     ("Refresh", command("cabaret.refresh", "R")),
     ("Close", command("workbench.action.closeActiveEditor", "q")),
@@ -92,11 +95,9 @@ pub fn context(host: Host, context: Context) -> String {
     format!(" data-vscode-context=\"{}\"", escape(&context))
 }
 
-/// What to do with the changes selected on the home page, unseen until its script has some to count.
-/// Its other buttons are the script's own.
-pub fn selection() -> String {
-    let acts: String =
-        [("Rebase", REBASE), ("Land", LAND), ("Archive or unarchive", ARCHIVE)].map(|(label, act)| button(act, label)).concat();
+/// What to do with the rows selected, `acts` as buttons, unseen until the page's script has some to
+/// count. Its other buttons are the script's own.
+pub fn selection(acts: &str) -> String {
     format!(
         "<menu hidden><button data-selection=\"extend\" data-key=\"V\">Select from the cursor on</button></menu>\n\
          <div class=\"selection actions\" hidden><b></b>{acts}<button data-selection=\"clear\">Clear</button></div>\n"
@@ -150,7 +151,7 @@ mod tests {
             .collect();
         let offered = ANYWHERE.iter().chain(&ON_HOME).chain(&ON_CHANGE).map(|(_, command)| *command);
         let unbound: Vec<_> = offered
-            .chain([COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED, MARK])
+            .chain([COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED, MARK, OPEN_DIFFS])
             .filter(|Command { id, key }| !bound.contains(&(id, (*key).to_owned())))
             .collect();
         assert!(unbound.is_empty(), "{unbound:?}");

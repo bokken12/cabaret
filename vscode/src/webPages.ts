@@ -23,7 +23,7 @@ const VIEW_TYPE = "cabaret.page";
 /** What the page's script, `media/page.js`, says happened on it. */
 type Message =
   | { kind: "ready" }
-  /** The cursor is on a row, which leads to `link` if anywhere, and the changes `selected` lead to are selected. */
+  /** The cursor is on a row, which leads to `link` if anywhere, and the rows leading to `selected` are selected. */
   | { kind: "cursor"; link?: string; selected: string[] }
   | { kind: "follow"; link: string }
   | { kind: "command"; command: string }
@@ -169,8 +169,9 @@ class WebPage implements ActivePage {
     }
   }
 
-  /** Only changes are selected here, never files: the cursor is on one at a time, or on a folder of them. */
-  readonly selecting = false;
+  get selecting(): boolean {
+    return this.selected.length > 0;
+  }
 
   change(): ChangeId | undefined {
     const { route } = this;
@@ -182,7 +183,7 @@ class WebPage implements ActivePage {
   }
 
   selectedChanges(): ChangeId[] | undefined {
-    if (this.selected.length === 0) {
+    if (this.route.kind !== "Home" || !this.selecting) {
       return undefined;
     }
     return this.selected.map((link) => {
@@ -195,11 +196,16 @@ class WebPage implements ActivePage {
   }
 
   async selectedFiles(): Promise<ChangedFile[]> {
-    if (this.route.kind !== "Files") {
-      throw new Error(`the ${pageKind(this.route)} page lists no files`);
+    const { route } = this;
+    if (route.kind !== "Files") {
+      throw new Error(`the ${pageKind(route)} page lists no files`);
     }
-    const link = this.cursor === undefined ? undefined : parseLink(this.cursor);
-    const files = link?.kind === "Diff" ? await linkedFiles(openCabaret(), link) : [];
+    const links = this.selecting || this.cursor === undefined ? this.selected : [this.cursor];
+    // A folder's row leads to the files on the rows under it.
+    const paths = new Set(links.map(parseLink).flatMap((link) => (link.kind === "Diff" ? link.paths : [])));
+    const files = (await openCabaret().viewFiles(route.change, route.view, route.land)).filter((file) =>
+      paths.has(file.path),
+    );
     if (files.length === 0) {
       throw new Error("no file is selected");
     }

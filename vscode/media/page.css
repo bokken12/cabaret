@@ -73,15 +73,15 @@ textarea {
 }
 
 /* Rows are selected whole, not their text. */
-.stacks {
+:is(.stacks, .files) {
   user-select: none;
 }
 
-.stacks .row.selected {
+:is(.stacks, .files) .row.selected {
   background: var(--vscode-list-activeSelectionBackground);
 }
 
-.stacks .row.selected :is(.title, .id, .step, .also, .path) {
+:is(.stacks, .files) .row.selected :is(.title, .id, .step, .also, .path) {
   color: var(--vscode-list-activeSelectionForeground);
 }
 
