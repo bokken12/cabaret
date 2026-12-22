@@ -252,6 +252,10 @@
           "command": "cabaret.deleteWorkspace",
           "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
           "group": "4_end@2"
+        },
+        {
+          "command": "cabaret.mark",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'unreviewed'"
         }
       ]
     },

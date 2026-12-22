@@ -23,6 +23,7 @@ pub struct Command {
 const fn command(id: &'static str, key: &'static str) -> Command { Command { id, key } }
 
 pub const ADD_PARENT: Command = command("cabaret.addParent", "!pa");
+pub const MARK: Command = command("cabaret.mark", "!m");
 pub const CREATE_CHILD: Command = command("cabaret.createChild", "!c");
 pub const CREATE_PARENT: Command = command("cabaret.createParent", "!pc");
 pub const CREATE_WORKSPACE: Command = command("cabaret.createWorkspace", "!wc");
@@ -69,6 +70,25 @@ pub fn button(command: Command, label: &str) -> String {
     format!("<button data-command=\"{id}\" data-key=\"{key}\">{}</button>", escape(label))
 }
 
+/// What a row is, by which the extension's manifest says what to offer where it is right-clicked.
+#[derive(Debug, Clone, Copy)]
+pub enum Context {
+    Change,
+    Unreviewed,
+}
+
+/// The attribute that makes a row a `context` in an editor. Right-clicking it moves the cursor there,
+/// which is what the commands act on.
+pub fn context(host: Host, context: Context) -> String {
+    let section = match (host, context) {
+        (Host::Browser, _) => return String::new(),
+        (Host::Editor, Context::Change) => "change",
+        (Host::Editor, Context::Unreviewed) => "unreviewed",
+    };
+    let context = format!(r#"{{"webviewSection":"{section}","preventDefaultContextMenuItems":true}}"#);
+    format!(" data-vscode-context=\"{}\"", escape(&context))
+}
+
 /// Every command there are keys for on the page of `route`, unseen: what the page shows of its own
 /// under the same key comes first.
 pub fn menu(route: &Route) -> String {
@@ -80,7 +100,10 @@ pub fn menu(route: &Route) -> String {
         Route::Show { .. } | Route::Files { .. } => false,
     };
     let commands = ANYWHERE.iter().chain(ON_HOME.iter().filter(|_| home)).chain(ON_CHANGE.iter().filter(|_| acts));
-    let buttons: String = commands.map(|(label, command)| button(*command, label)).collect();
+    let mut buttons: String = commands.map(|(label, command)| button(*command, label)).collect();
+    if let Route::Files { view: DiffView::Review, land: None, .. } = route {
+        buttons.push_str(&button(MARK, "Mark reviewed"));
+    }
     format!("<menu hidden>{buttons}</menu>\n")
 }
 
@@ -113,7 +136,7 @@ mod tests {
             .collect();
         let offered = ANYWHERE.iter().chain(&ON_HOME).chain(&ON_CHANGE).map(|(_, command)| *command);
         let unbound: Vec<_> = offered
-            .chain([COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED])
+            .chain([COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED, MARK])
             .filter(|Command { id, key }| !bound.contains(&(id, (*key).to_owned())))
             .collect();
         assert!(unbound.is_empty(), "{unbound:?}");

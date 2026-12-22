@@ -143,8 +143,8 @@ fn files_fold_under_their_folders() {
         </header>
         <nav class="tabs"><a href="/change?id=bottom">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page">Review <span class="count">2</span></a></nav>
         <ul class="files">
-        <li><div class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">greeting.txt</a><span class="counts"><span class="added">+1</span></span><form method="post" action="/act"><input type="hidden" name="action" value="mark"><input type="hidden" name="change" value="bottom"><input type="hidden" name="tip" value="5ba0304fbde0984969fdab5fabe37e4f365f1ff9"><input type="hidden" name="path" value="greeting.txt"><input type="hidden" name="back" value="/files?change=bottom&amp;view=review"><button data-key="!m">Mark reviewed</button></form></div></li>
-        <li><div class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span><form method="post" action="/act"><input type="hidden" name="action" value="mark"><input type="hidden" name="change" value="bottom"><input type="hidden" name="tip" value="5ba0304fbde0984969fdab5fabe37e4f365f1ff9"><input type="hidden" name="path" value="src/new.txt"><input type="hidden" name="back" value="/files?change=bottom&amp;view=review"><button data-key="!m">Mark reviewed</button></form></div></li>
+        <li><div class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">greeting.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
+        <li><div class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
     "#]].assert_eq(&page(&app(&stack()), "/files?change=bottom&view=review"));
 }
@@ -257,9 +257,7 @@ fn pages_mark_what_keys_act_on() {
         href="/change?id=bottom">‹ bottom</a>
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
-        cursor: <div class="row file" data-row
-        data-key="!m"
-        data-key="!m""#]]
+        cursor: <div class="row file" data-row"#]]
     .assert_eq(&marked("/files?change=bottom&view=review"));
     expect![[r#"
         href="/files?change=bottom&amp;view=review">‹ bottom</a>

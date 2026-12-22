@@ -11,7 +11,7 @@ use nonempty_collections::NEBTreeSet;
 
 use crate::{
     action::{Action, Submission},
-    command::{self, Host},
+    command::{self, Context, Host},
     home::step,
     markup::{self, Entry, Tab, change_link, escape},
     view::{Field, View},
@@ -378,6 +378,11 @@ fn entries(
     host: Host,
 ) -> String {
     let mut out = String::new();
+    // Files are to be marked where they are read, so marking them from here is offered less openly.
+    let context = match (view, page.land) {
+        (DiffView::Review, None) => command::context(host, Context::Unreviewed),
+        _ => String::new(),
+    };
     // Acting on the row the cursor is on, as pressing them moves it there.
     let commit = match view {
         DiffView::Workspace => {
@@ -390,16 +395,16 @@ fn entries(
             FileEntry::File { name, file, counts } => {
                 let cursor = if first == Some(*file) { " data-cursor" } else { "" };
                 let row = file_row(page, view, file, name, *counts);
-                let mark = mark(page, view, &[file], View::files(page.at(), view));
-                out.push_str(&format!("<li><div class=\"row file\" data-row{cursor}>{row}{mark}{commit}</div></li>\n"));
+                out.push_str(&format!(
+                    "<li><div class=\"row file\" data-row{cursor}{context}>{row}{commit}</div></li>\n"
+                ));
             }
             FileEntry::Folder { name, files, counts, entries } => {
                 let href = escape(&View::diff(page.at(), view, files.iter().copied()).href());
                 let counts = counts.map_or_default(self::counts);
-                let mark = mark(page, view, files, View::files(page.at(), view));
                 out.push_str(&format!(
-                    "<li><details open><summary class=\"row folder\" data-row><a class=\"title\" \
-                     href=\"{href}\">{}</a>{counts}{mark}{commit}</summary>\n<ul class=\"stack\">\n{}</ul>\n</details></li>\n",
+                    "<li><details open><summary class=\"row folder\" data-row{context}><a class=\"title\" \
+                     href=\"{href}\">{}</a>{counts}{commit}</summary>\n<ul class=\"stack\">\n{}</ul>\n</details></li>\n",
                     escape(name),
                     self::entries(page, view, entries, first, host),
                 ));
@@ -439,18 +444,17 @@ fn counts(counts: LineCounts) -> String {
     format!("<span class=\"counts\">{}{}</span>", side(added, '+', "added"), side(removed, '-', "deleted"))
 }
 
-/// A button marking `files` reviewed up to the tip they are shown at, then leading `back`. Only
+/// A button marking `file` reviewed up to the tip it is shown at, then leading `back`. Only
 /// the review view offers it, and not on what a land left unreviewed, which is only read.
-fn mark(page: &ChangePage, view: DiffView, files: &[&ChangedFile], back: View) -> String {
-    let paths = NEBTreeSet::try_from_set(files.iter().map(|file| file.path().clone()).collect());
-    let (DiffView::Review, None, Some(paths)) = (view, page.land, paths) else { return String::new() };
+fn mark(page: &ChangePage, view: DiffView, file: &ChangedFile, back: View) -> String {
+    let (DiffView::Review, None) = (view, page.land) else { return String::new() };
+    let paths = NEBTreeSet::new(file.path().clone());
     let mark = Action::Mark { change: page.id.clone(), tip: page.tip, paths };
     markup::button(&submission(mark, back), "Mark reviewed", Some("!m"))
 }
 
 fn diffs(cabaret: &Cabaret, page: &ChangePage, view: DiffView, files: &[(ChangedFile, Hunks)]) -> Result<String> {
-    // Marking one file's diff leads on to the next left to review, as the editor does, and any
-    // other marking to the list of what is left.
+    // Marking a file leads on to the next left to review, as the editor does.
     let review = match (view, page.land) {
         (DiffView::Review, None) if files.len() < page.counts.review => {
             cabaret.view_files(&page.id, DiffView::Review, &[])?
@@ -468,7 +472,7 @@ fn diffs(cabaret: &Cabaret, page: &ChangePage, view: DiffView, files: &[(Changed
     for (index, (file, hunks)) in files.iter().enumerate() {
         let cursor = if index == 0 { " data-cursor" } else { "" };
         let row = file_row(page, view, file, file.path().as_ref(), Some(hunks.counts()));
-        let mark = mark(page, view, &[file], after(file));
+        let mark = mark(page, view, file, after(file));
         out.push_str(&format!(
             "<details class=\"diff\" open>\n<summary class=\"row file\" data-row{cursor}>{row}{mark}</summary>\n"
         ));
