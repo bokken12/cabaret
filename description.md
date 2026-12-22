@@ -1,0 +1,5 @@
+Every log commit names its format, so an older Cabaret refuses what it cannot read. The archive of quiet logs named none: were its layout to change, an older Cabaret would find no logs in it, and write its own layout over the new one. It could not be added later either, as taking a log in rewrote everything at the root as a directory.
+
+The archive now holds a `format` file at the root of its tree, and one with another format or none is refused.
+
+An archive without the file is refused rather than taken for the first layout. This repository has none yet, but a Cabaret from before this would make one once a change has been quiet for 30 days, so this is best landed, and installed wherever syncing happens, before then. An archive already made in another repository would have to be deleted or rewritten.
