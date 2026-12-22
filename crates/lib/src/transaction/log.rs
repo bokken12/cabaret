@@ -35,7 +35,7 @@ const FORGE_EVENT_FILE: &str = "forge-event";
 const FORMAT_FILE: &str = "format";
 
 /// The text of `name` in `tree`, or `None` when no file is there.
-fn file(tree: &Tree<'_>, name: &str) -> Result<Option<String>> {
+pub(super) fn file(tree: &Tree<'_>, name: &str) -> Result<Option<String>> {
     let Some(entry) = tree.find_entry(name) else { return Ok(None) };
     let mut blob = entry.object()?.try_into_blob()?;
     Ok(Some(String::from_utf8(blob.take_data())?))
