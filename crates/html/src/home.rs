@@ -99,6 +99,7 @@ fn details(cabaret: &Cabaret, HomeDetail { status, crs }: &HomeDetail) -> Result
             format!("<span class=\"badge\">review {}</span>", count(files.get(), "file"))
         }
         Some(HomeStatus::Endorse) => "<span class=\"badge\">endorse</span>".to_owned(),
+        Some(HomeStatus::FixCrs) => "<span class=\"badge\">fix CRs</span>".to_owned(),
         Some(HomeStatus::Owned { next_step }) => step(cabaret, next_step)?,
         Some(HomeStatus::Workspace { path, state }) => {
             let path = format!("<span class=\"path\">{}</span>", escape(&path.display().to_string()));

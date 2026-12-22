@@ -95,7 +95,7 @@ fn land_in_first_format_reads_without_its_revision_as_a_parent() {
          {{\"action\":\"set-archived\",\"archived\":true}}\n"
     );
     let parents = [fixture.log_head("child"), landed];
-    fixture.move_log("child", fixture.stored_commit(Format::V1, &parents, 10, &stored));
+    fixture.move_log("child", fixture.stored_commit(Format::V1, &parents, 10, &stored, None));
     let snapshot = fixture.snapshot("child");
     assert!(snapshot.archived);
     assert_eq!(snapshot.landed, Some(landed));
@@ -104,10 +104,10 @@ fn land_in_first_format_reads_without_its_revision_as_a_parent() {
 #[test]
 fn log_commit_in_later_format_takes_newer_cabaret_to_read() {
     let fixture = child();
-    let later = fixture.formatted_commit(Some("v3"), &[fixture.log_head("child")], 10);
+    let later = fixture.formatted_commit(Some("v4"), &[fixture.log_head("child")], 10);
     fixture.move_log("child", later);
     let error = fixture.cabaret.snapshot(&id("child")).unwrap_err();
-    expect!["log commit LATER is written in format v3, which takes a newer Cabaret than this one to read"]
+    expect!["log commit LATER is written in format v4, which takes a newer Cabaret than this one to read"]
         .assert_eq(&format!("{error:?}").replace(&later.to_string(), "LATER"));
 }
 
@@ -191,6 +191,23 @@ fn forge_events_fold_in_time_order_whichever_was_joined_first() {
         })
         .collect();
     expect![[r#"[Some("renamed on forge"), Some("renamed on forge")]"#]].assert_eq(&format!("{titles:?}"));
+}
+
+#[test]
+fn forge_event_recorded_twice_folds_once() {
+    let (fixture, start) = started();
+    let recorded = |seen: &str| fixture.forge_commit("opened-1", &[], 20, &[title(seen)]);
+    let (one, other) = (recorded("one"), recorded("other"));
+    let titles: Vec<_> = [(one, other), (other, one)]
+        .into_iter()
+        .map(|(here, elsewhere)| {
+            let joined = fixture.log_commit(&[start, here], 30, &[]);
+            let retitled = fixture.log_commit(&[joined], 40, &[title("written knowing of it")]);
+            fixture.move_log("main", fixture.log_commit(&[retitled, elsewhere], 50, &[]));
+            fixture.snapshot("main").title
+        })
+        .collect();
+    expect![[r#"[Some("written knowing of it"), Some("written knowing of it")]"#]].assert_eq(&format!("{titles:?}"));
 }
 
 #[test]

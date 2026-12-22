@@ -2,13 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Identity, Reviewing, Scope,
+use cabaret_lib::{
+    Identity, Reviewing, Scope,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id, outcome};
+use super::fixture::{Fixture, PLACE, alice, bob, id, outcome};
 
 fn feature() -> Fixture {
     let fixture = Fixture::new();
@@ -147,6 +148,7 @@ fn last_owners_approval_on_forge_opens_review_by_all() {
     fixture.endorse("feature");
     let approved = ForgeEvent {
         id: "approved".parse().unwrap(),
+        place: PLACE,
         author: carol.clone(),
         time: 20,
         actions: vec![
@@ -210,7 +212,7 @@ fn change_narrowed_to_owners_waits_to_be_widened_once_they_finish() {
     fixture.mark_all("feature");
     expect!["owners"].assert_eq(&reviewing(&fixture));
     let page = fixture.cabaret.show_text(&id("feature")).unwrap().to_string();
-    expect!["request review"].assert_eq(page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap());
+    expect!["[!v] request review"].assert_eq(page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap());
     expect!["reviewing: all"].assert_eq(&set_reviewing(&fixture, Reviewing::All, &BTreeSet::new()));
 }
 
