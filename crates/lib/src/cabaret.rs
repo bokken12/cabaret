@@ -341,17 +341,7 @@ impl Cabaret {
 
     /// Refuse to create a change whose id an archived one has, as it would take up that one's log.
     fn check_new(&self, change_id: &ChangeIdRef) -> Result<()> {
-<<<<<<< long-title
-||||||| base
-        if title.trim().is_empty() {
-            Err("a new change needs a title")?;
-        }
-=======
-        if title.trim().is_empty() {
-            Err("a new change needs a title")?;
-        }
         // TODO-someday(joel): should an existing unarchived change not fail?
->>>>>>> refusals-by-title
         if self.store.query(|txn| Ok(txn.logged(change_id)?.archived))? {
             Err(format!("{change_id} already exists, archived"))?;
         }

@@ -29,15 +29,9 @@ pub enum Safeguard {
     /// The change has fewer owners than it is to have before it goes up for review by all, or lands.
     FewOwners { owners: usize, minimum: usize },
     /// Parents that will land and be archived, leaving a permanent change nowhere lasting to land.
-<<<<<<< long-title
-    ImpermanentParents { parents: NEBTreeSet<ChangeId> },
+    ImpermanentParents { parents: NEBTreeSet<NamedChange> },
     /// The title is too long to read at a glance in the lists and messages that name the change.
     LongTitle { length: usize },
-||||||| base
-    ImpermanentParents { parents: NEBTreeSet<ChangeId> },
-=======
-    ImpermanentParents { parents: NEBTreeSet<NamedChange> },
->>>>>>> refusals-by-title
     // TODO-someday(joel): perhaps this should be made impossible by inserting a trivial ancestor?
     /// The change's parents share no ancestor, so they could never coalesce into one to land into.
     NoCommonAncestor { parents: NEBTreeSet<NamedChange> },
@@ -75,7 +69,7 @@ fn joined(items: impl IntoIterator<Item: fmt::Display>) -> String {
 }
 
 impl fmt::Display for Safeguard {
-     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BaseMoves { removed } => write!(f, "its diff would take in the work of {}", joined(removed)),
             Self::BrokenObligations { files } => write!(f, "broken obligations in {}", joined(files)),

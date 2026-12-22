@@ -391,7 +391,7 @@ impl CabaretJs {
     ) -> napi::Result<Either<ChangeId, Refused>> {
         self.blocking(move |cabaret| {
             let id = ChangeId::generate();
-            attempt(cabaret, cabaret.create_parent(&id, &title, &child, &cabaret.identity()?, &allow).map(|()| id))
+            attempt(cabaret.create_parent(&id, &title, &child, &cabaret.identity()?, &allow).map(|()| id))
         })
         .await
     }
@@ -480,7 +480,7 @@ impl CabaretJs {
         title: Option<String>,
         allow: BTreeSet<SafeguardKind>,
     ) -> napi::Result<Either<(), Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret, cabaret.set_title(&change, title, &allow))).await
+        self.blocking(move |cabaret| attempt(cabaret.set_title(&change, title, &allow))).await
     }
 
     #[napi]
