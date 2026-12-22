@@ -1,3 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"11e0b66faa045cdd87be8d58ecce3483437cf939"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/export.rs","revision":"11e0b66faa045cdd87be8d58ecce3483437cf939"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_through_forge.rs","revision":"11e0b66faa045cdd87be8d58ecce3483437cf939"}
+{"action":"add-owner","owner":"me@joel.place"}
