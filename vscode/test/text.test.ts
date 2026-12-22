@@ -47,7 +47,7 @@ async function transcript(steps: [command: string, at?: string][]): Promise<stri
 }
 
 // The tests share the fixture of `.vscode-test.mjs`, and run in order.
-suite("workflows", () => {
+suite("text pages", () => {
   setup(async () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });

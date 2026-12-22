@@ -280,9 +280,7 @@ impl Submission {
             _ => return None,
         };
         let allow = take("allow").iter().map(|kind| kind.parse().ok()).collect::<Option<_>>()?;
-        let back = one(take("back"))?;
-        let (path, query) = back.split_once('?').unwrap_or((&back, ""));
-        let back = View::parse(path, query)?;
+        let back = View::from_href(&one(take("back"))?)?;
         fields.is_empty().then_some(Self { action, allow, back })
     }
 }

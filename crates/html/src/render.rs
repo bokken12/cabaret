@@ -2,10 +2,15 @@
 
 use cabaret_lib::{Cabaret, Hints, Page, Pathspec, Result, Route};
 
-use crate::{change, home, markup, view::View};
+use crate::{
+    change,
+    command::{self, Host},
+    home, markup,
+    view::View,
+};
 
-/// The page `view` opens as `cabaret` sees it, for a document to hold.
-pub fn page(cabaret: &Cabaret, view: &View) -> Result<String> {
+/// The page `view` opens as `cabaret` sees it, for a document of `host`'s to hold.
+pub fn page(cabaret: &Cabaret, view: &View, host: Host) -> Result<String> {
     let (page, editing) = match view {
         View::Page(route) => (cabaret.page(route)?, None),
         View::Edit { change, field } => {
@@ -17,13 +22,17 @@ pub fn page(cabaret: &Cabaret, view: &View) -> Result<String> {
         }
     };
     let body = match &page {
-        Page::Home { home, section } => home::page(home, *section)?,
-        Page::Change(page) => change::page(cabaret, page, editing)?,
+        Page::Home { home, section } => home::page(home, *section, host)?,
+        Page::Change(page) => change::page(cabaret, page, editing, host)?,
     };
     let hints = match cabaret.hints()? {
         Hints::Shown => " hints",
         Hints::Hidden => "",
     };
     let up = view.up().map_or_default(|up| markup::up(&up));
-    Ok(format!("<main class=\"page{hints}\">\n{up}{body}</main>\n"))
+    let menu = match (host, view.route()) {
+        (Host::Editor, Some(route)) => command::menu(&route),
+        _ => String::new(),
+    };
+    Ok(format!("<main class=\"page{hints}\">\n{up}{body}{menu}</main>\n"))
 }
