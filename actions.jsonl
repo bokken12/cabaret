@@ -1,2 +1,1 @@
-{"action":"land","revision":"c3a09e43225b27323f5faffd95398e5741a82f8e","bases":["293ead240541ea27c564203f080e2619eabe4aef"],"commit":"02b063b142329f5fcd88d074d252e7d1f05fd6e7"}
-{"action":"archive","tip":"c3a09e43225b27323f5faffd95398e5741a82f8e"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"c3a09e43225b27323f5faffd95398e5741a82f8e","land":"02b063b142329f5fcd88d074d252e7d1f05fd6e7"}
