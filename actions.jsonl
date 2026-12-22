@@ -1,3 +1,1 @@
-{"action":"set-title","title":"html-pages"}
-{"action":"add-parent","parent":"web-crates"}
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"set-title","title":"Lay web pages out from page data"}
