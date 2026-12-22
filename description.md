@@ -1,0 +1,1 @@
+Creating a change with an id under 10 characters is refused by a `short-id` safeguard, as another device may well choose the same one and their logs would be merged. The bar is low on purpose, to catch the likes of `fix-typo` and nothing arguable. Generated ids are at least 16 characters.
