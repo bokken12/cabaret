@@ -1,1 +1,1 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/sequence.ts","revision":"7420a29fce54531aec30e31d8ac854fbff91d3d1"}
