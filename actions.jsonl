@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"server/tests/integration/pages.rs","revision":"43a7d41fc1459c085822dca7efd5baddc20c9ba3"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
