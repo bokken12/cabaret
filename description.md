@@ -4,6 +4,4 @@ Nothing goes by them yet: the changes on this one do, each on its own. A format 
 
 Once this lands, every Cabaret that reads this repository has to be updated, since an older one refuses a log holding any v3 commit.
 
-- Edits of a pull request's body are counted apart from its other events, as GitHub does not say how the two interleave. Neither sets what the other does.
-- On "Opening a pull request opens its change", as it changes the same code.
-- `eggbeater-create-dr5bkgq0` pins the hash of a commit importing a forge event, which this alters: whichever lands second needs that test updated.
+Edits of a pull request's body are counted apart from its other events, as GitHub does not say how the two interleave. Neither sets what the other does.
