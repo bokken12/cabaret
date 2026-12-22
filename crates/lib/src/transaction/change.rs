@@ -438,13 +438,26 @@ impl<'txn> Change<'txn> {
         self.described = true;
     }
 
-    pub fn set_owners(&mut self, owners: &BTreeSet<Identity>) {
+    /// Set the owners, against safeguards on dropping others than you and on leaving none.
+    pub fn set_owners(&mut self, owners: &BTreeSet<Identity>) -> Result<()> {
+        if self.owners == *owners {
+            return Ok(());
+        }
+        let mut others = &self.owners - owners;
+        others.remove(&self.txn.identity()?);
+        if let Some(owners) = NEBTreeSet::try_from_set(others) {
+            self.txn.check(Safeguard::RemovesOthers { owners });
+        }
+        if owners.is_empty() {
+            self.txn.check(Safeguard::Ownerless);
+        }
         for owner in &self.owners - owners {
             self.record(LogAction::RemoveOwner { owner });
         }
         for owner in owners - &self.owners {
             self.record(LogAction::AddOwner { owner });
         }
+        Ok(())
     }
 
     pub fn set_parents(&mut self, parents: &BTreeSet<ChangeId>) {

@@ -648,18 +648,10 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.store.update(allow, change_id, |txn, change| {
-            if !change.owners.contains(owner) {
-                return Ok(());
-            }
-            change.record(LogAction::RemoveOwner { owner: owner.clone() });
-            if *owner != txn.identity()? {
-                txn.check(Safeguard::RemovesOthers { owners: nebts![owner.clone()] });
-            }
-            if change.owners.is_empty() {
-                txn.check(Safeguard::Ownerless);
-            }
-            Ok(())
+        self.store.update(allow, change_id, |_txn, change| {
+            let mut owners = change.owners.clone();
+            owners.remove(owner);
+            change.set_owners(&owners)
         })
     }
 
@@ -669,21 +661,7 @@ impl Cabaret {
         owners: &BTreeSet<Identity>,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.store.update(allow, change_id, |txn, change| {
-            if change.owners == *owners {
-                return Ok(());
-            }
-            let you = txn.identity()?;
-            let others = change.owners.difference(owners).filter(|owner| **owner != you).cloned().collect();
-            if let Some(others) = NEBTreeSet::try_from_set(others) {
-                txn.check(Safeguard::RemovesOthers { owners: others });
-            }
-            if owners.is_empty() {
-                txn.check(Safeguard::Ownerless);
-            }
-            change.set_owners(owners);
-            Ok(())
-        })
+        self.store.update(allow, change_id, |_txn, change| change.set_owners(owners))
     }
 
     /// Declare `parent_id` a parent of `change_id`. A parent descending from the change is an
