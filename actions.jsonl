@@ -1,0 +1,3 @@
+{"action":"set-title","title":"A role named `claude`"}
+{"action":"add-parent","parent":"main"}
+{"action":"add-owner","owner":"me+claude@joel.place"}
