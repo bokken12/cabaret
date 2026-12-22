@@ -11,7 +11,10 @@ use std::{
 
 use cabaret_types::{ChangeId, Identity, Result};
 
-use crate::page::{Fold, Line, NextStep, Page, Segment, Tab, Tag, Target, name};
+use crate::{
+    page::NextStep,
+    text::{Fold, Line, Segment, Tab, Tag, Target, Text, name},
+};
 
 /// What a section says of a change it is about, in the column beside its title.
 pub struct HomeDetail {
@@ -62,6 +65,55 @@ pub struct HomeGraph {
     pub nodes: BTreeMap<ChangeId, HomeNode>,
 }
 
+/// A change of a [`HomeGraph`] with the changes stacked on it, for a frontend that nests them.
+pub struct HomeTree<'a> {
+    pub id: &'a ChangeId,
+    pub node: &'a HomeNode,
+    /// The parents it is not drawn under, for a change with several.
+    pub other_parents: Vec<&'a ChangeId>,
+    pub children: Vec<HomeTree<'a>>,
+}
+
+impl HomeGraph {
+    /// Every change once, each under the deepest of its parents, siblings and roots by id.
+    pub fn forest(&self) -> Result<Vec<HomeTree<'_>>> {
+        fn tree<'a>(
+            graph: &'a HomeGraph,
+            id: &'a ChangeId,
+            children: &BTreeMap<&'a ChangeId, Vec<&'a ChangeId>>,
+            under: Option<&ChangeId>,
+        ) -> HomeTree<'a> {
+            let node = &graph.nodes[id];
+            HomeTree {
+                id,
+                node,
+                other_parents: node.parents.iter().filter(|parent| Some(*parent) != under).collect(),
+                children: children
+                    .get(id)
+                    .into_iter()
+                    .flatten()
+                    .map(|child| tree(graph, child, children, Some(id)))
+                    .collect(),
+            }
+        }
+
+        let depths = depths(self)?;
+        let mut children: BTreeMap<&ChangeId, Vec<&ChangeId>> = BTreeMap::new();
+        let mut roots = Vec::new();
+        for (id, node) in &self.nodes {
+            // The first by id of those equally deep.
+            match node.parents.iter().rev().max_by_key(|parent| depths[parent]) {
+                Some(parent) => children.entry(parent).or_default().push(id),
+                None => roots.push(id),
+            }
+        }
+        Ok(roots.into_iter().map(|id| tree(self, id, &children, None)).collect())
+    }
+
+    /// How many changes it is about, leaving out the ancestors shown as context.
+    pub fn count(&self) -> usize { self.nodes.values().filter(|node| node.detail.is_some()).count() }
+}
+
 /// How long ago this device last synced with origin.
 pub enum LastSync {
     Never,
@@ -101,7 +153,7 @@ pub enum HomeSection {
 }
 
 impl HomeSection {
-    fn heading(self) -> &'static str {
+    pub fn heading(self) -> &'static str {
         match self {
             Self::Inbox => "Inbox",
             Self::Outbox => "Outbox",
@@ -112,32 +164,50 @@ impl HomeSection {
 
 impl Home {
     /// The sections it has, each with its graph.
-    fn sections(&self) -> impl Iterator<Item = (HomeSection, &HomeGraph)> {
+    pub fn sections(&self) -> impl Iterator<Item = (HomeSection, &HomeGraph)> {
         let workspaces = self.workspaces.as_ref().map(|graph| (HomeSection::Workspaces, graph));
         [(HomeSection::Inbox, &self.inbox), (HomeSection::Outbox, &self.outbox)].into_iter().chain(workspaces)
     }
 
-    /// A section's graph, or a muted line where it is empty.
-    fn body(&self, section: HomeSection, graph: &HomeGraph) -> Result<Page> {
-        if !graph.nodes.is_empty() {
-            return Page::graph(graph);
-        }
-        Ok(Page::message(match section {
+    pub fn graph(&self, section: HomeSection) -> Result<&HomeGraph> {
+        let (_, graph) = self
+            .sections()
+            .find(|(shown, _)| *shown == section)
+            .ok_or_else(|| format!("home has no {} here", section.heading().to_lowercase()))?;
+        Ok(graph)
+    }
+
+    /// What to say of a section with nothing in it.
+    pub fn nothing(&self, section: HomeSection) -> String {
+        match section {
             HomeSection::Inbox => format!("nothing waiting on {}", self.viewer),
             HomeSection::Outbox => format!("{} is waiting on nothing", self.viewer),
             HomeSection::Workspaces => "no changes checked out in a workspace".to_owned(),
-        }))
+        }
     }
 
-    /// A muted line saying how stale the page may be, after a blank one.
-    fn footer(&self, page: &mut Page) {
-        let Some(last_sync) = &self.last_sync else { return };
-        let text = match last_sync {
+    /// How stale it may be, where there is an origin to be behind.
+    pub fn freshness(&self) -> Option<String> {
+        self.last_sync.as_ref().map(|last_sync| match last_sync {
             LastSync::Never => "never synced with origin".to_owned(),
             LastSync::Ago(age) => format!("synced with origin {}", ago(*age)),
-        };
-        page.lines.push(Line::default());
-        page.append(Page::message(text));
+        })
+    }
+
+    /// A section's graph, or a muted line where it is empty.
+    fn body(&self, section: HomeSection, graph: &HomeGraph) -> Result<Text> {
+        match graph.nodes.is_empty() {
+            true => Ok(Text::message(self.nothing(section))),
+            false => Text::graph(graph),
+        }
+    }
+
+    /// Its freshness as a muted line, after a blank one.
+    fn footer(&self, page: &mut Text) {
+        if let Some(freshness) = self.freshness() {
+            page.lines.push(Line::default());
+            page.append(Text::message(freshness));
+        }
     }
 }
 
@@ -154,7 +224,7 @@ pub fn ago(age: Duration) -> String {
     }
 }
 
-impl Page {
+impl Text {
     /// Each graph under a heading that folds it away, with a muted line where one is empty.
     pub fn home(home: &Home) -> Result<Self> {
         let mut page = Self::default();
@@ -176,8 +246,7 @@ impl Page {
     /// One graph of `home` under tabs leading to each section, counting the changes it is about.
     pub fn home_section(home: &Home, section: HomeSection) -> Result<Self> {
         let mut page = Self::strip(home.sections().map(|(tab, graph)| {
-            // Leaving out the ancestors shown as context.
-            let count = graph.nodes.values().filter(|node| node.detail.is_some()).count();
+            let count = graph.count();
             Tab {
                 text: format!("{} {count}", tab.heading().to_lowercase()),
                 showing: tab == section,
@@ -186,11 +255,7 @@ impl Page {
             }
         }));
         page.lines.push(Line::default());
-        let (_, graph) = home
-            .sections()
-            .find(|(shown, _)| *shown == section)
-            .ok_or_else(|| format!("home has no {} here", section.heading().to_lowercase()))?;
-        page.append(home.body(section, graph)?);
+        page.append(home.body(section, home.graph(section)?)?);
         home.footer(&mut page);
         Ok(page)
     }

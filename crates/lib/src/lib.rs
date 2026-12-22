@@ -1,22 +1,21 @@
 mod cabaret;
 mod config;
-#[cfg(feature = "napi")]
-mod node;
 mod review;
 mod sync;
 mod transaction;
 mod workspace;
 
 pub use cabaret::{Audience, Cabaret, Rebase};
-pub use cabaret_config::{ForgeCheck, ForgeSyncing, Hints, Prefix, Scope, Setting, SyncInterval};
+pub use cabaret_config::{ForgeCheck, ForgeSyncing, Hints, PageFormat, Prefix, Scope, Setting, SyncInterval};
 pub use cabaret_forge::github::{CommitStatus, StatusState};
 pub use cabaret_page::{
-    DiffView, FileTree, Fold, Home, HomeGraph, HomeNode, HomeSection, Line, NextStep, Page, Route, Segment, Tab,
-    TabCounts, Tabs, Tag, Target, ago, name,
+    ChangeBody, ChangePage, CheckedOut, DiffView, FileEntry, FileTree, Fold, Home, HomeDetail, HomeGraph, HomeNode,
+    HomeSection, HomeStatus, HomeTree, LastSync, Line, NextStep, Overview, Page, Route, Segment, Standing, Tab,
+    TabCounts, Tabs, Tag, Target, Text, WorkspaceState, ago, name, origin,
 };
 pub use cabaret_types::{
     Actor, Asked, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, FileVersion, Hunk,
-    Hunks, Identity, Landing, LineChange, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo,
+    Hunks, Identity, Landing, Lands, LineChange, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo,
     TodoKind, TreeId, ViewDiff, WorkspaceId, WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
 pub use gix;

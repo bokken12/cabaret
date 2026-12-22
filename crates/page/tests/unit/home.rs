@@ -1,7 +1,8 @@
-use std::{num::NonZeroUsize, time::Duration};
+use std::{fmt::Write as _, num::NonZeroUsize, time::Duration};
 
 use cabaret_page::{
-    Home, HomeDetail, HomeGraph, HomeNode, HomeSection, HomeStatus, LastSync, NextStep, Page, Target, WorkspaceState,
+    Home, HomeDetail, HomeGraph, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, NextStep, Target, Text,
+    WorkspaceState,
 };
 use cabaret_types::{ChangeId, Identity};
 use expect_test::{Expect, expect};
@@ -42,7 +43,7 @@ fn titled(graph: &mut HomeGraph, id: &str, title: &str) {
 /// well-formed.
 fn check(nodes: &[(&str, bool, &str)], expect: &Expect) {
     let graph = graph(nodes);
-    let page = Page::graph(&graph).unwrap();
+    let page = Text::graph(&graph).unwrap();
     expect.assert_eq(&page.to_string());
     for line in &page.lines {
         let Some(Target::Change { change, context, land: None }) = &line.target else {
@@ -67,7 +68,7 @@ fn check(nodes: &[(&str, bool, &str)], expect: &Expect) {
 }
 
 fn check_folds(nodes: &[(&str, bool, &str)], expect: &Expect) {
-    let page = Page::graph(&graph(nodes)).unwrap();
+    let page = Text::graph(&graph(nodes)).unwrap();
     expect.assert_eq(&super::with_folds(&page, &page.to_string()));
 }
 
@@ -184,7 +185,7 @@ fn titles_stand_in_for_ids() {
         graph(&[("infra-core", false, "main"), ("api-routes", true, "infra-core"), ("ui", true, "api-routes")]);
     titled(&mut graph, "infra-core", "Core infrastructure");
     titled(&mut graph, "ui", "Add the UI");
-    let page = Page::graph(&graph).unwrap();
+    let page = Text::graph(&graph).unwrap();
     expect![[r#"
         ◌   Core infrastructure
         ╰─○   api-routes
@@ -196,25 +197,62 @@ fn titles_stand_in_for_ids() {
         ╰─○   [ChangeId|api-routes] => change:api-routes
           ╰─○   [ChangeId|Add the UI] => change:ui
     "#]]
-    .assert_eq(&super::page::markup(&page));
+    .assert_eq(&super::text::markup(&page));
 }
 
 #[test]
 fn a_pushed_label_is_marked() {
     let page =
-        Page::graph(&graph(&[("feat-a", true, ""), ("feat-b", true, ""), ("int", true, "feat-a feat-b")])).unwrap();
+        Text::graph(&graph(&[("feat-a", true, ""), ("feat-b", true, ""), ("int", true, "feat-a feat-b")])).unwrap();
     expect![[r#"
         ○─╮ [Muted|»][ChangeId|feat-a] => change:feat-a
         ○ │ [Muted|»][ChangeId|feat-b] => change:feat-b
         ╰─○   [ChangeId|int] => change:int
     "#]]
-    .assert_eq(&super::page::markup(&page));
+    .assert_eq(&super::text::markup(&page));
+}
+
+/// Each change once, indented under the parent it nests in, with any others beside it.
+fn nested(trees: &[HomeTree<'_>], indent: usize) -> String {
+    let mut out = String::new();
+    for tree in trees {
+        write!(out, "{:indent$}{}", "", tree.id).unwrap();
+        for parent in &tree.other_parents {
+            write!(out, " +{parent}").unwrap();
+        }
+        out.push('\n');
+        out.push_str(&nested(&tree.children, indent + 2));
+    }
+    out
+}
+
+#[test]
+fn a_forest_nests_each_change_once_under_its_deepest_parent() {
+    let graph = graph(&[
+        ("main", false, ""),
+        ("a", true, "main"),
+        ("b", true, "a"),
+        ("c", true, "main"),
+        ("deep", true, "main b c"),
+        ("even", true, "a c"),
+        ("lone", true, ""),
+    ]);
+    expect![[r#"
+        lone
+        main
+          a
+            b
+              deep +c +main
+            even +c
+          c
+    "#]]
+    .assert_eq(&nested(&graph.forest().unwrap(), 0));
 }
 
 #[test]
 fn a_parent_cycle_is_an_error() {
     let graph = graph(&[("a", true, "b"), ("b", true, "a")]);
-    expect!["parent cycle involving a"].assert_eq(&format!("{:?}", Page::graph(&graph).unwrap_err()));
+    expect!["parent cycle involving a"].assert_eq(&format!("{:?}", Text::graph(&graph).unwrap_err()));
 }
 
 #[test]
@@ -226,7 +264,7 @@ fn home_heads_each_graph_and_says_when_one_is_empty() {
         outbox: graph(&[("feat", true, "")]),
         workspaces: Some(graph(&[])),
     };
-    let page = Page::home(&home).unwrap();
+    let page = Text::home(&home).unwrap();
     expect![[r#"
         Inbox
         nothing waiting on alice@example.com
@@ -252,8 +290,8 @@ fn home_ends_saying_how_long_ago_it_synced_in_the_largest_whole_unit() {
             outbox: graph(&[]),
             workspaces: Some(graph(&[])),
         };
-        let full = Page::home(&home).unwrap().to_string();
-        let section = Page::home_section(&home, HomeSection::Inbox).unwrap().to_string();
+        let full = Text::home(&home).unwrap().to_string();
+        let section = Text::home_section(&home, HomeSection::Inbox).unwrap().to_string();
         assert_eq!(full.lines().last(), section.lines().last());
         full.lines().last().unwrap().to_owned()
     };
@@ -286,7 +324,7 @@ fn home_headings_fold_their_sections_around_the_graph_folds() {
         outbox: stack(),
         workspaces: Some(stack()),
     };
-    let page = Page::home(&home).unwrap();
+    let page = Text::home(&home).unwrap();
     expect![[r#"
         Inbox
         ○   base
@@ -587,7 +625,7 @@ fn home_section_tabs_count_selected_changes_and_mute_empty_sections() {
         outbox: graph(&[("base", false, ""), ("top", true, "base"), ("side", true, "")]),
         workspaces: Some(graph(&[("top", true, "")])),
     };
-    let page = Page::home_section(&home, HomeSection::Outbox).unwrap();
+    let page = Text::home_section(&home, HomeSection::Outbox).unwrap();
     expect![[r#"
         [Muted| ╭─────────┬──────────┬──────────────╮]
         [Muted| │][Muted>home:Inbox| inbox 0 ][Muted|│][Heading>home:Outbox| outbox 2 ][Muted|│][>home:Workspaces| workspaces 1 ][Muted|│]
@@ -597,7 +635,7 @@ fn home_section_tabs_count_selected_changes_and_mute_empty_sections() {
         ╰─○   [ChangeId|top] => change:top
         ○   [ChangeId|side] => change:side
     "#]]
-    .assert_eq(&super::page::markup(&page));
+    .assert_eq(&super::text::markup(&page));
     expect!["[Fold { start: 4, end: 5 }]"].assert_eq(&format!("{:?}", page.folds));
 }
 
@@ -617,7 +655,7 @@ fn home_without_workspaces_has_no_section_for_them() {
         Outbox
         ○   top
     "#]]
-    .assert_eq(&Page::home(&home).unwrap().to_string());
+    .assert_eq(&Text::home(&home).unwrap().to_string());
     expect![[r#"
          ╭─────────┬──────────╮
          │ inbox 0 │ outbox 1 │
@@ -625,9 +663,9 @@ fn home_without_workspaces_has_no_section_for_them() {
 
         ○   top
     "#]]
-    .assert_eq(&Page::home_section(&home, HomeSection::Outbox).unwrap().to_string());
+    .assert_eq(&Text::home_section(&home, HomeSection::Outbox).unwrap().to_string());
     expect!["Err(home has no workspaces here)"]
-        .assert_eq(&format!("{:?}", Page::home_section(&home, HomeSection::Workspaces).map(drop)));
+        .assert_eq(&format!("{:?}", Text::home_section(&home, HomeSection::Workspaces).map(drop)));
 }
 
 #[test]
@@ -637,7 +675,7 @@ fn owned_changes_show_next_step_in_column_past_widest_label() {
     detailed(&mut graph, "top", HomeStatus::Owned { next_step: land });
     detailed(&mut graph, "side", HomeStatus::Owned { next_step: NextStep::AddOwners });
     titled(&mut graph, "side", "A longer title");
-    let page = Page::graph(&graph).unwrap();
+    let page = Text::graph(&graph).unwrap();
     expect![[r#"
         ◌   base
         ╰─○   top           land into main
@@ -651,7 +689,7 @@ fn owned_changes_show_next_step_in_column_past_widest_label() {
         ○   [ChangeId|root] => change:root
         ○   [ChangeId|A longer title]  [Accent|add owners] => change:side
     "#]]
-    .assert_eq(&super::page::markup(&page));
+    .assert_eq(&super::text::markup(&page));
 }
 
 #[test]
@@ -663,7 +701,7 @@ fn blocked_change_keeps_its_tag_on_next_step() {
     expect![[r#"
         ○   [Blocked|stuck]  [Blocked|resolve conflicts in a.txt] => change:stuck
     "#]]
-    .assert_eq(&super::page::markup(&Page::graph(&graph).unwrap()));
+    .assert_eq(&super::text::markup(&Text::graph(&graph).unwrap()));
 }
 
 #[test]
@@ -678,7 +716,7 @@ fn todos_follow_the_status_or_stand_alone() {
         ○   [ChangeId|both]     [Muted|2 files][Muted| · ][Muted|1 TODO] => change:both
         ○   [ChangeId|several]  [Muted|3 TODOs] => change:several
     "#]]
-    .assert_eq(&super::page::markup(&Page::graph(&graph).unwrap()));
+    .assert_eq(&super::text::markup(&Text::graph(&graph).unwrap()));
 }
 
 #[test]
@@ -692,7 +730,7 @@ fn changes_to_review_show_what_is_left() {
         ╰─○   [ChangeId|several]  [Muted|12 files] => change:several
         ○   [ChangeId|read]       [Muted|endorse] => change:read
     "#]]
-    .assert_eq(&super::page::markup(&Page::graph(&graph).unwrap()));
+    .assert_eq(&super::text::markup(&Text::graph(&graph).unwrap()));
 }
 
 #[test]
@@ -708,7 +746,7 @@ fn workspaces_show_where_they_are_and_whether_uncommitted() {
         ○   [ChangeId|clean]  [Muted|repo-clean] => change:clean
         ○   [ChangeId|dirty]  [Muted|/elsewhere/dirty] [Modified|uncommitted] => change:dirty
     "#]]
-    .assert_eq(&super::page::markup(&Page::graph(&graph).unwrap()));
+    .assert_eq(&super::text::markup(&Text::graph(&graph).unwrap()));
 }
 
 #[test]
@@ -721,5 +759,5 @@ fn long_title_is_cut_short_by_characters() {
         ○   ééééééééééééééééééééééééééééééééééééééééééééééé…  add code
         ○   short                                             add code
     "#]]
-    .assert_eq(&Page::graph(&graph).unwrap().to_string());
+    .assert_eq(&Text::graph(&graph).unwrap().to_string());
 }

@@ -59,7 +59,8 @@ fn each_actor_sees_their_own_pages() {
     fixture.create("carols", "main", &carol());
     let as_carol = acting_as(&fixture, carol());
 
-    let owned = |cabaret: &Cabaret| cabaret.page(&Route::Home { section: HomeSection::Outbox }).unwrap().to_string();
+    let owned =
+        |cabaret: &Cabaret| cabaret.page_text(&Route::Home { section: HomeSection::Outbox }).unwrap().to_string();
     expect![[r#"
          ╭─────────┬──────────┬──────────────╮
          │ inbox 2 │ outbox 2 │ workspaces 1 │
@@ -80,7 +81,7 @@ fn each_actor_sees_their_own_pages() {
     .assert_eq(&owned(&as_carol));
 
     let next_step = |cabaret: &Cabaret| {
-        let page = cabaret.page(&Route::Show { change: id("shared"), land: None }).unwrap().to_string();
+        let page = cabaret.page_text(&Route::Show { change: id("shared"), land: None }).unwrap().to_string();
         page.lines().find(|line| line.starts_with("Next step: ")).unwrap().to_owned()
     };
     expect!["Next step: [!e] endorsement by alice@example.com, carol@example.com"]

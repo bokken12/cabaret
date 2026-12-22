@@ -1,10 +1,10 @@
 mod file_tree;
 mod home;
-mod page;
+mod text;
 
 /// Bracket folds in the margin: `╭` on the folding row, `│` on hidden rows, `╰` on the last.
 /// Nested folds occupy successive columns; `text` may be plain or tagged page markup.
-fn with_folds(page: &cabaret_page::Page, text: &str) -> String {
+fn with_folds(page: &cabaret_page::Text, text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let mut margin = vec![Vec::<char>::new(); lines.len()];
     let mut active: Vec<u32> = Vec::new();

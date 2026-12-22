@@ -80,7 +80,7 @@ pub fn run() -> Result<()> {
                 Some(viewer) => viewer,
                 None => cabaret.identity()?,
             };
-            print!("{}", cabaret.home_page(&viewer)?);
+            print!("{}", cabaret.home_text(&viewer)?);
         }
         Command::Init { dir, from } => {
             let dir = match dir {

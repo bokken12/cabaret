@@ -1,14 +1,24 @@
-// Keyboard navigation over a page the server rendered. The server says what each key does, as
-// `data-key` on the element it acts on; this only moves a cursor over the lines and presses them.
+// Keyboard navigation over a page. The page says what each key does, as `data-key` on the element
+// it acts on; this only moves a cursor over the lines and presses them.
 
-const lines = () => [...document.querySelectorAll(".page .line")].filter((line) => line.checkVisibility());
+const lines = () => [...document.querySelectorAll("[data-row]")].filter((line) => line.checkVisibility());
 
-let cursor = document.querySelector(".page .line[data-cursor]") ?? lines()[0];
+let cursor = document.querySelector("[data-row][data-cursor]") ?? lines()[0];
 let pending = "";
 let pendingSince = 0;
 
 // How long a chord waits for its next key, in milliseconds.
 const CHORD = 2000;
+
+// The cursor shows once a key has been pressed, so that whoever points instead is not left to
+// wonder at it, and stays shown on the pages after.
+const root = document.documentElement;
+root.classList.toggle("keyboard", sessionStorage.getItem("keyboard") !== null);
+
+function showCursor() {
+  root.classList.add("keyboard");
+  sessionStorage.setItem("keyboard", "");
+}
 
 function moveTo(line) {
   if (line === undefined) {
@@ -18,6 +28,7 @@ function moveTo(line) {
   cursor = line;
   cursor.classList.add("cursor");
   cursor.scrollIntoView({ block: "nearest" });
+  cursor.dispatchEvent(new Event("cursor", { bubbles: true }));
 }
 
 function step(by) {
@@ -26,10 +37,13 @@ function step(by) {
   moveTo(shown[Math.min(Math.max(at + by, 0), shown.length - 1)]);
 }
 
-// The element `key` acts on: the cursor line's own, else the only one on the page.
+// The element `key` acts on: the cursor line's own, else the only one on the page, else one in the
+// unseen menu.
 function bound(key) {
   const all = [...document.querySelectorAll("[data-key]")].filter((element) => element.dataset.key === key);
-  return all.find((element) => cursor?.contains(element)) ?? (all.length === 1 ? all[0] : undefined);
+  const seen = all.filter((element) => element.closest("menu") === null);
+  const [only, ...others] = seen.length === 0 ? all : seen;
+  return seen.find((element) => cursor?.contains(element)) ?? (others.length === 0 ? only : undefined);
 }
 
 function press(element) {
@@ -45,43 +59,40 @@ function press(element) {
 }
 
 function help() {
-  let dialog = document.querySelector("dialog.keys");
-  if (dialog === null) {
-    dialog = document.createElement("dialog");
-    dialog.className = "keys";
-    const fixed = [
-      ["j / k, ↓ / ↑", "move down / up"],
-      ["gg / G", "move to the top / bottom"],
-      ["enter", "open what the line leads to"],
-      ["tab", "fold or unfold the line"],
-      ["escape", "step out to the page above"],
-      ["R", "reload"],
-      ["?", "show these keys"],
-    ];
-    const offered = [...document.querySelectorAll("[data-key]")].map((element) => [
-      element.dataset.key,
-      (element.closest("form")?.querySelector("button") ?? element).textContent.trim().replace(/^\[.\] /, ""),
-    ]);
-    const seen = new Set();
-    for (const [key, does] of [...fixed, ...offered]) {
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-      const row = dialog.appendChild(document.createElement("div"));
-      row.appendChild(document.createElement("kbd")).textContent = key;
-      row.append(` ${does}`);
+  const dialog = document.createElement("dialog");
+  dialog.className = "keys";
+  const fixed = [
+    ["j / k, ↓ / ↑", "move down / up"],
+    ["gg / G", "move to the top / bottom"],
+    ["enter", "open what the line leads to"],
+    ["tab", "fold or unfold the line"],
+    ["escape", "step out to the page above"],
+    ["R", "reload"],
+    ["?", "show these keys"],
+  ];
+  // The menu's first, as it says in full what a button may say in the light of what is beside it.
+  const keyed = ["menu [data-key]", "[data-key]"].flatMap((each) => [...document.querySelectorAll(each)]);
+  const offered = keyed.map((element) => [
+    element.dataset.key,
+    element.ariaLabel ?? (element.closest("form")?.querySelector("button") ?? element).textContent.trim(),
+  ]);
+  const seen = new Set();
+  for (const [key, does] of [...fixed, ...offered]) {
+    if (seen.has(key)) {
+      continue;
     }
-    document.body.appendChild(dialog);
+    seen.add(key);
+    const row = dialog.appendChild(document.createElement("div"));
+    row.appendChild(document.createElement("kbd")).textContent = key;
+    row.append(` ${does}`);
   }
+  document.body.appendChild(dialog);
+  dialog.addEventListener("close", () => dialog.remove());
   dialog.showModal();
 }
 
 function stepOut() {
-  const up = document.querySelector('link[rel="up"]');
-  if (up !== null) {
-    location.assign(up.href);
-  }
+  document.querySelector('a[rel="up"]')?.click();
 }
 
 const fixed = {
@@ -111,7 +122,7 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   // A control under focus takes its own keys: enter submits the form the reader tabbed through.
-  if (["Enter", " "].includes(event.key) && event.target.matches("button, a, summary:not(.line)")) {
+  if (["Enter", " "].includes(event.key) && event.target.matches("button, a, summary:not([data-row])")) {
     return;
   }
   if (event.key === "Shift") {
@@ -121,6 +132,7 @@ document.addEventListener("keydown", (event) => {
     pending = "";
   }
   pendingSince = event.timeStamp;
+  showCursor();
   if (event.key === "Tab" && !event.shiftKey && cursor?.matches("summary")) {
     pending = "";
     cursor.parentElement.open = !cursor.parentElement.open;
@@ -150,26 +162,12 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-// A fold opens and closes from its arrow alone: its line reaches across the page, and a click
-// on the rest of it is not one on the fold.
-document.addEventListener("click", (event) => {
-  const summary = event.target.closest("summary.line");
-  if (summary === null || event.target.closest("a, button, input, textarea") !== null) {
-    return;
-  }
-  const contents = document.createRange();
-  contents.selectNodeContents(summary);
-  if (event.clientX >= contents.getBoundingClientRect().left) {
-    event.preventDefault();
-  }
-});
-
 // A fold closed by the mouse may hide the cursor, which then rests on what closed over it.
 document.addEventListener(
   "toggle",
   (event) => {
     if (cursor?.checkVisibility() === false) {
-      moveTo(event.target.querySelector("summary.line"));
+      moveTo(event.target.querySelector("summary[data-row]"));
     }
   },
   true,
@@ -177,9 +175,10 @@ document.addEventListener(
 
 moveTo(cursor);
 
+// What is pressed on a row acts where the cursor is.
+document.addEventListener("pointerdown", (event) => moveTo(event.target.closest("[data-row]") ?? undefined));
+
 // Double-clicking what can be edited opens it to edit, as the link beside it does.
 document.addEventListener("dblclick", (event) => {
-  const line = event.target.closest(".line");
-  const edit = line?.querySelector("a.edit") ?? (line?.matches(".prose") ? bound("!d") : undefined);
-  edit?.click();
+  event.target.closest("[data-row]")?.querySelector("a.edit")?.click();
 });

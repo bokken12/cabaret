@@ -166,6 +166,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cabaret-html"
+version = "0.0.0"
+dependencies = [
+ "cabaret-lib",
+ "form_urlencoded",
+ "nonempty-collections",
+ "serde_json",
+]
+
+[[package]]
 name = "cabaret-lib"
 version = "0.0.0"
 dependencies = [
@@ -177,13 +187,25 @@ dependencies = [
  "expect-test",
  "gix",
  "jiff",
+ "napi",
+ "napi-derive",
+ "nonempty-collections",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "cabaret-node"
+version = "0.0.0"
+dependencies = [
+ "cabaret-html",
+ "cabaret-lib",
+ "gix",
  "libc",
  "napi",
  "napi-build",
  "napi-derive",
  "nonempty-collections",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -204,6 +226,7 @@ name = "cabaret-server"
 version = "0.0.0"
 dependencies = [
  "cabaret-forge",
+ "cabaret-html",
  "cabaret-lib",
  "clap",
  "expect-test",

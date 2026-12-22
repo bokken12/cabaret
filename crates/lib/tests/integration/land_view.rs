@@ -272,7 +272,7 @@ fn commit_that_landed_nothing_of_the_change_is_an_error() {
 
 /// `page` with every hash cut short, since they differ from run to run.
 fn shown(fixture: &Fixture, route: &Route) -> String {
-    let page = fixture.cabaret.page(route).unwrap().to_string();
+    let page = fixture.cabaret.page_text(route).unwrap().to_string();
     let hash = |word: &str| word.len() == 40 && word.bytes().all(|byte| byte.is_ascii_hexdigit());
     let line = |line: &str| {
         let words: Vec<&str> =
@@ -345,7 +345,7 @@ fn pages_of_a_land_lead_through_what_landed_in_it() {
     .assert_eq(&shown(&fixture, &Route::Show { change: id("part"), land: Some(part) }));
     let diff = fixture
         .cabaret
-        .diff_page(ChangeAt { change: &id("part"), land: Some(part) }, DiffView::Diff, &[])
+        .diff_text(ChangeAt { change: &id("part"), land: Some(part) }, DiffView::Diff, &[])
         .unwrap()
         .to_string();
     expect![[r#"
@@ -360,7 +360,7 @@ fn pages_of_a_land_lead_through_what_landed_in_it() {
     "#]]
     .assert_eq(&diff);
     // The land leads to the part as it landed, from the feature as it landed.
-    let page = fixture.cabaret.page(&Route::Show { change: id("feature"), land: Some(feature) }).unwrap();
+    let page = fixture.cabaret.page_text(&Route::Show { change: id("feature"), land: Some(feature) }).unwrap();
     let leads = page.lines.iter().filter_map(|line| line.target.clone());
     let lands: Vec<_> = leads.filter(|target| matches!(target, Target::Change { land: Some(_), .. })).collect();
     assert_eq!(lands, [Target::Change { change: id("part"), context: false, land: Some(part) }]);
@@ -378,7 +378,7 @@ fn land_its_change_does_not_record_is_not_listed() {
     land(&fixture, "unrecorded");
     // As a Cabaret from before logs recorded lands left it.
     fixture.move_log("unrecorded", before);
-    let page = fixture.cabaret.show_page(&id("main")).unwrap().to_string();
+    let page = fixture.cabaret.show_text(&id("main")).unwrap().to_string();
     expect![[r#"
         Landed:
         recorded

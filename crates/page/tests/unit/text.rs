@@ -1,11 +1,10 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
-    path::Path,
 };
 
 use cabaret_config::Hints;
-use cabaret_page::{CheckedOut, DiffView, Fold, Line, NextStep, Page, Segment, TabCounts, Tag, Target};
+use cabaret_page::{CheckedOut, DiffView, Fold, Line, NextStep, Segment, Standing, TabCounts, Tag, Target, Text};
 use cabaret_types::{
     ChangeAt, ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, Land, Lands, LineCounts, Reviewing,
     RevisionId,
@@ -40,6 +39,11 @@ fn uncounted(files: &[ChangedFile]) -> Vec<(ChangedFile, Option<LineCounts>)> {
 
 fn viewer() -> Identity { Identity("alice@example.com".into()) }
 
+/// Checked out nowhere, with nothing to do.
+fn standing() -> Standing {
+    Standing { viewer: viewer(), workspace: CheckedOut::Nowhere, next_step: None, behind: BTreeSet::new() }
+}
+
 fn describe(target: &Target) -> String {
     let paths = |files: &[ChangedFile]| {
         files.iter().map(|file| file.paths().last().unwrap().to_string()).collect::<Vec<_>>().join(",")
@@ -69,7 +73,7 @@ fn describe(target: &Target) -> String {
 
 /// Each segment as `text`, `[Tag|text]`, or `[Tag>target|text]`; a line's own target follows `=>`,
 /// and the cursor's line, unless it starts at the top, ends with `<cursor>`.
-pub fn markup(page: &Page) -> String {
+pub fn markup(page: &Text) -> String {
     let mut out = String::new();
     for (i, line) in page.lines.iter().enumerate() {
         for Segment { text, tag, target } in &line.segments {
@@ -106,14 +110,11 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
         &["alice@example.com", "bob@example.com"],
         &["lexer", "tokens"],
     );
-    let page = Page::show(
+    let page = Text::show(
         &"add-parser".parse::<ChangeId>().unwrap(),
         &change,
-        CheckedOut::In(Path::new("/repo/add-parser")),
-        None,
-        &viewer(),
+        &Standing { workspace: CheckedOut::In("/repo/add-parser".into()), ..standing() },
         Hints::Shown,
-        &BTreeSet::new(),
     );
     expect![[r#"
         [Heading|Add the parser] => title:add-parser
@@ -164,21 +165,19 @@ fn bases_say_which_parents_have_moved_on() {
     let behind = BTreeSet::from(["main".parse::<ChangeId>().unwrap(), "other".parse().unwrap()]);
     let change = snapshot(None, None, &[], &["main", "other", "third"]);
     let id = "late".parse::<ChangeId>().unwrap();
-    let page = Page::show(&id, &change, CheckedOut::Hidden, None, &viewer(), Hints::Shown, &behind);
+    let page =
+        Text::show(&id, &change, &Standing { workspace: CheckedOut::Hidden, behind, ..standing() }, Hints::Shown);
     let shown = page.to_string();
     expect!["Bases: 1111111111111111111111111111111111111111, 2222222222222222222222222222222222222222, 3333333333333333333333333333333333333333  behind main, other"].assert_eq(shown.lines().find(|line| line.starts_with("Bases:")).unwrap());
 }
 
 #[test]
 fn a_bare_show_page_marks_what_is_missing() {
-    let page = Page::show(
+    let page = Text::show(
         &"bare".parse::<ChangeId>().unwrap(),
         &snapshot(None, None, &[], &[]),
-        CheckedOut::Nowhere,
-        None,
-        &viewer(),
+        &Standing { ..standing() },
         Hints::Shown,
-        &BTreeSet::new(),
     );
     expect![[r#"
         [Heading|bare] => title:bare
@@ -205,15 +204,7 @@ fn a_bare_show_page_marks_what_is_missing() {
 fn show_page_status_is_archived_else_permanent_else_open() {
     let status = |archived: bool, permanent: bool| {
         let change = ChangeSnapshot { archived, permanent, ..snapshot(None, None, &[], &[]) };
-        let page = Page::show(
-            &"trunk".parse::<ChangeId>().unwrap(),
-            &change,
-            CheckedOut::Nowhere,
-            None,
-            &viewer(),
-            Hints::Shown,
-            &BTreeSet::new(),
-        );
+        let page = Text::show(&"trunk".parse::<ChangeId>().unwrap(), &change, &Standing { ..standing() }, Hints::Shown);
         page.to_string().lines().nth(5).unwrap().to_owned()
     };
     expect!["Endorsed by: (none)"].assert_eq(&status(false, false));
@@ -230,7 +221,7 @@ fn landed_changes_are_listed_by_id_and_title() {
         title: title.to_owned(),
     };
     let landed = Lands { latest: vec![land("lexer", "Add the lexer"), land("untitled", "untitled")], earlier: true };
-    let page = Page::landed(&landed);
+    let page = Text::landed(&landed);
     expect![[r#"
 
         [Label|Landed:]
@@ -239,22 +230,14 @@ fn landed_changes_are_listed_by_id_and_title() {
         [Muted|(earlier ones not shown)]
     "#]]
     .assert_eq(&markup(&page));
-    expect![""].assert_eq(&markup(&Page::landed(&Lands::default())));
+    expect![""].assert_eq(&markup(&Text::landed(&Lands::default())));
 }
 
 #[test]
 fn show_page_of_landed_change_shows_commit_that_landed_it() {
     let change =
         ChangeSnapshot { archived: true, landed: Some(revision('b')), ..snapshot(None, None, &[], &["trunk"]) };
-    let page = Page::show(
-        &"feature".parse::<ChangeId>().unwrap(),
-        &change,
-        CheckedOut::Nowhere,
-        None,
-        &viewer(),
-        Hints::Shown,
-        &BTreeSet::new(),
-    );
+    let page = Text::show(&"feature".parse::<ChangeId>().unwrap(), &change, &Standing { ..standing() }, Hints::Shown);
     expect![[r#"
         [Heading|feature] => title:feature
 
@@ -287,7 +270,7 @@ fn a_diff_page_targets_each_file() {
         ChangedFile::Renamed { from: path("a.rs"), path: path("b.rs") },
         ChangedFile::Copied { from: path("c.rs"), path: path("d.rs") },
     ];
-    let page = Page::files(
+    let page = Text::files(
         &"change".parse::<ChangeId>().unwrap(),
         Some("Tidy the parser"),
         DiffView::Diff,
@@ -308,7 +291,7 @@ fn a_diff_page_targets_each_file() {
 
 #[test]
 fn an_empty_diff_page_says_so() {
-    let page = Page::files(&"empty".parse::<ChangeId>().unwrap(), None, DiffView::Diff, &[]);
+    let page = Text::files(&"empty".parse::<ChangeId>().unwrap(), None, DiffView::Diff, &[]);
     expect![[r#"
         [Heading|empty][Muted| · changed files]
 
@@ -321,7 +304,7 @@ fn an_empty_diff_page_says_so() {
 fn a_review_page_targets_each_unreviewed_file() {
     let path = |path: &str| path.parse().unwrap();
     let files = [ChangedFile::Modified { path: path("src/lib.rs") }, ChangedFile::Added { path: path("src/new.rs") }];
-    let page = Page::files(&"change".parse::<ChangeId>().unwrap(), None, DiffView::Review, &uncounted(&files));
+    let page = Text::files(&"change".parse::<ChangeId>().unwrap(), None, DiffView::Review, &uncounted(&files));
     expect![[r#"
         [Heading|change][Muted| · unreviewed files]
 
@@ -334,7 +317,7 @@ fn a_review_page_targets_each_unreviewed_file() {
 
 #[test]
 fn an_empty_review_page_says_so() {
-    let page = Page::files(&"reviewed".parse::<ChangeId>().unwrap(), None, DiffView::Review, &[]);
+    let page = Text::files(&"reviewed".parse::<ChangeId>().unwrap(), None, DiffView::Review, &[]);
     expect![[r#"
         [Heading|reviewed][Muted| · unreviewed files]
 
@@ -357,13 +340,13 @@ fn a_workspace_page_targets_each_file_on_disk() {
         ○ [Modified|src/lib.rs] => workspace:change:src/lib.rs <cursor>
         ○ [Renamed|b.rs][Muted| ← moved from a.rs] => workspace:change:b.rs
     "#]]
-    .assert_eq(&markup(&Page::files(&change, None, DiffView::Workspace, &uncounted(&files))));
+    .assert_eq(&markup(&Text::files(&change, None, DiffView::Workspace, &uncounted(&files))));
     expect![[r#"
         [Heading|change][Muted| · uncommitted files]
 
         [Muted|no uncommitted files]
     "#]]
-    .assert_eq(&markup(&Page::files(&change, None, DiffView::Workspace, &[])));
+    .assert_eq(&markup(&Text::files(&change, None, DiffView::Workspace, &[])));
 }
 
 #[test]
@@ -374,7 +357,7 @@ fn file_tree_compacts_paths_and_folds_nested_groups() {
             .map(|path| ChangedFile::Modified { path: path.parse().unwrap() })
             .collect();
     let change = "tree".parse::<ChangeId>().unwrap();
-    let page = Page::files(&change, None, DiffView::Diff, &uncounted(&files));
+    let page = Text::files(&change, None, DiffView::Diff, &uncounted(&files));
     expect![[r#"
         [Heading|tree][Muted| · changed files]
 
@@ -389,15 +372,15 @@ fn file_tree_compacts_paths_and_folds_nested_groups() {
     .assert_eq(&markup(&page));
     expect!["[Fold { start: 3, end: 7 }, Fold { start: 4, end: 6 }]"].assert_eq(&format!("{:?}", page.folds));
     // Every view has the same shape; only its heading and file targets differ.
-    let tree = |page: &Page| page.to_string().lines().skip(1).map(str::to_owned).collect::<Vec<_>>();
+    let tree = |page: &Text| page.to_string().lines().skip(1).map(str::to_owned).collect::<Vec<_>>();
     for other in [
-        Page::files(&change, None, DiffView::Review, &uncounted(&files)),
-        Page::files(&change, None, DiffView::Workspace, &uncounted(&files)),
+        Text::files(&change, None, DiffView::Review, &uncounted(&files)),
+        Text::files(&change, None, DiffView::Workspace, &uncounted(&files)),
     ] {
         assert_eq!(tree(&page), tree(&other));
         assert_eq!(page.folds, other.folds);
     }
-    let single = Page::files(&change, None, DiffView::Review, &uncounted(&files[..1]));
+    let single = Text::files(&change, None, DiffView::Review, &uncounted(&files[..1]));
     expect![[r#"
         tree · unreviewed files
 
@@ -415,7 +398,7 @@ fn moves_and_copies_live_once_at_the_destination_with_their_original_targets() {
         ChangedFile::Copied { from: path("shared/helper.rs"), path: path("src/parser/helper.rs") },
         ChangedFile::Renamed { from: path("src/parser/old.rs"), path: path("src/parser/new.rs") },
     ];
-    let page = Page::files(&"tree".parse::<ChangeId>().unwrap(), None, DiffView::Review, &uncounted(&files));
+    let page = Text::files(&"tree".parse::<ChangeId>().unwrap(), None, DiffView::Review, &uncounted(&files));
     expect![[r#"
         [Heading|tree][Muted| · unreviewed files]
 
@@ -441,7 +424,7 @@ fn file_tree_preserves_a_deleted_file_replaced_by_a_directory() {
         ChangedFile::Added { path: path("src/item/child.rs") },
         ChangedFile::Modified { path: path("src/item-other.rs") },
     ];
-    let page = Page::files(&"tree".parse::<ChangeId>().unwrap(), None, DiffView::Workspace, &uncounted(&files));
+    let page = Text::files(&"tree".parse::<ChangeId>().unwrap(), None, DiffView::Workspace, &uncounted(&files));
     expect![[r#"
         [Heading|tree][Muted| · uncommitted files]
 
@@ -459,7 +442,7 @@ fn file_tree_preserves_a_deleted_file_replaced_by_a_directory() {
 fn tabs_underline_showing_page_and_mute_empty_views() {
     let change = "change".parse::<ChangeId>().unwrap();
     let counts = TabCounts { diff: 12, review: 0, workspace: CheckedOut::Nowhere };
-    let page = Page::change_tabs(&change, Some(DiffView::Diff), counts, Hints::Shown);
+    let page = Text::change_tabs(&change, Some(DiffView::Diff), counts, Hints::Shown);
     expect![[r#"
         [Muted| ╭──────────┬─────────────┬──────────────┬───────────────╮]
         [Muted| │][>change:change| overview ][Muted|│][Heading>files:diff:change| [d] diff 12 ][Muted|│][Muted>files:review:change| [r] review 0 ][Muted|│][Muted>files:workspace:change| [w] workspace ][Muted|│]
@@ -477,10 +460,10 @@ fn tabs_underline_showing_page_and_mute_empty_views() {
 fn tabs_are_named_with_the_lines_drawing_them() {
     let change = "change".parse::<ChangeId>().unwrap();
     let counts = TabCounts { diff: 1, review: 0, workspace: CheckedOut::Hidden };
-    let mut page = Page::message("heading");
-    page.append(Page::message("body"));
-    page.insert(1, Page::change_tabs(&change, Some(DiffView::Diff), counts, Hints::Hidden));
-    page.insert(0, Page::message("above"));
+    let mut page = Text::message("heading");
+    page.append(Text::message("body"));
+    page.insert(1, Text::change_tabs(&change, Some(DiffView::Diff), counts, Hints::Hidden));
+    page.insert(0, Text::message("above"));
     let tabs = page.tabs.unwrap();
     expect!["2..=4: overview, diff 1 (showing), review 0 (muted)"].assert_eq(&format!(
         "{}..={}: {}",
@@ -502,7 +485,7 @@ fn tabs_are_named_with_the_lines_drawing_them() {
 fn show_page_tab_is_overview() {
     let change = "change".parse::<ChangeId>().unwrap();
     let page =
-        Page::change_tabs(&change, None, TabCounts { diff: 1, review: 1, workspace: CheckedOut::In(2) }, Hints::Shown);
+        Text::change_tabs(&change, None, TabCounts { diff: 1, review: 1, workspace: CheckedOut::In(2) }, Hints::Shown);
     expect![[r#"
          ╭──────────┬────────────┬──────────────┬─────────────────╮
          │ overview │ [d] diff 1 │ [r] review 1 │ [w] workspace 2 │
@@ -520,15 +503,12 @@ fn hidden_workspaces_are_left_off_a_changes_pages() {
          │ overview │ [d] diff 1 │ [r] review 1 │
         ─┘          └────────────┴──────────────┴─
     "#]]
-    .assert_eq(&Page::change_tabs(&change, None, counts, Hints::Shown).to_string());
-    let shown = Page::show(
+    .assert_eq(&Text::change_tabs(&change, None, counts, Hints::Shown).to_string());
+    let shown = Text::show(
         &change,
         &snapshot(None, None, &[], &[]),
-        CheckedOut::Hidden,
-        None,
-        &viewer(),
+        &Standing { workspace: CheckedOut::Hidden, ..standing() },
         Hints::Shown,
-        &BTreeSet::new(),
     );
     assert!(!shown.to_string().contains("Workspace"), "{shown}");
 }
@@ -536,7 +516,7 @@ fn hidden_workspaces_are_left_off_a_changes_pages() {
 #[test]
 fn hidden_hints_leave_keys_off_tabs() {
     let change = "change".parse::<ChangeId>().unwrap();
-    let page = Page::change_tabs(
+    let page = Text::change_tabs(
         &change,
         None,
         TabCounts { diff: 1, review: 1, workspace: CheckedOut::Nowhere },
@@ -569,21 +549,18 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
         writeln!(out, "{heading}:").unwrap();
         let change = snapshot(None, None, &[owners], &[]);
         for step in &steps {
-            let page = Page::show(
+            let page = Text::show(
                 &"parser".parse::<ChangeId>().unwrap(),
                 &change,
-                CheckedOut::Nowhere,
-                Some(step),
-                &viewer(),
+                &Standing { next_step: Some(step.clone()), ..standing() },
                 Hints::Shown,
-                &BTreeSet::new(),
             );
             let line = page
                 .lines
                 .into_iter()
                 .find(|line| line.segments.first().is_some_and(|label| label.text == "Next step:"))
                 .unwrap();
-            let line = Page { lines: vec![line], ..Page::default() };
+            let line = Text { lines: vec![line], ..Text::default() };
             out.push_str(&markup(&line));
         }
     }
@@ -612,27 +589,28 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
 
 #[test]
 fn hidden_next_step_hint_keeps_the_action_and_parent_link() {
-    let page = Page::show(
+    let page = Text::show(
         &"parser".parse::<ChangeId>().unwrap(),
         &snapshot(None, None, &["alice@example.com"], &["main"]),
-        CheckedOut::In(Path::new("/repo/parser")),
-        Some(&NextStep::Rebase { parents: nebts!["main".parse().unwrap()] }),
-        &viewer(),
+        &Standing {
+            workspace: CheckedOut::In("/repo/parser".into()),
+            next_step: Some(NextStep::Rebase { parents: nebts!["main".parse().unwrap()] }),
+            ..standing()
+        },
         Hints::Hidden,
-        &BTreeSet::new(),
     );
     let line = page.lines.last().unwrap();
     assert!(line.segments.iter().all(|segment| segment.tag != Some(Tag::Shortcut)));
     expect![[r#"
         [Muted|(no description)] => description:parser
     "#]]
-    .assert_eq(&markup(&Page { lines: vec![line.clone()], ..Page::default() }));
+    .assert_eq(&markup(&Text { lines: vec![line.clone()], ..Text::default() }));
 }
 
 #[test]
 fn inserted_page_moves_later_folds_and_cursor_down() {
     let fold = |start, end| Fold { start, end };
-    let page = |lines: &[&str], folds, cursor| Page {
+    let page = |lines: &[&str], folds, cursor| Text {
         lines: lines.iter().copied().map(Line::plain).collect(),
         folds,
         cursor,
@@ -669,7 +647,7 @@ fn diff_folds_each_file_and_each_hunk() {
         (ChangedFile::Renamed { from: path("old.rs"), path: path("moved.rs") }, hunks(Some("same\n"), Some("same\n"))),
         (ChangedFile::Modified { path: path("image.png") }, hunks(Some("\0old"), Some("\0new"))),
     ];
-    let page = Page::diff(&"change".parse::<ChangeId>().unwrap(), Some("Title"), DiffView::Review, &files);
+    let page = Text::diff(&"change".parse::<ChangeId>().unwrap(), Some("Title"), DiffView::Review, &files);
     // Blank rows keep no margin, which formatting would strip from the snapshot.
     let folded: String =
         super::with_folds(&page, &markup(&page)).lines().flat_map(|line| [line.trim_end(), "\n"]).collect();
@@ -701,7 +679,7 @@ fn diff_folds_each_file_and_each_hunk() {
             [Modified|image.png][Muted| binary] => review:change:image.png
     "#]]
     .assert_eq(&folded);
-    let empty = Page::diff(&"change".parse::<ChangeId>().unwrap(), None, DiffView::Diff, &[]);
+    let empty = Text::diff(&"change".parse::<ChangeId>().unwrap(), None, DiffView::Diff, &[]);
     expect![[r#"
         [Heading|change][Muted| · changed lines]
 
@@ -720,9 +698,9 @@ fn a_land_page_shows_the_change_as_it_landed_and_changes_nothing() {
     landed.endorsers.insert(viewer());
     let change = "lexer".parse::<ChangeId>().unwrap();
     let at = ChangeAt { change: &change, land: Some(revision('c')) };
-    let mut page = Page::land(&change, &landed);
+    let mut page = Text::land(&change, &landed);
     let counts = TabCounts { diff: 2, review: 0, workspace: CheckedOut::Hidden };
-    page.insert(1, Page::change_tabs(at, None, counts, Hints::Shown));
+    page.insert(1, Text::change_tabs(at, None, counts, Hints::Shown));
     expect![[r#"
         [Heading|Add the lexer][Muted| · as landed]
         [Muted| ╭──────────┬────────────┬──────────────╮]
@@ -746,7 +724,7 @@ fn files_of_a_land_lead_to_their_diff_in_that_land() {
     let change = "lexer".parse::<ChangeId>().unwrap();
     let at = ChangeAt { change: &change, land: Some(revision('c')) };
     let files = [ChangedFile::Added { path: "src/lexer.rs".parse().unwrap() }];
-    let page = Page::files(at, None, DiffView::Diff, &uncounted(&files));
+    let page = Text::files(at, None, DiffView::Diff, &uncounted(&files));
     expect![[r#"
         [Heading|lexer][Muted| · changed files · as landed]
 
