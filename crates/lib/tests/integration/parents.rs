@@ -1,21 +1,16 @@
 use std::collections::BTreeSet;
 
+<<<<<<< dusk-amazingly-1qdva98a
 use cabaret_lib::{ChangeId, Error, safeguard::SafeguardKind};
+||||||| base
+use cabaret_lib::{Error, safeguard::SafeguardKind};
+=======
+use cabaret_lib::safeguard::SafeguardKind;
+>>>>>>> main
 use expect_test::expect;
 use nonempty_collections::{NEBTreeSet, nebts};
 
-use super::fixture::{Fixture, alice, bob, id, short_id};
-
-fn shown(attempt: cabaret_lib::Result<()>) -> String {
-    match attempt {
-        Ok(()) => "done".to_owned(),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
-}
+use super::fixture::{Fixture, alice, bob, id, short_id, shown};
 
 fn add_parent(fixture: &Fixture, change: &str, parent: &str, allow: &BTreeSet<SafeguardKind>) -> String {
     shown(fixture.cabaret.add_parent(&id(change), &id(parent), allow))

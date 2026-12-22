@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, safeguard::SafeguardKind};
+use cabaret_lib::safeguard::SafeguardKind;
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, alice, id, shown};
 
 /// `parent` on `main`, and `child` on `parent`.
 fn stacked() -> Fixture {
@@ -14,17 +14,6 @@ fn stacked() -> Fixture {
     fixture.create("parent", "main", &alice());
     fixture.create("child", "parent", &alice());
     fixture
-}
-
-fn shown(attempt: cabaret_lib::Result<()>) -> String {
-    match attempt {
-        Ok(()) => "done".to_owned(),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
 }
 
 fn archive(fixture: &Fixture, change: &str, allow: &BTreeSet<SafeguardKind>) -> String {

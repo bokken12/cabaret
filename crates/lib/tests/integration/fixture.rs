@@ -17,7 +17,8 @@ use std::{
 };
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Identity, Landing, Pathspec, Reviewing, RevisionId, TreeId,
+    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Error, Identity, Landing, Pathspec, Result, Reviewing, RevisionId,
+    TreeId,
     log::{self, Format, LogAction},
     safeguard::SafeguardKind,
 };
@@ -56,6 +57,18 @@ pub struct Fixture {
 pub fn short_id() -> BTreeSet<SafeguardKind> { BTreeSet::from([SafeguardKind::ShortId]) }
 
 pub fn id(change: &str) -> ChangeId { change.parse().unwrap() }
+
+/// What came of `attempt`: `done` of it, else what refused it or went wrong.
+pub fn outcome<T>(attempt: Result<T>, done: impl FnOnce(T) -> String) -> String {
+    match attempt {
+        Ok(value) => done(value),
+        Err(refused @ Error::Refused(_)) => format!("{refused:?}"),
+        Err(error) => format!("error: {error:?}"),
+    }
+}
+
+/// [`outcome`] of what has nothing to say when done.
+pub fn shown(attempt: Result<()>) -> String { outcome(attempt, |()| "done".to_owned()) }
 
 /// Picks below the number asked for, the same ones each time for a `seed`.
 pub fn choices(seed: u64) -> impl FnMut(usize) -> usize {
