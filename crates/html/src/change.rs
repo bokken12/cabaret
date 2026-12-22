@@ -13,7 +13,7 @@ use crate::{
     action::{Action, Submission},
     command::{self, Context, Host},
     home::step,
-    markup::{self, Entry, Suggestion, Tab, change_link, escape, id_link},
+    markup::{self, Choice, Entry, Tab, change_link, escape, id_link},
     view::{Field, View},
 };
 
@@ -289,7 +289,7 @@ fn facts(
     }
     // The form asks who; the viewer stands in until it is filled in.
     let add = submission(Action::AddOwner { change: id(), owner: viewer.clone() });
-    let asked = Entry::Asked { prompt: "email", suggestions: &[] };
+    let asked = Entry::Asked { prompt: "email" };
     owners.push_str(&markup::asking(&add, "owner", asked, "Add owner", "!oa"));
 
     let mut endorsers = String::new();
@@ -317,12 +317,12 @@ fn facts(
                 .filter(|candidate| *candidate != page.id && !change.parents.contains(candidate))
                 .map(|candidate| {
                     let label = name(&candidate, cabaret.title(&candidate)?.as_deref());
-                    Ok(Suggestion { value: candidate.to_string(), label })
+                    Ok(Choice { value: candidate.to_string(), label })
                 })
                 .collect::<Result<Vec<_>>>()?;
             // The form asks which; the change stands in until it is filled in.
             let add = submission(Action::AddParent { change: id(), parent: id() });
-            let asked = Entry::Asked { prompt: "change", suggestions: &candidates };
+            let asked = Entry::Chosen { prompt: "change", choices: &candidates };
             markup::asking(&add, "parent", asked, "Add parent", "!pa")
         }
     });

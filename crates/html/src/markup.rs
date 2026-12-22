@@ -132,16 +132,19 @@ pub fn choice(chosen: &str, options: &[(String, Submission, Option<&str>)]) -> S
 pub enum Entry<'a> {
     Line,
     Text,
-    /// Something new, whatever the submission holds, hinted at by `prompt` and completed from
-    /// `suggestions`.
+    /// Something new, whatever the submission holds, hinted at by `prompt`.
     Asked {
         prompt: &'a str,
-        suggestions: &'a [Suggestion],
+    },
+    /// One of `choices`, whatever the submission holds, hinted at by `prompt`.
+    Chosen {
+        prompt: &'a str,
+        choices: &'a [Choice],
     },
 }
 
-/// A value to fill a field in with, shown as `label`.
-pub struct Suggestion {
+/// A value a field may take, shown as `label`.
+pub struct Choice {
     pub value: String,
     pub label: String,
 }
@@ -183,21 +186,23 @@ fn form(
     for (name, value) in submission.fields() {
         let value = escape(&value);
         match editing.filter(|(field, _)| *field == name) {
-            Some((_, Entry::Asked { prompt, suggestions })) => {
+            Some((_, Entry::Asked { prompt })) => {
                 let prompt = escape(prompt);
-                write!(out, "<input name=\"{name}\"{field_key} placeholder=\"{prompt}\" size=\"24\" required")
-                    .expect("writing to a string cannot fail");
-                if suggestions.is_empty() {
-                    write!(out, ">")
-                } else {
-                    write!(out, " list=\"{name}-suggestions\"><datalist id=\"{name}-suggestions\">")
-                        .expect("writing to a string cannot fail");
-                    for Suggestion { value, label } in suggestions {
-                        write!(out, "<option value=\"{}\">{}</option>", escape(value), escape(label))
-                            .expect("writing to a string cannot fail");
-                    }
-                    write!(out, "</datalist>")
-                }
+                write!(out, "<input name=\"{name}\"{field_key} placeholder=\"{prompt}\" size=\"24\" required>")
+            }
+            Some((_, Entry::Chosen { prompt, choices })) => {
+                let prompt = escape(prompt);
+                let choices: String = choices
+                    .iter()
+                    .map(|Choice { value, label }| {
+                        format!("<option value=\"{}\">{}</option>", escape(value), escape(label))
+                    })
+                    .collect();
+                write!(
+                    out,
+                    "<select name=\"{name}\"{field_key} required>\
+                     <option value=\"\" selected disabled>{prompt}</option>{choices}</select>"
+                )
             }
             Some((_, Entry::Text)) => {
                 let rows = value.lines().count().max(6) + 2;
