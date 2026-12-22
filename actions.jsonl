@@ -1,3 +1,1 @@
-{"action":"set-title","title":"long-title"}
-{"action":"add-parent","parent":"refusals-by-title"}
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"set-title","title":"Long titles are refused unless allowed"}
