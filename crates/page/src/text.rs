@@ -167,8 +167,8 @@ impl Text {
         );
         lines.push(list("Endorsed by:", change.endorsers.iter().map(|endorser| Segment::plain(endorser.to_string()))));
         lines.push(list("Reviewing:", std::iter::once(Segment::plain(change.reviewing.to_string()))));
-        
-            lines.push(list("Parents:", change.parents.iter().map(change_segment)));
+
+        lines.push(list("Parents:", change.parents.iter().map(change_segment)));
         let revision = |revision: &RevisionId| Segment::tagged(revision.to_string(), Tag::Revision);
         lines.push(list("Tip:", std::iter::once(revision(&change.tip))));
         let mut bases = list("Bases:", change.bases.iter().map(revision));

@@ -348,6 +348,44 @@ fn owned_changes_waiting_on_others_leave_the_inbox() {
     .assert_eq(&home(&fixture));
 }
 
+#[test]
+fn change_leaves_the_inbox_of_an_owner_whose_crs_await_another() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("change", "main", &bob());
+    fixture.cabaret.add_owner(&id("change"), &alice()).unwrap();
+    fixture.commit("change", &[("file.txt", "CR(alice@example.com for bob@example.com): rename\n")]);
+    fixture.request_review("change");
+    fixture.mark_all("change");
+    expect![[r#"
+        Inbox
+        nothing waiting on alice@example.com
+
+        Outbox
+        ◌   main
+        ╰─○   change  CR fixes by bob@example.com · 1 CR
+
+        Workspaces
+        ○   main  main
+    "#]]
+    .assert_eq(&home(&fixture));
+    fixture.commit("change", &[("file.txt", "renamed\n")]);
+    fixture.mark_all("change");
+    expect![[r#"
+        Inbox
+        ◌   main
+        ╰─○   change  endorse
+
+        Outbox
+        ◌   main
+        ╰─○   change  endorsement by alice@example.com, bob@example.com
+
+        Workspaces
+        ○   main  main
+    "#]]
+    .assert_eq(&home(&fixture));
+}
+
 /// A `CR` a change adds brings it to the inbox of whoever it asks, and to the outbox of whoever
 /// wrote it for another, whether or not they own the change; those put off for later do neither.
 #[test]
