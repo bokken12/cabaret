@@ -1,1 +1,1 @@
-Merges ignore the user's git config and global attributes. Conflicts are committed, so a driver, conflict style or diff algorithm of one's own wrote trees nobody else would.
+Merges use the driver `.gitattributes` names, run as the user's git config defines it, in rebases and in the bases reviews are against. The rest of a user's git config and their own attributes are ignored: conflicts are committed, so a default driver, conflict style or diff algorithm of one's own wrote trees nobody else would.
