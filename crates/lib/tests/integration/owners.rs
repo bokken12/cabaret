@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, Identity, safeguard::SafeguardKind};
+use cabaret_lib::{Identity, safeguard::SafeguardKind};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, alice, bob, id, shown};
 
 /// `change`, owned by alice, the fixture's identity, and bob.
 fn co_owned() -> Fixture {
@@ -14,17 +14,6 @@ fn co_owned() -> Fixture {
     fixture.create("change", "main", &alice());
     fixture.cabaret.add_owner(&id("change"), &bob()).unwrap();
     fixture
-}
-
-fn shown(attempt: cabaret_lib::Result<()>) -> String {
-    match attempt {
-        Ok(()) => "done".to_owned(),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
 }
 
 fn owners(fixture: &Fixture) -> String {
