@@ -24,6 +24,12 @@ pub struct Asked {
 }
 
 impl Change<'_> {
+    /// The roles this change's tip declares, none when they cannot be read, which [`Self::asked`] reports.
+    pub fn roles(&self) -> Result<Roles> {
+        let tip = self.txn().repo.find_commit(self.tip.0)?.tree()?;
+        Ok(roles(&tip, &mut BTreeMap::new())?.unwrap_or_default())
+    }
+
     /// Whose review the obligations files at this change's tip still ask for, of the files it
     /// changes against its base. A file is governed by the obligations file of its directory and
     /// of each directory above, up to one that does not inherit. Whoever the change alters the

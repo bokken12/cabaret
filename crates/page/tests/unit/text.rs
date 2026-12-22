@@ -7,7 +7,7 @@ use cabaret_config::Hints;
 use cabaret_page::{CheckedOut, DiffView, Fold, Line, NextStep, Segment, Standing, TabCounts, Target, Text};
 use cabaret_types::{
     ChangeAt, ChangeId, ChangeSnapshot, ChangedFile, Cr, FileVersion, Hunks, Identity, Land, Lands, LineCounts,
-    Reviewing, RevisionId,
+    Reviewing, RevisionId, Roles,
 };
 use expect_test::expect;
 use gix::objs::tree::EntryKind;
@@ -605,6 +605,7 @@ fn crs_stand_out_when_they_ask_the_viewer() {
             crs: Cr::all(
                 &path,
                 b"// CR: asks owners\n\n// CR(alice@example.com for bob@example.com): asks bob\n// CR-soon: later\n",
+                &Roles::default(),
             ),
             ..standing()
         },

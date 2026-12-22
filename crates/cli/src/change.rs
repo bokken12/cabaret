@@ -222,7 +222,8 @@ pub enum ChangeCommand {
     /// within it. With `--soon` or `--someday`, list instead those put off, wherever in the
     /// repository the change has them. Only those asking you are listed: a `CR` or
     /// `CR(author)` asks the change's owners, a `CR(author for you@example.com)` asks you,
-    /// and an `XCR(you@example.com)` asks you to confirm what was done about yours.
+    /// and an `XCR(you@example.com)` asks you to confirm what was done about yours. A role in
+    /// place of an email names everyone in it.
     Crs {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,

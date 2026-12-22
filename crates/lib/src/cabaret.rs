@@ -325,7 +325,7 @@ impl Cabaret {
     pub fn added_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
         self.store.query(|txn| {
             let change = txn.change(change_id)?;
-            added_crs(txn, diffs(change, &[])?)
+            added_crs(change, diffs(change, &[])?)
         })
     }
 
@@ -338,7 +338,7 @@ impl Cabaret {
             if change.archived {
                 return Ok(Vec::new());
             }
-            added_crs(txn, change.saved_diffs(change.checked_out()?)?)
+            added_crs(change, change.saved_diffs(change.checked_out()?)?)
         })
     }
 
@@ -346,13 +346,19 @@ impl Cabaret {
     /// anew as [`Self::added_crs`] are.
     pub fn tree_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
         self.store.query(|txn| {
+            let roles = txn.change(change_id)?.roles()?;
             let mut crs = Vec::new();
             txn.each_file(txn.tip(change_id)?, |path, file| {
-                crs.extend(Cr::all(&path, &file.data));
+                crs.extend(Cr::all(&path, &file.data, &roles));
                 Ok(())
             })?;
             Ok(crs)
         })
+    }
+
+    /// Every `CR` in `text`, that of the file at `path` in `at`, whether or not the change adds it.
+    pub fn text_crs(&self, at: ChangeAt<'_>, path: &RepoPath, text: &str) -> Result<Vec<Cr>> {
+        self.store.query(|txn| Ok(Cr::all(path, text.as_bytes(), &viewed(txn, at)?.roles()?)))
     }
 
     /// Refuse to create a change whose id an archived one has, as it would take up that one's log.
@@ -988,7 +994,7 @@ impl Cabaret {
                     (None, None) => None,
                 };
                 // Those of a change no longer open went with it, or were dropped.
-                let mut crs = if change.archived { Vec::new() } else { added_crs(txn, diffs(change, &[])?)? };
+                let mut crs = if change.archived { Vec::new() } else { added_crs(change, diffs(change, &[])?)? };
                 crs.retain(|cr| cr.kind == CrKind::Now);
                 let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
                 if status.is_some() || asking > 0 {
@@ -1069,7 +1075,8 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
                 })
                 .collect();
             // Those of a change no longer open went with it, or were dropped.
-            let crs = if change.archived { Vec::new() } else { added_crs(txn, diffs(txn.change(change_id)?, &[])?)? };
+            let current = txn.change(change_id)?;
+            let crs = if change.archived { Vec::new() } else { added_crs(current, diffs(current, &[])?)? };
             Some(Standing { workspace, next_step, behind: behind(txn, change_id)?, viewer, left_landed, crs })
         }
     };
@@ -1411,13 +1418,14 @@ fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<F
     Ok(reading_order(files, |diff| diff.file.path()))
 }
 
-/// The `CR`s of every kind `diffs` add, in file then line order. One on a line that is also
-/// removed, but for the whitespace around it, only moved, so is not added.
-fn added_crs(txn: &Transaction<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
+/// The `CR`s of every kind `diffs`, of `change`, add, in file then line order. One on a line
+/// that is also removed, but for the whitespace around it, only moved, so is not added.
+fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
+    let roles = change.roles()?;
     let (mut removed, mut added) = (Vec::new(), Vec::new());
     for diff in diffs {
-        let (before, after) = sides(txn, &diff)?;
-        let (file_removed, file_added) = Cr::changed(diff.file.path(), before.as_ref(), after.as_ref());
+        let (before, after) = sides(change.txn(), &diff)?;
+        let (file_removed, file_added) = Cr::changed(diff.file.path(), before.as_ref(), after.as_ref(), &roles);
         removed.extend(file_removed);
         added.extend(file_added);
     }
