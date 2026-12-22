@@ -1,2 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"cee0484c2619185b51da430cb14bb8a512cc1b44"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"cee0484c2619185b51da430cb14bb8a512cc1b44"}
+{"action":"add-owner","owner":"me@joel.place"}
