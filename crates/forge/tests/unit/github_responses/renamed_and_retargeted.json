@@ -3,6 +3,7 @@
     "repository": {
       "pullRequest": {
         "id": "PR_kwDOSmvcWM71arpc",
+        "number": 8,
         "createdAt": "2026-07-23T14:31:45Z",
         "title": "Report a conflicted rebase as its outcome, not a failure",
         "isDraft": false,

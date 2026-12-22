@@ -3,25 +3,14 @@
 
 use std::{collections::BTreeSet, fs};
 
-use cabaret_lib::{Error, WorkspaceId, safeguard::SafeguardKind};
+use cabaret_lib::{WorkspaceId, safeguard::SafeguardKind};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, id, open_cabaret, open_repo, worktree};
+use super::fixture::{Fixture, alice, id, open_cabaret, open_repo, shown, worktree};
 
 fn workspaces(fixture: &Fixture) -> String { format!("{:?}", fixture.cabaret.workspaces().unwrap()) }
 
 fn linked(name: &str) -> WorkspaceId { WorkspaceId::Linked(name.into()) }
-
-fn shown(attempt: cabaret_lib::Result<()>) -> String {
-    match attempt {
-        Ok(()) => "done".to_owned(),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
-}
 
 /// Switch the main workspace to `change`.
 fn switch(fixture: &Fixture, change: &str, allow: &BTreeSet<SafeguardKind>) -> String {
