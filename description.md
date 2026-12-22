@@ -1,0 +1,3 @@
+A change was measured against one common ancestor with each parent, whichever git found first. Where change and parent had each merged the same two pieces of work, neither containing the other, there are two best ones, and the other's files showed in the diff and were asked to be reviewed, though the parent had them already. Every best common ancestor is now a base, merged as the bases of several parents already are.
+
+A change on several parents meets this as they land one by one, as the change above needs. What is unread of a change with such a history can shrink; the bases a land records may now be several for one parent, which the log format already allows.
