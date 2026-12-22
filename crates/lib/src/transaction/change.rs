@@ -133,6 +133,7 @@ impl Logged {
             LogAction::AddParent { parent } => {
                 self.parents.insert(parent.clone());
             }
+            LogAction::Archive { .. } => self.archived = true,
             LogAction::Dequeue { reason } => self.queue = Some(Queue::Dropped { reason: reason.clone() }),
             LogAction::Endorse { endorser } => {
                 self.endorsers.insert(endorser.clone());
@@ -144,7 +145,7 @@ impl Logged {
             LogAction::Land { revision, bases, commit } => {
                 self.landed = Some(Landed { revision: *revision, bases: bases.clone(), commit: *commit });
             }
-            LogAction::Mark { reviewer, file, revision } => {
+            LogAction::Mark { reviewer, file, revision, land: _ } => {
                 self.review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
             }
             LogAction::MarkAll { reviewer, revision } => {
@@ -160,12 +161,12 @@ impl Logged {
             LogAction::RemoveParent { parent } => {
                 self.parents.remove(parent);
             }
-            LogAction::SetArchived { archived } => self.archived = *archived,
             LogAction::SetDescription { description } => self.description.clone_from(description),
             LogAction::SetForgeAuthor { author } => self.forge_author = Some(author.clone()),
             LogAction::SetPermanent { permanent } => self.permanent = *permanent,
             LogAction::SetReviewing { reviewing } => self.reviewing = *reviewing,
             LogAction::SetTitle { title } => self.title.clone_from(title),
+            LogAction::Unarchive => self.archived = false,
             LogAction::Unendorse { endorser } => {
                 self.endorsers.remove(endorser);
             }
@@ -377,7 +378,7 @@ impl<'txn> Change<'txn> {
         let text = render(&self.recorded)?;
         let tree = log::write_tree(&txn.repo, &text, self.description.as_deref().unwrap_or(""), None)?;
 
-        let referenced: BTreeSet<RevisionId> = self.recorded.iter().filter_map(LogAction::revision).collect();
+        let referenced: BTreeSet<RevisionId> = self.recorded.iter().flat_map(LogAction::revisions).collect();
         let parents = self.head.map(RevisionId).into_iter().chain(referenced).collect();
         let mut message = text;
         if self.described {

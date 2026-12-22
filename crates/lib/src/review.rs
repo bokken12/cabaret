@@ -157,7 +157,7 @@ pub fn carry_review<'txn>(child: &mut Change<'txn>, parent: &mut Change<'txn>, b
         };
         let revision = change.tip;
         for file in files {
-            change.record(LogAction::Mark { reviewer: reviewer.clone(), file, revision });
+            change.record(LogAction::Mark { reviewer: reviewer.clone(), file, revision, land: None });
         }
     }
     Ok(())

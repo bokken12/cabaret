@@ -509,7 +509,7 @@ impl Cabaret {
                 carry_review(child, parent, before)?;
             }
             if !child.permanent {
-                child.record(LogAction::SetArchived { archived: true });
+                child.record(LogAction::Archive { tip: Some(child.tip) });
             }
             parent.follow()?;
             Ok(parent_id.clone())
@@ -571,7 +571,7 @@ impl Cabaret {
             if change.permanent {
                 txn.check(Safeguard::Permanent);
             }
-            change.record(LogAction::SetArchived { archived: true });
+            change.record(LogAction::Archive { tip: Some(change.tip) });
             Ok(())
         })
     }
@@ -581,7 +581,7 @@ impl Cabaret {
             if !change.archived {
                 return Ok(());
             }
-            change.record(LogAction::SetArchived { archived: false });
+            change.record(LogAction::Unarchive);
             change.check_parents_fixed()
         })
     }
@@ -747,7 +747,7 @@ impl Cabaret {
                 ))?;
             }
             for file in &files {
-                change.record(LogAction::Mark { reviewer: you.clone(), file: file.clone(), revision });
+                change.record(LogAction::Mark { reviewer: you.clone(), file: file.clone(), revision, land: None });
             }
             Ok(files)
         })

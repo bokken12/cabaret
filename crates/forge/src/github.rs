@@ -500,15 +500,17 @@ impl TimelineItem {
                 let reviewing = LogAction::SetReviewing { reviewing: reviewing(true) };
                 (id, created_at, actor, unendorse.into_iter().chain([reviewing]).collect())
             }
-            Self::ReopenedEvent { id, created_at, actor } => {
-                (id, created_at, actor, vec![LogAction::SetArchived { archived: false }])
-            }
+            Self::ReopenedEvent { id, created_at, actor } => (id, created_at, actor, vec![LogAction::Unarchive]),
             Self::MergedEvent { id, created_at, actor, .. } => {
-                let archive = LogAction::SetArchived { archived: true };
+                let tip = match land {
+                    Some(LogAction::Land { revision, .. }) => Some(*revision),
+                    _ => None,
+                };
+                let archive = LogAction::Archive { tip };
                 (id, created_at, actor, land.cloned().into_iter().chain([archive]).collect())
             }
             Self::ClosedEvent { id, created_at, actor } => {
-                (id, created_at, actor, vec![LogAction::SetArchived { archived: true }])
+                (id, created_at, actor, vec![LogAction::Archive { tip: None }])
             }
             Self::AddedToMergeQueueEvent { id, created_at, actor } => (id, created_at, actor, vec![LogAction::Enqueue]),
             // A queue that merges a pull request removes it too, which the merge says better.
