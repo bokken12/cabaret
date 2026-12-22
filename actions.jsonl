@@ -1,2 +1,2 @@
-{"action":"remove-parent","parent":"sublet-undaunted-x3qd1p9e"}
-{"action":"add-parent","parent":"main"}
+{"action":"land","revision":"ee86d25e836c144b99be5778987dbe6dd613d811","bases":["e7c48dfe773adbe488e066538f1b204dd8d8665d"],"commit":"bdab47e8ef9066e98b3cf22383c3b81481e95c4e"}
+{"action":"archive","tip":"ee86d25e836c144b99be5778987dbe6dd613d811"}
