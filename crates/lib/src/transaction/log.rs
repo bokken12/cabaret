@@ -43,7 +43,8 @@ fn file(tree: &Tree<'_>, name: &str) -> Result<Option<String>> {
 
 /// One commit of a log: the actions it took, and the log commits it was written on.
 pub(crate) struct LogCommit {
-    time: TimestampS,
+    /// When it was written, or the forge event it records happened.
+    pub(crate) time: TimestampS,
     parents: Vec<ObjectId>,
     pub(crate) actions: Vec<LogAction>,
     /// The forge event this records. Such a commit has no parents, since nothing of the importing

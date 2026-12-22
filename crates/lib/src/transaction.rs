@@ -28,7 +28,7 @@ mod submodule;
 mod tree;
 mod workspace;
 
-pub use change::{Change, Logged, Queue};
+pub use change::{Change, Landed, Logged, Queue};
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
 pub use workspace::{Status, Workspace};

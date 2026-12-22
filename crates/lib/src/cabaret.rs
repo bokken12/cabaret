@@ -14,7 +14,7 @@ use cabaret_page::{
 };
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity, Land,
-    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
+    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, SharedConfig, Todo, TodoKind, ViewDiff,
     log::LogAction,
     reading_order,
     safeguard::{Safeguard, SafeguardKind},
@@ -24,7 +24,7 @@ use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
 use crate::{
     review::carry_review,
-    transaction::{Change, ChangeOp, Queue, Status, Store, Transaction, pathspec_search},
+    transaction::{Change, ChangeOp, Landed, Queue, Status, Store, Transaction, pathspec_search},
 };
 
 /// Marks a project directory, one holding the bare repository `.bare` beside one workspace per
@@ -893,7 +893,8 @@ impl Cabaret {
 impl Cabaret {
     /// The changes waiting on `viewer`: those up for review with files they have left to review
     /// (see `review_diffs`), open or landed, since review left on a change stays due after its
-    /// land, whatever has become of the change since; the open ones they own whose next step is
+    /// land, whatever has become of the change since, for as many quiet days as the trunk's
+    /// config says; the open ones they own whose next step is
     /// theirs to take; and the open ones adding a `TODO` that asks them. The changes `viewer` waits
     /// on: every open one they own, since owners are to see those through, whoever they wait on,
     /// and the open ones adding a `TODO` they wrote for another to act on. And every change checked
@@ -921,8 +922,11 @@ impl Cabaret {
             // TODO-someday(joel): a next step, the files left to review, the `TODO`s added and a
             // workspace's status are each worked out afresh for every change on every render; keep them by the refs
             // they were read from.
-            // TODO-someday(joel): every landed change is searched for review left on every render,
-            // which grows with the repository's history; the keeping above would bound it.
+            let quiet = match changes.get(&trunk) {
+                Some(trunk) => trunk.config()?,
+                None => SharedConfig::default(),
+            };
+            let quiet = jiff::Timestamp::now().as_second() - i64::from(quiet.quiet_days) * 24 * 60 * 60;
             let mut landed = BTreeMap::new();
             let mut inbox = BTreeMap::new();
             let mut outbox = BTreeMap::new();
@@ -939,8 +943,10 @@ impl Cabaret {
                     true => reviewing != Reviewing::None,
                     false => reviewing == Reviewing::All,
                 };
-                // Review left on a change stays due after its land, unlike on one archived unlanded.
-                let due = asked && (!change.archived || change.landed_at().is_some());
+                let fresh = |land: &Landed| change.last_reviewed(land, viewer) > quiet;
+                // Review left on a change stays due after its land, unlike on one archived unlanded,
+                // until it has long gone unmade.
+                let due = asked && (!change.archived || change.landed_at().is_some_and(fresh));
                 let files = if due { NonZeroUsize::new(change.review_diffs(viewer, &[])?.len()) } else { None };
                 let status = match (step.as_ref().filter(|step| step.awaits(viewer)), files) {
                     (Some(NextStep::Review { .. }) | None, Some(files)) => Some(HomeStatus::Review { files }),
@@ -955,7 +961,7 @@ impl Cabaret {
                 if status.is_some() || asking > 0 {
                     inbox.insert(id.clone().into(), HomeDetail { status, todos: asking });
                 }
-                for (land, version, files) in landed_left(txn, change, viewer)? {
+                for (land, version, files) in landed_left(txn, change, viewer, fresh)? {
                     let key = HomeKey { change: id.clone(), land: Some(land) };
                     landed.insert(key.clone(), version);
                     inbox.insert(key, HomeStatus::Review { files }.into());
@@ -1000,7 +1006,7 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
             };
             let viewer = txn.identity()?;
             let next_step = next_step(txn, change_id, &viewer)?;
-            let left_landed = landed_left(txn, txn.change(change_id)?, &viewer)?
+            let left_landed = landed_left(txn, txn.change(change_id)?, &viewer, |_| true)?
                 .into_iter()
                 .map(|(HomeLand { commit, .. }, landed, files)| {
                     let title = name(change_id, landed.title.as_deref());
@@ -1013,19 +1019,20 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
     Ok(Overview { change, now, lands: viewed(txn, at)?.lands()? })
 }
 
-/// The lands of `change` since moved on from whose files `viewer` has yet to finish reviewing, in
-/// the order they were made, each with the change as it left it and how many files those are. One
-/// that `change` still stands at is not among them, being `change` itself.
+/// The lands of `change` since moved on from whose files `viewer` has yet to finish reviewing, of
+/// those `among` holds of, in the order they were made: each with the change as it left it and how many files those
+/// are. One that `change` still stands at is not among them, being `change` itself.
 fn landed_left<'txn>(
     txn: &'txn Transaction<'txn>,
     change: &Change<'txn>,
     viewer: &Identity,
+    among: impl Fn(&Landed) -> bool,
 ) -> Result<Vec<(HomeLand, Change<'txn>, NonZeroUsize)>> {
     let current = change.landed_at().map(|landed| landed.commit);
     let mut left = Vec::new();
     for (nth, land) in change.lands.iter().enumerate() {
         // Logs of the first format did not hold on to what landed, which can be gone with its branch.
-        if Some(land.commit) == current || !txn.repo.has_object(land.revision.0) {
+        if Some(land.commit) == current || !among(land) || !txn.repo.has_object(land.revision.0) {
             continue;
         }
         let landed = Change::at_land(txn, change.id(), land.commit)?.expect("the log records the land");

@@ -7,7 +7,7 @@ use std::{
 
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, Identity, Land, Lands, Pathspec, RepoPath,
-    Result, Reviewing, RevisionId, SharedConfig, TreeId,
+    Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
     log::{LogAction, render},
     safeguard::Safeguard,
 };
@@ -35,6 +35,16 @@ pub struct Landed {
     pub bases: NEBTreeSet<RevisionId>,
     /// The commit that landed it in its parent.
     pub commit: RevisionId,
+    pub time: TimestampS,
+}
+
+/// One reviewer's review of a change as a land left it, made since that land.
+#[derive(Clone, Debug, Default)]
+pub struct LandReview {
+    /// The revision they last reviewed each file at.
+    files: BTreeMap<RepoPath, RevisionId>,
+    /// When they last marked one.
+    latest: TimestampS,
 }
 
 /// Where a change stands with its forge's merge queue.
@@ -106,9 +116,8 @@ pub struct Logged {
     /// Every land of the change, latest last, which stay after an unarchiving; see
     /// [`Change::landed_at`].
     pub lands: Vec<Landed>,
-    /// Review since a land of the change as that left it, by the commit that landed it, as
-    /// `review` is of the change as it is.
-    pub land_review: BTreeMap<RevisionId, BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>>,
+    /// Review since a land of the change as that left it, by the commit that landed it.
+    pub land_review: BTreeMap<RevisionId, BTreeMap<Identity, LandReview>>,
     /// Where the change stands with its forge's merge queue since it was last queued there;
     /// `None` for one never queued. A land leaves this as it was, the change then being archived.
     // TODO-someday(joel): a change dropped from the queue reads so until it is queued again,
@@ -125,14 +134,17 @@ impl Logged {
     pub(crate) fn load(repo: &Repository, id: &ChangeIdRef) -> Result<Self> {
         let Some(head) = log::head(repo, id)? else { return Ok(Self::default()) };
         let mut logged = Self { head: Some(head), ..Self::default() };
-        for action in log::folded(repo, head)?.iter().flat_map(|commit| &commit.actions) {
-            logged.apply(action);
+        for commit in log::folded(repo, head)? {
+            for action in &commit.actions {
+                logged.apply(action, commit.time);
+            }
         }
         logged.description = Some(log::description(repo, head)?).filter(|text| !text.is_empty());
         Ok(logged)
     }
 
-    fn apply(&mut self, action: &LogAction) {
+    /// Take in `action`, taken at `time`.
+    fn apply(&mut self, action: &LogAction, time: TimestampS) {
         match action {
             LogAction::AddOwner { owner } => {
                 self.owners.insert(owner.clone());
@@ -154,14 +166,20 @@ impl Logged {
                 self.review.entry(reviewer.clone()).or_default().remove(file);
             }
             LogAction::Land { revision, bases, commit } => {
-                self.lands.push(Landed { revision: *revision, bases: bases.clone(), commit: *commit });
+                // A land made through the forge is written both by whoever asked for it and as its event.
+                self.lands.retain(|landed| landed.commit != *commit);
+                self.lands.push(Landed { revision: *revision, bases: bases.clone(), commit: *commit, time });
             }
             LogAction::Mark { reviewer, file, revision, land } => {
-                let review = match land {
-                    Some(land) => self.land_review.entry(*land).or_default(),
-                    None => &mut self.review,
+                let files = match land {
+                    Some(land) => {
+                        let review = self.land_review.entry(*land).or_default().entry(reviewer.clone()).or_default();
+                        review.latest = review.latest.max(time);
+                        &mut review.files
+                    }
+                    None => self.review.entry(reviewer.clone()).or_default(),
                 };
-                review.entry(reviewer.clone()).or_default().insert(file.clone(), *revision);
+                files.insert(file.clone(), *revision);
             }
             LogAction::MarkAll { reviewer, revision } => {
                 self.review.remove(reviewer);
@@ -197,9 +215,15 @@ impl Logged {
     /// Take the review made since `land` of the change as that left it into `review`, for reading
     /// the change so.
     fn take_land_review(&mut self, land: RevisionId) {
-        for (reviewer, files) in self.land_review.remove(&land).unwrap_or_default() {
-            self.review.entry(reviewer).or_default().extend(files);
+        for (reviewer, review) in self.land_review.get(&land).into_iter().flatten() {
+            self.review.entry(reviewer.clone()).or_default().extend(review.files.clone());
         }
+    }
+
+    /// When `land` was made, or `reviewer` last marked a file of the change as it left it since.
+    pub fn last_reviewed(&self, land: &Landed, reviewer: &Identity) -> TimestampS {
+        let review = self.land_review.get(&land.commit).and_then(|review| review.get(reviewer));
+        review.map_or(land.time, |review| review.latest.max(land.time))
     }
 }
 
@@ -248,7 +272,7 @@ impl<'txn> Change<'txn> {
         for log_commit in &folded {
             if landed {
                 for action in log_commit.actions.iter().filter(|action| reviews(action, tip, commit)) {
-                    logged.apply(action);
+                    logged.apply(action, log_commit.time);
                 }
                 continue;
             }
@@ -258,7 +282,7 @@ impl<'txn> Change<'txn> {
             }
             for action in &log_commit.actions {
                 if !landed || reviews(action, tip, commit) {
-                    logged.apply(action);
+                    logged.apply(action, log_commit.time);
                 }
                 landed |= is_land(action).is_some();
             }
@@ -380,7 +404,7 @@ impl<'txn> Change<'txn> {
     /// Take `action`: the change reads as the action leaves it, and its transaction writes the
     /// action to the log.
     pub fn record(&mut self, action: LogAction) {
-        self.logged.apply(&action);
+        self.logged.apply(&action, jiff::Timestamp::now().as_second());
         self.recorded.push(action);
     }
 
