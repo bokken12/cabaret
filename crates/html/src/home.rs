@@ -20,7 +20,14 @@ pub fn page(cabaret: &Cabaret, home: &Home, section: HomeSection, host: Host) ->
             showing: tab == section,
         })
         .collect();
-    let mut out = tabs(&strip);
+    let mut out = match host {
+        Host::Browser => String::new(),
+        Host::Editor => {
+            let create = command::button(command::CREATE_CHANGE, "Create change");
+            format!("<header class=\"heading\">\n<h1>Home</h1>\n<div class=\"actions\">{create}</div>\n</header>\n")
+        }
+    };
+    out.push_str(&tabs(&strip));
     let forest = home.graph(section)?.forest()?;
     if forest.is_empty() {
         out.push_str(&format!("<p class=\"empty\">{}</p>\n", escape(&home.nothing(section))));

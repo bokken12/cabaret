@@ -527,6 +527,35 @@ h1 .edit {
   color: var(--deleted);
 }
 
+/* A button and the menu of others beside it, looking like one. */
+.split {
+  display: flex;
+  anchor-name: --split;
+}
+
+.split > button:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.split > [popovertarget] {
+  margin-left: 1px;
+  padding: 0.2rem 0.4rem;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.split > [popover] {
+  position-anchor: --split;
+  inset: calc(anchor(bottom) + 0.25rem) anchor(right) auto auto;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
 .choice {
   display: inline-flex;
   border: 1px solid var(--border);

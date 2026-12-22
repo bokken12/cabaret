@@ -111,7 +111,12 @@ const fixed = {
 };
 
 document.addEventListener("keydown", (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog[open]") !== null) {
+  if (
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    document.querySelector("dialog[open], :popover-open") !== null
+  ) {
     return;
   }
   if (event.target.matches("input, textarea, select")) {

@@ -109,6 +109,7 @@ export function activate(context: vscode.ExtensionContext) {
     ),
     command("cabaret.stepUp", (cabaret) => step(cabaret, pages, "up")),
     command("cabaret.stepDown", (cabaret) => step(cabaret, pages, "down")),
+    action("cabaret.createChange", pages, createChild, (cabaret) => cabaret.trunk()),
     action("cabaret.createChild", pages, createChild, parentForNewChange),
     action("cabaret.createParent", pages, createParent),
     action("cabaret.addOwner", pages, addOwner),
