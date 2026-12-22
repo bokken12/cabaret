@@ -5,4 +5,4 @@ Text pages in VS Code named a change's parents, the parents it is behind, and th
 To look at:
 
 - A page still shows its own change's id on its `Id:` line, and "Landed:" still lists the id before the title.
-- Each parent in "behind ..." now leads to that parent, in the editor and in how `cab` styles nothing, so its output is unchanged.
+- Each parent in "behind ..." now leads to that parent, as those on the Parents line do.
