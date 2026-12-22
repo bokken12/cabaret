@@ -3,14 +3,14 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    Error, Identity, Reviewing, RevisionId,
+    Identity, Reviewing, RevisionId,
     log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
 use expect_test::expect;
 use nonempty_collections::NEBTreeSet;
 
-use super::fixture::{Fixture, alice, bob, id, landed_into, short};
+use super::fixture::{Fixture, alice, bob, id, landed_into, outcome, short};
 
 fn shown(safeguards: impl IntoIterator<Item = Safeguard>) -> String {
     let shown: Vec<String> = safeguards.into_iter().map(|safeguard| safeguard.to_string()).collect();
@@ -33,11 +33,7 @@ fn diverged() -> Fixture {
 fn land(fixture: &Fixture, change: &str) -> String { land_allowing(fixture, change, &BTreeSet::new()) }
 
 fn land_allowing(fixture: &Fixture, change: &str, allow: &BTreeSet<SafeguardKind>) -> String {
-    match fixture.cabaret.land(&id(change), allow) {
-        Ok(landing) => format!("landed into {}", landed_into(landing)),
-        Err(Error::Refused(refused)) => format!("refused: {}", shown(refused)),
-        Err(error) => format!("error: {error:?}"),
-    }
+    outcome(fixture.cabaret.land(&id(change), allow), |landing| format!("landed into {}", landed_into(landing)))
 }
 
 #[test]
@@ -340,10 +336,10 @@ fn forge_account_owner_reviews_by_approving_at_a_commit() {
     let requested = event("requested", 20, vec![LogAction::AddOwner { owner: carol.clone() }]);
     fixture.cabaret.import_forge_events(&id("child"), &[requested]).unwrap();
     // A change with a forge change lands through the forge, so only what landing would do is asked.
-    let would_land = || match fixture.cabaret.land_dry_run(&id("child"), &BTreeSet::new()) {
-        Ok(parent) => format!("would land into {parent}"),
-        Err(Error::Refused(refused)) => format!("refused: {}", shown(refused)),
-        Err(error) => format!("error: {error:?}"),
+    let would_land = || {
+        outcome(fixture.cabaret.land_dry_run(&id("child"), &BTreeSet::new()), |parent| {
+            format!("would land into {parent}")
+        })
     };
     expect!["refused: files left to review by: github:carol; owners not yet endorsed: github:carol"]
         .assert_eq(&would_land());

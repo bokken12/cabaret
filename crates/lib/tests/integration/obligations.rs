@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, Identity, Pathspec, Reviewing, Scope, Tag, safeguard::SafeguardKind};
+use cabaret_lib::{Identity, Pathspec, Reviewing, Scope, Tag, safeguard::SafeguardKind};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, carol, id, landed_into};
+use super::fixture::{Fixture, alice, bob, carol, id, landed_into, outcome};
 
 const STORAGE: (&str, &str) = (".cabaret/roles/storage", "bob@example.com\ncarol@example.com\n");
 
@@ -44,13 +44,9 @@ fn mark(fixture: &mut Fixture, reviewer: &Identity, file: &str) -> String {
 }
 
 fn land(fixture: &Fixture) -> String {
-    match fixture.cabaret.land(&id("child"), &BTreeSet::new()) {
-        Ok(landing) => format!("landed into {}", landed_into(landing)),
-        Err(Error::Refused(refused)) => {
-            format!("refused: {}", refused.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
+    outcome(fixture.cabaret.land(&id("child"), &BTreeSet::new()), |landing| {
+        format!("landed into {}", landed_into(landing))
+    })
 }
 
 fn next_step(fixture: &Fixture) -> String {
