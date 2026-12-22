@@ -1,0 +1,3 @@
+Two syncs of one repository at once, as from two editor windows or a window and a terminal, made one of them fail with "Failed to update references to their new position to match their remote locations". A fetch is refused any ref that another process has moved since it asked origin where that ref was. Nothing was lost, as the next sync succeeded. In a scratch repository 10 of 24 overlapping syncs failed so.
+
+Syncs of a repository now take turns. The lock is the operating system's, so it goes with its process and a killed sync leaves nothing behind. A sync that hangs on the network keeps the others waiting until it ends.
