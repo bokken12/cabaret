@@ -20,8 +20,8 @@ use crate::{
 pub struct HomeDetail {
     /// Nothing for a change the viewer owns that never lands, or one there only for its `CR`s.
     pub status: Option<HomeStatus>,
-    /// The `CR`s it adds that bring it to the section: in the inbox those asking the viewer,
-    /// in the outbox those the viewer wrote for others to act on.
+    /// The `CR`s it adds that bring it to the section: in the inbox those asking the viewer, unless
+    /// the status is to fix them; in the outbox those the viewer wrote for others to act on.
     pub crs: usize,
 }
 
@@ -34,6 +34,8 @@ pub enum HomeStatus {
     Review { files: NonZeroUsize },
     /// The viewer owns it and has reviewed every file, leaving it for them to endorse.
     Endorse,
+    /// It adds `CR`s for the viewer to fix.
+    FixCrs,
     /// The viewer owns it: what is to be done next, which in the inbox is theirs to do.
     Owned { next_step: NextStep },
     /// Where its workspace is, and what is to be found there.
@@ -377,6 +379,7 @@ impl HomeStatus {
                 vec![Segment::tagged(format!("{files} {noun}"), Tag::Muted)]
             }
             Self::Endorse => vec![Segment::tagged("endorse", Tag::Muted)],
+            Self::FixCrs => vec![Segment::tagged("fix CRs", Tag::Muted)],
             Self::Owned { next_step: step } => {
                 let mut segments = step.segments();
                 if step.blocked() {
