@@ -2,7 +2,10 @@ import * as assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type PlacedCr } from "@cabaret/node";
 import * as vscode from "vscode";
+
+import { crStyle, Inheritance } from "../src/crStyles.js";
 
 /** Every tab, the active one marked, then the cursor's line in the active editor. */
 function screen(): string {
@@ -369,5 +372,32 @@ cabaret.stepOut
     await save("Described.\n");
     await save("");
     await save("");
+  });
+});
+
+suite("CR styles", () => {
+  const cr = (line: number, text: string, asksYou = true, kind: PlacedCr["kind"] = "now"): PlacedCr => {
+    return { path: "f", line, start: 0, end: 2, text, kind, asksYou };
+  };
+
+  test("inherited ones stay so through unsaved edits", () => {
+    const inheritance = new Inheritance();
+    const saved = [cr(0, "parent's"), cr(1, "own"), cr(2, "copied"), cr(3, "copied"), cr(4, "off", true, "soon")];
+    inheritance.save(saved, new Set([1, 3, 4]));
+    const styles = (crs: PlacedCr[], clean: boolean) =>
+      crs.map((each) => `${each.text}: ${crStyle(each, inheritance.has(each, clean))}`);
+    assert.deepEqual(styles(saved, true), [
+      "parent's: inherited",
+      "own: yours",
+      "copied: inherited",
+      "copied: yours",
+      "off: later",
+    ]);
+    assert.deepEqual(styles([cr(3, "parent's"), cr(4, "own"), cr(9, "new"), cr(10, "for another", false)], false), [
+      "parent's: inherited",
+      "own: yours",
+      "new: yours",
+      "for another: others",
+    ]);
   });
 });

@@ -348,7 +348,7 @@ impl Cabaret {
         self.store.query(|txn| {
             let mut crs = Vec::new();
             txn.each_file(txn.tip(change_id)?, |path, file| {
-                crs.extend(Cr::all(&path, &file));
+                crs.extend(Cr::all(&path, &file.data));
                 Ok(())
             })?;
             Ok(crs)
