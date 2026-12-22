@@ -167,8 +167,8 @@ impl Text {
         );
         lines.push(list("Endorsed by:", change.endorsers.iter().map(|endorser| Segment::plain(endorser.to_string()))));
         lines.push(list("Reviewing:", std::iter::once(Segment::plain(change.reviewing.to_string()))));
-        
-            lines.push(list("Parents:", change.parents.iter().map(change_segment)));
+
+        lines.push(list("Parents:", change.parents.iter().map(change_segment)));
         let revision = |revision: &RevisionId| Segment::tagged(revision.to_string(), Tag::Revision);
         lines.push(list("Tip:", std::iter::once(revision(&change.tip))));
         let mut bases = list("Bases:", change.bases.iter().map(revision));
@@ -207,6 +207,13 @@ impl Text {
                     .leading_to(target),
             );
         }
+        lines.push(Line::default());
+        let description = || Target::Description { change: id.to_owned() };
+        match &change.description {
+            Some(text) => lines.extend(text.lines().map(|line| Line::plain(line).leading_to(description()))),
+            None => lines
+                .push(Line::default().push(Segment::tagged("(no description)", Tag::Muted)).leading_to(description())),
+        }
         if !crs.is_empty() {
             lines.extend([Line::default(), Line::default().push(Segment::tagged("CRs:", Tag::Label))]);
         }
@@ -223,13 +230,6 @@ impl Text {
                 path: path.clone(),
                 line: *line,
             }));
-        }
-        lines.push(Line::default());
-        let description = || Target::Description { change: id.to_owned() };
-        match &change.description {
-            Some(text) => lines.extend(text.lines().map(|line| Line::plain(line).leading_to(description()))),
-            None => lines
-                .push(Line::default().push(Segment::tagged("(no description)", Tag::Muted)).leading_to(description())),
         }
         Self { lines, ..Self::default() }
     }
