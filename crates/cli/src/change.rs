@@ -14,7 +14,6 @@ use crate::{
 
 #[derive(Subcommand)]
 pub enum OwnersCommand {
-    Show,
     Add {
         owner: Identity,
     },
@@ -32,7 +31,6 @@ pub enum OwnersCommand {
 
 #[derive(Subcommand)]
 pub enum ParentsCommand {
-    Show,
     /// Insert a new change between this one and its parents
     Create {
         title: String,
@@ -50,10 +48,6 @@ pub enum ParentsCommand {
         parent: ChangeId,
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
-    },
-    Set {
-        #[arg(required = true, add = change_completer())]
-        parents: Vec<ChangeId>,
     },
     /// Replace archived parents with their own and drop those already an ancestor of another
     Fix {
@@ -143,7 +137,6 @@ pub enum ChangeCommand {
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
-    #[command(alias = "make-permament")]
     MakePermanent {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
@@ -242,7 +235,6 @@ pub enum ChangeCommand {
 impl ParentsCommand {
     fn run(self, cabaret: &Cabaret, change: &ChangeId) -> Result<()> {
         match self {
-            ParentsCommand::Show => return Err("change parents show is not implemented yet".into()),
             ParentsCommand::Create { title, allow } => {
                 let id = ChangeId::generate();
                 cabaret.create_parent(&id, &title, change, &cabaret.identity()?, &BTreeSet::from_iter(allow))?;
@@ -255,9 +247,6 @@ impl ParentsCommand {
                 cabaret.remove_parent(change, &parent, &BTreeSet::from_iter(allow))?;
             }
             ParentsCommand::Fix { allow } => cabaret.fix_parents(change, &BTreeSet::from_iter(allow))?,
-            ParentsCommand::Set { parents: _ } => {
-                return Err("change parents set is not implemented yet".into());
-            }
         }
         Ok(())
     }
@@ -358,7 +347,6 @@ impl ChangeCommand {
             ChangeCommand::Owners { change, command } => {
                 let change = &or_current(change)?;
                 match command {
-                    OwnersCommand::Show => return Err("change owners show is not implemented yet".into()),
                     OwnersCommand::Add { owner } => cabaret.add_owner(change, &owner)?,
                     OwnersCommand::Remove { owner, allow } => {
                         cabaret.remove_owner(change, &owner, &BTreeSet::from_iter(allow))?;
