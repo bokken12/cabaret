@@ -1,0 +1,1 @@
+Acting on several changes at once in VS Code joined every report into one long notification, shown only at the end. Each now gets its own as its step finishes, so progress shows and each result reads alone. VS Code shows a few at a time and keeps the rest in its notification center.
