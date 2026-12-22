@@ -1,1 +1,1 @@
-Safeguards that refuse an action name changes by title in the web UI and VS Code. The CLI still names them by id.
+Safeguards hold the title of each change they name, taken where they are raised, so every frontend says the same without having to look anything up: "children still landing into it: “Follow up”". A change without a title is named by its id.
