@@ -1,0 +1,1 @@
+What to call a change is read from its log, which outlives its branch, rather than by loading the change. So a message or link can name a parent whose branch is gone.
