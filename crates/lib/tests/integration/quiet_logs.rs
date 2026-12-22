@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use cabaret_lib::{Actor, Identity, log::LogAction};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, alice, choices, id};
 
 /// `child` on `main` at origin, reviewed and endorsed, where changes are quiet once archived, and
 /// `N` repositories of alice's synced with it.
@@ -207,12 +207,7 @@ fn every_order_of_syncing_keeps_every_write() {
         let (_origin, clones) = shared::<3>(AT_ONCE);
         land(&clones[0], "child");
         let mut written = BTreeSet::from([alice()]);
-        let mut state = seed;
-        let mut choose = |among: usize| {
-            // Knuth's MMIX generator, whose high bits are the random ones.
-            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-            usize::try_from(state >> 33).unwrap() % among
-        };
+        let mut choose = choices(seed);
         for step in 0..10 {
             let clone = &clones[choose(clones.len())];
             match choose(2) {
