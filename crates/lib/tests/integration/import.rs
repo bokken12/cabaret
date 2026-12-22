@@ -85,6 +85,8 @@ fn event_is_same_commit_whatever_log_imports_it() {
         panic!("three logs imported")
     };
     assert_eq!((fresh_event, fresh_event), (written_event, plain_event));
+    // Every device writes it for itself, so not a byte of it may change within a format.
+    expect!["375e57c9514a9493deb0a729571679ba36713384"].assert_eq(&fresh_event.to_string());
     assert!(fresh_join != written_join && written_join != plain_join && fresh_join != plain_join);
 }
 
@@ -287,4 +289,27 @@ fn merge_commit_on_forge_is_not_squash() {
     fixture.branch("land-merge", "main");
     assert!(!says_squashed(&fixture, include_str!("../../../forge/tests/unit/github_responses/merged.json")));
     assert!(fixture.snapshot("land-merge").archived);
+}
+
+#[test]
+fn another_pull_request_from_branch_of_closed_one_opens_its_change() {
+    let response = include_str!("../../../forge/tests/unit/github_responses/merged.json");
+    let mut closed: serde_json::Value = serde_json::from_str(response).unwrap();
+    let pull_request = &mut closed["data"]["repository"]["pullRequest"];
+    pull_request["timelineItems"]["nodes"].as_array_mut().unwrap().retain(|item| item["__typename"] == "ClosedEvent");
+    let mut another = closed.clone();
+    let pull_request = &mut another["data"]["repository"]["pullRequest"];
+    pull_request["id"] = "another".into();
+    pull_request["createdAt"] = "2026-12-12T00:00:00Z".into();
+    pull_request["timelineItems"]["nodes"] = serde_json::json!([]);
+
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.branch("land-merge", "main");
+    let archived = [closed, another].map(|response| {
+        let pull_request = serde_json::from_value::<Response>(response).unwrap().pull_request().unwrap();
+        fixture.cabaret.import_pull_request(&pull_request, None).unwrap();
+        fixture.snapshot("land-merge").archived
+    });
+    expect!["[true, false]"].assert_eq(&format!("{archived:?}"));
 }

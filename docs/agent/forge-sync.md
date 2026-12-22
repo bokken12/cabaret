@@ -39,7 +39,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - Whoever opened a pull request is its change's forge author, who owes no review of its files: GitHub lets nobody approve their own. An app that opened one did so for a change's owners, so is neither its forge author nor an owner.
 - A draft is `reviewing: none` and not endorsed by its author; ready is `reviewing: owners` and endorsed by its author, whom GitHub does not let approve it. So opening a pull request ready, or marking a draft ready, endorses as the author, and converting to draft unendorses. A log that imported an event before it carried its endorsement holds it without.
 - The base branch is the change's parent. A change with several parents gets no pull request.
-- Merged and closed both archive, but for a permanent change, which stays open. A merge also records the land, as landing here does: the head merged, the merge base of that head and what the base branch was at, and the commit the merge left. All three are the forge's, the merge base asked of it rather than computed here, so every device writes the same event.
+- Merged and closed both archive, but for a permanent change, which stays open. Opening a pull request unarchives, as reopening one does, since an earlier one from the same branch may have been closed. A merge also records the land, as landing here does: the head merged, the merge base of that head and what the base branch was at, and the commit the merge left. All three are the forge's, the merge base asked of it rather than computed here, so every device writes the same event.
 - A pull request is opened when review is requested, by a device of one of the change's owners, once the change adds something to its parent.
 - Landing a change that has a forge change asks GitHub to merge its pull request by a merge commit worded as a land here words one: the title over the description and the `Change:` trailer. GitHub drops the message's final newline, which is the one difference. Landing syncs first, so origin has what is being landed, names the head it expects, so a push that raced it is refused, and syncs after, which imports the merge.
 - Where the pull request's base branch has a merge queue, landing enqueues it instead, again naming the head it expects, and reports the land as queued. The sync that follows the queue's merge imports it like any other.
@@ -76,7 +76,6 @@ Every imported commit carries its forge event id. Nothing links a local write to
 
 ## Open Questions
 
-- **Owners need not review every line.** The intended end state is that an owner must endorse and is offered every file, but is not required to review each.
 - **Obligations name emails, approvals come from logins.** Until a person's identities are linked (`monorepo-deployment.md`), a `github:<login>` approval meets only what names that login.
 - **A change exported with a person's own token** has them as its forge author, so they owe no review of it, where a change they kept to Cabaret would ask them.
 - **Events imported before these rules** stay as they were recorded: importing skips an event the log holds.
@@ -86,10 +85,8 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - **A sync fails when the forge does.** An error from GitHub, a rate limit included, fails the whole sync before it pushes.
 - **Paging is untested.** No recorded pull request has more than one page of events.
 - **A per-repository setting** saying a dedicated bridge exists, so other devices stop polling.
-- **Two versions serializing one event differently** write it twice. Importing skips an event id the log holds, which does not cover two devices importing at once.
 - **A renamed login** changes the identity an old event imports under.
 - **Surfacing a local edit that lost** to a forge event.
 - **Draft and closed do not export.** Setting `reviewing: none` or archiving a change leaves its pull request as it was.
-- **No way to set a title from the CLI**, only from the editor.
 - **Deleted head branches.** GitHub may delete the branch on merge, leaving a log without a branch.
 - **Comments**, and the other objects that need outbound linkage.

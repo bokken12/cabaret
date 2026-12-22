@@ -9,7 +9,7 @@ use cabaret_lib::{
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id, short};
+use super::fixture::{Fixture, alice, bob, choices, id, short};
 
 /// `child` on `main`, its log holding just its creation.
 fn child() -> Fixture {
@@ -194,6 +194,23 @@ fn forge_events_fold_in_time_order_whichever_was_joined_first() {
 }
 
 #[test]
+fn forge_event_recorded_twice_folds_once() {
+    let (fixture, start) = started();
+    let recorded = |seen: &str| fixture.forge_commit("opened-1", &[], 20, &[title(seen)]);
+    let (one, other) = (recorded("one"), recorded("other"));
+    let titles: Vec<_> = [(one, other), (other, one)]
+        .into_iter()
+        .map(|(here, elsewhere)| {
+            let joined = fixture.log_commit(&[start, here], 30, &[]);
+            let retitled = fixture.log_commit(&[joined], 40, &[title("written knowing of it")]);
+            fixture.move_log("main", fixture.log_commit(&[retitled, elsewhere], 50, &[]));
+            fixture.snapshot("main").title
+        })
+        .collect();
+    expect![[r#"[Some("written knowing of it"), Some("written knowing of it")]"#]].assert_eq(&format!("{titles:?}"));
+}
+
+#[test]
 fn forge_event_cannot_have_been_written_on_other_commits() {
     let (fixture, start) = started();
     let based = fixture.forge_commit("renamed-1", &[start], 20, &[title("forge")]);
@@ -201,4 +218,69 @@ fn forge_event_cannot_have_been_written_on_other_commits() {
     let error = fixture.cabaret.snapshot(&id("main")).unwrap_err();
     expect!["log commit BASED records a forge event, so cannot have been written on other commits"]
         .assert_eq(&format!("{error:?}").replace(&based.to_string(), "BASED"));
+}
+
+/// Whatever order devices write in and hear of each other in, all that have seen every write read
+/// the same.
+#[test]
+fn every_order_of_merging_folds_alike() {
+    let fixture = child();
+    fixture.create("other", "main", &alice());
+    let start = fixture.log_head("child");
+    let revisions = ["hi\n", "hey\n"].map(|text| fixture.commit("child", &[("greeting.txt", text)]));
+    for seed in 0..50 {
+        let mut choose = choices(seed);
+        let mut heads = [start; 3];
+        for step in 0..16 {
+            let device = choose(3);
+            let head = heads[device];
+            // Few enough times that some tie.
+            let time = i64::try_from(choose(8)).unwrap();
+            heads[device] = match choose(4) {
+                0 => fixture.log_commit(&[head, heads[(device + 1 + choose(2)) % 3]], time, &[]),
+                1 => {
+                    // Few enough events that devices import the same ones.
+                    let event = choose(6);
+                    let action = match event {
+                        0 | 1 => title(&format!("forge {event}")),
+                        2 => LogAction::MarkAll { reviewer: alice(), revision: revisions[0] },
+                        3 => LogAction::Archive { tip: None },
+                        4 => LogAction::Unarchive,
+                        _ => LogAction::RemoveParent { parent: id("main") },
+                    };
+                    let revisions: Vec<_> = action.revisions().collect();
+                    let happened = i64::try_from(event / 2).unwrap();
+                    let imported = fixture.forge_commit(&format!("event-{event}"), &revisions, happened, &[action]);
+                    fixture.log_commit(&[head, imported], time, &[])
+                }
+                _ => {
+                    let revision = revisions[choose(2)];
+                    let parent = id(["main", "other"][choose(2)]);
+                    let action = match choose(8) {
+                        0 => title(&format!("write {step}")),
+                        1 => LogAction::AddOwner { owner: bob() },
+                        2 => LogAction::RemoveOwner { owner: bob() },
+                        3 => LogAction::AddParent { parent },
+                        4 => LogAction::RemoveParent { parent },
+                        5 => mark(revision),
+                        6 => LogAction::Archive { tip: Some(revision) },
+                        _ => LogAction::Unarchive,
+                    };
+                    let parents: Vec<_> = [head].into_iter().chain(action.revisions()).collect();
+                    fixture.log_commit(&parents, time, &[action])
+                }
+            };
+        }
+        let [a, b, c] = heads;
+        let mut read = |[one, two, three]: [RevisionId; 3]| {
+            let time = i64::try_from(choose(8)).unwrap();
+            let joined = fixture.log_commit(&[one, two], time, &[]);
+            fixture.move_log("child", fixture.log_commit(&[joined, three], time, &[]));
+            fixture.snapshot("child")
+        };
+        let folded = read([a, b, c]);
+        for order in [[b, a, c], [c, b, a], [a, c, b]] {
+            assert_eq!(read(order), folded, "seed {seed}");
+        }
+    }
 }

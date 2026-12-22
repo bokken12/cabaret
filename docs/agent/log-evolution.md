@@ -50,6 +50,6 @@ This follows OCaml stable types as used at Jane Street: `Stable.V1`, `Stable.V2`
 
 ## Known Gaps
 
-- **Forge commits.** Importing a forge event is meant to write the identical commit on every device. Cabarets on different formats write different commits for the same event, and both are then folded. This is tolerated on the expectation that one dedicated importer does the importing at scale. Deduplicating by event id in the fold would close it.
+- **Forge commits.** Importing a forge event is meant to write the identical commit on every device. Cabarets on different formats write different commits for the same event. The fold counts only the first of them, so the event happens once, though where they differ in content, which is first is down to their hashes.
 - **Fold semantics.** The order commits fold in and what each action does are not storage, so no format guards them. A format can be bumped to gate such a change, but the fold must then keep the old behaviour for commits in old formats.
 - **Unknown files.** A log commit holding a file Cabaret does not know is read as if the file were absent. Only `format` is checked.

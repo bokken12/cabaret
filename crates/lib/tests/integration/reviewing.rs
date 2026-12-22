@@ -2,10 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, Identity, Reviewing, Scope, safeguard::SafeguardKind};
+use cabaret_lib::{Identity, Reviewing, Scope,
+    log::{ForgeEvent, LogAction},
+    safeguard::SafeguardKind,
+};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, alice, bob, id, outcome};
 
 fn feature() -> Fixture {
     let fixture = Fixture::new();
@@ -15,14 +18,9 @@ fn feature() -> Fixture {
 }
 
 fn set_reviewing(fixture: &Fixture, reviewing: Reviewing, allow: &BTreeSet<SafeguardKind>) -> String {
-    match fixture.cabaret.set_reviewing(&id("feature"), reviewing, allow) {
-        Ok(()) => format!("reviewing: {}", fixture.snapshot("feature").reviewing),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
+    outcome(fixture.cabaret.set_reviewing(&id("feature"), reviewing, allow), |()| {
+        format!("reviewing: {}", fixture.snapshot("feature").reviewing)
+    })
 }
 
 #[test]
@@ -139,6 +137,29 @@ fn enough_owners_done_open_review_by_all() {
     expect!["all"].assert_eq(&reviewing(&fixture));
 }
 
+/// As the sync that imported the approval does once it has the change's branch.
+#[test]
+fn last_owners_approval_on_forge_opens_review_by_all() {
+    let fixture = written();
+    let carol = Identity("github:carol".into());
+    fixture.cabaret.add_owner(&id("feature"), &carol).unwrap();
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    let approved = ForgeEvent {
+        id: "approved".parse().unwrap(),
+        author: carol.clone(),
+        time: 20,
+        actions: vec![
+            LogAction::MarkAll { reviewer: carol.clone(), revision: fixture.tip("feature") },
+            LogAction::Endorse { endorser: carol },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("feature"), &[approved]).unwrap();
+    expect!["owners"].assert_eq(&reviewing(&fixture));
+    fixture.cabaret.open_endorsed(&id("feature")).unwrap();
+    expect!["all"].assert_eq(&reviewing(&fixture));
+}
+
 #[test]
 fn marking_alone_never_opens_review_by_all() {
     let mut fixture = written();
@@ -189,7 +210,7 @@ fn change_narrowed_to_owners_waits_to_be_widened_once_they_finish() {
     fixture.mark_all("feature");
     expect!["owners"].assert_eq(&reviewing(&fixture));
     let page = fixture.cabaret.show_text(&id("feature")).unwrap().to_string();
-    expect!["request review"].assert_eq(page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap());
+    expect!["[!v] request review"].assert_eq(page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap());
     expect!["reviewing: all"].assert_eq(&set_reviewing(&fixture, Reviewing::All, &BTreeSet::new()));
 }
 
