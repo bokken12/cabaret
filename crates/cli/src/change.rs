@@ -235,6 +235,7 @@ pub enum ChangeCommand {
 impl ParentsCommand {
     fn run(self, cabaret: &Cabaret, change: &ChangeId) -> Result<()> {
         match self {
+            // CR(joel for claude): I'd rather implement these than remove them? (except for the misspelling)
             ParentsCommand::Create { title, allow } => {
                 let id = ChangeId::generate();
                 cabaret.create_parent(&id, &title, change, &cabaret.identity()?, &BTreeSet::from_iter(allow))?;
