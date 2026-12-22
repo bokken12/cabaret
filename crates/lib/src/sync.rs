@@ -505,7 +505,6 @@ impl Cabaret {
             if let Some(workspace) = change.workspace()?
                 && txn.workspace(workspace.to_ref())?.status()? != Status::Clean
             {
-                // TODO-someday(joel): offer syncing as the next step of a change left behind.
                 Err(format!("behind origin: workspace {workspace} has uncommitted changes"))?;
             }
             if rewritten {
