@@ -19,7 +19,11 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 
-use super::{Transaction, log, merge, tree};
+use super::{
+    Transaction,
+    log::{self, LogCommit},
+    merge, tree,
+};
 
 /// Where the root keeps what every device is to agree on.
 const CONFIG_FILE: &str = ".cabaret/config.toml";
@@ -137,11 +141,20 @@ impl Logged {
         let mut logged = Self { head: Some(head), ..Self::default() };
         for commit in log::folded(repo, head)? {
             for action in &commit.actions {
-                logged.apply(action, commit.time);
+                logged.replay(&commit, action);
             }
         }
         logged.description = Some(log::description(repo, head)?).filter(|text| !text.is_empty());
         Ok(logged)
+    }
+
+    /// Take in `action` of `commit`. A forge closes whatever it merges, which a permanent change
+    /// stays open through.
+    fn replay(&mut self, commit: &LogCommit, action: &LogAction) {
+        if commit.forge_event.is_some() && self.permanent && matches!(action, LogAction::Archive { .. }) {
+            return;
+        }
+        self.apply(action, commit.time);
     }
 
     /// Take in `action`, taken at `time`.
@@ -277,7 +290,7 @@ impl<'txn> Change<'txn> {
         for log_commit in &folded {
             if landed {
                 for action in log_commit.actions.iter().filter(|action| reviews(action, tip, commit)) {
-                    logged.apply(action, log_commit.time);
+                    logged.replay(log_commit, action);
                 }
                 continue;
             }
@@ -287,7 +300,7 @@ impl<'txn> Change<'txn> {
             }
             for action in &log_commit.actions {
                 if !landed || reviews(action, tip, commit) {
-                    logged.apply(action, log_commit.time);
+                    logged.replay(log_commit, action);
                 }
                 landed |= is_land(action).is_some();
             }

@@ -397,3 +397,12 @@ fn change_merged_on_forge_is_listed_as_landed_in_its_parent() {
     "#]]
     .assert_eq(&landed(&fixture, "mid"));
 }
+
+#[test]
+fn permanent_change_merged_on_forge_stays_open() {
+    let fixture = stack();
+    fixture.cabaret.set_permanent(&id("child"), true, &BTreeSet::from([SafeguardKind::ImpermanentParents])).unwrap();
+    merge_on_forge(&fixture);
+    let child = fixture.snapshot("child");
+    assert!(child.permanent && !child.archived);
+}
