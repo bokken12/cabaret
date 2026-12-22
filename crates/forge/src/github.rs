@@ -371,7 +371,8 @@ impl PullRequest {
         });
         let draft = draft.unwrap_or(self.is_draft);
         let author = self.author.as_ref().filter(|author| !author.is_bot()).map(|author| account(&author.login));
-        let mut actions = Vec::new();
+        // An earlier pull request from the branch may have been closed, archiving the change.
+        let mut actions = vec![LogAction::Unarchive];
         if let Some(author) = &author {
             actions.push(LogAction::AddOwner { owner: author.clone() });
             actions.push(LogAction::SetForgeAuthor { author: author.clone() });
