@@ -17,8 +17,9 @@ use std::{
 };
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Identity, Landing, Pathspec, Reviewing, RevisionId, TreeId,
-    log::{self, Format, LogAction},
+    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Error, ForgeChangeId, Identity, Landing, Pathspec, Result,
+    Reviewing, RevisionId, TreeId,
+    log::{self, EventPlace, ForgeEvent, Format, LogAction},
     safeguard::SafeguardKind,
 };
 use expect_test::expect;
@@ -55,7 +56,32 @@ pub struct Fixture {
 /// Allows ids as short as the ones tests read best with.
 pub fn short_id() -> BTreeSet<SafeguardKind> { BTreeSet::from([SafeguardKind::ShortId]) }
 
+/// Where a test's forge events are when nothing of it is by order.
+pub const PLACE: EventPlace = EventPlace { forge_change: ForgeChangeId(1), nth: 0 };
+
 pub fn id(change: &str) -> ChangeId { change.parse().unwrap() }
+
+/// What came of `attempt`: `done` of it, else what refused it or went wrong.
+pub fn outcome<T>(attempt: Result<T>, done: impl FnOnce(T) -> String) -> String {
+    match attempt {
+        Ok(value) => done(value),
+        Err(refused @ Error::Refused(_)) => format!("{refused:?}"),
+        Err(error) => format!("error: {error:?}"),
+    }
+}
+
+/// [`outcome`] of what has nothing to say when done.
+pub fn shown(attempt: Result<()>) -> String { outcome(attempt, |()| "done".to_owned()) }
+
+/// Picks below the number asked for, the same ones each time for a `seed`.
+pub fn choices(seed: u64) -> impl FnMut(usize) -> usize {
+    let mut state = seed;
+    move |among| {
+        // Knuth's MMIX generator, whose high bits are the random ones.
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 33).unwrap() % among
+    }
+}
 
 /// What `landing` landed into; nothing here has a forge to queue it.
 pub fn landed_into(landing: Landing) -> ChangeId {
@@ -464,29 +490,40 @@ impl Fixture {
 
     /// A log commit of `actions` on `parents` at `seconds`, as another device might have written.
     pub fn log_commit(&self, parents: &[RevisionId], seconds: i64, actions: &[LogAction]) -> RevisionId {
-        self.stored_commit(log::LATEST, parents, seconds, &log::render(actions).unwrap())
+        self.stored_commit(log::LATEST, parents, seconds, &log::render(actions).unwrap(), None)
     }
 
-    /// A log commit storing its actions as `stored`, the text a Cabaret writing `format` left.
-    pub fn stored_commit(&self, format: Format, parents: &[RevisionId], seconds: i64, stored: &str) -> RevisionId {
-        let files = BTreeMap::from([
+    /// A log commit storing its actions as `stored`, and the forge event it records if any as
+    /// `forge_event`, the texts a Cabaret writing `format` left.
+    pub fn stored_commit(
+        &self,
+        format: Format,
+        parents: &[RevisionId],
+        seconds: i64,
+        stored: &str,
+        forge_event: Option<&str>,
+    ) -> RevisionId {
+        let mut files = BTreeMap::from([
             ("actions.jsonl".into(), stored.into()),
             ("description.md".into(), String::new()),
             ("format".into(), format.name().into()),
         ]);
+        files.extend(forge_event.map(|event| ("forge-event".into(), event.into())));
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
     /// A log commit recording the forge event `event` as `actions` at `seconds`, as importing it
     /// writes when `parents` is empty.
     pub fn forge_commit(&self, event: &str, parents: &[RevisionId], seconds: i64, actions: &[LogAction]) -> RevisionId {
-        let files = BTreeMap::from([
-            ("actions.jsonl".into(), log::render(actions).unwrap()),
-            ("description.md".into(), String::new()),
-            ("forge-event".into(), event.into()),
-            ("format".into(), log::LATEST.name().into()),
-        ]);
-        self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
+        let event = ForgeEvent {
+            id: event.parse().unwrap(),
+            place: PLACE,
+            author: alice(),
+            time: seconds,
+            actions: actions.to_vec(),
+        };
+        let stored = log::render(actions).unwrap();
+        self.stored_commit(log::LATEST, parents, seconds, &stored, Some(&log::render_event(&event).unwrap()))
     }
 
     /// A log commit naming `format` as how it is stored, as a later Cabaret might have written,
