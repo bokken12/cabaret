@@ -1,2 +1,1 @@
-{"action":"remove-parent","parent":"uniform-merges"}
-{"action":"add-parent","parent":"main"}
+{"action":"mark","reviewer":"me@joel.place","file":".gitattributes","revision":"cce74de7c78e766b655cd49bfb6f233b3505f00e"}
