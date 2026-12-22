@@ -205,9 +205,9 @@ const UNKNOWN_ROLE: (&str, &str) =
 #[test]
 fn malformed_obligations_file_breaks_change_naming_it() {
     let fixture = governed(&[("db/.cabaret/obligations.toml", "[[rule]]\nfiles = [\"*.sql\"]\n")]);
-    expect!["refused: broken obligations in db/.cabaret/obligations.toml"].assert_eq(&land(&fixture));
+    expect!["refused: broken db/.cabaret/obligations.toml"].assert_eq(&land(&fixture));
     expect![[r#"
-        Next step: fix obligations in db/.cabaret/obligations.toml
+        Next step: fix db/.cabaret/obligations.toml
 
         db/.cabaret/obligations.toml:
         TOML parse error at line 1, column 1
@@ -224,9 +224,9 @@ fn malformed_obligations_file_breaks_change_naming_it() {
 #[test]
 fn rule_naming_unknown_role_breaks_change_naming_its_file() {
     let fixture = governed(&[UNKNOWN_ROLE]);
-    expect!["refused: broken obligations in .cabaret/obligations.toml"].assert_eq(&land(&fixture));
+    expect!["refused: broken .cabaret/obligations.toml"].assert_eq(&land(&fixture));
     expect![[r#"
-        Next step: fix obligations in .cabaret/obligations.toml
+        Next step: fix .cabaret/obligations.toml
 
         .cabaret/obligations.toml:
         no role is named storage
@@ -242,14 +242,14 @@ fn rule_asking_more_than_role_holds_breaks_change() {
         STORAGE,
         (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"3 of storage\"\n"),
     ]);
-    expect!["fix obligations in .cabaret/obligations.toml"].assert_eq(&next_step(&fixture));
+    expect!["fix .cabaret/obligations.toml"].assert_eq(&next_step(&fixture));
 }
 
 #[test]
 fn malformed_role_file_breaks_change_naming_it() {
     let fixture = governed(&[(".cabaret/roles/storage", "not a member\n"), UNKNOWN_ROLE]);
     expect![[r#"
-        Next step: fix obligations in .cabaret/roles/storage
+        Next step: fix .cabaret/roles/storage
 
         .cabaret/roles/storage:
         "not a member" is neither an email nor a role
@@ -262,7 +262,36 @@ fn malformed_role_file_breaks_change_naming_it() {
 #[test]
 fn role_including_itself_breaks_change_naming_roles_directory() {
     let fixture = governed(&[(".cabaret/roles/storage", "storage\n"), UNKNOWN_ROLE]);
-    expect!["fix obligations in .cabaret/roles"].assert_eq(&next_step(&fixture));
+    expect!["fix .cabaret/roles"].assert_eq(&next_step(&fixture));
+}
+
+#[test]
+fn config_that_cannot_be_read_breaks_only_the_change_that_left_it_so() {
+    let fixture = governed(&[]);
+    fixture.commit("child", &[(".cabaret/config.toml", "minimum-owners = 0\n")]);
+    fixture.create("grandchild", "child", &alice());
+    fixture.commit("grandchild", &[("other.txt", "other\n")]);
+    let step = |change| {
+        let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
+        page[page.find("Next step: ").unwrap()..].to_owned()
+    };
+    expect![[r#"
+        Next step: fix .cabaret/config.toml
+
+        .cabaret/config.toml:
+        TOML parse error at line 1, column 18
+          |
+        1 | minimum-owners = 0
+          |                  ^
+        invalid value: integer `0`, expected a nonzero usize
+
+        (no description)
+        Next step: request review
+
+        (no description)
+    "#]]
+    .assert_eq(&(step("child") + &step("grandchild")));
+    expect!["refused: files left to review by: alice@example.com; broken .cabaret/config.toml; it has fewer owners (1) than the 2 it is to have"].assert_eq(&land(&fixture));
 }
 
 #[test]

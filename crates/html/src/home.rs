@@ -40,7 +40,7 @@ pub fn page(cabaret: &Cabaret, home: &Home, section: HomeSection, host: Host) ->
         }
     }
     if let Some(fault) = &home.config_fault {
-        out.push_str(&format!("<footer class=\"blocked\">{}</footer>\n", escape(fault)));
+        out.push_str(&format!("<footer class=\"blocked\"><pre>{}</pre></footer>\n", escape(fault)));
     }
     if let Some(freshness) = home.freshness() {
         out.push_str(&format!("<footer class=\"freshness\">{}</footer>\n", escape(&freshness)));

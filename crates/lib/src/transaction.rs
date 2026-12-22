@@ -262,21 +262,26 @@ impl<'txn> Transaction<'txn> {
     /// The time before which nothing having happened to an archived change makes it a quiet one, as
     /// the config of the trunk has it.
     pub fn quiet_since(&'txn self) -> Result<TimestampS> {
-        Ok(jiff::Timestamp::now().as_second() - i64::from(self.config()?.quiet_days) * 24 * 60 * 60)
+        let config = self.trunk_config()?.unwrap_or_default();
+        Ok(jiff::Timestamp::now().as_second() - i64::from(config.quiet_days) * 24 * 60 * 60)
     }
 
-    /// The repository's config as its trunk has it.
-    pub fn config(&'txn self) -> Result<SharedConfig> {
+    /// The repository's config as its trunk has it, or why it cannot be read.
+    fn trunk_config(&'txn self) -> Result<Result<SharedConfig>> {
         let trunk = self.default_branch()?;
         match self.branch(&trunk)? {
-            Some(_) => self.change(&trunk)?.config(),
-            None => Ok(SharedConfig::default()),
+            Some(_) => self.change(&trunk)?.read_config(),
+            None => Ok(Ok(SharedConfig::default())),
         }
     }
 
     /// What of the trunk's config this Cabaret cannot go by.
     pub fn config_fault(&'txn self) -> Result<Option<String>> {
-        let unknown: Vec<_> = self.config()?.unknown.iter().map(|name| format!("{name:?}")).collect();
+        let unknown = match self.trunk_config()? {
+            Ok(config) => config.unknown,
+            Err(error) => return Ok(Some(format!("{CONFIG_FILE} cannot be read, so has no effect: {error:?}"))),
+        };
+        let unknown: Vec<_> = unknown.iter().map(|name| format!("{name:?}")).collect();
         Ok((!unknown.is_empty())
             .then(|| format!("{CONFIG_FILE} sets {}, misspelt or for a newer Cabaret", unknown.join(", "))))
     }

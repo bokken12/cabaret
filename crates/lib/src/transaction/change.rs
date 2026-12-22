@@ -612,12 +612,16 @@ impl<'txn> Change<'txn> {
         Ok(self.unread_diffs(reviewer, &[])?.into_iter().map(|diff| diff.file.path().clone()).collect())
     }
 
-    /// The repository's config as this change's tip has it.
-    pub fn config(&self) -> Result<SharedConfig> {
+    /// The repository's config as this change's tip has it, the default where that cannot be read:
+    /// to fail would take everything that reads it down with one change.
+    pub fn config(&self) -> Result<SharedConfig> { Ok(self.read_config()?.unwrap_or_default()) }
+
+    /// [`Self::config`], or why it cannot be read.
+    pub(super) fn read_config(&self) -> Result<Result<SharedConfig>> {
         let tip = self.txn.repo.find_commit(self.tip.0)?.tree()?;
         let path: RepoPath = CONFIG_FILE.parse().expect("the config file is a path");
-        let Some(text) = tree::text(&tip, &path)? else { return Ok(SharedConfig::default()) };
-        Ok(text?.parse::<SharedConfig>().map_err(|error| format!("{CONFIG_FILE}: {error:?}"))?)
+        let Some(text) = tree::text(&tip, &path)? else { return Ok(Ok(SharedConfig::default())) };
+        Ok(text.and_then(|text| text.parse()))
     }
 
     /// The files whose tip holds conflict markers, as a conflicting [`Self::merge`] commits them

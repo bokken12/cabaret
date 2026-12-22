@@ -486,3 +486,26 @@ fn settings_unknown_here_are_told_of_and_go_unheeded() {
     "#]]
     .assert_eq(&home(&fixture));
 }
+
+#[test]
+fn trunk_config_that_cannot_be_read_is_told_of() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[(".cabaret/config.toml", "minimum-owners = 0\n")]);
+    expect![[r#"
+        Inbox
+        nothing waiting on alice@example.com
+
+        Outbox
+        alice@example.com is waiting on nothing
+
+        Workspaces
+        ○   main  main uncommitted
+
+        .cabaret/config.toml cannot be read, so has no effect: TOML parse error at line 1, column 18
+          |
+        1 | minimum-owners = 0
+          |                  ^
+        invalid value: integer `0`, expected a nonzero usize
+    "#]]
+    .assert_eq(&home(&fixture));
+}

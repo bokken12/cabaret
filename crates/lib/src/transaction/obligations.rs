@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{Demand, Error, Identity, Obligations, Part, RepoPath, Result, Role, RoleName, Roles, Rule};
 
-use super::{Change, tree::text};
+use super::{Change, change::CONFIG_FILE, tree::text};
 
 /// Where a directory keeps the obligations on it and all below it.
 const OBLIGATIONS_FILE: &str = ".cabaret/obligations.toml";
@@ -19,7 +19,7 @@ pub struct Asked {
     pub follow: BTreeMap<Identity, BTreeSet<RepoPath>>,
     /// The obligations and role files that cannot be read, or ask what the roles cannot give,
     /// each with why; their rules ask nobody. A role that names another wrongly is laid to the
-    /// roles directory.
+    /// roles directory. Also the config, where the change edits it and leaves it unreadable.
     pub broken: BTreeMap<RepoPath, String>,
 }
 
@@ -44,6 +44,11 @@ impl Change<'_> {
         let mut governed = Vec::new();
         let mut governing = Vec::new();
         for file in self.changed_files(&[])? {
+            if file.path().as_ref() == CONFIG_FILE
+                && let Err(error) = self.read_config()?
+            {
+                asked.broken.insert(file.path().clone(), format!("{error:?}"));
+            }
             if governs(file.path()) {
                 governing.push(file.path().clone());
             }

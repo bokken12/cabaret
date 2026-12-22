@@ -81,7 +81,7 @@ impl fmt::Display for Safeguard {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::BaseMoves { removed } => write!(f, "its diff would take in the work of {}", joined(removed)),
-            Self::BrokenObligations { files } => write!(f, "broken obligations in {}", joined(files)),
+            Self::BrokenObligations { files } => write!(f, "broken {}", joined(files)),
             Self::Conflicted { files } => write!(f, "conflicts in {}", joined(files)),
             Self::FewOwners { owners, minimum } => {
                 write!(f, "it has fewer owners ({owners}) than the {minimum} it is to have")

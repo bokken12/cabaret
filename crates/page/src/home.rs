@@ -228,7 +228,7 @@ impl Home {
     fn footer(&self, page: &mut Text) {
         if let Some(fault) = &self.config_fault {
             page.lines.push(Line::default());
-            page.lines.push(Line::default().push(Segment::tagged(fault.clone(), Tag::Blocked)));
+            page.lines.extend(fault.lines().map(|line| Line::default().push(Segment::tagged(line, Tag::Blocked))));
         }
         if let Some(freshness) = self.freshness() {
             page.lines.push(Line::default());

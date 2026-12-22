@@ -73,7 +73,7 @@ fn broken_obligations_are_left() {
         "child",
         &expect![[r#"
             files left to review by: bob@example.com
-            broken obligations in .cabaret/obligations.toml
+            broken .cabaret/obligations.toml
         "#]],
     );
 }

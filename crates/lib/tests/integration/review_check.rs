@@ -47,9 +47,7 @@ fn broken_obligations_fail() {
     check(
         &fixture,
         "child",
-        &expect![[
-            r#"Some(CommitStatus { state: Failure, description: "broken obligations in .cabaret/obligations.toml" })"#
-        ]],
+        &expect![[r#"Some(CommitStatus { state: Failure, description: "broken .cabaret/obligations.toml" })"#]],
     );
 }
 

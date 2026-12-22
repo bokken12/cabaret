@@ -208,9 +208,7 @@ impl NextStep {
             Self::ResolveConflicts { files } => (format!("resolve conflicts in {}", joined(files)), BTreeSet::new()),
             Self::ResolveParentConflicts { parents } => ("resolve conflicts in".to_owned(), parents.clone().into()),
             Self::Rebase { parents } => ("rebase onto".to_owned(), parents.clone().into()),
-            Self::FixObligations { broken } => {
-                (format!("fix obligations in {}", joined(broken.keys())), BTreeSet::new())
-            }
+            Self::FixObligations { broken } => (format!("fix {}", joined(broken.keys())), BTreeSet::new()),
             Self::RequestReview => ("request review".to_owned(), BTreeSet::new()),
             Self::Review { reviewers } => (format!("review by {}", joined(reviewers)), BTreeSet::new()),
             Self::AddOwners => ("add owners".to_owned(), BTreeSet::new()),
