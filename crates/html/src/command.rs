@@ -23,6 +23,9 @@ pub struct Command {
 const fn command(id: &'static str, key: &'static str) -> Command { Command { id, key } }
 
 pub const ADD_PARENT: Command = command("cabaret.addParent", "!pa");
+pub const ARCHIVE: Command = command("cabaret.toggleArchived", "!a");
+pub const LAND: Command = command("cabaret.land", "!l");
+pub const REBASE: Command = command("cabaret.rebase", "!r");
 pub const MARK: Command = command("cabaret.mark", "!m");
 pub const CREATE_CHILD: Command = command("cabaret.createChild", "!c");
 pub const CREATE_PARENT: Command = command("cabaret.createParent", "!pc");
@@ -54,9 +57,9 @@ const ON_CHANGE: [(&str, Command); 15] = [
     ("Add parent", ADD_PARENT),
     ("Remove parent", command("cabaret.removeParent", "!pr")),
     ("Fix parents", command("cabaret.fixParents", "!pf")),
-    ("Land", command("cabaret.land", "!l")),
-    ("Rebase", command("cabaret.rebase", "!r")),
-    ("Archive or unarchive", command("cabaret.toggleArchived", "!a")),
+    ("Land", LAND),
+    ("Rebase", REBASE),
+    ("Archive or unarchive", ARCHIVE),
     ("Endorse or withdraw", command("cabaret.toggleEndorsed", "!e")),
     ("Widen reviewing", command("cabaret.widenReviewing", "!v")),
     ("Create workspace", CREATE_WORKSPACE),
@@ -87,6 +90,17 @@ pub fn context(host: Host, context: Context) -> String {
     };
     let context = format!(r#"{{"webviewSection":"{section}","preventDefaultContextMenuItems":true}}"#);
     format!(" data-vscode-context=\"{}\"", escape(&context))
+}
+
+/// What to do with the changes selected on the home page, unseen until its script has some to count.
+/// Its other buttons are the script's own.
+pub fn selection() -> String {
+    let acts: String =
+        [("Rebase", REBASE), ("Land", LAND), ("Archive or unarchive", ARCHIVE)].map(|(label, act)| button(act, label)).concat();
+    format!(
+        "<menu hidden><button data-selection=\"extend\" data-key=\"V\">Select from the cursor on</button></menu>\n\
+         <div class=\"selection actions\" hidden><b></b>{acts}<button data-selection=\"clear\">Clear</button></div>\n"
+    )
 }
 
 /// Every command there are keys for on the page of `route`, unseen: what the page shows of its own

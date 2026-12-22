@@ -24,6 +24,9 @@ pub fn page(home: &Home, section: HomeSection, host: Host) -> Result<String> {
         out.push_str(&format!("<p class=\"empty\">{}</p>\n", escape(&home.nothing(section))));
     } else {
         out.push_str(&stacks(&forest, "stacks", host));
+        if host == Host::Editor {
+            out.push_str(&command::selection());
+        }
     }
     if let Some(freshness) = home.freshness() {
         out.push_str(&format!("<footer class=\"freshness\">{}</footer>\n", escape(&freshness)));

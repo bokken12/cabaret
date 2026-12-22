@@ -23,8 +23,8 @@ const VIEW_TYPE = "cabaret.page";
 /** What the page's script, `media/page.js`, says happened on it. */
 type Message =
   | { kind: "ready" }
-  /** The cursor came to a row, which leads to `link` if anywhere. */
-  | { kind: "cursor"; link?: string }
+  /** The cursor is on a row, which leads to `link` if anywhere, and the changes `selected` lead to are selected. */
+  | { kind: "cursor"; link?: string; selected: string[] }
   | { kind: "follow"; link: string }
   | { kind: "command"; command: string }
   /** The button called `label` posted `body`. */
@@ -68,6 +68,7 @@ class WebPage implements ActivePage {
   /** Counts renders, so that one overtaken by a later one is dropped. */
   private renders = 0;
   private cursor: string | undefined;
+  private selected: string[] = [];
 
   constructor(
     readonly panel: vscode.WebviewPanel,
@@ -112,6 +113,7 @@ class WebPage implements ActivePage {
     this.panel.title = parsed.title;
     this.link = link;
     this.cursor = undefined;
+    this.selected = [];
     await this.render(false);
   }
 
@@ -140,6 +142,7 @@ class WebPage implements ActivePage {
         break;
       case "cursor":
         this.cursor = message.link;
+        this.selected = message.selected;
         break;
       case "follow":
         await this.go(message.link);
@@ -166,7 +169,7 @@ class WebPage implements ActivePage {
     }
   }
 
-  /** The cursor is on one row at a time; a folder's stands for the files in it. */
+  /** Only changes are selected here, never files: the cursor is on one at a time, or on a folder of them. */
   readonly selecting = false;
 
   change(): ChangeId | undefined {
@@ -178,8 +181,17 @@ class WebPage implements ActivePage {
     return link?.kind === "Page" && link.route.kind === "Show" ? link.route.change : undefined;
   }
 
-  selectedChanges(): undefined {
-    return undefined;
+  selectedChanges(): ChangeId[] | undefined {
+    if (this.selected.length === 0) {
+      return undefined;
+    }
+    return this.selected.map((link) => {
+      const { route } = linkedPage(link);
+      if (route.kind !== "Show") {
+        throw new Error(`${link} is selected, but is no change`);
+      }
+      return route.change;
+    });
   }
 
   async selectedFiles(): Promise<ChangedFile[]> {

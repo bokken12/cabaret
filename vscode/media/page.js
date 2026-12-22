@@ -1,6 +1,6 @@
 // Shows the pages the extension sends, and sends it what is pressed on them. Runs after the
 // script giving pages their keys, whose cursor it carries from one page to the next.
-/* global cursor, lines, moveTo */
+/* global cursor, fixed, lines, moveTo */
 
 const vscode = acquireVsCodeApi();
 
@@ -12,6 +12,50 @@ const left = new Map();
 const leads = (row) => row?.querySelector("a")?.getAttribute("href") ?? undefined;
 const folds = () => [...document.querySelectorAll("details:not(.ask)")];
 const foldLeads = (fold) => leads(fold.querySelector("summary"));
+
+/** The changes selected, to act on together. */
+let selected = new Set();
+/** The row a selection runs from when extended. */
+let anchor;
+/** Whether the selection follows the cursor. */
+let extending = false;
+
+/** Rows shown as context are not the section's to act on. */
+const selectable = (row) => row.matches(".stacks .row:not(.context)");
+
+function select(rows) {
+  for (const row of selected) {
+    row.classList.remove("selected");
+  }
+  selected = new Set(rows);
+  for (const row of selected) {
+    row.classList.add("selected");
+  }
+  const bar = document.querySelector(".selection");
+  if (bar !== null) {
+    bar.hidden = selected.size === 0;
+    bar.querySelector("b").textContent = `${selected.size} selected`;
+  }
+}
+
+function selectTo(row) {
+  const rows = lines();
+  const [from, to] = [rows.indexOf(anchor), rows.indexOf(row)].sort((a, b) => a - b);
+  select(rows.slice(Math.max(from, 0), to + 1).filter(selectable));
+}
+
+function clearSelection() {
+  extending = false;
+  anchor = undefined;
+  select([]);
+}
+
+/** Tell the extension what its commands are to act on. */
+function tell() {
+  // In the order shown, whatever order they were selected in.
+  const rows = [...document.querySelectorAll("[data-row]")].filter((row) => selected.has(row));
+  vscode.postMessage({ kind: "cursor", link: leads(cursor), selected: rows.map(leads) });
+}
 
 /** Whether replacing the page would lose something being typed. */
 function typing() {
@@ -28,6 +72,8 @@ function show({ link, html }) {
   if (shown !== undefined) {
     leave();
   }
+  const kept = link === shown ? new Set([...selected].map(leads)) : new Set();
+  const from = leads(anchor);
   shown = link;
   vscode.setState({ link });
   document.querySelector("main").outerHTML = html;
@@ -36,6 +82,9 @@ function show({ link, html }) {
     fold.open = before?.closed.has(foldLeads(fold)) !== true;
   }
   const rows = lines();
+  select([...document.querySelectorAll("[data-row]")].filter((row) => selectable(row) && kept.has(leads(row))));
+  anchor = selected.size === 0 ? undefined : rows.find((row) => leads(row) === from);
+  extending &&= anchor !== undefined;
   moveTo(
     rows.find((row) => before?.cursor !== undefined && leads(row) === before.cursor) ??
       rows.find((row) => row.matches("[data-cursor]")) ??
@@ -51,7 +100,70 @@ window.addEventListener("message", ({ data }) => {
   }
 });
 
-document.addEventListener("cursor", (event) => vscode.postMessage({ kind: "cursor", link: leads(event.target) }));
+document.addEventListener("cursor", () => {
+  if (extending) {
+    selectTo(cursor);
+  }
+  tell();
+});
+
+// Before the cursor comes to what is pressed, which is not to extend the selection there.
+document.addEventListener("pointerdown", () => (extending = false), true);
+
+// As lists do: shift selects up to a row, and the platform's modifier adds or removes one.
+document.addEventListener(
+  "click",
+  (event) => {
+    const row = event.target.closest(".stacks [data-row]");
+    if (row === null || !(event.shiftKey || event.metaKey || event.ctrlKey)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.shiftKey) {
+      anchor ??= row;
+      selectTo(row);
+    } else {
+      anchor = row;
+      select([...selected.symmetricDifference(new Set([row]))].filter(selectable));
+    }
+    tell();
+  },
+  true,
+);
+
+// What is right-clicked is acted on with the selection when part of it, and alone otherwise.
+document.addEventListener("contextmenu", (event) => {
+  if (selected.size > 0 && !selected.has(event.target.closest("[data-row]"))) {
+    clearSelection();
+    tell();
+  }
+});
+
+const stepOut = fixed.Escape;
+fixed.Escape = () => {
+  if (selected.size === 0 && !extending) {
+    stepOut();
+    return;
+  }
+  clearSelection();
+  tell();
+};
+
+document.addEventListener("click", ({ target }) => {
+  switch (target.closest("[data-selection]")?.dataset.selection) {
+    case "extend":
+      anchor = cursor;
+      extending = true;
+      selectTo(cursor);
+      tell();
+      break;
+    case "clear":
+      clearSelection();
+      tell();
+      break;
+  }
+});
 
 // Stopped short of the editor, which would open links itself.
 document.addEventListener("click", (event) => {
