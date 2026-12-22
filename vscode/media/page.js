@@ -1,6 +1,6 @@
 // Shows the pages the extension sends, and sends it what is pressed on them. Runs after the
 // script giving pages their keys, whose cursor it carries from one page to the next.
-/* global cursor, fixed, lines, moveTo */
+/* global cursor, fixed, lines, moveTo, root */
 
 const vscode = acquireVsCodeApi();
 
@@ -111,8 +111,12 @@ document.addEventListener("cursor", () => {
 // own button is not to act on a selection it is no part of.
 document.addEventListener(
   "pointerdown",
-  ({ target }) => {
+  ({ target, shiftKey }) => {
     extending = false;
+    // Only from a cursor the reader can see.
+    if (shiftKey && root.classList.contains("keyboard")) {
+      anchor ??= cursor;
+    }
     const row = target.closest("button")?.closest("[data-row]") ?? null;
     if (row !== null && !selected.has(row)) {
       clearSelection();
