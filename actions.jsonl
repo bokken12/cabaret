@@ -1,0 +1,3 @@
+{"action":"set-title","title":"move-quiet-logs"}
+{"action":"add-parent","parent":"read-logs-from-archive"}
+{"action":"add-owner","owner":"me+claude@joel.place"}
