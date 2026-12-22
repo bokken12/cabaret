@@ -1,0 +1,5 @@
+Syncing leaves a change behind origin where its workspace has uncommitted changes, and said so once, as it synced. The change's own page did not: its next step went on to review, endorsement or landing, though origin had commits nobody here had read. Landing it without a forge left them out.
+
+The next step of such a change is now "sync with origin", after what is broken is mended and before any review. Where a workspace is in the way, syncing says which. It has no key, as no frontend has a command to sync yet.
+
+It costs home one more look through history for each open change you own. A change whose history was rewritten on origin reads the same way; syncing is what tells the two apart. "A second sync does not undo a force push" (`camera-earache-0r29p5qh`) puts the last-fetched branch back over a rewrite, so once both land a rewritten branch no longer shows this step.
