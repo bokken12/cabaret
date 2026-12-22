@@ -5,16 +5,10 @@ use std::{collections::BTreeSet, fmt::Write};
 use cabaret_lib::{Asked, Cr, Identity};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, carol, id};
-
-/// `change` makes `edits` on top of a parent `main` holding `files`.
-fn edited(files: &[(&str, &str)], edits: &[(&str, &str)]) -> Fixture {
-    let fixture = Fixture::new();
-    fixture.root("main", files);
-    fixture.create("change", "main", &alice());
-    fixture.commit("change", edits);
-    fixture
-}
+use super::{
+    fixture::{Fixture, alice, bob, carol, id},
+    view_diff::edited,
+};
 
 fn render(crs: Vec<Cr>) -> String {
     let mut out = String::new();

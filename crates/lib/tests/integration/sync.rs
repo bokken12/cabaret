@@ -1,7 +1,7 @@
 //! Syncing: exchanging logs with origin both ways, merging writes that did not see each other,
 //! and bringing the branches of origin's default branch and of open changes level either way.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, thread};
 
 use cabaret_lib::Cabaret;
 use expect_test::expect;
@@ -122,7 +122,7 @@ fn writes_that_did_not_see_each_other_merge() {
         message "merge\n"
         actions.jsonl ""
         description.md "Described at origin."
-        format "v2"
+        format "v3"
     "#]]
     .assert_eq(&clone.metadata("child"));
 }
@@ -446,6 +446,29 @@ fn pushes_from_workspace_with_uncommitted_changes() {
     clone.write("greeting.txt", "hello, bob\n");
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     assert_eq!(origin.tip("child"), ours);
+}
+
+#[test]
+fn syncs_at_once_take_turns() {
+    let (origin, clone) = synced();
+    let main = clone.path("main");
+    let branches: Vec<String> = (0..20).map(|n| format!("branch-{n}")).collect();
+    for branch in &branches {
+        origin.create(branch, "main", &alice());
+    }
+    for _ in 0..5 {
+        for branch in &branches {
+            origin.commit(branch, &[]);
+        }
+        thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| {
+                    let synced = open_cabaret(&main).sync().unwrap();
+                    assert!(synced.apart.is_empty());
+                });
+            }
+        });
+    }
 }
 
 #[test]

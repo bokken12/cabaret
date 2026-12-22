@@ -14,13 +14,13 @@ Of one person with agents, a partly adopted GitHub team, and a monorepo organisa
 
 Landing asks each owner to have reviewed every file at its current revision and to have endorsed, the author included. This is what the code does. Coverage by any one other reader, and endorsement alone, were both turned down.
 
-The exception is a change's forge author, who owes no review of what they opened (below). `forge-sync.md` still lists as its intended end state that an owner must endorse but need not review each file.
+The exception is a change's forge author, who owes no review of what they opened (below).
 
 ### Landing always writes a merge commit
 
 A land never fast-forwards, into the trunk or into any other parent. The merge commit's message carries the change's title and description. `git log --first-parent` is then the list of changes for anyone without Cabaret, bisecting by first parent tests one change at a time, and a landed change has one hash to name and revert.
 
-The commit's message is the title, then the description, then a `Change: <id>` trailer. Nothing yet records the commit's hash in the change's log.
+The commit's message is the title, then the description, then a `Change: <id>` trailer. The change's log records the commit as its land.
 
 ### Blocking obligations are advisory
 
@@ -49,7 +49,7 @@ A role is defined in a file under a directory such as `.cabaret/`, naming its me
 
 ### A creator endorses explicitly, and that opens review
 
-Creating a change does not endorse it. Its owner writes it, reviews their own files, and then endorses, which says it is ready for others; endorsing is what puts the change up for review. Nobody else is asked to look before then.
+Creating a change does not endorse it. Its owner writes it, reviews their own files, and then endorses, which says it is ready for others; endorsing is what puts the change up for review. Nobody but its owners is asked to look before then: at `reviewing: none` a change stays in every owner's inbox, its next step to request review.
 
 A draft on the forge is the same state: importing one does not endorse it, and its author's endorsement comes when it is marked ready.
 
@@ -124,7 +124,7 @@ Cabaret neither reads nor writes `CODEOWNERS`, which is one flat file with no ro
 
 ### Committing is deliberate, and everything committed is pushed
 
-A commit is the act of saying a piece of work is whole. `publish.md`'s alternatives, automatic commits with a lock and a local shadow history, are not pursued. Sync pushes a change's commits whatever its `reviewing`, since one person works across several machines. What `reviewing: none` withholds is attention: the change is not on anyone else's home. A setting to keep unreviewed changes off origin is conceivable for someone on one machine, and is not planned.
+A commit is the act of saying a piece of work is whole. `publish.md`'s alternatives, automatic commits with a lock and a local shadow history, are not pursued. Sync pushes a change's commits whatever its `reviewing`, since one person works across several machines. What `reviewing: none` withholds is attention: the change is on its owners' homes and no one else's. A setting to keep unreviewed changes off origin is conceivable for someone on one machine, and is not planned.
 
 ### A change with several parents has no forge change
 
@@ -245,6 +245,10 @@ Such a file is a file like any other: the obligations files above it govern it, 
 
 A change whose tip holds an obligations or role file that cannot be read, or a rule naming a role that does not exist, is broken in the way a conflicted change is. It is shown red on home, its owners' next step is to fix the file, it is not shown to those who do not own it, and landing it is refused by a safeguard. Nothing else fails on its account.
 
+### A join stays on what one parent landed into until the others catch up
+
+A change on `left` and `right` is on `main` and `right` once `left` has landed, though `right` is on `main` itself. Listing `right` alone would measure the change against a parent without the work of `left`, and ask for its review again. Fixing the parents drops `main` once `right` has taken the land in.
+
 ### A land is recorded in the log
 
 Landing writes to the change's log the tip it landed at and the bases it then had. A landed change's diff is otherwise empty, its parent having taken everything in, so this is what lets review left on it be shown and done afterwards, follow review above all. It also gives the change's landed hash, and gives a revert something exact to undo. A land performed by the forge records the same when its merge is imported.
@@ -275,7 +279,7 @@ The description last sent to a forge change is kept in the log. An imported body
 
 Review is carried across a land into a parent with parents of its own (`carry_review` in `crates/lib/src/review.rs`), and never into a root. Left open:
 
-- Review left on a landed change is measured against what its land recorded, so it stays to be read and marked there. A land performed by the forge records nothing yet, so a change merged there still presents no diff.
+- Review left on a landed change is measured against what its land recorded, so it stays to be read and marked there.
 - Home looks through every landed change for review left, until its log is archived. That cost grows with how much lands in `quiet-days`.
 
 ### 6. Obligations that a change edits
@@ -283,7 +287,6 @@ Review is carried across a land into a parent with parents of its own (`carry_re
 Decided: obligations are read from the tip, and whoever a change alters the obligations of reviews that alteration. Left open:
 
 - Obligations inherit down the tree, so an edit to one file, or a new `inherit = false`, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed. The same goes for an edit to a role.
-- The root config file's name and the names of its settings.
 
 ### 27. Conflicts met while reviewing
 
@@ -332,10 +335,9 @@ A mark's commit takes the reviewed revision as a parent, so a log keeps every re
 
 ### 20. Comments in the log
 
-Decided: a `CR` in the code is the main comment, and forge comments are imported as comments on the change. Left open:
+Decided: a `CR` in the code is the main comment, and forge comments are imported as comments on the change. The `CR`s a change adds, but for `CR-soon` and `CR-someday`, are to be fixed before it lands: fixing them comes ahead of endorsing, and landing with any left is refused by a safeguard. Left open:
 
 - Whether Cabaret users write log comments themselves, or say such things in the description.
-- Whose `CR`s block a land: only those added within the change, as `cab change crs` searches?
 - Writing a `CR` needs a workspace for a change the reviewer may only be reading.
 
 ## Committing And Syncing

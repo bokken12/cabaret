@@ -117,7 +117,7 @@ async function workspaceFor(
 /** Enter on a file diff opens the file at the cursor's line in the change's workspace. */
 export async function enterFile(context: vscode.ExtensionContext, cabaret: Cabaret, fileDiff: FileDiff): Promise<void> {
   if (fileDiff.land !== undefined) {
-    throw new Error(`${fileDiff.change} as it landed is in no workspace`);
+    throw new Error(`${await cabaret.called(fileDiff.change)} as it landed is in no workspace`);
   }
   await openInWorkspace(context, cabaret, fileDiff.change, cursorLocation(fileDiff));
 }
