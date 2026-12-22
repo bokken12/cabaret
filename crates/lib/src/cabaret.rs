@@ -180,18 +180,6 @@ impl Cabaret {
         self.store.query(|txn| snapshot(txn, at))
     }
 
-    /// The first thing standing between `change_id` and landing, as this repository's identity
-    /// is to take it; `None` for a change that cannot land.
-    /// The parents of `change_id` that have moved on since it last took them in, none once it is
-    /// archived.
-    pub fn behind(&self, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
-        self.store.query(|txn| behind(txn, change_id))
-    }
-
-    pub fn next_step(&self, change_id: &ChangeIdRef) -> Result<Option<NextStep>> {
-        self.store.query(|txn| next_step(txn, change_id, &txn.identity()?))
-    }
-
     /// The open changes with `change_id` as a parent, the inverse of `ChangeSnapshot::parents`.
     /// Archived changes are left out: every landed change keeps what it landed into forever.
     pub fn children(&self, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
@@ -237,8 +225,10 @@ impl Cabaret {
     /// Whether pages name the keys that act on them.
     pub fn hints(&self) -> Result<Hints> { Ok(self.config::<Hints>()?.unwrap_or_default()) }
 
-    /// The page `route` names, drawn as text.
-    pub fn page_text(&self, route: &Route) -> Result<Text> { self.page(route)?.text(self.hints()?) }
+    /// The page `route` names, drawn as text for a UI, which calls changes by title.
+    pub fn page_text(&self, route: &Route) -> Result<Text> {
+        self.page(route)?.text(self.hints()?)?.calling(|change| self.called(change))
+    }
 
     /// The change's overview drawn as text without the tabs of its page: as it now is, or as a
     /// land left it.
@@ -1264,7 +1254,12 @@ fn next_step<'txn>(
         return Ok(Some(NextStep::FixObligations { broken }));
     }
 
-    // Work towards landing
+    // Work towards landing, all of which is to be of what everyone else has
+    if let Some(origin) = txn.pointed(&change_id.origin_branch_ref())?
+        && !txn.is_predecessor(origin, change.tip)?
+    {
+        return Ok(Some(NextStep::Sync));
+    }
     if change.changed_files(&[])?.is_empty() {
         return Ok(Some(NextStep::AddCode));
     }
@@ -1334,8 +1329,6 @@ fn stale(change: &Change<'_>) -> Result<BTreeSet<ChangeId>> {
     Ok(stale)
 }
 
-// DONE(joel): doesn't the change have the txn within it? why pass both? Same question about stale and
-// similar?
 /// The step that brings `change` up to date with its parents that have moved on, if any have.
 fn catching_up(change: &Change<'_>) -> Result<Option<NextStep>> {
     let stale = stale(change)?;
@@ -1387,8 +1380,6 @@ fn unlanded(at: ChangeAt<'_>) -> Result<&ChangeIdRef> {
     }
 }
 
-/// The files `change` changes from its base to its tip, restricted to `pathspecs` (all when
-/// empty), with the revisions holding both sides of each.
 fn sides(txn: &Transaction<'_>, diff: &FileDiff) -> Result<(Option<FileVersion>, Option<FileVersion>)> {
     let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
         let Some(revision) = revision else { return Ok(None) };
@@ -1439,6 +1430,8 @@ fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
     Ok(added)
 }
 
+/// The files `change` changes from its base to its tip, restricted to `pathspecs` (all when
+/// empty), with the revisions holding both sides of each.
 fn diffs(change: &Change<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
     let base = change.base()?;
     let files = change.changed_files(pathspecs)?;

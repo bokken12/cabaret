@@ -57,6 +57,16 @@ pub fn short_id() -> BTreeSet<SafeguardKind> { BTreeSet::from([SafeguardKind::Sh
 
 pub fn id(change: &str) -> ChangeId { change.parse().unwrap() }
 
+/// Picks below the number asked for, the same ones each time for a `seed`.
+pub fn choices(seed: u64) -> impl FnMut(usize) -> usize {
+    let mut state = seed;
+    move |among| {
+        // Knuth's MMIX generator, whose high bits are the random ones.
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 33).unwrap() % among
+    }
+}
+
 /// What `landing` landed into; nothing here has a forge to queue it.
 pub fn landed_into(landing: Landing) -> ChangeId {
     match landing {
