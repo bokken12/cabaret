@@ -147,6 +147,8 @@ pub struct Home {
     pub viewer: Identity,
     /// `None` without an origin to sync with.
     pub last_sync: Option<LastSync>,
+    /// What of the trunk's config this Cabaret cannot go by.
+    pub config_fault: Option<String>,
     pub inbox: HomeGraph,
     pub outbox: HomeGraph,
     // TODO-someday(joel): just showing workspaces on this device is insufficient for many real workflows. Consider
@@ -222,8 +224,12 @@ impl Home {
         }
     }
 
-    /// Its freshness as a muted line, after a blank one.
+    /// What is wrong with the config, then its freshness as a muted line, each after a blank one.
     fn footer(&self, page: &mut Text) {
+        if let Some(fault) = &self.config_fault {
+            page.lines.push(Line::default());
+            page.lines.push(Line::default().push(Segment::tagged(fault.clone(), Tag::Blocked)));
+        }
         if let Some(freshness) = self.freshness() {
             page.lines.push(Line::default());
             page.append(Text::message(freshness));

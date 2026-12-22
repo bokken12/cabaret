@@ -39,6 +39,9 @@ pub fn page(cabaret: &Cabaret, home: &Home, section: HomeSection, host: Host) ->
             out.push_str(&command::selection(&acts.map(|(label, act)| command::button(act, label)).concat()));
         }
     }
+    if let Some(fault) = &home.config_fault {
+        out.push_str(&format!("<footer class=\"blocked\">{}</footer>\n", escape(fault)));
+    }
     if let Some(freshness) = home.freshness() {
         out.push_str(&format!("<footer class=\"freshness\">{}</footer>\n", escape(&freshness)));
     }

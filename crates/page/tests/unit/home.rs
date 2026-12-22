@@ -262,6 +262,7 @@ fn home_heads_each_graph_and_says_when_one_is_empty() {
     let home = Home {
         viewer: Identity("alice@example.com".into()),
         last_sync: None,
+        config_fault: None,
         inbox: graph(&[]),
         outbox: graph(&[("feat", true, "")]),
         workspaces: Some(graph(&[])),
@@ -288,6 +289,7 @@ fn home_ends_saying_how_long_ago_it_synced_in_the_largest_whole_unit() {
         let home = Home {
             viewer: Identity("alice@example.com".into()),
             last_sync: Some(last_sync),
+            config_fault: None,
             inbox: graph(&[]),
             outbox: graph(&[]),
             workspaces: Some(graph(&[])),
@@ -322,6 +324,7 @@ fn home_headings_fold_their_sections_around_the_graph_folds() {
     let home = Home {
         viewer: Identity("alice@example.com".into()),
         last_sync: None,
+        config_fault: None,
         inbox: stack(),
         outbox: stack(),
         workspaces: Some(stack()),
@@ -623,6 +626,7 @@ fn home_section_tabs_count_selected_changes_and_mute_empty_sections() {
     let home = Home {
         viewer: Identity("alice@example.com".into()),
         last_sync: None,
+        config_fault: None,
         inbox: graph(&[]),
         outbox: graph(&[("base", false, ""), ("top", true, "base"), ("side", true, "")]),
         workspaces: Some(graph(&[("top", true, "")])),
@@ -646,6 +650,7 @@ fn home_without_workspaces_has_no_section_for_them() {
     let home = Home {
         viewer: Identity("alice@example.com".into()),
         last_sync: None,
+        config_fault: None,
         inbox: graph(&[]),
         outbox: graph(&[("top", true, "")]),
         workspaces: None,

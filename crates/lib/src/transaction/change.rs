@@ -26,7 +26,7 @@ use super::{
 };
 
 /// Where the root keeps what every device is to agree on.
-const CONFIG_FILE: &str = ".cabaret/config.toml";
+pub(super) const CONFIG_FILE: &str = ".cabaret/config.toml";
 /// How many lands a root tells of, whose whole history would otherwise be walked for them.
 const ROOT_LANDS: usize = 50;
 

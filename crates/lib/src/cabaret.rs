@@ -1017,6 +1017,7 @@ impl Cabaret {
             Ok(Home {
                 viewer: viewer.clone(),
                 last_sync,
+                config_fault: txn.config_fault()?,
                 inbox: home_graph(&changes, &landed, inbox, &blocked),
                 outbox: home_graph(&changes, &landed, outbox, &blocked),
                 workspaces: checked_out.map(|checked_out| home_graph(&changes, &landed, checked_out, &blocked)),

@@ -29,6 +29,7 @@ mod submodule;
 mod tree;
 mod workspace;
 
+use change::CONFIG_FILE;
 pub use change::{Change, Landed, Logged, Queue};
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
@@ -261,12 +262,23 @@ impl<'txn> Transaction<'txn> {
     /// The time before which nothing having happened to an archived change makes it a quiet one, as
     /// the config of the trunk has it.
     pub fn quiet_since(&'txn self) -> Result<TimestampS> {
+        Ok(jiff::Timestamp::now().as_second() - i64::from(self.config()?.quiet_days) * 24 * 60 * 60)
+    }
+
+    /// The repository's config as its trunk has it.
+    pub fn config(&'txn self) -> Result<SharedConfig> {
         let trunk = self.default_branch()?;
-        let config = match self.branch(&trunk)? {
-            Some(_) => self.change(&trunk)?.config()?,
-            None => SharedConfig::default(),
-        };
-        Ok(jiff::Timestamp::now().as_second() - i64::from(config.quiet_days) * 24 * 60 * 60)
+        match self.branch(&trunk)? {
+            Some(_) => self.change(&trunk)?.config(),
+            None => Ok(SharedConfig::default()),
+        }
+    }
+
+    /// What of the trunk's config this Cabaret cannot go by.
+    pub fn config_fault(&'txn self) -> Result<Option<String>> {
+        let unknown: Vec<_> = self.config()?.unknown.iter().map(|name| format!("{name:?}")).collect();
+        Ok((!unknown.is_empty())
+            .then(|| format!("{CONFIG_FILE} sets {}, misspelt or for a newer Cabaret", unknown.join(", "))))
     }
 
     /// `change_id` and every change it lands through.

@@ -10,7 +10,7 @@ fn empty_file_holds_defaults() {
     check(
         "",
         &expect![[r#"
-            Ok(SharedConfig { minimum_owners: 2, quiet_days: 30 })
+            Ok(SharedConfig { minimum_owners: 2, quiet_days: 30, unknown: {} })
         "#]],
     );
     assert_eq!("".parse::<SharedConfig>().unwrap(), SharedConfig::default());
@@ -21,7 +21,7 @@ fn minimum_owners_is_read() {
     check(
         "minimum-owners = 1\n",
         &expect![[r#"
-            Ok(SharedConfig { minimum_owners: 1, quiet_days: 30 })
+            Ok(SharedConfig { minimum_owners: 1, quiet_days: 30, unknown: {} })
         "#]],
     );
 }
@@ -31,8 +31,8 @@ fn quiet_days_are_read() {
     check(
         "quiet-days = 0\n",
         &expect![[r#"
-    Ok(SharedConfig { minimum_owners: 2, quiet_days: 0 })
-"#]],
+            Ok(SharedConfig { minimum_owners: 2, quiet_days: 0, unknown: {} })
+        "#]],
     );
 }
 
@@ -52,16 +52,11 @@ fn zero_owners_is_refused() {
 }
 
 #[test]
-fn unknown_setting_is_refused() {
+fn unknown_settings_are_named() {
     check(
-        "minimum-owner = 1\n",
+        "minimum-owner = 1\n[review]\nhours = 9\n",
         &expect![[r#"
-            Err(TOML parse error at line 1, column 1
-              |
-            1 | minimum-owner = 1
-              | ^^^^^^^^^^^^^
-            unknown field `minimum-owner`, expected `minimum-owners` or `quiet-days`
-            )
+            Ok(SharedConfig { minimum_owners: 2, quiet_days: 30, unknown: {"minimum-owner", "review"} })
         "#]],
     );
 }

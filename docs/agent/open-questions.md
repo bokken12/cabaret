@@ -206,6 +206,8 @@ follow = "dave@example.com"
 
 What every device must agree on is a file in the tree at the root, such as `.cabaret/config.toml`. The minimum number of owners is one such setting.
 
+A setting a Cabaret does not know is ignored, and home tells of it: refusing it would have each new setting break every older Cabaret, and saying nothing would hide a misspelt one.
+
 ### Merge drivers are git's to configure
 
 `.gitattributes` names the driver for each file, and each user's git config says how to run it, as for any git merge. Rebases and the bases reviews are against use the same drivers. The rest of a user's git config has no say: conflicted merges are committed, so two people who meet the same conflict should write the same tree (`conflicts.md`).

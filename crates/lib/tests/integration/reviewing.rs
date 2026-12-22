@@ -225,15 +225,15 @@ fn lone_owner_opens_review_by_all_where_config_asks_one() {
 #[test]
 fn malformed_config_fails_naming_it() {
     let fixture = written();
-    fixture.commit("feature", &[(".cabaret/config.toml", "owners = 1\n")]);
+    fixture.commit("feature", &[(".cabaret/config.toml", "minimum-owners = 0\n")]);
     fixture.mark_all("feature");
     let endorsed = fixture.cabaret.endorse(&id("feature"), &BTreeSet::new());
     expect![[r#"
-        .cabaret/config.toml: TOML parse error at line 1, column 1
+        .cabaret/config.toml: TOML parse error at line 1, column 18
           |
-        1 | owners = 1
-          | ^^^^^^
-        unknown field `owners`, expected `minimum-owners` or `quiet-days`
+        1 | minimum-owners = 0
+          |                  ^
+        invalid value: integer `0`, expected a nonzero usize
     "#]]
     .assert_eq(&format!("{:?}", endorsed.unwrap_err()));
 }

@@ -467,3 +467,22 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     "#]]
     .assert_eq(&home(&fixture));
 }
+
+#[test]
+fn settings_unknown_here_are_told_of_and_go_unheeded() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[(".cabaret/config.toml", "minimum-owner = 1\nquiet-days = 0\n")]);
+    expect![[r#"
+        Inbox
+        nothing waiting on alice@example.com
+
+        Outbox
+        alice@example.com is waiting on nothing
+
+        Workspaces
+        ○   main  main uncommitted
+
+        .cabaret/config.toml sets "minimum-owner", misspelt or for a newer Cabaret
+    "#]]
+    .assert_eq(&home(&fixture));
+}

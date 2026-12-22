@@ -1,12 +1,12 @@
-use std::{num::NonZeroUsize, str::FromStr};
+use std::{collections::BTreeSet, num::NonZeroUsize, str::FromStr};
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use crate::error::{Error, Result};
 
 /// What a repository's config file settles for every device alike.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case")]
 pub struct SharedConfig {
     /// How many owners a change is to have before it goes up for review by all, or lands.
     #[serde(default = "two")]
@@ -16,6 +16,14 @@ pub struct SharedConfig {
     /// goes to origin's archive this long after its last write.
     #[serde(default = "thirty")]
     pub quiet_days: u16,
+    /// Settings the file has that this Cabaret does not know: misspelt, or for a newer one. They
+    /// are kept to be told of, as refusing them would have each new setting break older Cabarets.
+    #[serde(flatten, deserialize_with = "names")]
+    pub unknown: BTreeSet<String>,
+}
+
+fn names<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<BTreeSet<String>, D::Error> {
+    Ok(toml::Table::deserialize(deserializer)?.into_iter().map(|(name, _)| name).collect())
 }
 
 fn thirty() -> u16 { 30 }
@@ -24,7 +32,7 @@ fn two() -> NonZeroUsize { NonZeroUsize::MIN.saturating_add(1) }
 
 /// As a repository with no config file has it.
 impl Default for SharedConfig {
-    fn default() -> Self { Self { minimum_owners: two(), quiet_days: thirty() } }
+    fn default() -> Self { Self { minimum_owners: two(), quiet_days: thirty(), unknown: BTreeSet::new() } }
 }
 
 /// Reads the text of a config file.
