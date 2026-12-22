@@ -1,3 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"ff9eda53af7fff211df44f7c9d861704ab60f4ea"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_review.rs","revision":"ff9eda53af7fff211df44f7c9d861704ab60f4ea"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"ff9eda53af7fff211df44f7c9d861704ab60f4ea"}
+{"action":"add-owner","owner":"me@joel.place"}
