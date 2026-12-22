@@ -1,0 +1,5 @@
+When a trunk had gained commits both here and on origin, sync merged origin's into the local one, which made the local side the first parent. Lands others had already seen on origin then left `git log --first-parent`.
+
+A diverged root is now merged the other way round, into origin's tip. The lands made here since are what sits off the first parents instead, until pushed nobody else had seen them there. Other changes merge as before. Stacked on the change that refuses a conflicting merge of a root, so its swapped sides never label a conflict.
+
+The two trunks are merged, as agreed; which side goes first is Claude's choice and open to comment. The trunk's "Landed" list still walks first parents, so without "A trunk lists lands a merge brought in" it leaves out the lands made here: land that one first.
