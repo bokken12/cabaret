@@ -23,6 +23,9 @@ use super::{Change, Transaction, Workspace, log};
 pub enum ChangeOp<'a> {
     // TODO(joel): convert tuple-struct to named?
     Update(&'a ChangeIdRef),
+    /// Move the change's branch from wherever it points, even for a change that archiving left
+    /// elsewhere, which is then read as the open one that branch would make it.
+    Branch(&'a ChangeIdRef),
     /// Make the change's branch, whatever its log already holds.
     Insert {
         id: &'a ChangeIdRef,
@@ -39,7 +42,7 @@ pub enum ChangeOp<'a> {
 impl<'a> ChangeOp<'a> {
     fn id(&self) -> &'a ChangeIdRef {
         match self {
-            ChangeOp::Update(id) | ChangeOp::Insert { id, .. } | ChangeOp::Log { id, .. } => id,
+            ChangeOp::Update(id) | ChangeOp::Branch(id) | ChangeOp::Insert { id, .. } | ChangeOp::Log { id, .. } => id,
         }
     }
 
@@ -49,6 +52,9 @@ impl<'a> ChangeOp<'a> {
     fn before<'txn>(&self, txn: &'txn Transaction<'txn>) -> Result<Change<'txn>> {
         match self {
             ChangeOp::Update(id) => Ok(txn.change(id)?.clone()),
+            ChangeOp::Branch(id) => {
+                Change::fold(txn, id, txn.branch(id)?.ok_or_else(|| format!("{id} has no branch"))?)
+            }
             ChangeOp::Insert { id, .. } if txn.repo.try_find_reference(&id.branch_ref())?.is_some() => {
                 Err(format!("{id} already exists"))?
             }
@@ -138,7 +144,7 @@ impl Store {
             let (expected, message) = match op {
                 ChangeOp::Insert { .. } => (PreviousValue::MustNotExist, "cabaret: create"),
                 _ if change.tip == before.tip => continue,
-                ChangeOp::Update(_) => {
+                ChangeOp::Update(_) | ChangeOp::Branch(_) => {
                     (PreviousValue::MustExistAndMatch(Target::Object(before.tip.0)), "cabaret: update")
                 }
                 ChangeOp::Log { id, .. } => panic!("{id} was declared for its log, so its branch cannot move"),

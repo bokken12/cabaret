@@ -97,7 +97,8 @@ pub struct Logged {
     pub description: Option<String>,
     pub archived: bool,
     /// Where archiving left the change, which is its tip for as long as it stays archived. `None`
-    /// for one that is open, or whose archive did not say.
+    /// for one not archived, or whose archive did not say. One whose branch was since pushed past
+    /// this is open without its log having said so.
     pub archive_tip: Option<RevisionId>,
     pub permanent: bool,
     pub reviewing: Reviewing,
@@ -239,9 +240,13 @@ impl<'txn> Change<'txn> {
         Self::fold(txn, id, txn.tip(id)?)
     }
 
-    /// `id` as its log has it but with its branch at `tip`, wherever that is.
+    /// `id` as its log has it but with its branch at `tip`, wherever that is, and so archived only
+    /// if that is where archiving left it.
     pub(crate) fn fold(txn: &'txn Transaction<'txn>, id: &ChangeIdRef, tip: RevisionId) -> Result<Self> {
         let mut change = Self::new(txn, id.to_owned(), tip, txn.logged(id)?.clone());
+        if let Some(left) = change.logged.archive_tip {
+            change.logged.archived = left == tip;
+        }
         if let Some(land) = change.landed_at().map(|landed| landed.commit) {
             change.logged.take_land_review(land);
         }

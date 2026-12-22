@@ -125,7 +125,8 @@ impl Cabaret {
     /// each forge change's review lets it land (see [`Self::post_review_checks`]), and record
     /// when it began as [`SyncedAt`].
     /// The synced branches are origin's default branch and those of unarchived changes with a
-    /// log; any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
+    /// log, counting as such one whose branch on origin was pushed past where archiving left it;
+    /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
     /// apart from origin's, each with why, and the changes it found squashed.
     pub fn sync(&self) -> Result<Synced> {
         let repo = self.store.repo.to_thread_local();
@@ -159,7 +160,14 @@ impl Cabaret {
         }
         self.store.query(|txn| {
             for change_id in txn.logs()? {
-                if !txn.logged(&change_id)?.archived {
+                let logged = txn.logged(&change_id)?;
+                let reopened = match repo.try_find_reference(&change_id.origin_branch_ref())? {
+                    Some(origin) if logged.archived => {
+                        txn.pushed_past(logged, RevisionId(origin.into_fully_peeled_id()?.detach()))?
+                    }
+                    _ => false,
+                };
+                if !logged.archived || reopened {
                     synced.insert(change_id);
                 }
             }
@@ -466,7 +474,7 @@ impl Cabaret {
             self.store.transact(&BTreeSet::new(), &[insert], |_txn, [_change]| Ok(()))?;
             return Ok(false);
         }
-        self.store.update(&BTreeSet::new(), change_id, |txn, change| {
+        self.store.transact(&BTreeSet::new(), &[ChangeOp::Branch(change_id)], |txn, [change]| {
             if txn.is_predecessor(origin, change.tip)? {
                 return Ok(change.tip != origin);
             }

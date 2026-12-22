@@ -162,7 +162,7 @@ impl Fixture {
         RevisionId(self.repo.write_object(&commit).unwrap().detach())
     }
 
-    fn move_branch(&self, change: &str, revision: RevisionId) {
+    pub fn move_branch(&self, change: &str, revision: RevisionId) {
         self.repo.reference(id(change).branch_ref(), revision.0, PreviousValue::Any, "fixture").unwrap();
     }
 
