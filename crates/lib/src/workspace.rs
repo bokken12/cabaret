@@ -9,6 +9,7 @@ use cabaret_types::{
     safeguard::{Safeguard, SafeguardKind},
 };
 use gix::bstr::ByteSlice;
+use nonempty_collections::NEBTreeSet;
 
 use crate::{
     cabaret::Cabaret,
@@ -193,7 +194,8 @@ impl Cabaret {
     }
 
     /// Check out `change_id` in `workspace_id`; allowing uncommitted changes drops those to
-    /// tracked files, leaving untracked ones be. One where the change has a file is an error.
+    /// tracked files, leaving untracked ones be. Allowing untracked files to be
+    /// overwritten drops those in the way of the change's.
     pub fn workspace_switch(
         &self,
         workspace_id: WorkspaceIdRef<'_>,
@@ -203,11 +205,18 @@ impl Cabaret {
         self.transact_workspace(allow, workspace_id, Some(change_id), |txn, workspace| {
             workspace.check_untracked(txn.checkout_tip(change_id)?)?;
             let (workspace_id, change_id) = (workspace_id.into_owned(), change_id.to_owned());
-            // Untracked files are left where they are, so with none in the way only changes to tracked ones are at
-            // risk.
+            // Untracked files in the way have a safeguard of their own; the rest are left where they are.
             if workspace.status()? == Status::Modified {
                 txn.check(Safeguard::Uncommitted { workspace: workspace_id.clone() });
             }
+<<<<<<< kooky-showroom-0yqxcvz8
+||||||| base
+            workspace.check_untracked(txn.tip(&change_id)?)?;
+=======
+            if let Some(files) = NEBTreeSet::try_from_set(workspace.untracked_in_the_way(txn.tip(&change_id)?)?) {
+                txn.check(Safeguard::OverwritesUntracked { files });
+            }
+>>>>>>> sloped-revocable-k9e6n7a7
             txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.switch(&change_id));
             Ok(())
         })

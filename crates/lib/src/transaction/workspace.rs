@@ -137,7 +137,8 @@ impl<'txn> Workspace<'txn> {
     }
 
     /// Check out `to` in place of what is held, dropping local changes to tracked files and
-    /// leaving untracked ones be. Whether those changes may go is for the caller to have settled.
+    /// [untracked files in the way](Self::untracked_in_the_way), and leaving other untracked ones be.
+    /// Whether those may go is for the caller to have settled.
     pub fn switch(&self, to: &ChangeIdRef) -> Result<()> {
         if self.change().is_some_and(|held| **held == *to) {
             return Ok(());
@@ -145,10 +146,16 @@ impl<'txn> Workspace<'txn> {
         if let Some(holder) = self.txn.workspace_holding(to)? {
             Err(format!("{to} is already checked out in workspace {holder}"))?;
         }
+        let tip = self.txn.checkout_tip(to)?;
+        for path in self.untracked_in_the_way(tip)? {
+            let path = self.path.join(gix::path::from_bstr(path.as_bstr())?);
+            fs::remove_file(&path)?;
+            prune_empty_dirs(&self.path, path.parent().expect("workspace files have a parent"));
+        }
         self.discard_tracked()?;
         let repo = self.repo()?;
         let from = repo.head_commit()?.tree()?;
-        let written = self.write_files(&repo, &from, &repo.find_commit(self.txn.checkout_tip(to)?)?.tree()?)?;
+        let written = self.write_files(&repo, &from, &repo.find_commit(tip)?.tree()?)?;
         repo.edit_reference(RefEdit {
             change: RefChange::Update {
                 log: LogChange {
@@ -165,26 +172,27 @@ impl<'txn> Workspace<'txn> {
         self.update_submodules(&written)
     }
 
-    // CR(joel for claude): This feels like it could be a safeguard?
-    /// Fail if an untracked file sits where [`Self::switch`] would write one of `tip`'s.
-    pub fn check_untracked(&self, tip: RevisionId) -> Result<()> {
+    /// The untracked files where [`Self::switch`] would write `tip`'s: at the path of one, or above
+    /// or below it.
+    pub fn untracked_in_the_way(&self, tip: RevisionId) -> Result<BTreeSet<RepoPath>> {
         let repo = self.repo()?;
         let tree = repo.find_commit(tip)?.tree()?;
         let index = repo.index_or_empty()?;
+        let mut in_the_way = BTreeSet::new();
         for path in changed_paths(&repo, Vec::new())? {
             if index.entry_by_path(path.as_ref()).is_some() {
                 continue;
             }
-            let path = gix::path::from_bstring(path)?;
-            for above in path.ancestors().filter(|above| !above.as_os_str().is_empty()) {
+            let on_disk = gix::path::from_bstr(path.as_bstr())?;
+            for above in on_disk.ancestors().filter(|above| !above.as_os_str().is_empty()) {
                 if let Some(entry) = tree.lookup_entry_by_path(above)?
-                    && (above == path || !entry.mode().is_tree())
+                    && (above == on_disk || !entry.mode().is_tree())
                 {
-                    Err(format!("untracked {} is in the way in workspace {}", path.display(), self.id))?;
+                    in_the_way.insert(RepoPath::from_bytes(path.as_ref())?);
                 }
             }
         }
-        Ok(())
+        Ok(in_the_way)
     }
 
     /// How the files differ from HEAD's.
