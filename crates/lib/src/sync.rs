@@ -17,7 +17,7 @@ use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Dir
 use crate::{
     cabaret::{Cabaret, land_message},
     review::carry_review,
-    transaction::{Change, ChangeOp, Status},
+    transaction::{Change, ChangeOp, Status, changes_under},
 };
 
 /// A forge change as its change says it should be, where it is not yet so: edited to match where
@@ -158,7 +158,7 @@ impl Cabaret {
             }
         }
         self.store.query(|txn| {
-            for change_id in changes_under(&txn.repo, ChangeIdRef::LOG_REF_PREFIX)? {
+            for change_id in txn.logs()? {
                 if !txn.logged(&change_id)?.archived {
                     synced.insert(change_id);
                 }
@@ -595,14 +595,4 @@ fn refused_branches(pushed: &Output) -> Result<BTreeMap<ChangeId, String>> {
         Err(format!("pushing to origin failed: {}", String::from_utf8_lossy(&pushed.stderr).trim_end()))?;
     }
     Ok(refused)
-}
-
-/// The changes named by the refs under `prefix`.
-fn changes_under(repo: &gix::Repository, prefix: &str) -> Result<Vec<ChangeId>> {
-    let mut changes = Vec::new();
-    for reference in repo.references()?.prefixed(prefix)? {
-        let name = reference?.name().as_bstr().to_str()?.to_owned();
-        changes.push(name.strip_prefix(prefix).expect("listed by this prefix").parse()?);
-    }
-    Ok(changes)
 }

@@ -61,7 +61,7 @@ pub struct ForgeChange {
 pub struct Change<'txn> {
     txn: &'txn Transaction<'txn>,
     id: ChangeId,
-    /// The revision the branch points at.
+    /// The revision the branch points at, or for an archived change where archiving left it.
     pub tip: RevisionId,
     logged: Logged,
     /// The actions taken since this was read, which its transaction writes.
@@ -86,6 +86,9 @@ pub struct Logged {
     pub title: Option<String>,
     pub description: Option<String>,
     pub archived: bool,
+    /// Where archiving left the change, which is its tip for as long as it stays archived. `None`
+    /// for one that is open, or whose archive did not say.
+    pub archive_tip: Option<RevisionId>,
     pub permanent: bool,
     pub reviewing: Reviewing,
     pub owners: BTreeSet<Identity>,
@@ -133,7 +136,11 @@ impl Logged {
             LogAction::AddParent { parent } => {
                 self.parents.insert(parent.clone());
             }
-            LogAction::Archive { .. } => self.archived = true,
+            LogAction::Archive { tip } => {
+                self.archived = true;
+                // A forge says that it closed what it merged, and only of the merge says where.
+                self.archive_tip = tip.or(self.archive_tip);
+            }
             LogAction::Dequeue { reason } => self.queue = Some(Queue::Dropped { reason: reason.clone() }),
             LogAction::Endorse { endorser } => {
                 self.endorsers.insert(endorser.clone());
@@ -166,7 +173,10 @@ impl Logged {
             LogAction::SetPermanent { permanent } => self.permanent = *permanent,
             LogAction::SetReviewing { reviewing } => self.reviewing = *reviewing,
             LogAction::SetTitle { title } => self.title.clone_from(title),
-            LogAction::Unarchive => self.archived = false,
+            LogAction::Unarchive => {
+                self.archived = false;
+                self.archive_tip = None;
+            }
             LogAction::Unendorse { endorser } => {
                 self.endorsers.remove(endorser);
             }
@@ -181,7 +191,7 @@ struct LabeledRevision {
 }
 
 impl<'txn> Change<'txn> {
-    /// `id` as committed, which must have a branch.
+    /// `id` as committed, which must have a tip; see [`Transaction::tip`].
     pub(crate) fn load(txn: &'txn Transaction<'txn>, id: &ChangeIdRef) -> Result<Self> {
         Self::fold(txn, id, txn.tip(id)?)
     }

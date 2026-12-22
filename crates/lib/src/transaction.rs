@@ -136,12 +136,16 @@ impl<'txn> Transaction<'txn> {
         Ok(self.changes.insert(change_id.to_owned(), Box::new(Change::load(self, change_id)?)))
     }
 
-    /// Where `change_id`'s branch pointed when first asked for.
-    pub fn tip(&self, change_id: &ChangeIdRef) -> Result<RevisionId> {
+    /// Where archiving left `change_id`, whatever has become of its branch, or for an open change
+    /// where its branch pointed when first asked for.
+    pub fn tip(&'txn self, change_id: &ChangeIdRef) -> Result<RevisionId> {
         if let Some(&tip) = self.tips.borrow().get(change_id) {
             return Ok(tip);
         }
-        let tip = RevisionId(self.repo.find_reference(&change_id.branch_ref())?.peel_to_commit()?.id);
+        let tip = match self.logged(change_id)?.archive_tip {
+            Some(tip) => tip,
+            None => RevisionId(self.repo.find_reference(&change_id.branch_ref())?.peel_to_commit()?.id),
+        };
         self.tips.borrow_mut().insert(change_id.to_owned(), tip);
         Ok(tip)
     }
@@ -162,13 +166,30 @@ impl<'txn> Transaction<'txn> {
         Ok(self.workspaces.insert(workspace_id.into_owned(), Box::new(Workspace::load(self, workspace_id)?)))
     }
 
-    /// Every local branch is a change, whether or not anything has been logged about it.
-    pub fn changes(&self) -> Result<Vec<ChangeId>> {
-        let mut changes = Vec::new();
+    /// Every local branch is a change, whether or not anything has been logged about it, and so is
+    /// every archived change whose log says where it was left, which no longer needs its branch.
+    pub fn changes(&'txn self) -> Result<BTreeSet<ChangeId>> {
+        let mut changes = BTreeSet::new();
         for reference in self.repo.references()?.local_branches()? {
-            changes.push(reference?.name().shorten().to_str()?.parse()?);
+            changes.insert(reference?.name().shorten().to_str()?.parse()?);
+        }
+        for change_id in self.logs()? {
+            if self.logged(&change_id)?.archive_tip.is_some() {
+                changes.insert(change_id);
+            }
         }
         Ok(changes)
+    }
+
+    /// Every change with a log here.
+    pub fn logs(&self) -> Result<Vec<ChangeId>> { changes_under(&self.repo, ChangeIdRef::LOG_REF_PREFIX) }
+
+    /// Fail unless `change_id` has a branch, as a workspace needs to hold it.
+    pub fn check_branch(&self, change_id: &ChangeIdRef) -> Result<()> {
+        if self.repo.try_find_reference(&change_id.branch_ref())?.is_none() {
+            Err(format!("{change_id} has no branch to check out"))?;
+        }
+        Ok(())
     }
 
     /// `change_id` and every change it lands through.
@@ -324,6 +345,16 @@ impl<'txn> Transaction<'txn> {
         }
         Ok(maximal)
     }
+}
+
+/// The changes named by the refs under `prefix`.
+pub(crate) fn changes_under(repo: &Repository, prefix: &str) -> Result<Vec<ChangeId>> {
+    let mut changes = Vec::new();
+    for reference in repo.references()?.prefixed(prefix)? {
+        let name = reference?.name().as_bstr().to_str()?.to_owned();
+        changes.push(name.strip_prefix(prefix).expect("listed by this prefix").parse()?);
+    }
+    Ok(changes)
 }
 
 /// `identity` as git records the author of a commit, named by the identity itself since nothing

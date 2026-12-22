@@ -126,7 +126,7 @@ impl Cabaret {
 
     // Change operations
 
-    pub fn changes(&self) -> Result<Vec<ChangeId>> { self.store.query(|txn| txn.changes()) }
+    pub fn changes(&self) -> Result<BTreeSet<ChangeId>> { self.store.query(|txn| txn.changes()) }
 
     /// The changes not archived.
     pub fn open_changes(&self) -> Result<Vec<ChangeId>> {
@@ -330,9 +330,14 @@ impl Cabaret {
         })
     }
 
-    /// The id a change named `name` is created under: `name` behind the configured prefix.
+    /// The id a change named `name` is created under: `name` behind the configured prefix. One
+    /// an archived change has is refused, since the new change would take up its log.
     fn claim(&self, name: &str) -> Result<ChangeId> {
-        self.config::<Prefix>()?.unwrap_or_default().apply(name, &ZonedDateTime::now())
+        let change_id = self.config::<Prefix>()?.unwrap_or_default().apply(name, &ZonedDateTime::now())?;
+        if self.store.query(|txn| Ok(txn.logged(&change_id)?.archived))? {
+            Err(format!("{change_id} already exists, archived"))?;
+        }
+        Ok(change_id)
     }
 
     /// Create a change named `name` on `parent_ids`, returning its id. Safeguards not in `allow`
@@ -576,8 +581,18 @@ impl Cabaret {
         })
     }
 
+    /// Open `change_id` again, where its branch is or, if that is gone, on a new one where
+    /// archiving left it.
     pub fn unarchive(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
-        self.store.update(allow, change_id, |_txn, change| {
+        let gone = self.store.query(|txn| match txn.repo.try_find_reference(&change_id.branch_ref())? {
+            Some(_) => Ok(None),
+            None => Ok(Some(txn.tip(change_id)?)),
+        })?;
+        let op = match gone {
+            Some(tip) => ChangeOp::Insert { id: change_id, tip },
+            None => ChangeOp::Update(change_id),
+        };
+        self.store.transact(allow, &[op], |_txn, [change]| {
             if !change.archived {
                 return Ok(());
             }

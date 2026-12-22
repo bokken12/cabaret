@@ -1,6 +1,8 @@
 //! Syncing: exchanging logs with origin both ways, merging writes that did not see each other,
 //! and bringing the branches of origin's default branch and of open changes level either way.
 
+use std::collections::BTreeSet;
+
 use cabaret_lib::Cabaret;
 use expect_test::expect;
 
@@ -296,12 +298,42 @@ fn leaves_plain_branches() {
 #[test]
 fn leaves_archived_branches() {
     let (origin, clone) = synced();
-    let before = origin.tip("child");
-    clone.commit("child", &[("child.txt", "child\n")]);
+    let before = origin.branch_tip("child");
+    let left = clone.commit("child", &[("child.txt", "child\n")]);
     clone.archive("child");
     clone.cabaret.sync().unwrap();
     assert!(origin.snapshot("child").archived);
-    assert_eq!(origin.tip("child"), before);
+    assert_eq!(origin.branch_tip("child"), before);
+    // The log brought the work the branch did not.
+    assert_eq!(origin.tip("child"), left);
+}
+
+/// As when a forge deletes the branch it merged, before bob first fetches.
+#[test]
+fn follow_review_reaches_whoever_first_syncs_after_the_branch_is_gone() {
+    let origin = Fixture::bare();
+    let obligations = "[[rule]]\nfiles = [\"**\"]\nfollow = \"bob@example.com\"\n";
+    origin.solo_root("main", &[(".cabaret/obligations.toml", obligations)]);
+    origin.create("child", "main", &alice());
+    origin.commit("child", &[("child.txt", "child\n")]);
+    origin.mark_all("child");
+    origin.endorse("child");
+    origin.cabaret.land(&id("child"), &BTreeSet::new()).unwrap();
+    origin.delete_branch("child");
+
+    let clone = Fixture::with_origin(&origin);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    let inbox =
+        |cabaret: &Cabaret| cabaret.home_text(&bob()).unwrap().to_string().split("\n\n").next().unwrap().to_owned();
+    expect![[r#"
+        Inbox
+        ○   child  1 file"#]]
+    .assert_eq(&inbox(&clone.cabaret));
+    clone.mark_all("child");
+    expect![[r#"
+        Inbox
+        nothing waiting on bob@example.com"#]]
+    .assert_eq(&inbox(&clone.cabaret));
 }
 
 #[test]
