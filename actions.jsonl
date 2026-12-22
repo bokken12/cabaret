@@ -1,2 +1,2 @@
-{"action":"remove-parent","parent":"sync-prunes-tracking-refs"}
-{"action":"add-parent","parent":"main"}
+{"action":"land","revision":"b0a19d3ee2fd7717275fb2bec663b6fe368a739a","bases":["c07380280f34e9c42bed998dbaaf42c43c3fa0fe"],"commit":"0fadd76be42025948fdfc7d021d51058639e5b5b"}
+{"action":"set-archived","archived":true}
