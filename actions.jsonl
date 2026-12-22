@@ -1,1 +1,1 @@
-{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/cabaret.rs","revision":"7a61f0309177d7b408f635d1f963fbbecfef0eb3"}
