@@ -1,1 +1,10 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"5121e180a9885dc4b54f91829a0a5949a08c0d83"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"5121e180a9885dc4b54f91829a0a5949a08c0d83"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction.rs","revision":"5121e180a9885dc4b54f91829a0a5949a08c0d83"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"5121e180a9885dc4b54f91829a0a5949a08c0d83"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/workspace.rs","revision":"5121e180a9885dc4b54f91829a0a5949a08c0d83"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/create.rs","revision":"5121e180a9885dc4b54f91829a0a5949a08c0d83"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"5121e180a9885dc4b54f91829a0a5949a08c0d83"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/missing_branch.rs","revision":"5121e180a9885dc4b54f91829a0a5949a08c0d83"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"5121e180a9885dc4b54f91829a0a5949a08c0d83"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/node/src/lib.rs","revision":"5121e180a9885dc4b54f91829a0a5949a08c0d83"}
