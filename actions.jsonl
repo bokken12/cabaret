@@ -1,1 +1,1 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/cli/src/change.rs","revision":"7d25c7b56b356feb0d9f2fa6ff3e3786c88812c6"}
+{"action":"set-title","title":"`cab` shows owners and parents, and sets parents"}
