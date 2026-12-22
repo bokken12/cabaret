@@ -311,7 +311,7 @@ Decided: a command builds the change that reverts a landed one. Left open:
 
 ### 14. Landing through the forge
 
-Decided: the forge performs the land whenever the change has a forge change, whatever its parent. `Cabaret::land` asks for the merge, then syncs to import it (`land_through_forge` in `crates/lib/src/sync.rs`). Left open:
+Decided: the forge performs the land whenever the change has a forge change, whatever its parent. `Cabaret::land` asks for the merge, then imports it whatever `forge-sync` says (`land_through` in `crates/lib/src/sync.rs`). Left open:
 
 - A repository that allows no merge commits refuses the merge. It is to be asked for what it does allow, and the squash said aloud.
 - Review is carried into the parent by the import that first records a merge, whoever asked for the merge: landing here, a merge queue, or someone on the forge's own site. It is measured from what the merge was made onto. Recording and carrying are two writes, so a failure between them leaves the review uncarried. Two devices that import the same merge before either has the other's log each carry it, from what each then knows.

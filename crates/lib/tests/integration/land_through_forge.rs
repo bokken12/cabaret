@@ -1,6 +1,6 @@
 //! Landing by having the forge merge, against a stand-in for GitHub served here.
 
-use std::{collections::BTreeSet, thread};
+use std::{cell::Cell, collections::BTreeSet, thread};
 
 use cabaret_forge::github::GitHub;
 use cabaret_lib::{
@@ -9,7 +9,7 @@ use cabaret_lib::{
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, bob, id};
+use super::fixture::{Fixture, bob, id, landed_into};
 
 /// The repository `owner/name` of a GitHub that answers each request, given its method, path and
 /// body, as `answer` does.
@@ -68,4 +68,50 @@ fn forge_change_into_another_branch_is_not_merged() {
     let merge = clone.cabaret.forge_merge(&id("child"), &BTreeSet::new()).unwrap().unwrap();
     let error = clone.cabaret.land_through(&github, &merge).unwrap_err();
     expect!["pull request 1 merges into landed-parent, not main; retarget it first"].assert_eq(&format!("{error:?}"));
+}
+
+/// Origin merges `child` when asked to, and tells of having done so.
+#[test]
+fn land_is_recorded_though_syncing_imports_nothing() {
+    let (origin, clone) = ready();
+    let base = clone.tip("main");
+    let head = clone.tip("child");
+    let merged = Cell::new(None);
+    let github = github(move |method, path, body| match (method, path) {
+        ("GET", path) if path.starts_with("/pulls?") => LISTED.to_owned(),
+        ("PUT", "/pulls/1/merge") => {
+            merged.set(Some(origin.merge("main", "child", &[])));
+            format!(r#"{{"sha": "{}"}}"#, merged.get().unwrap())
+        }
+        ("GET", path) if path == format!("/compare/{base}...{head}?per_page=1") => {
+            format!(r#"{{"merge_base_commit": {{"sha": "{base}"}}}}"#)
+        }
+        ("POST", "/graphql") if body.contains("isMergeQueueEnabled") => r#"{"data": {"repository": {"pullRequest":
+            {"id": "PR_1", "baseRefName": "main", "isMergeQueueEnabled": false}}}}"#
+            .to_owned(),
+        ("POST", "/graphql") => {
+            let commit = merged.get().unwrap();
+            format!(
+                r#"{{"data": {{"repository": {{"pullRequest": {{
+                    "id": "PR_1", "createdAt": "2026-01-01T00:00:00Z", "title": "child", "isDraft": false,
+                    "baseRefName": "main", "headRefName": "child", "headRefOid": "{head}",
+                    "author": {{"login": "bob"}}, "body": "", "includesCreatedEdit": false,
+                    "userContentEdits": {{"pageInfo": {{"hasNextPage": false}}, "nodes": []}},
+                    "timelineItems": {{"pageInfo": {{"hasNextPage": false}}, "nodes": [{{
+                        "__typename": "MergedEvent", "id": "ME_1", "createdAt": "2026-01-01T00:01:00Z",
+                        "actor": {{"login": "bob"}},
+                        "commit": {{"oid": "{commit}", "parents": {{"nodes": [{{"oid": "{base}"}}, {{"oid": "{head}"}}]}}}}
+                    }}]}}
+                }}}}}}}}"#
+            )
+        }
+        _ => panic!("GitHub was asked to {method} {path}"),
+    });
+    let merge = clone.cabaret.forge_merge(&id("child"), &BTreeSet::new()).unwrap().unwrap();
+    let landing = clone.cabaret.land_through(&github, &merge).unwrap();
+    assert_eq!(landed_into(landing), id("main"));
+    let child = clone.snapshot("child");
+    assert!(child.archived);
+    assert_eq!(child.landed, Some(clone.tip("main")));
+    assert_eq!(clone.parents(clone.tip("main")), [base, head]);
 }

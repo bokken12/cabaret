@@ -91,10 +91,10 @@ impl Cabaret {
     }
 
     /// Land a change by having `github` carry out `merge`. Syncing first gives origin the
-    /// change as it is here, since the forge merges what origin has; syncing after imports the
-    /// merge, which archives the change, records its land, carries review into the parent, and
-    /// brings the parent's branch to it. A forge that queues the merge leaves all of that to the
-    /// sync that imports what its queue made of it.
+    /// change as it is here, since the forge merges what origin has. Importing the merge after,
+    /// even where syncing imports nothing, archives the change, records its land, and carries
+    /// review into the parent, whose branch syncing again brings to it. A forge that queues the
+    /// merge leaves all of that to the sync that imports what its queue made of it.
     pub fn land_through(&self, github: &GitHub, merge: &ForgeMerge) -> Result<Landing> {
         let ForgeMerge { change, parent, revision, title, message } = merge;
         if let Some(reason) = self.sync()?.apart.remove(change) {
@@ -109,18 +109,17 @@ impl Cabaret {
         let number = github
             .find(&change.to_string(), true)?
             .ok_or_else(|| format!("{change}'s forge change is not open, so the forge cannot land it"))?;
-        let commit = match github.merge(number, &parent.to_string(), *revision, title, message)? {
-            Merged::Commit(commit) => commit,
-            Merged::Queued => {
-                // Imports the queueing, so that the change reads as queued at once.
-                self.sync()?;
-                return Ok(Landing::Queued { into: parent.clone() });
-            }
-        };
+        let merged = github.merge(number, &parent.to_string(), *revision, title, message)?;
+        // Of a merge only queued, this has the change read as queued at once.
+        self.import_history(&history(github, number)?)?;
         self.sync()?;
+        let commit = match merged {
+            Merged::Commit(commit) => commit,
+            Merged::Queued => return Ok(Landing::Queued { into: parent.clone() }),
+        };
         self.store.query(|txn| {
             if txn.logged(change)?.landed().map(|landed| landed.commit) != Some(commit) {
-                Err(format!("the forge landed {change} as {commit}, which syncing has yet to record; sync again"))?;
+                Err(format!("the forge landed {change} as {commit}, which its history there has yet to say"))?;
             }
             Ok(Landing::Landed { into: parent.clone() })
         })
@@ -295,22 +294,9 @@ impl Cabaret {
                 importing.push(pull_request.number);
             }
         }
-        let fetched = concurrently(&importing, |&number| {
-            let pull_request = github.pull_request(number)?;
-            let merge_base = match pull_request.merge()? {
-                Some(merge) => Some((merge, github.merge_base(merge.onto, merge.revision)?)),
-                None => None,
-            };
-            Ok((pull_request, merge_base))
-        })?;
-        for (pull_request, merge_base) in fetched {
-            if let Some((merge, _)) = merge_base {
-                fetch_revision(&repo, merge.commit)?;
-                // A squash leaves the head out of what the commit brings.
-                fetch_revision(&repo, merge.revision)?;
-            }
-            if self.import_pull_request(&pull_request, merge_base.map(|(_, merge_base)| merge_base))? {
-                squashed.insert(pull_request.change()?);
+        for history in concurrently(&importing, |&number| history(&github, number))? {
+            if self.import_history(&history)? {
+                squashed.insert(history.pull_request.change()?);
             }
         }
         // At or after rather than after: a pull request can change again within the second.
@@ -318,6 +304,17 @@ impl Cabaret {
             cabaret_config::set(&repo, Scope::Local, &ForgeCursor(latest))?;
         }
         Ok(squashed)
+    }
+
+    /// [`Self::import_pull_request`] of `history`, having its merge's revisions here first.
+    fn import_history(&self, history: &History) -> Result<bool> {
+        if let Some(merge) = history.pull_request.merge()? {
+            let repo = self.store.repo.to_thread_local();
+            fetch_revision(&repo, merge.commit)?;
+            // A squash leaves the head out of what the commit brings.
+            fetch_revision(&repo, merge.revision)?;
+        }
+        self.import_pull_request(&history.pull_request, history.merge_base)
     }
 
     /// Tell origin's forge what your changes say that their forge changes do not; see
@@ -526,6 +523,21 @@ impl Cabaret {
             Ok(!rewritten && !behind)
         })
     }
+}
+
+/// A pull request, with the merge base of its merge if it has been merged.
+struct History {
+    pull_request: PullRequest,
+    merge_base: Option<RevisionId>,
+}
+
+fn history(github: &GitHub, number: u64) -> Result<History> {
+    let pull_request = github.pull_request(number)?;
+    let merge_base = match pull_request.merge()? {
+        Some(merge) => Some(github.merge_base(merge.onto, merge.revision)?),
+        None => None,
+    };
+    Ok(History { pull_request, merge_base })
 }
 
 /// How many requests importing keeps in flight: each waits mostly on GitHub, and a first import
