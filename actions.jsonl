@@ -1,1 +1,15 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/change.rs","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/render.rs","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/view.rs","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/node/src/lib.rs","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/page.rs","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/text.rs","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/tests/unit/text.rs","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/pages.rs","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/extension.ts","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/routes.ts","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/textPages.ts","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/webPages.ts","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/workspaces.ts","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/test/text.test.ts","revision":"19ae7598f0c3d1e6a4ae098885886fd043998e41"}
