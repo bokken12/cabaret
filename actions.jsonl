@@ -1,7 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/change.rs","revision":"ec56f33bb02fd5ff6456918e57f0d7243887ac40"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/render.rs","revision":"ec56f33bb02fd5ff6456918e57f0d7243887ac40"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/view.rs","revision":"ec56f33bb02fd5ff6456918e57f0d7243887ac40"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/node/src/lib.rs","revision":"ec56f33bb02fd5ff6456918e57f0d7243887ac40"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/pathspec.rs","revision":"ec56f33bb02fd5ff6456918e57f0d7243887ac40"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/pages.rs","revision":"ec56f33bb02fd5ff6456918e57f0d7243887ac40"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/webPages.ts","revision":"ec56f33bb02fd5ff6456918e57f0d7243887ac40"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/webPages.ts","revision":"ec56f33bb02fd5ff6456918e57f0d7243887ac40"}
