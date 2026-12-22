@@ -274,12 +274,11 @@ fn facts(
         parents.push_str(&markup::chip(&change_link(parent), Some((&remove, &format!("Remove {parent}")))));
     }
     // Those a cycle rules out are left for the core to refuse, with its reason.
-    let mut candidates = Vec::new();
-    for candidate in cabaret.changes()? {
-        if candidate != page.id && !change.parents.contains(&candidate) && !cabaret.snapshot(&candidate)?.archived {
-            candidates.push(candidate.to_string());
-        }
-    }
+    let open = cabaret.open_changes()?.into_iter();
+    let candidates: Vec<String> = open
+        .filter(|candidate| *candidate != page.id && !change.parents.contains(candidate))
+        .map(|candidate| candidate.to_string())
+        .collect();
     // The form asks which; the change stands in until it is filled in.
     let add = submission(Action::AddParent { change: id(), parent: id() });
     let asked = Entry::Asked { prompt: "change", suggestions: &candidates };

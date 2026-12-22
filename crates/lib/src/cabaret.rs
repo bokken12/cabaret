@@ -128,6 +128,19 @@ impl Cabaret {
 
     pub fn changes(&self) -> Result<Vec<ChangeId>> { self.store.query(|txn| txn.changes()) }
 
+    /// The changes not archived.
+    pub fn open_changes(&self) -> Result<Vec<ChangeId>> {
+        self.store.query(|txn| {
+            let mut open = Vec::new();
+            for change in txn.changes()? {
+                if !txn.change(&change)?.archived {
+                    open.push(change);
+                }
+            }
+            Ok(open)
+        })
+    }
+
     /// The title of every change that has one.
     pub fn titles(&self) -> Result<BTreeMap<ChangeId, String>> {
         self.store.query(|txn| {
