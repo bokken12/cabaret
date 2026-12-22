@@ -11,7 +11,10 @@ use std::{
 
 use cabaret_types::{ChangeId, Identity, Result};
 
-use crate::page::{Fold, Line, NextStep, Page, Segment, Tab, Tag, Target, name};
+use crate::{
+    page::NextStep,
+    text::{Fold, Line, Segment, Tab, Tag, Target, Text, name},
+};
 
 /// What a section says of a change it is about, in the column beside its title.
 pub struct HomeDetail {
@@ -118,11 +121,11 @@ impl Home {
     }
 
     /// A section's graph, or a muted line where it is empty.
-    fn body(&self, section: HomeSection, graph: &HomeGraph) -> Result<Page> {
+    fn body(&self, section: HomeSection, graph: &HomeGraph) -> Result<Text> {
         if !graph.nodes.is_empty() {
-            return Page::graph(graph);
+            return Text::graph(graph);
         }
-        Ok(Page::message(match section {
+        Ok(Text::message(match section {
             HomeSection::Inbox => format!("nothing waiting on {}", self.viewer),
             HomeSection::Outbox => format!("{} is waiting on nothing", self.viewer),
             HomeSection::Workspaces => "no changes checked out in a workspace".to_owned(),
@@ -130,14 +133,14 @@ impl Home {
     }
 
     /// A muted line saying how stale the page may be, after a blank one.
-    fn footer(&self, page: &mut Page) {
+    fn footer(&self, page: &mut Text) {
         let Some(last_sync) = &self.last_sync else { return };
         let text = match last_sync {
             LastSync::Never => "never synced with origin".to_owned(),
             LastSync::Ago(age) => format!("synced with origin {}", ago(*age)),
         };
         page.lines.push(Line::default());
-        page.append(Page::message(text));
+        page.append(Text::message(text));
     }
 }
 
@@ -154,7 +157,7 @@ pub fn ago(age: Duration) -> String {
     }
 }
 
-impl Page {
+impl Text {
     /// Each graph under a heading that folds it away, with a muted line where one is empty.
     pub fn home(home: &Home) -> Result<Self> {
         let mut page = Self::default();

@@ -24,10 +24,10 @@ fn landed_parent() -> Fixture {
 #[test]
 fn lands_are_listed_after_their_branches_go() {
     let fixture = landed_parent();
-    let before = format!("{:?}", fixture.cabaret.show_page(&id("main")).unwrap());
+    let before = format!("{:?}", fixture.cabaret.show_text(&id("main")).unwrap());
     assert!(before.contains("parent"));
     fixture.delete_branch("parent");
-    assert_eq!(format!("{:?}", fixture.cabaret.show_page(&id("main")).unwrap()), before);
+    assert_eq!(format!("{:?}", fixture.cabaret.show_text(&id("main")).unwrap()), before);
 }
 
 #[test]

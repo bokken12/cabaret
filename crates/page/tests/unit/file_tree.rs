@@ -1,8 +1,8 @@
-use cabaret_page::{FileTree, Page};
+use cabaret_page::{FileTree, Text};
 use cabaret_types::{ChangedFile, LineCounts, RepoPath};
 use expect_test::expect;
 
-fn render(paths: &[&str]) -> Page {
+fn render(paths: &[&str]) -> Text {
     let files: Vec<_> =
         paths.iter().map(|path| (ChangedFile::Modified { path: path.parse().unwrap() }, None)).collect();
     FileTree::new(&files).render()
@@ -11,7 +11,7 @@ fn render(paths: &[&str]) -> Page {
 #[test]
 fn empty_and_single_file_trees_need_no_folds() {
     let empty = render(&[]);
-    assert_eq!(empty, Page::default());
+    assert_eq!(empty, Text::default());
     let single = render(&["src/parser/tokens.rs"]);
     expect![["○ src/parser/tokens.rs\n"]].assert_eq(&super::with_folds(&single, &single.to_string()));
     assert_eq!(single.folds, Vec::new());
@@ -45,7 +45,7 @@ fn deleted_file_can_be_replaced_by_a_directory() {
         ╭  ◌ [Label|item/]
         ╰  ╰─○ [Added|child]
     "#]]
-    .assert_eq(&super::with_folds(&page, &super::page::markup(&page)));
+    .assert_eq(&super::with_folds(&page, &super::text::markup(&page)));
 }
 
 fn path(path: &str) -> RepoPath { path.parse().unwrap() }
@@ -71,7 +71,7 @@ fn mixed_changes_show_status_and_sources_under_the_destination() {
         │  ├─○ [Deleted|deleted.rs]
         ╰  ╰─○ [Modified|modified.rs]
     "#]]
-    .assert_eq(&super::with_folds(&page, &super::page::markup(&page)));
+    .assert_eq(&super::with_folds(&page, &super::text::markup(&page)));
     assert!(page.lines.iter().all(|line| line.target.is_none()));
 }
 
@@ -94,5 +94,5 @@ fn counts_show_on_files_and_sum_over_text_files_in_folders() {
         ╰─○ [Renamed|logo.png][Muted| binary][Muted| ← moved from old.png]
         ○ [Added|assets/icon.png][Muted| binary]
     "#]]
-    .assert_eq(&super::page::markup(&page));
+    .assert_eq(&super::text::markup(&page));
 }

@@ -200,7 +200,7 @@ fn files_page_counts_lines_of_each_diff() {
         &[("file.txt", "1\ntwo\n3\n4\n"), ("new.txt", "new\n"), ("image.png", "\0after")],
     );
     fixture.remove("change", &["old.txt"]);
-    let page = fixture.cabaret.files_page(&id("change"), DiffView::Diff, &[]).unwrap();
+    let page = fixture.cabaret.files_text(&id("change"), DiffView::Diff, &[]).unwrap();
     expect![[r#"
         change · changed files
 
@@ -215,7 +215,8 @@ fn files_page_counts_lines_of_each_diff() {
 #[test]
 fn files_route_puts_tabs_under_heading() {
     let fixture = edited(&[("file.txt", "old\n")], &[("file.txt", "new\n")]);
-    let page = fixture.cabaret.page(&Route::Files { view: DiffView::Diff, change: id("change"), land: None }).unwrap();
+    let page =
+        fixture.cabaret.page_text(&Route::Files { view: DiffView::Diff, change: id("change"), land: None }).unwrap();
     expect![[r#"
         change · changed files
          ╭──────────┬────────────┬──────────────┬───────────────╮
@@ -232,7 +233,7 @@ fn files_page_skips_counting_lines_of_many_files() {
     let paths: Vec<_> = (0..101).map(|index| format!("{index:03}.txt")).collect();
     let edits: Vec<_> = paths.iter().map(|path| (path.as_str(), "new\n")).collect();
     let fixture = edited(&[], &edits);
-    let page = fixture.cabaret.files_page(&id("change"), DiffView::Diff, &[]).unwrap().to_string();
+    let page = fixture.cabaret.files_text(&id("change"), DiffView::Diff, &[]).unwrap().to_string();
     expect![[r#"
         change · changed files
 
@@ -247,7 +248,7 @@ fn diff_page_shows_the_lines_of_the_files_asked_for() {
     fixture.commit("change", &[("other.txt", "another\n")]);
     let page = |view, pathspecs: &[&str]| {
         let pathspecs: Vec<Pathspec> = pathspecs.iter().map(|spec| spec.parse().unwrap()).collect();
-        fixture.cabaret.diff_page(&id("change"), view, &pathspecs).unwrap().to_string()
+        fixture.cabaret.diff_text(&id("change"), view, &pathspecs).unwrap().to_string()
     };
     expect![[r#"
         change · changed lines

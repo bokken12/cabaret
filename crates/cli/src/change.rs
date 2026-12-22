@@ -365,7 +365,7 @@ impl ChangeCommand {
                 println!("{change} reviewing: {reviewing}");
             }
             ChangeCommand::Show { change, land } => {
-                print!("{}", cabaret.show_page(ChangeAt { change: &or_current(change)?, land })?);
+                print!("{}", cabaret.show_text(ChangeAt { change: &or_current(change)?, land })?);
             }
             ChangeCommand::Title { change, title } => {
                 cabaret.set_title(&or_current(change)?, title.filter(|title| !title.trim().is_empty()))?;
@@ -383,7 +383,7 @@ impl ChangeCommand {
 /// every diff at once is rarely wanted, so it takes asking for.
 fn diff(cabaret: &Cabaret, at: ChangeAt<'_>, view: DiffView, pathspecs: &[Pathspec]) -> Result<()> {
     match pathspecs.is_empty() {
-        true => print!("{}", cabaret.files_page(at, view, pathspecs)?),
+        true => print!("{}", cabaret.files_text(at, view, pathspecs)?),
         false => {
             let diff = cabaret.view_diff(at, view, pathspecs)?;
             let mut out = std::io::stdout().lock();

@@ -53,7 +53,7 @@ fn wrote(fixture: &Fixture, change: &str, names: &[(&str, RevisionId)]) -> Strin
 
 /// The inbox of `viewer`'s home page.
 fn awaiting(fixture: &Fixture, viewer: &Identity) -> String {
-    let page = fixture.cabaret.home_page(viewer).unwrap().to_string();
+    let page = fixture.cabaret.home_text(viewer).unwrap().to_string();
     format!("{}\n", page.split_once("\n\nOutbox").unwrap().0)
 }
 
@@ -383,7 +383,7 @@ fn merge_on_forge_imported_again_carries_no_more_review() {
 
 /// The lands `change`'s page lists.
 fn landed(fixture: &Fixture, change: &str) -> String {
-    let page = fixture.cabaret.show_page(&id(change)).unwrap().to_string();
+    let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
     page.split_once("Landed:\n").map_or_else(String::new, |(_, landed)| landed.to_owned())
 }
 

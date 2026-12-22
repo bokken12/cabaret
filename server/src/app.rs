@@ -3,8 +3,8 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc, time::Duration};
 
 use cabaret_lib::{
-    Actor, Cabaret, ChangeAt, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Page, Result,
-    Reviewing, Route, Target, safeguard::SafeguardKind,
+    Actor, Cabaret, ChangeAt, ChangeIdRef, ChangeSnapshot, DiffView, Error, Identity, NextStep, Result, Reviewing,
+    Route, Target, Text, safeguard::SafeguardKind,
 };
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
@@ -121,7 +121,7 @@ impl App {
             _ => {}
         }
         let stranger = |status: StatusCode, text: &str| {
-            let body = html::page(&Page::message(text), &|_| String::new(), &|_| None);
+            let body = html::page(&Text::message(text), &|_| String::new(), &|_| None);
             response(status, HTML, html::document(status.as_str(), None, None, &self.schedule.status(), &body))
         };
         let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
@@ -224,7 +224,7 @@ impl Visit<'_> {
                 with_cookie(redirect(&back.href()), &leave_notice(&done))
             }
             Err(Error::Refused(refused)) => {
-                let mut page = Page::message("Refused:");
+                let mut page = Text::message("Refused:");
                 page.lines.extend(refused.iter().map(|safeguard| cabaret_lib::Line::plain(format!("  {safeguard}"))));
                 let allow = allow.iter().copied().chain(refused.iter().map(SafeguardKind::from)).collect();
                 let again = Submission { action: action.clone(), allow, back: back.clone() };
@@ -251,11 +251,11 @@ impl Visit<'_> {
             View::Edit { change, .. } => Some(self.cabaret.snapshot(change)?.tip),
         };
         let page = match view {
-            View::Page(route) => self.cabaret.page(route)?,
-            View::Edit { change, .. } => self.cabaret.page(&Route::Show { change: change.clone(), land: None })?,
+            View::Page(route) => self.cabaret.page_text(route)?,
+            View::Edit { change, .. } => self.cabaret.page_text(&Route::Show { change: change.clone(), land: None })?,
             View::Diff { change, land, view, paths } => {
                 let pathspecs: Vec<_> = paths.iter().map(cabaret_lib::Pathspec::literal).collect();
-                self.cabaret.diff_page(ChangeAt { change, land: *land }, *view, &pathspecs)?
+                self.cabaret.diff_text(ChangeAt { change, land: *land }, *view, &pathspecs)?
             }
         };
         // Marking one file's diff leads on to the next left to review, as the editor does, and
@@ -483,7 +483,7 @@ impl Visit<'_> {
 
     /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
     fn message(&self, status: StatusCode, text: &str) -> Response<String> {
-        let body = html::page(&Page::message(text), &|_| String::new(), &|_| None);
+        let body = html::page(&Text::message(text), &|_| String::new(), &|_| None);
         let body = self.document(status.as_str(), None, &body).unwrap_or(body);
         response(status, HTML, body)
     }

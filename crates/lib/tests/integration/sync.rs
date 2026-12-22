@@ -25,7 +25,7 @@ fn home_says_when_this_device_last_synced() {
     let clone = Fixture::with_origin(&origin);
     clone.root("main", &[]);
     let earlier = open_cabaret(clone.path("main"));
-    let footer = |cabaret: &Cabaret| cabaret.home_page(&bob()).unwrap().to_string().lines().last().unwrap().to_owned();
+    let footer = |cabaret: &Cabaret| cabaret.home_text(&bob()).unwrap().to_string().lines().last().unwrap().to_owned();
     expect!["never synced with origin"].assert_eq(&footer(&earlier));
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     expect!["synced with origin just now"].assert_eq(&footer(&earlier));

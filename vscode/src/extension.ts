@@ -2,7 +2,6 @@ import {
   Cabaret,
   type ChangedFile,
   type ChangeId,
-  type Page,
   type RepoPath,
   type RevisionId,
   type Refused,
@@ -10,6 +9,7 @@ import {
   type Segment,
   type Tag,
   type Target,
+  type Text,
   type DiffView,
   type HomeSection,
   type Route,
@@ -155,12 +155,12 @@ function syncPeriodically(): vscode.Disposable {
   });
 }
 
-function pageText(page: Page): string {
+function pageText(page: Text): string {
   return page.lines.map((line) => `${line.segments.map((segment) => segment.text).join("")}\n`).join("");
 }
 
 /** Every segment with its range in the rendered text. */
-function* placed(page: Page): Generator<{ segment: Segment; range: vscode.Range }> {
+function* placed(page: Text): Generator<{ segment: Segment; range: vscode.Range }> {
   for (const [line, { segments }] of page.lines.entries()) {
     let start = 0;
     for (const segment of segments) {
@@ -172,7 +172,7 @@ function* placed(page: Page): Generator<{ segment: Segment; range: vscode.Range 
 }
 
 /** A targeted segment under the cursor, else the line's own target. */
-function targetAt(page: Page, position: vscode.Position): Target | undefined {
+function targetAt(page: Text, position: vscode.Position): Target | undefined {
   const line = page.lines[position.line];
   if (line === undefined) {
     return undefined;
@@ -286,9 +286,9 @@ class PageProvider
     vscode.FoldingRangeProvider,
     vscode.Disposable
 {
-  private readonly served = new Map<string, Page>();
+  private readonly served = new Map<string, Text>();
   /** What to serve on the re-read that `changed` triggers. */
-  private readonly pending = new Map<string, Page>();
+  private readonly pending = new Map<string, Text>();
   /** Each page's latest update, so that updates are served in the order they were started. */
   private readonly updates = new Map<string, Promise<void>>();
   /** The pages on screen, to tell those coming into view. */
@@ -332,7 +332,7 @@ class PageProvider
   }
 
   /** The page `uri` now shows in the repository. */
-  private async render(uri: vscode.Uri): Promise<Page> {
+  private async render(uri: vscode.Uri): Promise<Text> {
     const route = parseRoute(uri);
     this.watcher ??= vscode.Disposable.from(this.watchRepository(), syncPeriodically());
     return openCabaret().page(route);
@@ -377,7 +377,7 @@ class PageProvider
    * Show `next` in the open document of `uri`, rather than leave it stale until the re-read that
    * `changed` triggers lands.
    */
-  private async serve(uri: vscode.Uri, next: Page): Promise<void> {
+  private async serve(uri: vscode.Uri, next: Text): Promise<void> {
     const key = uri.toString();
     const document = openDocument(uri);
     if (document === undefined) {
@@ -417,7 +417,7 @@ class PageProvider
       if (openDocument(uri) === undefined) {
         return;
       }
-      const page = await this.render(uri).catch((error: unknown): Page => ({
+      const page = await this.render(uri).catch((error: unknown): Text => ({
         lines: [{ segments: [{ text: `unavailable (${errorMessage(error)})`, tag: "Muted" }] }],
         folds: [],
         cursor: 0,
@@ -471,7 +471,7 @@ class PageProvider
     return (page?.folds ?? []).map((fold) => new vscode.FoldingRange(fold.start, fold.end));
   }
 
-  page(uri: vscode.Uri): Page | undefined {
+  page(uri: vscode.Uri): Text | undefined {
     return this.served.get(uri.toString());
   }
 
@@ -902,7 +902,7 @@ function onChange(
 }
 
 /** The row leading to `change`, if the page draws it. */
-function rowOf(page: Page, change: ChangeId): number | undefined {
+function rowOf(page: Text, change: ChangeId): number | undefined {
   const row = page.lines.findIndex((line) => line.target?.kind === "Change" && line.target.change === change);
   return row === -1 ? undefined : row;
 }
@@ -1754,7 +1754,7 @@ function selectedRows(selections: readonly vscode.Selection[]): number[] {
 }
 
 /** The files of `view` on the selected rows. */
-function selectedFiles(page: Page, selections: readonly vscode.Selection[], view: DiffView): ChangedFile[] {
+function selectedFiles(page: Text, selections: readonly vscode.Selection[], view: DiffView): ChangedFile[] {
   const files = selectedRows(selections).flatMap((row) => {
     const target = page.lines[row]?.target;
     return target?.kind === "Diff" && target.view === view ? target.files : [];

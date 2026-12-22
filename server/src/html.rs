@@ -3,7 +3,7 @@
 
 use std::{fmt::Write as _, iter::Peekable, ops::Range, slice};
 
-use cabaret_lib::{Fold, Identity, Line, Page, Segment, Tab, Tag, Target, ago};
+use cabaret_lib::{Fold, Identity, Line, Segment, Tab, Tag, Target, Text, ago};
 
 use crate::{
     action::{self, Submission},
@@ -113,7 +113,7 @@ fn line(out: &mut String, element: &str, Line { segments, target }: &Line, curso
 /// The lines in `rows`, each fold among them as a `<details>` summarized by the line it folds under.
 fn lines(
     out: &mut String,
-    page: &Page,
+    page: &Text,
     rows: Range<usize>,
     folds: &mut Peekable<slice::Iter<'_, Fold>>,
     controls: Controls<'_>,
@@ -157,7 +157,7 @@ fn lines(
 /// `page` as an element of its own, each line that leads somewhere followed by its `controls`
 /// or stood in for as `replacing` says, and the line its cursor starts on marked for the keys to
 /// find.
-pub fn page(page: &Page, controls: Controls<'_>, replacing: Replacing<'_>) -> String {
+pub fn page(page: &Text, controls: Controls<'_>, replacing: Replacing<'_>) -> String {
     let mut out = String::from("<main class=\"page\">\n");
     let mut folds = page.folds.iter().peekable();
     lines(&mut out, page, 0..page.lines.len(), &mut folds, controls, replacing);

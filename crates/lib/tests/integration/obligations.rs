@@ -54,13 +54,13 @@ fn land(fixture: &Fixture) -> String {
 }
 
 fn next_step(fixture: &Fixture) -> String {
-    let page = fixture.cabaret.show_page(&id("child")).unwrap().to_string();
+    let page = fixture.cabaret.show_text(&id("child")).unwrap().to_string();
     page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap().to_owned()
 }
 
 /// The Review section of `viewer`'s home page.
 fn awaiting(fixture: &Fixture, viewer: &Identity) -> String {
-    let lines = fixture.cabaret.home_page(viewer).unwrap().lines;
+    let lines = fixture.cabaret.home_text(viewer).unwrap().lines;
     let lines = lines.iter().map(|line| line.segments.iter().map(|segment| segment.text.as_str()).collect::<String>());
     lines.take_while(|line| !line.is_empty()).map(|line| line + "\n").collect()
 }
@@ -178,7 +178,7 @@ fn obligations_are_read_from_tip_of_change() {
 
 /// `child`'s page from its next step down.
 fn next_step_on(fixture: &Fixture) -> String {
-    let page = fixture.cabaret.show_page(&id("child")).unwrap().to_string();
+    let page = fixture.cabaret.show_text(&id("child")).unwrap().to_string();
     page[page.find("Next step: ").unwrap()..].to_owned()
 }
 
@@ -186,7 +186,7 @@ fn next_step_on(fixture: &Fixture) -> String {
 fn drawn(fixture: &Fixture, viewer: &Identity) -> String {
     let mut drawn = Vec::new();
     let mut heading = String::new();
-    for line in fixture.cabaret.home_page(viewer).unwrap().lines {
+    for line in fixture.cabaret.home_text(viewer).unwrap().lines {
         for segment in &line.segments {
             match segment.tag {
                 Some(Tag::Heading) => heading.clone_from(&segment.text),

@@ -2,7 +2,7 @@
 
 use cabaret_types::{ChangedFile, LineCounts};
 
-use crate::page::{Fold, Line, Page, Segment, Tag, Target};
+use crate::text::{Fold, Line, Segment, Tag, Target, Text};
 
 /// Files and folders are listed in the order given. A diff can delete a file and add a directory
 /// at the same path, so a node may hold both. Each file has its line counts when they were counted.
@@ -31,7 +31,7 @@ impl<'a> FileTree<'a> {
     }
 
     /// Render changed-file labels and folder folds without Cabaret change navigation.
-    pub fn render(&self) -> Page { self.render_with_targets(|_| None) }
+    pub fn render(&self) -> Text { self.render_with_targets(|_| None) }
 
     /// Every file in the tree, in the order it renders them.
     pub fn listed_files(&self) -> Vec<&'a ChangedFile> { self.listed().into_iter().map(|(file, _)| file).collect() }
@@ -41,15 +41,15 @@ impl<'a> FileTree<'a> {
     }
 
     /// `target` leads a file's row to that file, and a folder's row to every file under it.
-    pub(crate) fn render_with_targets(&self, target: impl Fn(&[&ChangedFile]) -> Option<Target>) -> Page {
-        let mut page = Page::default();
+    pub(crate) fn render_with_targets(&self, target: impl Fn(&[&ChangedFile]) -> Option<Target>) -> Text {
+        let mut page = Text::default();
         self.render_into(&mut page, None, &target);
         page.folds.sort_by_key(|fold| fold.start);
         page
     }
 
     /// Match the home graph: files are nodes, folders are context, and roots start at the margin.
-    fn render_into(&self, page: &mut Page, prefix: Option<&str>, target: &impl Fn(&[&ChangedFile]) -> Option<Target>) {
+    fn render_into(&self, page: &mut Text, prefix: Option<&str>, target: &impl Fn(&[&ChangedFile]) -> Option<Target>) {
         for (index, (name, child)) in self.children.iter().enumerate() {
             let mut name = (*name).to_owned();
             let mut child = child;

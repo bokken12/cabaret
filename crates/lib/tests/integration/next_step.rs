@@ -13,7 +13,7 @@ use nonempty_collections::nebts;
 use super::fixture::{Fixture, SOLO, alice, bob, carol, id, scene};
 
 fn next_step(fixture: &Fixture, change: &str) -> String {
-    let page = fixture.cabaret.show_page(&id(change)).unwrap().to_string();
+    let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
     page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap().to_owned()
 }
 

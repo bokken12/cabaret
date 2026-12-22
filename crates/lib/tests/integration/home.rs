@@ -10,7 +10,7 @@ use super::fixture::{Fixture, alice, bob, id};
 /// Alice's home page as text, with what is tagged archived marked so, since text carries no tags.
 fn home(fixture: &Fixture) -> String {
     let mut out = String::new();
-    for line in fixture.cabaret.home_page(&alice()).unwrap().lines {
+    for line in fixture.cabaret.home_text(&alice()).unwrap().lines {
         for segment in line.segments {
             out.push_str(&segment.text);
             if segment.tag == Some(Tag::Archived) {
@@ -71,7 +71,7 @@ fn archived_parent_stays_above_children_until_they_are_fixed() {
     "#]]
     .assert_eq(&home(&fixture));
     let next_step = |change: &str| {
-        let page = fixture.cabaret.show_page(&id(change)).unwrap().to_string();
+        let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
         page.lines().find(|line| line.starts_with("Next step: ")).unwrap().to_owned()
     };
     expect!["Next step: [!pf] fix parents"].assert_eq(&next_step("left"));

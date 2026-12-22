@@ -9,7 +9,7 @@ use std::{
 };
 
 use cabaret_config::SyncInterval;
-use cabaret_page::{DiffView, Page, Route};
+use cabaret_page::{DiffView, Route, Text};
 use cabaret_types::{
     ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, Identity, Landing, Pathspec, RepoPath, Result,
     Reviewing, RevisionId, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
@@ -149,10 +149,10 @@ impl CabaretJs {
         self.blocking(move |cabaret| cabaret.children(&change)).await
     }
 
-    /// The page `route` names, as git's user.email sees it.
+    /// The page `route` names drawn as text, as git's user.email sees it.
     #[napi]
-    pub async fn page(&self, route: Route) -> napi::Result<Page> {
-        self.blocking(move |cabaret| cabaret.page(&route)).await
+    pub async fn page(&self, route: Route) -> napi::Result<Text> {
+        self.blocking(move |cabaret| cabaret.page_text(&route)).await
     }
 
     /// The files `change`'s `view` diffs, of the change as the land that the commit `land` made
