@@ -1,1 +1,10 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/change.rs","revision":"4a021061300af10addaeb1cbea69f8931ed53bb4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"4a021061300af10addaeb1cbea69f8931ed53bb4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"4a021061300af10addaeb1cbea69f8931ed53bb4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/crs.rs","revision":"4a021061300af10addaeb1cbea69f8931ed53bb4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/node/src/lib.rs","revision":"4a021061300af10addaeb1cbea69f8931ed53bb4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/cr.rs","revision":"4a021061300af10addaeb1cbea69f8931ed53bb4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/package.json","revision":"4a021061300af10addaeb1cbea69f8931ed53bb4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/crs.ts","revision":"4a021061300af10addaeb1cbea69f8931ed53bb4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/extension.ts","revision":"4a021061300af10addaeb1cbea69f8931ed53bb4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/test/text.test.ts","revision":"4a021061300af10addaeb1cbea69f8931ed53bb4"}
