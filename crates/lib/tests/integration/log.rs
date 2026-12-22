@@ -95,7 +95,7 @@ fn land_in_first_format_reads_without_its_revision_as_a_parent() {
          {{\"action\":\"set-archived\",\"archived\":true}}\n"
     );
     let parents = [fixture.log_head("child"), landed];
-    fixture.move_log("child", fixture.stored_commit(Format::V1, &parents, 10, &stored));
+    fixture.move_log("child", fixture.stored_commit(Format::V1, &parents, 10, &stored, None));
     let snapshot = fixture.snapshot("child");
     assert!(snapshot.archived);
     assert_eq!(snapshot.landed, Some(landed));
@@ -104,10 +104,10 @@ fn land_in_first_format_reads_without_its_revision_as_a_parent() {
 #[test]
 fn log_commit_in_later_format_takes_newer_cabaret_to_read() {
     let fixture = child();
-    let later = fixture.formatted_commit(Some("v3"), &[fixture.log_head("child")], 10);
+    let later = fixture.formatted_commit(Some("v4"), &[fixture.log_head("child")], 10);
     fixture.move_log("child", later);
     let error = fixture.cabaret.snapshot(&id("child")).unwrap_err();
-    expect!["log commit LATER is written in format v3, which takes a newer Cabaret than this one to read"]
+    expect!["log commit LATER is written in format v4, which takes a newer Cabaret than this one to read"]
         .assert_eq(&format!("{error:?}").replace(&later.to_string(), "LATER"));
 }
 

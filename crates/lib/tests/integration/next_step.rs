@@ -10,7 +10,7 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, SOLO, alice, bob, carol, id, scene, short_id};
+use super::fixture::{Fixture, PLACE, SOLO, alice, bob, carol, id, scene, short_id};
 
 fn next_step(fixture: &Fixture, change: &str) -> String {
     let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
@@ -92,6 +92,41 @@ fn reviewed_change_with_several_parents_waits_for_them_to_land() {
     fixture.endorse("fork-join");
     fixture.review_by_all("fork-join");
     expect!["[^] land parents fork-left, fork-right"].assert_eq(&next_step(&fixture, "fork-join"));
+}
+
+#[test]
+fn crs_are_fixed_before_anything_but_review_of_your_own() {
+    let mut fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("change", "main", &alice());
+    fixture.cabaret.add_owner(&id("change"), &bob()).unwrap();
+    fixture.commit("change", &[("file.txt", "CR(bob@example.com for alice@example.com): rename\n")]);
+    fixture.commit("main", &[("other.txt", "other\n")]);
+    expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "change"));
+    fixture.request_review("change");
+    expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "change"));
+
+    fixture.cabaret.set_config(Scope::Local, &bob()).unwrap();
+    expect!["[r] review by alice@example.com, bob@example.com"].assert_eq(&next_step(&fixture, "change"));
+    fixture.mark_all("change");
+    expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "change"));
+
+    fixture.commit("change", &[("file.txt", "CR-soon(bob@example.com for alice@example.com): rename\n")]);
+    fixture.mark_all("change");
+    expect!["[!e] endorsement by alice@example.com, bob@example.com"].assert_eq(&next_step(&fixture, "change"));
+}
+
+#[test]
+fn crs_are_fixed_before_landing() {
+    let fixture = scene();
+    fixture.commit("single", &[SOLO, ("asks.txt", "CR: finish\n")]);
+    fixture.mark_all("single");
+    fixture.endorse("single");
+    fixture.review_by_all("single");
+    expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
+    fixture.commit("single", &[("asks.txt", "finished\n")]);
+    fixture.mark_all("single");
+    expect!["[!l] land into main"].assert_eq(&next_step(&fixture, "single"));
 }
 
 /// `child` rebased onto a conflicting `main`, and `grandchild` forked from `child` before that.
@@ -192,6 +227,7 @@ fn hidden_hints_leave_keys_out() {
 fn forge_event(fixture: &Fixture, change: &str, time: i64, action: LogAction) {
     let event = ForgeEvent {
         id: format!("event-{time}").parse().unwrap(),
+        place: PLACE,
         author: Identity("github:merge-queue".into()),
         time,
         actions: vec![action],

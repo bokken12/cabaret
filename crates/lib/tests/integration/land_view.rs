@@ -10,7 +10,7 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::{NEBTreeSet, nebts};
 
-use super::fixture::{Fixture, alice, bob, id, landed_into};
+use super::fixture::{Fixture, PLACE, alice, bob, id, landed_into};
 
 /// Land `change`, whoever has yet to review or endorse it, returning the commit that landed it.
 fn land(fixture: &Fixture, change: &str) -> RevisionId {
@@ -238,10 +238,11 @@ fn squash_on_forge_shows_the_change_as_the_forge_merged_it() {
     let commit = fixture.commit("main", &[("child.txt", "child\n"), ("other.txt", "other\n")]);
     let merged = ForgeEvent {
         id: "merged-1".parse().unwrap(),
+        place: PLACE,
         author: Identity("github:carol".into()),
         time: i64::MAX / 2,
         actions: vec![
-            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit },
+            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit, into: Some(id("main")) },
             LogAction::Archive { tip: Some(revision) },
         ],
     };
@@ -255,6 +256,46 @@ fn squash_on_forge_shows_the_change_as_the_forge_merged_it() {
         diff child.txt
     "#]]
     .assert_eq(&at(&fixture, "child", commit));
+}
+
+#[test]
+fn change_merged_elsewhere_than_its_parent_is_in_what_it_landed_into() {
+    let fixture = rooted();
+    fixture.create("child", "main", &alice());
+    let bases = NEBTreeSet::new(fixture.tip("main"));
+    let revision = fixture.commit("child", &[("child.txt", "child\n")]);
+    fixture.create("grandchild", "child", &alice());
+    fixture.create("other", "main", &alice());
+    // Before the forge hears of the new parent, the change is merged into the old one there.
+    let allow = BTreeSet::from([SafeguardKind::UnfixedParents]);
+    fixture.cabaret.add_parent(&id("child"), &id("other"), &allow).unwrap();
+    fixture.cabaret.remove_parent(&id("child"), &id("main"), &allow).unwrap();
+    let commit = fixture.merge("main", "child", &[]);
+    let merged = ForgeEvent {
+        id: "merged-1".parse().unwrap(),
+        place: PLACE,
+        author: Identity("github:carol".into()),
+        time: i64::MAX / 2,
+        actions: vec![
+            LogAction::Land { revision, bases, commit, into: Some(id("main")) },
+            LogAction::Archive { tip: Some(revision) },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("child"), &[merged]).unwrap();
+    expect![[r#"
+        title child
+        parents main
+        owners alice@example.com
+        endorsers 
+        diff child.txt
+    "#]]
+    .assert_eq(&at(&fixture, "child", commit));
+
+    fixture.cabaret.fix_parents(&id("grandchild"), &BTreeSet::new()).unwrap();
+    expect![[r#"{"main"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("grandchild").parents));
+
+    fixture.move_branch("child", commit);
+    expect!["true"].assert_eq(&fixture.snapshot("child").archived.to_string());
 }
 
 #[test]
@@ -595,7 +636,7 @@ fn review_left_on_a_land_leaves_home_once_it_goes_quiet() {
     let base = fixture.tip("main");
     let old = fixture.commit("child", &[("one.txt", "one\n"), ("two.txt", "two\n")]);
     let commit = fixture.merge("main", "child", &[]);
-    let action = LogAction::Land { revision: old, bases: nebts![base], commit };
+    let action = LogAction::Land { revision: old, bases: nebts![base], commit, into: Some(id("main")) };
     fixture.move_log("child", fixture.log_commit(&[fixture.log_head("child"), old, commit], 1000, &[action]));
     fixture.commit("child", &[("three.txt", "three\n")]);
     land(&fixture, "child");

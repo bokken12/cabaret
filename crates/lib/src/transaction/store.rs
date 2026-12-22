@@ -1,6 +1,8 @@
 use std::{
     collections::BTreeSet,
+    fs::{self, File},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -15,7 +17,7 @@ use gix::{
     },
 };
 
-use super::{Change, Transaction, Workspace, log};
+use super::{Change, Transaction, VirtualMerges, Workspace, log};
 
 /// A change in a transaction's write set. A change that is only read still goes here: there is
 /// no read mode, and declaring it keeps it from moving underneath the transaction. Moving a branch
@@ -74,12 +76,13 @@ pub struct Store {
     pub actor: Actor,
     /// Under the common dir, so every workspace of the repository shares the same locks.
     pub locks: PathBuf,
+    pub virtual_merges: Arc<VirtualMerges>,
 }
 
 impl From<ThreadSafeRepository> for Store {
     fn from(repo: ThreadSafeRepository) -> Self {
         let locks = repo.to_thread_local().common_dir().join("cabaret").join("locks");
-        Self { repo, actor: Actor::default(), locks }
+        Self { repo, actor: Actor::default(), locks, virtual_merges: Arc::default() }
     }
 }
 
@@ -110,6 +113,15 @@ impl Store {
         Ok(locks)
     }
 
+    /// Wait for a turn to sync, which lasts until the file is dropped. The system holds this lock, so
+    /// it goes with its process, however long a sync takes or however it ends.
+    pub fn lock_sync(&self) -> Result<File> {
+        fs::create_dir_all(&self.locks)?;
+        let file = File::create(self.locks.join("sync"))?;
+        file.lock()?;
+        Ok(file)
+    }
+
     /// Run `f` against a fresh context and record what it changed; if `f` fails, as when
     /// refused, nothing is recorded.
     ///
@@ -128,7 +140,7 @@ impl Store {
         let locks = self.lock(ops.iter().map(ChangeOp::id))?;
         let repo = self.repo.to_thread_local();
         // TODO(joel): retry on ref contention instead of surfacing it
-        let txn = Transaction::new(repo, &self.actor, locks, allow);
+        let txn = Transaction::new(repo, &self.virtual_merges, &self.actor, locks, allow);
 
         let before = ops.iter().map(|op| op.before(&txn)).collect::<Result<Vec<_>>>()?;
         let mut changes = before.clone();
@@ -221,7 +233,8 @@ impl Store {
         f: impl for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<Option<RefEdit>>,
     ) -> Result<()> {
         let allow = BTreeSet::new();
-        let txn = Transaction::new(self.repo.to_thread_local(), &self.actor, self.lock([id])?, &allow);
+        let repo = self.repo.to_thread_local();
+        let txn = Transaction::new(repo, &self.virtual_merges, &self.actor, self.lock([id])?, &allow);
         if let Some(edit) = f(&txn)? {
             txn.repo.edit_reference(edit)?;
         }

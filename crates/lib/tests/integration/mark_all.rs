@@ -7,7 +7,7 @@ use cabaret_lib::{
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, PLACE, alice, bob, id};
 
 /// `child` on `main`, owned by alice and bob, adds two files; the fixture acts as bob.
 fn child() -> Fixture {
@@ -24,6 +24,7 @@ fn child() -> Fixture {
 fn mark_all(fixture: &Fixture, time: i64, revision: RevisionId) {
     let event = ForgeEvent {
         id: format!("review-{time}").parse().unwrap(),
+        place: PLACE,
         author: Identity("github:bob".into()),
         time,
         actions: vec![LogAction::MarkAll { reviewer: bob(), revision }],

@@ -2,13 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Identity, Reviewing, Scope,
+use cabaret_lib::{
+    Identity, Reviewing, Scope,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id, outcome};
+use super::fixture::{Fixture, PLACE, alice, bob, id, outcome};
 
 fn feature() -> Fixture {
     let fixture = Fixture::new();
@@ -147,6 +148,7 @@ fn last_owners_approval_on_forge_opens_review_by_all() {
     fixture.endorse("feature");
     let approved = ForgeEvent {
         id: "approved".parse().unwrap(),
+        place: PLACE,
         author: carol.clone(),
         time: 20,
         actions: vec![
