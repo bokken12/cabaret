@@ -1,15 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/archive.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/commit.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/crs.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/endorse.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_review.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/obligations.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/owners.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/parents.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/permanence.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/rebase.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/reviewing.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/view_diff.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/workspace.rs","revision":"a3b43a748df10d35cf5f77e72177cfc95ac26803"}
+{"action":"add-owner","owner":"me@joel.place"}
