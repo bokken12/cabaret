@@ -1,0 +1,1 @@
+Safeguards that refuse an action name changes by title in the web UI and VS Code. The CLI still names them by id.
