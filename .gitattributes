@@ -1,0 +1,10 @@
+# Merge by syntax with mergiraf (https://mergiraf.org). Without this in your git config, files merge by lines:
+#   git config --global merge.mergiraf.driver 'mergiraf merge --git --timeout=0 --conflict-marker-size=%L --path-name=%P --base-name=%S --left-name=%X --right-name=%Y "%O" "%A" "%B" 2>/dev/null; status=$?; [ $status -le 1 ] || exit 255; exit $status'
+# The time limit is off as past it mergiraf merges by lines. An exit past 1 is mergiraf missing or crashing, which
+# must fail the merge: git takes any up to 128 for conflicts, and Cabaret would commit our side alone.
+*.json merge=mergiraf
+*.md merge=mergiraf
+*.rs merge=mergiraf
+*.toml merge=mergiraf
+*.ts merge=mergiraf
+*.yaml merge=mergiraf
