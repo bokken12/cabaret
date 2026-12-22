@@ -6,8 +6,8 @@ use cabaret_forge::github::{CommitStatus, GitHub, Open, Response, StatusState};
 use cabaret_types::log;
 use expect_test::{Expect, expect};
 
-/// The events of the pull request in `response`, each as its id, time, and author over its
-/// actions. One that was merged is measured from what it was merged onto, standing in for the
+/// The events of the pull request in `response`, each as its id, time, place in that second unless first, and
+/// author over its actions. One that was merged is measured from what it was merged onto, standing in for the
 /// merge base GitHub is asked for.
 fn events(response: &str) -> String {
     let response: Response = serde_json::from_str(response).unwrap();
@@ -19,7 +19,11 @@ fn events(response: &str) -> String {
     }
     let merge_base = merge.map(|merge| merge.onto);
     for event in pull_request.events(merge_base, &BTreeSet::new()).unwrap() {
-        writeln!(out, "{} at {} by {}", event.id, event.time, event.author).unwrap();
+        write!(out, "{} at {}", event.id, event.time).unwrap();
+        if event.place.nth > 0 {
+            write!(out, " nth {}", event.place.nth).unwrap();
+        }
+        writeln!(out, " by {}", event.author).unwrap();
         for action in log::render(&event.actions).unwrap().lines() {
             writeln!(out, "  {action}").unwrap();
         }
@@ -54,7 +58,7 @@ fn reviewed() {
               {"action":"endorse","endorser":"github:bob"}
             ME_lADOSmvcWM8AAAABVRjCz88AAAAHnURKJw at 1791387281 by github:bob
               {"action":"archive","tip":null}
-            CE_lADOSmvcWM8AAAABVRjCz88AAAAHnURKuA at 1791387281 by github:bob
+            CE_lADOSmvcWM8AAAABVRjCz88AAAAHnURKuA at 1791387281 nth 1 by github:bob
               {"action":"archive","tip":null}
         "#]],
     );
@@ -82,7 +86,7 @@ fn renamed_and_retargeted() {
               {"action":"add-parent","parent":"main"}
             ME_lADOSmvcWM8AAAABJ6GDic8AAAAGnEdBOQ at 1784821941 by github:bob
               {"action":"archive","tip":null}
-            CE_lADOSmvcWM8AAAABJ6GDic8AAAAGnEdBeQ at 1784821941 by github:bob
+            CE_lADOSmvcWM8AAAABJ6GDic8AAAAGnEdBeQ at 1784821941 nth 1 by github:bob
               {"action":"archive","tip":null}
         "#]],
     );
@@ -155,6 +159,23 @@ fn refused_query_reports_githubs_errors() {
 }
 
 #[test]
+fn events_of_one_second_keep_their_order() {
+    let response = include_str!("github_responses/described_and_edited.json")
+        .replace(r#""2026-12-10T22:24:06Z""#, r#""2026-12-10T22:23:52Z""#)
+        .replace(r#""2026-12-10T22:24:03Z""#, r#""2026-12-10T22:23:52Z""#)
+        .replace(
+            r#""diff": null,
+                            "deletedAt": null"#,
+            r#""diff": null,
+                            "deletedAt": "2026-12-10T22:30:00Z""#,
+        );
+    let response: Response = serde_json::from_str(&response).unwrap();
+    let events = response.pull_request().unwrap().events(None, &BTreeSet::new()).unwrap();
+    let places: Vec<_> = events.iter().map(|event| (event.time, event.place.nth)).collect();
+    expect!["[(1796941432, 0), (1796941440, 0), (1796941432, 2)]"].assert_eq(&format!("{places:?}"));
+}
+
+#[test]
 fn described_and_edited() {
     check(
         include_str!("github_responses/described_and_edited.json"),
@@ -195,9 +216,9 @@ fn merged() {
               {"action":"set-reviewing","reviewing":"owners"}
               {"action":"set-description","description":"Adds land-merge.txt.\n\nSecond paragraph."}
             ME_lADOWMSYA88AAAABnVD8188AAAAJEnCIdA at 1796951547 by github:alice
-              {"action":"land","revision":"578710b716c3a9700a1c9e7f5c185699015ea811","bases":["ecff322c3282dac2510273c494688eb1aceda18a"],"commit":"5ae78b878b3994d76a4b723f5894aefbd9f7b833"}
+              {"action":"land","revision":"578710b716c3a9700a1c9e7f5c185699015ea811","bases":["ecff322c3282dac2510273c494688eb1aceda18a"],"commit":"5ae78b878b3994d76a4b723f5894aefbd9f7b833","into":"main"}
               {"action":"archive","tip":"578710b716c3a9700a1c9e7f5c185699015ea811"}
-            CE_lADOWMSYA88AAAABnVD8188AAAAJEnCJGQ at 1796951547 by github:alice
+            CE_lADOWMSYA88AAAABnVD8188AAAAJEnCJGQ at 1796951547 nth 1 by github:alice
               {"action":"archive","tip":null}
         "#]],
     );
@@ -228,9 +249,9 @@ fn squashed() {
               {"action":"set-reviewing","reviewing":"owners"}
               {"action":"set-description","description":"Adds land-squash.txt.\n\nSecond paragraph."}
             ME_lADOWMSYA88AAAABnVD-j88AAAAJEnDmMQ at 1796951566 by github:alice
-              {"action":"land","revision":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2","bases":["5ae78b878b3994d76a4b723f5894aefbd9f7b833"],"commit":"8d68998d8b1a9942579f3ac3b9b14faf586494fd"}
+              {"action":"land","revision":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2","bases":["5ae78b878b3994d76a4b723f5894aefbd9f7b833"],"commit":"8d68998d8b1a9942579f3ac3b9b14faf586494fd","into":"main"}
               {"action":"archive","tip":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2"}
-            CE_lADOWMSYA88AAAABnVD-j88AAAAJEnDm4g at 1796951566 by github:alice
+            CE_lADOWMSYA88AAAABnVD-j88AAAAJEnDm4g at 1796951566 nth 1 by github:alice
               {"action":"archive","tip":null}
         "#]],
     );
@@ -260,9 +281,9 @@ fn queued() {
             ATMQE_lADOAQnScc8AAAABolM3Xc8AAAAJG6n9eQ at 1797421489 by github:bob
               {"action":"enqueue"}
             ME_lADOAQnScc8AAAABolM3Xc8AAAAJG8E82g at 1797423291 by github:bob
-              {"action":"land","revision":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae","bases":["6224e044bc15eab79d950917a727e1eaa5933386"],"commit":"e88a5e96b787cac3682aab2eebcaeecf5859d8e6"}
+              {"action":"land","revision":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae","bases":["6224e044bc15eab79d950917a727e1eaa5933386"],"commit":"e88a5e96b787cac3682aab2eebcaeecf5859d8e6","into":"main"}
               {"action":"archive","tip":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae"}
-            CE_lADOAQnScc8AAAABolM3Xc8AAAAJG8E9OA at 1797423291 by github:bob
+            CE_lADOAQnScc8AAAABolM3Xc8AAAAJG8E9OA at 1797423291 nth 1 by github:bob
               {"action":"archive","tip":null}
         "#]],
     );

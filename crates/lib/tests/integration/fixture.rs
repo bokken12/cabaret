@@ -17,8 +17,9 @@ use std::{
 };
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Identity, Landing, Pathspec, Reviewing, RevisionId, TreeId,
-    log::{self, Format, LogAction},
+    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, ForgeChangeId, Identity, Landing, Pathspec, Reviewing, RevisionId,
+    TreeId,
+    log::{self, EventPlace, ForgeEvent, Format, LogAction},
     safeguard::SafeguardKind,
 };
 use expect_test::expect;
@@ -54,6 +55,9 @@ pub struct Fixture {
 
 /// Allows ids as short as the ones tests read best with.
 pub fn short_id() -> BTreeSet<SafeguardKind> { BTreeSet::from([SafeguardKind::ShortId]) }
+
+/// Where a test's forge events are when nothing of it is by order.
+pub const PLACE: EventPlace = EventPlace { forge_change: ForgeChangeId(1), nth: 0 };
 
 pub fn id(change: &str) -> ChangeId { change.parse().unwrap() }
 
@@ -483,7 +487,17 @@ impl Fixture {
         let files = BTreeMap::from([
             ("actions.jsonl".into(), log::render(actions).unwrap()),
             ("description.md".into(), String::new()),
-            ("forge-event".into(), event.into()),
+            (
+                "forge-event".into(),
+                log::render_event(&ForgeEvent {
+                    id: event.parse().unwrap(),
+                    place: PLACE,
+                    author: alice(),
+                    time: seconds,
+                    actions: Vec::new(),
+                })
+                .unwrap(),
+            ),
             ("format".into(), log::LATEST.name().into()),
         ]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)

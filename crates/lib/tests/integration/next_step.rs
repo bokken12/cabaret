@@ -10,7 +10,7 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, SOLO, alice, bob, carol, id, scene, short_id};
+use super::fixture::{Fixture, PLACE, SOLO, alice, bob, carol, id, scene, short_id};
 
 fn next_step(fixture: &Fixture, change: &str) -> String {
     let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
@@ -192,6 +192,7 @@ fn hidden_hints_leave_keys_out() {
 fn forge_event(fixture: &Fixture, change: &str, time: i64, action: LogAction) {
     let event = ForgeEvent {
         id: format!("event-{time}").parse().unwrap(),
+        place: PLACE,
         author: Identity("github:merge-queue".into()),
         time,
         actions: vec![action],

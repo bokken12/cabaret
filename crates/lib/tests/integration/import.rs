@@ -10,11 +10,12 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::NEBTreeSet;
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, PLACE, alice, id};
 
 fn renamed(event: &str, time: i64, title: &str) -> ForgeEvent {
     ForgeEvent {
         id: event.parse().unwrap(),
+        place: PLACE,
         author: Identity("github:carol".into()),
         time,
         actions: vec![LogAction::SetTitle { title: Some(title.into()) }],
@@ -24,6 +25,7 @@ fn renamed(event: &str, time: i64, title: &str) -> ForgeEvent {
 fn described(event: &str, time: i64, description: Option<&str>) -> ForgeEvent {
     ForgeEvent {
         id: event.parse().unwrap(),
+        place: PLACE,
         author: Identity("github:carol".into()),
         time,
         actions: vec![LogAction::SetDescription { description: description.map(str::to_owned) }],
@@ -47,7 +49,7 @@ fn joins_events_to_log_keeping_description() {
         message "import\n"
         actions.jsonl ""
         description.md "Described."
-        format "v2"
+        format "v3"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
@@ -55,8 +57,8 @@ fn joins_events_to_log_keeping_description() {
         message "{\"action\":\"set-title\",\"title\":\"Renamed on forge\"}\n"
         actions.jsonl "{\"action\":\"set-title\",\"title\":\"Renamed on forge\"}\n"
         description.md ""
-        forge-event "renamed-1"
-        format "v2"
+        forge-event "{\"id\":\"renamed-1\",\"forge-change\":1,\"nth\":0}"
+        format "v3"
     "#]]
     .assert_eq(&fixture.metadata_at(event));
     expect![[r#"Some("Renamed on forge")"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").title));
@@ -180,7 +182,7 @@ fn description_set_on_forge_replaces_one_here() {
         message "import\n"
         actions.jsonl ""
         description.md "Edited on forge.\n"
-        format "v2"
+        format "v3"
     "#]]
     .assert_eq(&fixture.metadata("child"));
     let [_, event] = fixture.parents(fixture.log_head("child"))[..] else { panic!("one event was joined") };
@@ -188,8 +190,8 @@ fn description_set_on_forge_replaces_one_here() {
         message "{\"action\":\"set-description\",\"description\":\"Edited on forge.\\n\"}\n"
         actions.jsonl "{\"action\":\"set-description\",\"description\":\"Edited on forge.\\n\"}\n"
         description.md ""
-        forge-event "edited-1"
-        format "v2"
+        forge-event "{\"id\":\"edited-1\",\"forge-change\":1,\"nth\":0}"
+        format "v3"
     "#]]
     .assert_eq(&fixture.metadata_at(event));
 }
@@ -217,6 +219,7 @@ fn description_pull_request_opened_with_describes_new_log() {
     fixture.branch("child", "main");
     let opened = ForgeEvent {
         id: "opened-1".parse().unwrap(),
+        place: PLACE,
         author: Identity("github:carol".into()),
         time: 10,
         actions: vec![
@@ -245,10 +248,11 @@ fn merge_on_forge_records_land_leaving_review_to_do() {
     let commit = fixture.commit("main", &[("child.txt", "child\n")]);
     let merged = ForgeEvent {
         id: "merged-1".parse().unwrap(),
+        place: PLACE,
         author: Identity("github:carol".into()),
         time: 20,
         actions: vec![
-            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit },
+            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit, into: Some(id("main")) },
             LogAction::Archive { tip: Some(revision) },
         ],
     };

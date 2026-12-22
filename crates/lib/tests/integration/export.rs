@@ -8,7 +8,7 @@ use cabaret_lib::{
 };
 use expect_test::{Expect, expect};
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, PLACE, alice, bob, id};
 
 /// `child` and `other` on `main`, owned by alice, who the fixture acts as.
 fn child() -> Fixture {
@@ -23,6 +23,7 @@ fn child() -> Fixture {
 fn opened(title: &str) -> ForgeEvent {
     ForgeEvent {
         id: "opened".parse().unwrap(),
+        place: PLACE,
         author: Identity("github:alice".into()),
         time: 20,
         actions: vec![
@@ -143,6 +144,7 @@ fn changes_of_others_or_archived_are_left_alone() {
 fn described(description: Option<&str>) -> ForgeEvent {
     ForgeEvent {
         id: "described".parse().unwrap(),
+        place: PLACE,
         author: Identity("github:alice".into()),
         time: 30,
         actions: vec![LogAction::SetDescription { description: description.map(str::to_owned) }],
@@ -216,6 +218,7 @@ fn forge_change() -> Fixture {
     fixture.endorse("child");
     let opened = ForgeEvent {
         id: "opened".parse().unwrap(),
+        place: PLACE,
         author: Identity("github:alice".into()),
         time: 20,
         actions: vec![LogAction::SetTitle { title: Some("Greet briefly".into()) }],

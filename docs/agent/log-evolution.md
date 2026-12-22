@@ -35,6 +35,7 @@ This follows OCaml stable types as used at Jane Street: `Stable.V1`, `Stable.V2`
 
 - **v1** is the first.
 - **v2** has an archive record the tip it left the change at, a land take the landed revision as a parent, and a mark name the land it is review of. A log then keeps all that reading an archived or landed change takes, whatever becomes of its branch. An archive read from v1 names no tip.
+- **v3** has a land name the change it was into, and the `forge-event` file say which forge change the event is of and its place among that one's events of the same second, as JSON beside the id. All three are lost otherwise: a change can be reparented past its land, two pull requests can share a branch, and a forge tells time in seconds. Read from an earlier format, they are unknown.
 
 ## What Keeps It Honest
 

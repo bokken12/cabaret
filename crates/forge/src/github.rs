@@ -1,10 +1,13 @@
 //! GitHub pull requests, read as the history of events that importing records in a change's log.
 
-use std::{collections::BTreeSet, process::Command};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    process::Command,
+};
 
 use cabaret_types::{
-    ChangeId, Identity, Result, Reviewing, RevisionId, TimestampS,
-    log::{ForgeEvent, LogAction},
+    ChangeId, ForgeChangeId, Identity, Result, Reviewing, RevisionId, TimestampS,
+    log::{EventPlace, ForgeEvent, LogAction},
 };
 use curl::easy::{Easy, List};
 use nonempty_collections::NEBTreeSet;
@@ -66,6 +69,7 @@ pub struct Repository<P = PullRequest> {
 #[serde(rename_all = "camelCase")]
 pub struct PullRequest {
     pub id: String,
+    pub number: ForgeChangeId,
     pub created_at: String,
     pub title: String,
     pub is_draft: bool,
@@ -291,8 +295,22 @@ fn account(login: &str) -> Identity { Identity(format!("github:{login}")) }
 
 fn time(timestamp: &str) -> Result<TimestampS> { Ok(timestamp.parse::<jiff::Timestamp>()?.as_second()) }
 
-fn event(id: &str, at: &str, actor: Option<&Actor>, actions: Vec<LogAction>) -> Result<ForgeEvent> {
-    Ok(ForgeEvent { id: id.parse()?, author: identity(actor), time: time(at)?, actions })
+/// Makes a pull request's events, given them in order, telling those of one second apart.
+#[derive(Clone)]
+struct Events {
+    forge_change: ForgeChangeId,
+    /// How many events there have been in each second.
+    counts: BTreeMap<TimestampS, u32>,
+}
+
+impl Events {
+    fn next(&mut self, id: &str, at: &str, actor: Option<&Actor>, actions: Vec<LogAction>) -> Result<ForgeEvent> {
+        let time = time(at)?;
+        let count = self.counts.entry(time).or_default();
+        let place = EventPlace { forge_change: self.forge_change, nth: *count };
+        *count += 1;
+        Ok(ForgeEvent { id: id.parse()?, place, author: identity(actor), time, actions })
+    }
 }
 
 impl PullRequest {
@@ -386,11 +404,17 @@ impl PullRequest {
             LogAction::SetReviewing { reviewing: reviewing(draft) },
         ]);
         actions.extend(opened_with.map(|description| LogAction::SetDescription { description }));
-        let mut events = vec![event(&self.id, &self.created_at, self.author.as_ref(), actions)?];
+        let mut in_timeline = Events { forge_change: self.number, counts: BTreeMap::new() };
+        let mut events = vec![in_timeline.next(&self.id, &self.created_at, self.author.as_ref(), actions)?];
+        // Counted apart, as GitHub does not say how they interleave and neither sets what the other does.
+        let mut in_edits = in_timeline.clone();
         let land = match (self.merge()?, merge_base) {
-            (Some(merge), Some(base)) => {
-                Some(LogAction::Land { revision: merge.revision, bases: NEBTreeSet::new(base), commit: merge.commit })
-            }
+            (Some(merge), Some(base)) => Some(LogAction::Land {
+                revision: merge.revision,
+                bases: NEBTreeSet::new(base),
+                commit: merge.commit,
+                into: Some(self.base_ref_name.parse()?),
+            }),
             (Some(_), None) => Err(format!("pull request {} was merged, so takes a merge base to read", self.id))?,
             (None, _) => None,
         };
@@ -408,11 +432,15 @@ impl PullRequest {
                 };
             }
             let reading = Reading { author: author.as_ref(), land: land.as_ref(), lost, asked_by_app: &asked_by_app };
-            events.extend(item.event(&reading)?);
+            events.extend(item.event(&reading, &mut in_timeline)?);
         }
-        for edit in edits.iter().rev().filter(|edit| edit.deleted_at.is_none()) {
+        for edit in edits.iter().rev() {
             let actions = vec![LogAction::SetDescription { description: description(edit.diff.as_deref()) }];
-            events.push(event(&edit.id, &edit.edited_at, edit.editor.as_ref(), actions)?);
+            let event = in_edits.next(&edit.id, &edit.edited_at, edit.editor.as_ref(), actions)?;
+            // Counted all the same, as another device may have imported those after it before it was deleted.
+            if edit.deleted_at.is_none() {
+                events.push(event);
+            }
         }
         Ok(events)
     }
@@ -443,7 +471,7 @@ struct Reading<'a> {
 
 impl TimelineItem {
     /// `None` for an event that changes nothing a change records.
-    fn event(&self, reading: &Reading<'_>) -> Result<Option<ForgeEvent>> {
+    fn event(&self, reading: &Reading<'_>, events: &mut Events) -> Result<Option<ForgeEvent>> {
         let &Reading { author, land, lost, asked_by_app } = reading;
         let by_app = |actor: &Option<Actor>| actor.as_ref().is_some_and(Actor::is_bot);
         let (id, at, actor, actions) = match self {
@@ -525,7 +553,7 @@ impl TimelineItem {
             | Self::ReviewDismissedEvent { .. }
             | Self::Other => return Ok(None),
         };
-        event(id, at, actor.as_ref(), actions).map(Some)
+        events.next(id, at, actor.as_ref(), actions).map(Some)
     }
 }
 

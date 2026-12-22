@@ -10,7 +10,7 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::{NEBTreeSet, nebts};
 
-use super::fixture::{Fixture, alice, bob, id, landed_into};
+use super::fixture::{Fixture, PLACE, alice, bob, id, landed_into};
 
 /// Land `change`, whoever has yet to review or endorse it, returning the commit that landed it.
 fn land(fixture: &Fixture, change: &str) -> RevisionId {
@@ -238,10 +238,11 @@ fn squash_on_forge_shows_the_change_as_the_forge_merged_it() {
     let commit = fixture.commit("main", &[("child.txt", "child\n"), ("other.txt", "other\n")]);
     let merged = ForgeEvent {
         id: "merged-1".parse().unwrap(),
+        place: PLACE,
         author: Identity("github:carol".into()),
         time: i64::MAX / 2,
         actions: vec![
-            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit },
+            LogAction::Land { revision, bases: NEBTreeSet::new(base), commit, into: Some(id("main")) },
             LogAction::Archive { tip: Some(revision) },
         ],
     };
@@ -593,7 +594,7 @@ fn review_left_on_a_land_leaves_home_once_it_goes_quiet() {
     let base = fixture.tip("main");
     let old = fixture.commit("child", &[("one.txt", "one\n"), ("two.txt", "two\n")]);
     let commit = fixture.merge("main", "child", &[]);
-    let action = LogAction::Land { revision: old, bases: nebts![base], commit };
+    let action = LogAction::Land { revision: old, bases: nebts![base], commit, into: Some(id("main")) };
     fixture.move_log("child", fixture.log_commit(&[fixture.log_head("child"), old, commit], 1000, &[action]));
     fixture.commit("child", &[("three.txt", "three\n")]);
     land(&fixture, "child");
