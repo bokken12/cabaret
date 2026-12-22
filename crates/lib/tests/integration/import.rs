@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_forge::github::{PullRequest, Response, Updated};
 use cabaret_lib::{
-    Identity,
+    ForgeChangeId, Identity,
     log::{EventPlace, ForgeEvent, LogAction},
 };
 use expect_test::expect;
@@ -178,7 +178,7 @@ fn pull_request_history_becomes_change_of_its_head_branch() {
 
 /// A pull request with head branch `head`, as listing finds it.
 fn listed(head: &str, open: bool, is_cross_repository: bool) -> Updated {
-    Updated { number: 1, open, head_ref_name: head.into(), is_cross_repository, at: 0 }
+    Updated { number: ForgeChangeId(1), open, head_ref_name: head.into(), is_cross_repository, at: 0 }
 }
 
 #[test]

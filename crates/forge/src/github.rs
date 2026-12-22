@@ -560,7 +560,7 @@ impl TimelineItem {
 /// A pull request as listing finds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Updated {
-    pub number: u64,
+    pub number: ForgeChangeId,
     pub open: bool,
     pub head_ref_name: String,
     /// Whether the head branch lives in a fork rather than beside the base.
@@ -571,7 +571,7 @@ pub struct Updated {
 
 #[derive(Debug, Deserialize)]
 struct Listed {
-    number: u64,
+    number: ForgeChangeId,
     state: String,
     updated_at: String,
     head: ListedBranch,
@@ -873,7 +873,7 @@ impl GitHub {
     }
 
     /// Pull request `number` with every page of its events and of its body's edits.
-    pub fn pull_request(&self, number: u64) -> Result<PullRequest> {
+    pub fn pull_request(&self, number: ForgeChangeId) -> Result<PullRequest> {
         let mut events = Page::default();
         let mut edits = Page::default();
         loop {
@@ -905,7 +905,7 @@ impl GitHub {
 
     /// The number of the pull request whose head is the branch `head` of this repository: the
     /// open one, or unless only `open` will do, whichever changed most recently.
-    pub fn find(&self, head: &str, open: bool) -> Result<Option<u64>> {
+    pub fn find(&self, head: &str, open: bool) -> Result<Option<ForgeChangeId>> {
         let state = match open {
             true => "open",
             false => "all",
@@ -934,7 +934,7 @@ impl GitHub {
     }
 
     /// Set pull request `number`'s title, base branch and body.
-    pub fn edit(&self, number: u64, title: &str, base: &str, body: &str) -> Result<()> {
+    pub fn edit(&self, number: ForgeChangeId, title: &str, base: &str, body: &str) -> Result<()> {
         let url = format!("{API}/repos/{}/{}/pulls/{number}", self.owner, self.name);
         let fields = json!({ "title": title, "base": base, "body": body });
         self.request::<IgnoredAny>("PATCH", &url, Some(&serde_json::to_vec(&fields)?))?;
@@ -949,7 +949,7 @@ impl GitHub {
     // for a squash instead, and the caller told so.
     // TODO-someday(joel): a queue refuses a pull request whose required checks have yet to pass;
     // it is to be asked to merge once they do, as GitHub's auto-merge does.
-    pub fn merge(&self, number: u64, head: RevisionId, title: &str, message: &str) -> Result<Merged> {
+    pub fn merge(&self, number: ForgeChangeId, head: RevisionId, title: &str, message: &str) -> Result<Merged> {
         let variables = json!({ "owner": self.owner, "name": self.name, "number": number });
         let queueing: Queueing = self.graphql::<Data<Queueing>>(QUEUEING_QUERY, &variables)?.pull_request()?;
         if queueing.is_merge_queue_enabled {

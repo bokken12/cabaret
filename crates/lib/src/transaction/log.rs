@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use cabaret_types::{
-    ChangeIdRef, ForgeEventId, Result, RevisionId, TimestampS, TreeId,
+    ChangeIdRef, ForgeChangeId, ForgeEventId, Result, RevisionId, TimestampS, TreeId,
     log::{self, EventPlace, ForgeEvent, Format, LogAction, RecordedEvent},
 };
 use gix::{
@@ -184,11 +184,22 @@ pub(crate) fn head(repo: &Repository, id: &ChangeIdRef) -> Result<Option<ObjectI
     })
 }
 
-/// What the forge events of the log ending at `head` did, in the forge's own order; `None` when it
-/// holds none.
-pub(crate) fn forge_actions(repo: &Repository, head: ObjectId) -> Result<Option<Vec<LogAction>>> {
-    let events: Vec<_> = folded(repo, head)?.into_iter().filter(|commit| commit.forge_event.is_some()).collect();
-    Ok((!events.is_empty()).then(|| events.into_iter().flat_map(|commit| commit.actions).collect()))
+/// The number of the latest forge change that the log ending at `head` holds events of, and what
+/// those did, in the forge's own order; `None` when it holds none. Events that do not say which
+/// forge change they are of are taken for its, and the number is `None` when none say.
+pub(crate) fn forge_actions(
+    repo: &Repository,
+    head: ObjectId,
+) -> Result<Option<(Option<ForgeChangeId>, Vec<LogAction>)>> {
+    let mut events = Vec::new();
+    for commit in folded(repo, head)? {
+        if let Some(event) = commit.forge_event {
+            events.push((event.place.map(|place| place.forge_change), commit.actions));
+        }
+    }
+    let Some(latest) = events.iter().map(|(number, _)| *number).max() else { return Ok(None) };
+    events.retain(|(number, _)| number.is_none() || *number == latest);
+    Ok(Some((latest, events.into_iter().flat_map(|(_, actions)| actions).collect())))
 }
 
 /// The log commit recording `event`, written from nothing but the event so that it is the same

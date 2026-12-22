@@ -21,5 +21,5 @@ pub use cabaret_types::{
     line_diff, log, safeguard,
 };
 pub use gix;
-pub use sync::{ForgeExport, ForgeMerge, Synced};
+pub use sync::{ExportTo, ForgeExport, ForgeMerge, Synced};
 pub use workspace::Prune;

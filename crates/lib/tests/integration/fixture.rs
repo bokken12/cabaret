@@ -468,39 +468,40 @@ impl Fixture {
 
     /// A log commit of `actions` on `parents` at `seconds`, as another device might have written.
     pub fn log_commit(&self, parents: &[RevisionId], seconds: i64, actions: &[LogAction]) -> RevisionId {
-        self.stored_commit(log::LATEST, parents, seconds, &log::render(actions).unwrap())
+        self.stored_commit(log::LATEST, parents, seconds, &log::render(actions).unwrap(), None)
     }
 
-    /// A log commit storing its actions as `stored`, the text a Cabaret writing `format` left.
-    pub fn stored_commit(&self, format: Format, parents: &[RevisionId], seconds: i64, stored: &str) -> RevisionId {
-        let files = BTreeMap::from([
+    /// A log commit storing its actions as `stored`, and the forge event it records if any as
+    /// `forge_event`, the texts a Cabaret writing `format` left.
+    pub fn stored_commit(
+        &self,
+        format: Format,
+        parents: &[RevisionId],
+        seconds: i64,
+        stored: &str,
+        forge_event: Option<&str>,
+    ) -> RevisionId {
+        let mut files = BTreeMap::from([
             ("actions.jsonl".into(), stored.into()),
             ("description.md".into(), String::new()),
             ("format".into(), format.name().into()),
         ]);
+        files.extend(forge_event.map(|event| ("forge-event".into(), event.into())));
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }
 
     /// A log commit recording the forge event `event` as `actions` at `seconds`, as importing it
     /// writes when `parents` is empty.
     pub fn forge_commit(&self, event: &str, parents: &[RevisionId], seconds: i64, actions: &[LogAction]) -> RevisionId {
-        let files = BTreeMap::from([
-            ("actions.jsonl".into(), log::render(actions).unwrap()),
-            ("description.md".into(), String::new()),
-            (
-                "forge-event".into(),
-                log::render_event(&ForgeEvent {
-                    id: event.parse().unwrap(),
-                    place: PLACE,
-                    author: alice(),
-                    time: seconds,
-                    actions: Vec::new(),
-                })
-                .unwrap(),
-            ),
-            ("format".into(), log::LATEST.name().into()),
-        ]);
-        self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
+        let event = ForgeEvent {
+            id: event.parse().unwrap(),
+            place: PLACE,
+            author: alice(),
+            time: seconds,
+            actions: actions.to_vec(),
+        };
+        let stored = log::render(actions).unwrap();
+        self.stored_commit(log::LATEST, parents, seconds, &stored, Some(&log::render_event(&event).unwrap()))
     }
 
     /// A log commit naming `format` as how it is stored, as a later Cabaret might have written,

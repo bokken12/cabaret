@@ -95,7 +95,7 @@ fn land_in_first_format_reads_without_its_revision_as_a_parent() {
          {{\"action\":\"set-archived\",\"archived\":true}}\n"
     );
     let parents = [fixture.log_head("child"), landed];
-    fixture.move_log("child", fixture.stored_commit(Format::V1, &parents, 10, &stored));
+    fixture.move_log("child", fixture.stored_commit(Format::V1, &parents, 10, &stored, None));
     let snapshot = fixture.snapshot("child");
     assert!(snapshot.archived);
     assert_eq!(snapshot.landed, Some(landed));
