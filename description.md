@@ -1,0 +1,1 @@
+A `CR-someday` recording that text pages could be deleted from the editor, HTML being what it shows unless told otherwise. `cab` would still draw its output as text.
