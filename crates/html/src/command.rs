@@ -27,6 +27,8 @@ pub const ARCHIVE: Command = command("cabaret.toggleArchived", "!a");
 pub const LAND: Command = command("cabaret.land", "!l");
 pub const REBASE: Command = command("cabaret.rebase", "!r");
 pub const MARK: Command = command("cabaret.mark", "!m");
+/// Off trunk, wherever the cursor is.
+pub const CREATE_CHANGE: Command = command("cabaret.createChange", "!n");
 pub const CREATE_CHILD: Command = command("cabaret.createChild", "!c");
 pub const CREATE_PARENT: Command = command("cabaret.createParent", "!pc");
 pub const CREATE_WORKSPACE: Command = command("cabaret.createWorkspace", "!wc");
@@ -79,6 +81,17 @@ pub fn button(command: Command, label: &str) -> String {
 /// A button running `command` where its key means something else.
 pub fn keyless_button(command: Command, label: &str) -> String {
     format!("<button data-command=\"{}\">{}</button>", command.id, escape(label))
+}
+
+/// `main`, a button, with the rarer `others` in a menu that opens beside it, which says they are
+/// `label`. A page holds one at most.
+pub fn split_button(main: &str, label: &str, others: &str) -> String {
+    let label = escape(label);
+    format!(
+        "<div class=\"split\">{main}\
+         <button popovertarget=\"others\" title=\"{label}\" aria-label=\"{label}\">▾</button>\
+         <div id=\"others\" popover>{others}</div></div>"
+    )
 }
 
 /// What a row is, by which the extension's manifest says what to offer where it is right-clicked.
@@ -156,7 +169,7 @@ mod tests {
             .collect();
         let offered = ANYWHERE.iter().chain(&ON_HOME).chain(&ON_CHANGE).map(|(_, command)| *command);
         let unbound: Vec<_> = offered
-            .chain([COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED, MARK, OPEN_DIFFS])
+            .chain([CREATE_CHANGE, COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED, MARK, OPEN_DIFFS])
             .filter(|Command { id, key }| !bound.contains(&(id, (*key).to_owned())))
             .collect();
         assert!(unbound.is_empty(), "{unbound:?}");

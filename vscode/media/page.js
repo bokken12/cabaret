@@ -199,6 +199,7 @@ document.addEventListener("click", (event) => {
   } else if (button !== null) {
     // Not to fold the row it is on.
     event.preventDefault();
+    button.closest("[popover]")?.hidePopover();
     vscode.postMessage({ kind: "command", command: button.dataset.command });
   }
 });

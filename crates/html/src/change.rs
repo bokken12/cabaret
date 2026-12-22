@@ -93,7 +93,8 @@ fn heading(page: &ChangePage, editing: Option<Field>, host: Host) -> String {
             };
             let (child, parent) =
                 (button(command::CREATE_CHILD, "Create child"), button(command::CREATE_PARENT, "Create parent"));
-            format!("<div class=\"actions\">{child}{parent}</div>\n")
+            let create = command::split_button(&child, "Other ways to create", &parent);
+            format!("<div class=\"actions\">{create}</div>\n")
         }
         _ => String::new(),
     };

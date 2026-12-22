@@ -116,6 +116,10 @@
         "title": "Cabaret: Step Down"
       },
       {
+        "command": "cabaret.createChange",
+        "title": "Cabaret: Create Change"
+      },
+      {
         "command": "cabaret.createChild",
         "title": "Cabaret: Create Child"
       },
@@ -338,6 +342,11 @@
       {
         "command": "cabaret.stepDown",
         "key": "shift+4",
+        "when": "editorTextFocus && cabaret.page && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
+      },
+      {
+        "command": "cabaret.createChange",
+        "key": "shift+1 n",
         "when": "editorTextFocus && cabaret.page && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
       },
       {
