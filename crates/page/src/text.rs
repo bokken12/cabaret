@@ -552,6 +552,7 @@ impl NextStep {
             | Self::ResolveConflicts { .. }
             | Self::FixObligations { .. }
             | Self::Sync
+            | Self::FixCrs { .. }
             | Self::AddOwners => None,
         }
     }

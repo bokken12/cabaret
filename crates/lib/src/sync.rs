@@ -8,7 +8,7 @@ use std::{
 use cabaret_config::{ForgeCheck, ForgeCursor, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
 use cabaret_types::{
-    ChangeId, ChangeIdRef, Landing, Result, Reviewing, RevisionId,
+    ChangeId, ChangeIdRef, ForgeChangeId, Landing, Result, Reviewing, RevisionId,
     log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
@@ -25,13 +25,22 @@ use crate::{
     transaction::{Change, ChangeOp, Status, archive, changes_under},
 };
 
-/// A forge change as its change says it should be, where it is not yet so: edited to match where
-/// it `exists`, else opened. An untitled change titles it by its id, as forge changes cannot go
-/// untitled.
+/// Which forge change an export writes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportTo {
+    /// None yet, so it opens one.
+    New,
+    Number(ForgeChangeId),
+    /// One whose number the log does not say, to be found by its branch.
+    Unnumbered,
+}
+
+/// A forge change as its change says it should be, where it is not yet so. An untitled change
+/// titles it by its id, as forge changes cannot go untitled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForgeExport {
     pub change: ChangeId,
-    pub exists: bool,
+    pub to: ExportTo,
     pub title: String,
     pub parent: ChangeId,
     pub description: Option<String>,
@@ -143,7 +152,9 @@ impl Cabaret {
     /// log, counting as such one whose branch on origin was pushed past where archiving left it;
     /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
     /// apart from origin's, each with why, and the changes it found squashed.
+    /// Syncs of a repository take turns, as one is refused the refs another moves while it fetches.
     pub fn sync(&self) -> Result<Synced> {
+        let _turn = self.store.lock_sync()?;
         let repo = self.store.repo.to_thread_local();
         let mut remote = repo.find_remote("origin")?;
         let logs = format!("{}*", ChangeIdRef::LOG_REF_PREFIX);
@@ -358,23 +369,23 @@ impl Cabaret {
         }
         let Some(github) = github(&repo)? else { return Ok(false) };
         let mut opened = false;
-        for ForgeExport { change, exists, title, parent, description } in self.forge_exports()? {
+        for ForgeExport { change, to, title, parent, description } in self.forge_exports()? {
             let (head, base) = (change.to_string(), parent.to_string());
-            match exists {
+            let number = match to {
                 // Another device may have opened it since the last import.
-                false => {
+                ExportTo::New => {
                     if github.find(&head, true)?.is_none() {
                         github.open(&head, &base, &title, description.as_deref())?;
                         opened = true;
                     }
+                    continue;
                 }
-                true => {
-                    let number = github
-                        .find(&head, false)?
-                        .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?;
-                    github.edit(number, &title, &base, description.as_deref().unwrap_or(""))?;
-                }
-            }
+                ExportTo::Number(number) => number,
+                ExportTo::Unnumbered => github
+                    .find(&head, false)?
+                    .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?,
+            };
+            github.edit(number, &title, &base, description.as_deref().unwrap_or(""))?;
         }
         Ok(opened)
     }
@@ -477,7 +488,8 @@ impl Cabaret {
                 };
                 if behind {
                     exports.push(ForgeExport {
-                        exists: forge.is_some(),
+                        to: forge
+                            .map_or(ExportTo::New, |forge| forge.number.map_or(ExportTo::Unnumbered, ExportTo::Number)),
                         title,
                         parent: parent.clone(),
                         description: change.description.clone(),

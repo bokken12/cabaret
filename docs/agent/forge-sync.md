@@ -9,13 +9,13 @@ How Cabaret changes sync with a forge's pull requests, and what is left to build
 The log stays the source of truth: a device without forge credentials, or offline, reads everything from it. Each event in a forge change's history (a rename, a review, a merge) is recorded as one log commit.
 
 - **Written from the event alone.** Tree, author, time, and message all come from the forge, and the commit has no parents. Every device importing the event writes the same commit, so two logs that both imported it hold it once.
-- **Marked by a `forge-event` file** holding the forge's id for the event, beside `actions.jsonl`. A commit with that file and parents is refused.
+- **Marked by a `forge-event` file** holding the forge's id for the event, the number of its forge change and its place among those of its second, beside `actions.jsonl`. A commit with that file and parents is refused.
 - **Joined by a commit taking no actions**, whose parents are the log's head and the new event commits. Joins differ between devices and carry nothing to disagree about.
 - **One commit per event, never a batch.** A batch depends on what one poll happened to see, so two devices' batches would overlap without git knowing.
 
 ### Ordering Uses No Clocks Across the Boundary
 
-Among commits ready to fold, forge events go last, and are ordered among themselves by the forge's own time.
+Among commits ready to fold, forge events go last, and are ordered among themselves by the forge's own time, then by their place in its history, since it tells time in seconds. Those of one second imported before their place was recorded fold by hash.
 
 - A local write folds after exactly the forge events it descends from, through a join.
 - A forge event beats any local write that had not seen it.
@@ -33,7 +33,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 ## Decisions
 
 - Every open pull request whose head branch is on origin is imported. Pull requests from forks are skipped.
-- The change is the one named for the head branch.
+- The change is the one named for the head branch. Of several pull requests from one branch, the change exports to the one with the highest number, and is compared with that one alone.
 - Whoever a person asks to review becomes an owner, as does whoever reviews unasked; there is no separate reviewer concept. Whoever an app asks does not, nor by reviewing, and nor does its withdrawing the request remove an owner: the app that syncs asks for whoever the change already asks, and what it asked must not come back as ownership. GitHub says who made each request.
 - An approval reviews every file as the head it was made at had them, and endorses; "changes requested" and a dismissal remove the endorsement. So a forge account owes review of files like any reviewer, a commit after its approval leaves it files again, and approving again reviews them. The review is one action naming the commit, not a mark per file, since which files the approver has review of is the log's to say and an event is written from the forge alone. An approval of a commit origin no longer has only endorses.
 - Whoever opened a pull request is its change's forge author, who owes no review of its files: GitHub lets nobody approve their own. An app that opened one did so for a change's owners, so is neither its forge author nor an owner.

@@ -40,7 +40,7 @@ pub fn page(cabaret: &Cabaret, page: &ChangePage, editing: Option<Field>, host: 
                 };
                 format!(
                     "{all}<ul class=\"files\">\n{}</ul>\n{selection}",
-                    entries(page, *view, &tree.entries(), first, host)
+                    entries(page, *view, "", &tree.entries(), first, host)
                 )
             }
         },
@@ -479,11 +479,12 @@ fn landed(Lands { latest, earlier }: &Lands) -> String {
     out + "</ul>\n</section>\n"
 }
 
-/// `entries` of a view's files, the cursor starting on `first` so that diffs can be read in order
-/// from the top.
+/// `entries` of a view's files, those of the folder `within`, the cursor starting on `first` so that diffs can be read
+/// in order from the top.
 fn entries(
     page: &ChangePage,
     view: DiffView,
+    within: &str,
     entries: &[FileEntry<'_>],
     first: Option<&ChangedFile>,
     host: Host,
@@ -510,14 +511,16 @@ fn entries(
                     "<li><div class=\"row file\" data-row{cursor}{context}>{row}{commit}</div></li>\n"
                 ));
             }
-            FileEntry::Folder { name, files, counts, entries } => {
-                let href = escape(&View::diff(page.at(), view, files.iter().copied()).href());
+            FileEntry::Folder { name, files: _, counts, entries } => {
+                let within = format!("{within}{name}");
+                let folder = within.trim_end_matches('/').parse().expect("folders are of paths");
+                let href = escape(&View::Folder { change: page.id.clone(), land: page.land, view, folder }.href());
                 let counts = counts.map_or_default(self::counts);
                 out.push_str(&format!(
                     "<li><details open><summary class=\"row folder\" data-row{context}><a class=\"title\" \
                      href=\"{href}\">{}</a>{counts}{commit}</summary>\n<ul class=\"stack\">\n{}</ul>\n</details></li>\n",
                     escape(name),
-                    self::entries(page, view, entries, first, host),
+                    self::entries(page, view, &within, entries, first, host),
                 ));
             }
         }
