@@ -33,6 +33,12 @@ pub enum Asked {
     Identity(Identity),
 }
 
+/// What opens a comment, leaving out forms ending in another, as `<!--` does.
+const OPENERS: [&[u8]; 11] = [b"//", b"//!", b"#", b"--", b";;", b"/*", b"/**", b"/*!", b"(*", b"(**", b"{-"];
+
+/// What a line of a comment or of prose may start with, though code may too.
+const BULLETS: [&[u8]; 4] = [b"*", b"-", b";", b"%"];
+
 const WORDS: [(&[u8], bool); 2] = [(b"CR", false), (b"XCR", true)];
 
 /// How soon the first `CR` or `XCR` in `line` asks, who signed it and whom it asks, if any
@@ -48,19 +54,27 @@ fn parse(line: &[u8]) -> Option<(CrKind, Option<Identity>, Asked)> {
         .map(|(_, cr)| cr)
 }
 
-/// What the word between `before` and `rest` asks, if it stands as a word of its own. An `XCR`
-/// asks only signed: there is otherwise no one to confirm it.
+/// Whether what comes `before` a word on its line lets it ask anything, given whether the word is
+/// `marked` as asking by what follows it. Code has a `CR` of its own, the carriage return, so one
+/// is to come first in a comment, or be marked and come first on an unindented line, as in prose.
+fn opens(before: &[u8], marked: bool) -> bool {
+    let opener = before.trim_ascii();
+    OPENERS.iter().any(|open| opener.ends_with(open)) || (marked && (before.is_empty() || BULLETS.contains(&opener)))
+}
+
+/// What the word between `before` and `rest` asks, if it stands as a word of its own where one may
+/// ask. An `XCR` asks only signed: there is otherwise no one to confirm it.
 fn parse_word(before: &[u8], rest: &[u8], done: bool) -> Option<(CrKind, Option<Identity>, Asked)> {
     const SUFFIXES: [(&[u8], CrKind); 3] =
         [(b"-someday", CrKind::Someday), (b"-soon", CrKind::Soon), (b"", CrKind::Now)];
     let in_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
-    if before.last().is_some_and(in_word) {
-        return None;
-    }
     let (rest, kind) = SUFFIXES.into_iter().find_map(|(suffix, kind)| {
         let rest = rest.strip_prefix(suffix)?;
         (!rest.first().is_some_and(|byte| in_word(byte) || *byte == b'-')).then_some((rest, kind))
     })?;
+    if !opens(before, kind != CrKind::Now || rest.starts_with(b":") || rest.starts_with(b"(")) {
+        return None;
+    }
     let names = rest.strip_prefix(b"(").and_then(|rest| rest.split_once_str(")")?.0.to_str().ok());
     let (author, addressee) = match names.and_then(|names| names.split_once(" for ")) {
         Some((author, addressee)) => (Some(author), Some(addressee)),

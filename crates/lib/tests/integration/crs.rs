@@ -86,8 +86,6 @@ fn added_by_copying_or_rewording_those_of_the_base() {
 #[test]
 fn kind_from_a_word_of_its_own() {
     expect![[r#"
-        file.md:1: Now asking owners: CR
-        file.md:2: Now asking owners: a `CR` in prose
         file.md:3: Now asking owners: CR(alice): named
         file.md:4: Someday asking owners: CR-someday(alice): put off
         file.md:5: Soon asking owners: // CR-soon: next
@@ -98,6 +96,70 @@ fn kind_from_a_word_of_its_own() {
             "file.md",
             "CR\na `CR` in prose\nCR(alice): named\nCR-someday(alice): put off\n// CR-soon: next\nCR-later\nCR-somedays\nCRs\nSCRAP\ncr!()\n",
         )],
+    ));
+}
+
+#[test]
+fn found_only_where_a_comment_opens() {
+    expect![[r#"
+        comments:1: Now asking owners: f(); // CR: trailing
+        comments:2: Now asking owners: /// CR: documentation
+        comments:3: Now asking owners: //! CR: inner documentation
+        comments:4: Now asking owners: //CR: unspaced
+        comments:5: Now asking owners: x = 1  # CR: hash
+        comments:6: Now asking owners: /* CR: block */
+        comments:7: Now asking owners: /** CR: documentation block
+        comments:8: Now asking owners: * CR: within a block
+        comments:9: Now asking owners: (* CR: ocaml *)
+        comments:10: Now asking owners: <!-- CR: markup -->
+        comments:11: Now asking owners: -- CR: dashes
+        comments:12: Now asking owners: ;; CR: lisp
+        comments:13: Now asking owners: ; CR: assembly
+        comments:14: Now asking owners: % CR: latex
+        comments:15: Now asking owners: // CR unmarked
+        prose.md:1: Now asking owners: CR: at the start
+        prose.md:2: Now asking owners: - CR(alice): listed
+        prose.md:3: Soon asking owners: # CR-soon
+    "#]]
+    .assert_eq(&crs(
+        &[],
+        &[
+            (
+                "code",
+                "\
+const CR: u8 = 13;
+let eol = (CR, LF);
+    CR: 13,
+CR = 13
+  CR(eol);
+a = b * CR;
+/// ends lines with a `CR` or
+// see the CR: above
+\"CR: quoted\"
+",
+            ),
+            (
+                "comments",
+                "\
+f(); // CR: trailing
+    /// CR: documentation
+//! CR: inner documentation
+//CR: unspaced
+x = 1  # CR: hash
+/* CR: block */
+/** CR: documentation block
+ * CR: within a block
+(* CR: ocaml *)
+<!-- CR: markup -->
+-- CR: dashes
+;; CR: lisp
+; CR: assembly
+% CR: latex
+// CR unmarked
+",
+            ),
+            ("prose.md", "CR: at the start\n- CR(alice): listed\n# CR-soon\nCR, then LF\nin a `CR: `\n"),
+        ],
     ));
 }
 
@@ -130,13 +192,11 @@ fn asked_from_parentheses_after_the_word() {
     expect![[r#"
         file.md:1: Now asking owners: CR(alice@example.com): signed
         file.md:2: Someday asking github:bob: // CR-someday(alice@example.com for github:bob) put off
-        file.md:3: Now asking owners: CR (alice@example.com for bob@example.com): apart
         file.md:4: Now asking owners: CR(): no one
         file.md:5: Now asking owners: CR(unclosed for bob@example.com
         file.md:6: Now asking owners: CR: later (alice@example.com for bob@example.com)
         file.md:7: Now asking alice@example.com: XCR(alice@example.com): back to its author
         file.md:8: Soon asking alice@example.com: XCR-soon(alice@example.com for bob@example.com): back
-        file.md:10: Now asking owners: XCR() CR: after
     "#]].assert_eq(&crs(
         &[],
         &[(
