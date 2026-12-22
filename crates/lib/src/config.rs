@@ -8,8 +8,8 @@ impl Cabaret {
     /// The identity this acts as: its actor's.
     pub fn identity(&self) -> Result<Identity> { self.store.query(|txn| txn.identity()) }
 
-    /// `S` as git config reads it here, from whichever scope sets it.
-    pub fn config<S: Setting>(&self) -> Result<Option<S>> { cabaret_config::get(&self.store.repo.to_thread_local()) }
+    /// `S` as git config now reads here, from whichever scope sets it.
+    pub fn config<S: Setting>(&self) -> Result<Option<S>> { cabaret_config::get(&self.reloaded()?) }
 
     pub fn set_config<S: Setting>(&mut self, scope: Scope, value: &S) -> Result<()> {
         cabaret_config::set(&self.store.repo.to_thread_local(), scope, value)?;
@@ -23,9 +23,7 @@ impl Cabaret {
 
     /// Reread the repository, so config written since it was opened is seen.
     fn reload(&mut self) -> Result<()> {
-        let mut repo = self.store.repo.to_thread_local();
-        repo.reload()?;
-        self.store.repo = repo.into_sync();
+        self.store.repo = self.reloaded()?.into_sync();
         Ok(())
     }
 }

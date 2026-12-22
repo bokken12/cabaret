@@ -16,7 +16,7 @@ pub enum ConfigCommand {
         command: SettingCommand<Hints>,
     },
     /// How VS Code shows pages: html, laid out as on the web; or text, in a buffer the editor's own
-    /// keys work in. Html unless set; windows already open take it up once reloaded.
+    /// keys work in. Html unless set.
     Pages {
         #[command(subcommand)]
         command: SettingCommand<PageFormat>,

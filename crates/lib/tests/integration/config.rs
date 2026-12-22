@@ -4,7 +4,7 @@
 use cabaret_lib::{Hints, Identity, Scope, SyncInterval};
 use expect_test::expect;
 
-use super::fixture::{Fixture, bob};
+use super::fixture::{Fixture, bob, open_cabaret};
 
 #[test]
 fn set_setting_is_written_to_local_config_and_read_back() {
@@ -18,6 +18,15 @@ fn set_setting_is_written_to_local_config_and_read_back() {
         	email = bob@example.com
     "#]]
     .assert_eq(&fixture.local_config("user"));
+}
+
+#[test]
+fn setting_reaches_a_cabaret_already_open() {
+    let mut fixture = Fixture::new();
+    let open = open_cabaret(fixture.path("main"));
+    assert_eq!(open.config::<SyncInterval>().unwrap(), None);
+    fixture.cabaret.set_config(Scope::Local, &SyncInterval::Never).unwrap();
+    assert_eq!(open.config::<SyncInterval>().unwrap(), Some(SyncInterval::Never));
 }
 
 #[test]

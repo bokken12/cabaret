@@ -2,6 +2,9 @@ import * as vscode from "vscode";
 
 import { errorMessage, openCabaret, reporting } from "./session.js";
 
+/** Seconds until a window that is not to sync sees whether it now is. */
+const RECHECK = 60;
+
 /**
  * Sync with origin every `cabaret.vscode.syncInterval` seconds, so that others' changes show up
  * without anyone asking; the refs they move refresh the pages.
@@ -14,20 +17,19 @@ export function syncPeriodically(): vscode.Disposable {
   const sync = async () => {
     const cabaret = openCabaret();
     const seconds = cabaret.syncInterval();
-    if (stopped || seconds === null || !cabaret.hasOrigin()) {
-      return;
-    }
-    try {
-      await cabaret.sync();
-      failing = false;
-    } catch (error) {
-      if (!failing) {
-        void vscode.window.showErrorMessage(`Cabaret: syncing with origin failed: ${errorMessage(error)}`);
+    if (seconds !== null && cabaret.hasOrigin()) {
+      try {
+        await cabaret.sync();
+        failing = false;
+      } catch (error) {
+        if (!failing) {
+          void vscode.window.showErrorMessage(`Cabaret: syncing with origin failed: ${errorMessage(error)}`);
+        }
+        failing = true;
       }
-      failing = true;
     }
     if (!stopped) {
-      next = setTimeout(() => void reporting(sync), seconds * 1000);
+      next = setTimeout(() => void reporting(sync), (seconds ?? RECHECK) * 1000);
     }
   };
   void reporting(sync);
