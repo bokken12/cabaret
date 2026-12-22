@@ -12,6 +12,7 @@ use cabaret_types::{
 use elsa::{FrozenBTreeMap, FrozenVec};
 use gix::{
     Repository,
+    actor::Signature,
     bstr::{BString, ByteSlice},
     lock::Marker,
     objs::Commit,
@@ -338,16 +339,7 @@ impl<'txn> Transaction<'txn> {
             Actor::Committer => self.committer()?.to_owned()?,
             Actor::Authenticated(identity) => signature(identity, gix::date::Time::now_local_or_utc()),
         };
-        let commit = Commit {
-            tree: tree.0,
-            parents: parents.into_iter().map(Into::into).collect(),
-            author: signature.clone(),
-            committer: signature,
-            encoding: None,
-            message: message.into(),
-            extra_headers: Vec::new(),
-        };
-        Ok(RevisionId(self.repo.write_object(&commit)?.detach()))
+        write_commit(&self.repo, signature, tree, parents, message)
     }
 
     /// The change checked out in the current workspace; `None` outside any workspace or when HEAD
@@ -385,8 +377,9 @@ impl<'txn> Transaction<'txn> {
         Ok(())
     }
 
-    /// `None` when `one` and `two` share no history.
-    pub fn merge_base(&self, one: RevisionId, two: RevisionId) -> Result<Option<RevisionId>> {
+    /// The best common ancestors of `one` and `two`, none when they share no history. There are
+    /// several when each has merged the same revisions apart from the other.
+    pub fn merge_bases(&self, one: RevisionId, two: RevisionId) -> Result<BTreeSet<RevisionId>> {
         let commit_graph = match self.commit_graph.get() {
             Some(opened) => opened,
             None => {
@@ -395,11 +388,12 @@ impl<'txn> Transaction<'txn> {
             }
         };
         let mut graph = self.repo.revision_graph(commit_graph.as_ref());
-        Ok(self.repo.merge_base_with_graph(one, two, &mut graph)?.map(|id| RevisionId(id.detach())))
+        let bases = self.repo.merge_bases_many_with_graph(one, &[two.0], &mut graph)?;
+        Ok(bases.into_iter().map(|id| RevisionId(id.detach())).collect())
     }
 
     pub fn is_predecessor(&self, predecessor: RevisionId, successor: RevisionId) -> Result<bool> {
-        Ok(self.merge_base(predecessor, successor)? == Some(predecessor))
+        Ok(self.merge_bases(predecessor, successor)?.contains(&predecessor))
     }
 
     /// The members of `revisions` that precede no other member.
@@ -434,8 +428,28 @@ pub(crate) fn changes_under(repo: &Repository, prefix: &str) -> Result<Vec<Chang
     Ok(changes)
 }
 
+/// Write a commit of `tree` on `parents`, a function of the arguments alone, without moving any ref.
+fn write_commit(
+    repo: &Repository,
+    signature: Signature,
+    tree: TreeId,
+    parents: impl IntoIterator<Item = RevisionId>,
+    message: impl Into<BString>,
+) -> Result<RevisionId> {
+    let commit = Commit {
+        tree: tree.0,
+        parents: parents.into_iter().map(Into::into).collect(),
+        author: signature.clone(),
+        committer: signature,
+        encoding: None,
+        message: message.into(),
+        extra_headers: Vec::new(),
+    };
+    Ok(RevisionId(repo.write_object(&commit)?.detach()))
+}
+
 /// `identity` as git records the author of a commit, named by the identity itself since nothing
 /// else is known of them.
-pub(crate) fn signature(identity: &Identity, time: gix::date::Time) -> gix::actor::Signature {
-    gix::actor::Signature { name: identity.as_ref().into(), email: identity.as_ref().into(), time }
+pub(crate) fn signature(identity: &Identity, time: gix::date::Time) -> Signature {
+    Signature { name: identity.as_ref().into(), email: identity.as_ref().into(), time }
 }

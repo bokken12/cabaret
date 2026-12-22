@@ -6,8 +6,9 @@ use std::{
 };
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, ForgeChangeId, Identity, Land, Lands,
-    Pathspec, RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, ForgeChangeId, Identity, Land, Lands,
+    Pathspec, RepoPath, Result,
+    Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
     log::{LogAction, render},
     safeguard::Safeguard,
 };
@@ -22,7 +23,7 @@ use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 use super::{
     Transaction,
     log::{self, LogCommit},
-    merge, tree,
+    merge, tree, write_commit,
 };
 
 /// Where the root keeps what every device is to agree on.
@@ -349,6 +350,13 @@ impl<'txn> Change<'txn> {
     /// Whether the change lands into nothing, as a trunk does.
     pub fn is_root(&self) -> bool { self.parents.is_empty() }
 
+    pub fn check_open(&self) -> Result<()> {
+        if self.archived {
+            Err(format!("{} is archived", self.id))?;
+        }
+        Ok(())
+    }
+
     /// The one parent the change lands into.
     pub fn landing_parent(&self) -> Result<&ChangeId> {
         let change_id = &self.id;
@@ -418,7 +426,8 @@ impl<'txn> Change<'txn> {
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
 
     /// What fixing the parents leaves: archived ones replaced by what has their work, and those
-    /// already an ancestor of another dropped. An archived change lands no more, so keeps its own.
+    /// already an ancestor of another dropped, once that other has all that this change took from
+    /// them. An archived change lands no more, so keeps its own.
     pub fn fixed_parents(&self) -> Result<BTreeSet<ChangeId>> {
         if self.archived {
             return Ok(self.parents.clone());
@@ -434,7 +443,27 @@ impl<'txn> Change<'txn> {
                 candidates.insert(candidate_id);
             }
         }
-        self.txn.maximal_changes(&candidates)
+        let mut fixed = candidates.clone();
+        for descendant in &candidates {
+            for ancestor in &self.txn.ancestors(descendant)? & &candidates {
+                if ancestor != *descendant && self.shares_through(&ancestor, descendant)? {
+                    fixed.remove(&ancestor);
+                }
+            }
+        }
+        Ok(fixed)
+    }
+
+    /// Whether `descendant` has all that this change shares with `ancestor`, which is not so while
+    /// it has yet to catch up with a land this change already had the work of.
+    fn shares_through(&self, ancestor: &ChangeIdRef, descendant: &ChangeIdRef) -> Result<bool> {
+        let (txn, tip) = (self.txn, self.txn.tip(descendant)?);
+        for shared in txn.merge_bases(self.tip, txn.tip(ancestor)?)? {
+            if !txn.is_predecessor(shared, tip)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Parents in need of fixing make for a base and a landing target the change does not mean.
@@ -459,13 +488,26 @@ impl<'txn> Change<'txn> {
         self.described = true;
     }
 
-    pub fn set_owners(&mut self, owners: &BTreeSet<Identity>) {
+    /// Set the owners, against safeguards on dropping others than you and on leaving none.
+    pub fn set_owners(&mut self, owners: &BTreeSet<Identity>) -> Result<()> {
+        if self.owners == *owners {
+            return Ok(());
+        }
+        let mut others = &self.owners - owners;
+        others.remove(&self.txn.identity()?);
+        if let Some(owners) = NEBTreeSet::try_from_set(others) {
+            self.txn.check(Safeguard::RemovesOthers { owners });
+        }
+        if owners.is_empty() {
+            self.txn.check(Safeguard::Ownerless);
+        }
         for owner in &self.owners - owners {
             self.record(LogAction::RemoveOwner { owner });
         }
         for owner in owners - &self.owners {
             self.record(LogAction::AddOwner { owner });
         }
+        Ok(())
     }
 
     pub fn set_parents(&mut self, parents: &BTreeSet<ChangeId>) {
@@ -506,7 +548,7 @@ impl<'txn> Change<'txn> {
     /// This change's tip, which merges label by its name.
     fn labeled(&self) -> LabeledRevision { LabeledRevision { label: self.id.clone(), revision: self.tip } }
 
-    /// The revisions the change is measured against: the merge base with each of its parents,
+    /// The revisions the change is measured against: the merge bases with each of its parents,
     /// keeping only the maximal ones. A root is its own base, so presents no diff. So would a
     /// landed change, its parent holding all of it, so it stays measured against what its land
     /// recorded.
@@ -526,19 +568,15 @@ impl<'txn> Change<'txn> {
                 .map(|&revision| LabeledRevision { label: self.id.clone(), revision })
                 .collect());
         }
-        let base = |parent: &ChangeId| {
-            let revision = txn
-                .merge_base(self.tip, txn.tip(parent)?)?
-                .ok_or_else(|| Error::from(format!("{} shares no history with {parent}", self.id)))?;
-            Ok::<_, Error>(LabeledRevision { label: parent.clone(), revision })
-        };
-        let mut parents = self.parents.iter();
-        let Some(first) = parents.next() else { return Ok(NEVec::new(self.labeled())) };
-        let mut bases = NEVec::new(base(first)?);
-        for parent in parents {
-            bases.push(base(parent)?);
+        let mut bases = Vec::new();
+        for parent in &self.parents {
+            let shared = txn.merge_bases(self.tip, txn.tip(parent)?)?;
+            if shared.is_empty() {
+                Err(format!("{} shares no history with {parent}", self.id))?;
+            }
+            bases.extend(shared.into_iter().map(|revision| LabeledRevision { label: parent.clone(), revision }));
         }
-        Ok(bases)
+        Ok(NEVec::try_from_vec(bases).unwrap_or_else(|| NEVec::new(self.labeled())))
     }
 
     /// The changes landed in this change since its bases, as its first parents tell of them: each
@@ -812,14 +850,5 @@ fn virtual_commit(repo: &gix::Repository, tree: TreeId, parents: Vec<RevisionId>
         email: "cabaret".into(),
         time: gix::date::Time { seconds: 0, offset: 0 },
     };
-    let commit = gix::objs::Commit {
-        tree: tree.0,
-        parents: parents.into_iter().map(Into::into).collect(),
-        author: signature.clone(),
-        committer: signature,
-        encoding: None,
-        message: "virtual merge\n".into(),
-        extra_headers: Vec::new(),
-    };
-    Ok(RevisionId(repo.write_object(&commit)?.detach()))
+    write_commit(repo, signature, tree, parents, "virtual merge\n")
 }

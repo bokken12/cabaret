@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, safeguard::SafeguardKind};
+use cabaret_lib::safeguard::SafeguardKind;
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id, worktree};
+use super::fixture::{Fixture, alice, bob, id, outcome, worktree};
 
 /// `child` and its parent `main` have each committed since `child` forked.
 fn diverged() -> Fixture {
@@ -24,14 +24,7 @@ fn rebase(fixture: &Fixture, change: &str, onto: Option<&str>) -> String {
 
 fn rebase_allowing(fixture: &Fixture, change: &str, onto: Option<&str>, allow: &BTreeSet<SafeguardKind>) -> String {
     let onto = onto.map(id);
-    match fixture.cabaret.rebase(&id(change), onto.as_deref(), allow) {
-        Ok(rebase) => format!("{rebase:?}"),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
+    outcome(fixture.cabaret.rebase(&id(change), onto.as_deref(), allow), |rebase| format!("{rebase:?}"))
 }
 
 #[test]
@@ -381,6 +374,13 @@ fn unfixed_parents_refuse_unless_allowed() {
         None,
         &BTreeSet::from([SafeguardKind::UnfixedParents]),
     ));
+}
+
+#[test]
+fn archived_change_is_error() {
+    let fixture = diverged();
+    fixture.archive("child");
+    expect!["error: child is archived"].assert_eq(&rebase(&fixture, "child", None));
 }
 
 #[test]

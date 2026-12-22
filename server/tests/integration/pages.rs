@@ -151,6 +151,7 @@ fn crs_lead_to_the_diff_adding_them() {
     let app = app(&fixture);
     let show = page(&app, "/change?id=asking");
     let start = show.find("<h2>CRs</h2>").unwrap();
+    assert!(show.find("<h2>Description").unwrap() < start);
     expect![[r#"
         <h2>CRs</h2>
         <ul class="stacks">
