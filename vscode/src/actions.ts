@@ -1,0 +1,328 @@
+import { type Cabaret, type ChangeId, type SafeguardKind, type WorkspaceId } from "@cabaret/node";
+import * as vscode from "vscode";
+
+import { changeItems, pickChange } from "./pickChange.js";
+import { type Outcome, type Plan, type Step } from "./sequence.js";
+import { despite, words } from "./session.js";
+
+export async function rebase(cabaret: Cabaret, change: ChangeId): Promise<Step> {
+  const rebasing = (allow: Set<SafeguardKind>) => cabaret.rebase(change, undefined, allow);
+  const rebased = await despite(`Rebase ${change}`, "Rebase Anyway", rebasing);
+  if (rebased === undefined) {
+    return { report: `did not rebase ${change}`, complete: false };
+  }
+  const rebase = rebased.done;
+  const report = [
+    rebase.merged.size === 0 ? `${change} is already up to date` : `rebased ${change} onto ${words(rebase.merged)}`,
+  ];
+  if (rebase.conflicts.size > 0) {
+    report.push(`conflicts in ${words(rebase.conflicts)}`);
+  }
+  if (rebase.remaining.size > 0) {
+    report.push(`resolve them and rebase again to continue onto ${words(rebase.remaining)}`);
+  }
+  return { report: report.join("; "), complete: rebase.conflicts.size === 0 && rebase.remaining.size === 0 };
+}
+
+function askChangeName(title: string): Thenable<string | undefined> {
+  return vscode.window.showInputBox({ title, prompt: "Name of the new change", ignoreFocusOut: true });
+}
+
+export async function createChild(cabaret: Cabaret, parent: ChangeId): Promise<Outcome | undefined> {
+  const name = await askChangeName(`Cabaret: Create Child of ${parent}`);
+  if (name === undefined) {
+    return undefined;
+  }
+  const creating = (allow: Set<SafeguardKind>) => cabaret.create(name, parent, allow);
+  const created = await despite(`Create ${name}`, "Create Anyway", creating);
+  if (created === undefined) {
+    return undefined;
+  }
+  const change = created.done;
+  return { report: `created ${change} with parent ${parent}`, show: { kind: "Show", change } };
+}
+
+export async function createParent(cabaret: Cabaret, child: ChangeId): Promise<Outcome | undefined> {
+  const name = await askChangeName(`Cabaret: Create Parent of ${child}`);
+  if (name === undefined) {
+    return undefined;
+  }
+  const parent = await cabaret.createParent(name, child);
+  return { report: `created ${parent} as parent of ${child}`, show: { kind: "Show", change: parent } };
+}
+
+export async function addOwner(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
+  const owner = await vscode.window.showInputBox({
+    title: `Cabaret: Add Owner of ${change}`,
+    prompt: "Email of the new owner",
+    ignoreFocusOut: true,
+  });
+  if (owner === undefined) {
+    return undefined;
+  }
+  await cabaret.addOwner(change, owner);
+  return `added ${owner} as an owner of ${change}`;
+}
+
+export async function removeOwner(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
+  const { owners } = await cabaret.change(change);
+  const owner = await vscode.window.showQuickPick([...owners], { title: `Cabaret: Remove Owner of ${change}` });
+  if (owner === undefined) {
+    return undefined;
+  }
+  const removing = (allow: Set<SafeguardKind>) => cabaret.removeOwner(change, owner, allow);
+  if ((await despite(`Remove ${owner} as an owner of ${change}`, "Remove Anyway", removing)) === undefined) {
+    return undefined;
+  }
+  return `removed ${owner} as an owner of ${change}`;
+}
+
+export async function addParent(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
+  const parent = await pickChange(cabaret, `Cabaret: Add Parent of ${change}`);
+  if (parent === undefined) {
+    return undefined;
+  }
+  const attempt = (allow: Set<SafeguardKind>) => cabaret.addParent(change, parent, allow);
+  if ((await despite(`Add ${parent} as a parent of ${change}`, "Add Anyway", attempt)) === undefined) {
+    return undefined;
+  }
+  return `added ${parent} as a parent of ${change}`;
+}
+
+export async function removeParent(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
+  const items = await changeItems(cabaret, (await cabaret.change(change)).parents);
+  const parent = (
+    await vscode.window.showQuickPick(items, {
+      title: `Cabaret: Remove Parent of ${change}`,
+      placeHolder: items.length === 0 ? `${change} declares no parents` : undefined,
+    })
+  )?.change;
+  if (parent === undefined) {
+    return undefined;
+  }
+  const attempt = (allow: Set<SafeguardKind>) => cabaret.removeParent(change, parent, allow);
+  if ((await despite(`Remove ${parent} as a parent of ${change}`, "Remove Anyway", attempt)) === undefined) {
+    return undefined;
+  }
+  return `removed ${parent} as a parent of ${change}`;
+}
+
+export async function fixParents(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
+  const attempt = (allow: Set<SafeguardKind>) => cabaret.fixParents(change, allow);
+  if ((await despite(`Fix parents of ${change}`, "Fix Anyway", attempt)) === undefined) {
+    return undefined;
+  }
+  return `parents of ${change} are now ${words((await cabaret.change(change)).parents)}`;
+}
+
+/** The change among `changes` checked out in this window's workspace, if any. */
+async function changeHere(cabaret: Cabaret, changes: Iterable<ChangeId>): Promise<ChangeId | undefined> {
+  for (const change of changes) {
+    if ((await cabaret.placement(change)).kind === "Here") {
+      return change;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Once the user confirms, close every editor so unsaved files are dealt with before anything is
+ * deleted.
+ */
+async function releaseHere(change: ChangeId): Promise<boolean> {
+  const confirm = "Delete and Close Folder";
+  const choice = await vscode.window.showWarningMessage(
+    `Delete the workspace holding ${change}, which is open in this window?`,
+    { modal: true, detail: "Every editor closes first, then this window's folder once the workspace is deleted." },
+    confirm,
+  );
+  if (choice !== confirm) {
+    return false;
+  }
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  if (vscode.workspace.textDocuments.some((document) => document.isDirty)) {
+    throw new Error(`kept the workspace holding ${change}, as closing its unsaved files was cancelled`);
+  }
+  return true;
+}
+
+/**
+ * Delete this window's workspace, which is left for last as the window's `Cabaret` is opened in it.
+ * Closing the folder restarts the extension host, so nothing may follow it.
+ */
+async function deleteHereAndCloseFolder(cabaret: Cabaret, change: ChangeId): Promise<void> {
+  if (await deleteWorkspace(cabaret, change)) {
+    await vscode.commands.executeCommand("workbench.action.closeFolder");
+  }
+}
+
+/** Delete the workspace holding `change`, asking should safeguards refuse it; false when the user declines. */
+async function deleteWorkspace(cabaret: Cabaret, change: ChangeId): Promise<boolean> {
+  const deleting = (allow: Set<SafeguardKind>) => cabaret.workspaceRemove(change, allow);
+  return (await despite(`Delete the workspace holding ${change}`, "Delete Anyway", deleting)) !== undefined;
+}
+
+/**
+ * Land once the user confirms, since landing cannot be undone. Safeguards get a second
+ * confirmation of their own, so a habitual Enter on the routine one cannot bypass them. Landing
+ * archives a change that is not permanent, leaving its dedicated workspace nothing to do, so
+ * deleting those workspaces is the default. Shared workspaces, like main, go on to other changes.
+ */
+export async function planLand(cabaret: Cabaret, changes: ChangeId[]): Promise<Plan | undefined> {
+  const doomed = new Map<ChangeId, WorkspaceId>();
+  for (const change of changes) {
+    const [{ permanent }, placement] = await Promise.all([cabaret.change(change), cabaret.placement(change)]);
+    if (!permanent && placement.kind !== "Nowhere" && placement.dedicated) {
+      doomed.set(change, placement.workspace);
+    }
+  }
+  const noun = doomed.size === 1 ? "Workspace" : "Workspaces";
+  const landAndDelete = `Land and Delete ${noun}`;
+  const landOnly = doomed.size === 0 ? "Land" : `Land and Keep ${noun}`;
+  const irreversible =
+    doomed.size === 0
+      ? "This cannot be undone."
+      : `This cannot be undone. These workspaces will have nothing left to do: ${words(doomed.values())}.`;
+  const choice = await vscode.window.showWarningMessage(
+    `Land ${words(changes)}?`,
+    { modal: true, detail: irreversible },
+    ...(doomed.size === 0 ? [landOnly] : [landAndDelete, landOnly]),
+  );
+  if (choice === undefined) {
+    return undefined;
+  }
+  const deleting = choice === landAndDelete;
+  const here = deleting ? await changeHere(cabaret, doomed.keys()) : undefined;
+  if (here !== undefined && !(await releaseHere(here))) {
+    return undefined;
+  }
+  return {
+    step: async (change) => {
+      const landing = (allow: Set<SafeguardKind>) => cabaret.land(change, allow);
+      const land = await despite(`Land ${change}`, "Land Anyway", landing);
+      if (land === undefined) {
+        return { report: `did not land ${change}`, complete: false };
+      }
+      if (land.done.kind === "Queued") {
+        return { report: `queued ${change} to land into ${land.done.into}`, complete: true };
+      }
+      const landed = `landed ${change} into ${land.done.into}`;
+      const workspace = doomed.get(change);
+      if (!deleting || workspace === undefined || change === here) {
+        return { report: landed, complete: true };
+      }
+      if (!(await deleteWorkspace(cabaret, change))) {
+        return { report: `${landed}; kept workspace ${workspace}`, complete: true };
+      }
+      return { report: `${landed}; deleted workspace ${workspace}`, complete: true };
+    },
+    finish: here === undefined ? undefined : () => deleteHereAndCloseFolder(cabaret, here),
+  };
+}
+
+export async function planDeleteWorkspaces(cabaret: Cabaret, changes: ChangeId[]): Promise<Plan | undefined> {
+  const here = await changeHere(cabaret, changes);
+  if (here !== undefined && !(await releaseHere(here))) {
+    return undefined;
+  }
+  return {
+    step: async (change) => {
+      if (change === here) {
+        return { report: `left the workspace holding ${change}, open in this window, for last`, complete: true };
+      }
+      if (!(await deleteWorkspace(cabaret, change))) {
+        return { report: `did not delete the workspace holding ${change}`, complete: false };
+      }
+      return { report: `deleted the workspace holding ${change}`, complete: true };
+    },
+    finish: here === undefined ? undefined : () => deleteHereAndCloseFolder(cabaret, here),
+  };
+}
+
+async function toggleArchived(cabaret: Cabaret, change: ChangeId): Promise<Step> {
+  const { archived } = await cabaret.change(change);
+  const [verb, done] = archived ? ["Unarchive", "unarchived"] : ["Archive", "archived"];
+  const toggling = (allow: Set<SafeguardKind>) =>
+    archived ? cabaret.unarchive(change, allow) : cabaret.archive(change, allow);
+  if ((await despite(`${verb} ${change}`, `${verb} Anyway`, toggling)) === undefined) {
+    return { report: `did not ${verb.toLowerCase()} ${change}`, complete: false };
+  }
+  return { report: `${done} ${change}`, complete: true };
+}
+
+/** Endorse the change, asking before endorsing despite safeguards, or withdraw an endorsement. */
+export async function toggleEndorsed(cabaret: Cabaret, change: ChangeId): Promise<Step> {
+  const [{ endorsers }, you] = await Promise.all([cabaret.change(change), cabaret.identity()]);
+  if (endorsers.has(you)) {
+    await cabaret.unendorse(change);
+    return { report: `withdrew endorsement of ${change}`, complete: true };
+  }
+  const endorsing = (allow: Set<SafeguardKind>) => cabaret.endorse(change, allow);
+  if ((await despite(`Endorse ${change}`, "Endorse Anyway", endorsing)) === undefined) {
+    return { report: `did not endorse ${change}`, complete: false };
+  }
+  return { report: `endorsed ${change}`, complete: true };
+}
+
+/** Put the change up for review by the next wider audience, asking before going despite safeguards. */
+export async function widenReviewing(cabaret: Cabaret, change: ChangeId): Promise<Step> {
+  const widening = (allow: Set<SafeguardKind>) => cabaret.widenReviewing(change, allow);
+  const widened = await despite(`Widen review of ${change}`, "Widen Anyway", widening);
+  if (widened === undefined) {
+    return { report: `did not widen review of ${change}`, complete: false };
+  }
+  return { report: `${change} reviewing: ${widened.done}`, complete: true };
+}
+
+/**
+ * Toggle whether each change is archived. Archiving leaves a change's dedicated workspace nothing
+ * to do, so the user is first offered deleting those workspaces, as when landing. Children are
+ * drawn below their parents, so unarchiving goes top down and archiving bottom up, sparing the
+ * safeguards against archived parents and open children within the selection.
+ */
+export async function planToggleArchived(cabaret: Cabaret, changes: ChangeId[]): Promise<Plan | undefined> {
+  const unarchiving: ChangeId[] = [];
+  const archiving: ChangeId[] = [];
+  const doomed = new Map<ChangeId, WorkspaceId>();
+  for (const change of changes) {
+    const [{ archived }, placement] = await Promise.all([cabaret.change(change), cabaret.placement(change)]);
+    (archived ? unarchiving : archiving).push(change);
+    if (!archived && placement.kind !== "Nowhere" && placement.dedicated) {
+      doomed.set(change, placement.workspace);
+    }
+  }
+  let deleting = false;
+  if (doomed.size > 0) {
+    const noun = doomed.size === 1 ? "Workspace" : "Workspaces";
+    const archiveAndDelete = `Archive and Delete ${noun}`;
+    const choice = await vscode.window.showWarningMessage(
+      `Archive ${words(doomed.keys())}?`,
+      { modal: true, detail: `These workspaces will have nothing left to do: ${words(doomed.values())}.` },
+      archiveAndDelete,
+      `Archive and Keep ${noun}`,
+    );
+    if (choice === undefined) {
+      return undefined;
+    }
+    deleting = choice === archiveAndDelete;
+  }
+  const here = deleting ? await changeHere(cabaret, doomed.keys()) : undefined;
+  if (here !== undefined && !(await releaseHere(here))) {
+    return undefined;
+  }
+  return {
+    order: [...unarchiving, ...archiving.reverse()],
+    step: async (change) => {
+      const toggled = await toggleArchived(cabaret, change);
+      const workspace = doomed.get(change);
+      if (!toggled.complete || !deleting || workspace === undefined || change === here) {
+        return toggled;
+      }
+      if (!(await deleteWorkspace(cabaret, change))) {
+        return { report: `${toggled.report}; kept workspace ${workspace}`, complete: true };
+      }
+      return { report: `${toggled.report}; deleted workspace ${workspace}`, complete: true };
+    },
+    finish: here === undefined ? undefined : () => deleteHereAndCloseFolder(cabaret, here),
+  };
+}

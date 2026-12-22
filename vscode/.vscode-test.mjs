@@ -23,42 +23,52 @@ const env = {
 };
 Object.assign(process.env, env);
 
-const workspace = join(root, "main");
-const git = (...args) => execFileSync("git", args, { cwd: workspace, stdio: "ignore" });
-
-function write(files) {
-  for (const [path, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(workspace, path)), { recursive: true });
-    writeFileSync(join(workspace, path), content);
+/** What `attempt` did, which safeguards must not have refused. */
+async function done(attempt) {
+  const result = await attempt;
+  if (result?.safeguards !== undefined) {
+    throw new Error(`refused: ${result.safeguards.map(({ message }) => message).join("; ")}`);
   }
+  return result;
 }
 
-/** A trunk `main` that `early` has landed in, and `feature` on it adding two files, checked out. */
-async function fixture() {
-  mkdirSync(workspace);
+/**
+ * A trunk `main` that `early` has landed in, and `feature` on it adding two files, checked out in
+ * the workspace returned, which shows pages as `format`.
+ */
+async function fixture(format) {
+  const workspace = join(root, format, "main");
+  mkdirSync(workspace, { recursive: true });
+  const git = (...args) => execFileSync("git", args, { cwd: workspace, stdio: "ignore" });
+  const write = (files) => {
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(workspace, path)), { recursive: true });
+      writeFileSync(join(workspace, path), content);
+    }
+  };
   git("init", "--initial-branch=main");
   // Unprefixed, so changes keep the names the tests use.
   git("config", "cabaret.prefix", "");
+  git("config", "cabaret.vscode.pages", format);
   write({ "README.md": "# fixture\n" });
   git("add", ".");
   git("commit", "--message=initial");
   const cabaret = new Cabaret(workspace);
-  await cabaret.create("early", "main", []);
-  await cabaret.workspaceSwitch("early", []);
+  await done(cabaret.create("early", "main", []));
+  await done(cabaret.workspaceSwitch("early", []));
   write({ "early.txt": "early\n", "notes/early.md": "early\n" });
-  await cabaret.commit("early", [], []);
-  await cabaret.workspaceSwitch("main", []);
+  await done(cabaret.commit("early", [], []));
+  await done(cabaret.workspaceSwitch("main", []));
   // Reviewed and endorsed, so that the land leaves nothing of it on the home page.
   await cabaret.mark("early", ["early.txt", "notes/early.md"]);
-  await cabaret.endorse("early", []);
-  await cabaret.land("early", []);
-  await cabaret.create("feature", "main", []);
-  await cabaret.workspaceSwitch("feature", []);
+  await done(cabaret.endorse("early", []));
+  await done(cabaret.land("early", ["few-owners"]));
+  await done(cabaret.create("feature", "main", []));
+  await done(cabaret.workspaceSwitch("feature", []));
   write({ "src/a.txt": "a\n", "src/b.txt": "b\n" });
-  await cabaret.commit("feature", [], []);
+  await done(cabaret.commit("feature", [], []));
+  return workspace;
 }
-
-await fixture();
 
 /**
  * The downloaded VS Code, copied as a macOS background-only app so that a test window never
@@ -80,13 +90,18 @@ async function backgroundVSCode() {
   return join(copy, relative(dirname(app), executable));
 }
 
-export default defineConfig({
-  files: "out/test/**/*.test.js",
-  workspaceFolder: workspace,
-  useInstallation: process.platform === "darwin" ? { fromPath: await backgroundVSCode() } : undefined,
+const useInstallation = process.platform === "darwin" ? { fromPath: await backgroundVSCode() } : undefined;
+
+const config = async (format) => ({
+  label: format,
+  files: `out/test/${format}.test.js`,
+  workspaceFolder: await fixture(format),
+  useInstallation,
   // Valued, as test-cli appends the workspace folder, which a bare unknown flag would swallow.
   // Chromium reads it only on macOS.
-  launchArgs: ["--disable-extensions", "--use-mock-keychain=true", `--user-data-dir=${join(root, "user-data")}`],
+  launchArgs: ["--disable-extensions", "--use-mock-keychain=true", `--user-data-dir=${join(root, format, "user")}`],
   env,
   mocha: { ui: "tdd", timeout: 20_000 },
 });
+
+export default defineConfig([await config("text"), await config("html")]);

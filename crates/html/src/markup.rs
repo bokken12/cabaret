@@ -1,0 +1,204 @@
+//! The pieces pages are built from.
+//!
+//! A `data-row` is a line the keyboard's cursor stops at, `data-cursor` the one it starts on, and
+//! `data-key` names the key that presses an element.
+
+use std::fmt::Write as _;
+
+use cabaret_lib::ChangeIdRef;
+
+use crate::{
+    action::{self, Submission},
+    view::{Field, View},
+};
+
+/// `text` with what HTML would read as markup, in an element or a quoted attribute, written out.
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for char in text.chars() {
+        match char {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(char),
+        }
+    }
+    out
+}
+
+fn pressed_by(key: Option<&str>) -> String { key.map_or_default(|key| format!(" data-key=\"{key}\"")) }
+
+/// A page saying only `text`.
+pub fn message(text: &str) -> String {
+    format!("<main class=\"page\">\n<p class=\"empty\">{}</p>\n</main>\n", escape(text))
+}
+
+/// Why an action was refused, offering it `again` with that allowed.
+pub fn refused(why: &[String], again: &Submission) -> String {
+    let why: String = why.iter().map(|why| format!("<li>{}</li>\n", escape(why))).collect();
+    format!(
+        "<main class=\"page\">\n<h1>Refused</h1>\n<ul class=\"refused\">\n{why}</ul>\n\
+         <div class=\"actions\">{}{}</div>\n</main>\n",
+        button(again, "Proceed anyway", None),
+        button_link(&again.back, "Cancel", None),
+    )
+}
+
+/// What the action that led to a page did, said over it.
+pub fn notice(text: &str) -> String { format!("<p class=\"notice\" role=\"status\">{}</p>\n", escape(text)) }
+
+/// `text` leading to `view`.
+pub fn link(view: &View, text: &str) -> String { format!("<a href=\"{}\">{}</a>", escape(&view.href()), escape(text)) }
+
+/// The way out to `view`, which the page sits in.
+pub fn up(view: &View) -> String {
+    let (href, title) = (escape(&view.href()), escape(&view.title()));
+    format!("<a class=\"up\" rel=\"up\" href=\"{href}\">‹ {title}</a>\n")
+}
+
+/// [`link`] looking like a button, which `key` follows.
+pub fn button_link(view: &View, text: &str, key: Option<&str>) -> String {
+    format!("<a class=\"button\"{} href=\"{}\">{}</a>", pressed_by(key), escape(&view.href()), escape(text))
+}
+
+/// A change by its id, leading to it as it now is.
+pub fn change_link(change: &ChangeIdRef) -> String {
+    format!("<a class=\"id\" href=\"{}\">{}</a>", escape(&View::show(change).href()), escape(&change.to_string()))
+}
+
+/// One of the pages a strip of tabs leads between.
+pub struct Tab<'a> {
+    pub view: View,
+    pub name: &'a str,
+    pub count: Option<usize>,
+    pub showing: bool,
+}
+
+pub fn tabs(tabs: &[Tab<'_>]) -> String {
+    let mut out = String::from("<nav class=\"tabs\">");
+    for Tab { view, name, count, showing } in tabs {
+        let count = count.map_or_default(|count| {
+            let none = if count == 0 { " none" } else { "" };
+            format!(" <span class=\"count{none}\">{count}</span>")
+        });
+        let current = if *showing { " aria-current=\"page\"" } else { "" };
+        let (key, href) = (pressed_by(view.key()), escape(&view.href()));
+        write!(out, "<a{key} href=\"{href}\"{current}>{name}{count}</a>").expect("writing to a string cannot fail");
+    }
+    out + "</nav>\n"
+}
+
+/// A link beside `field` opening it to edit in `view`.
+pub fn edit(view: &View, field: Field) -> String {
+    let (key, href, field) = (pressed_by(view.key()), escape(&view.href()), field.name());
+    format!("<a class=\"edit\"{key} href=\"{href}\" title=\"Edit {field}\" aria-label=\"Edit {field}\">✎</a>")
+}
+
+/// A fact about a change: `label`, and `value` as HTML.
+pub fn fact(label: &str, value: &str) -> String {
+    format!("<div class=\"fact\" data-row><dt>{}</dt><dd>{value}</dd></div>\n", escape(label))
+}
+
+/// One of several things in a fact: `shown` as HTML, with a way to take it away, and what that is
+/// called, when `remove` is given.
+pub fn chip(shown: &str, remove: Option<(&Submission, &str)>) -> String {
+    let remove = remove.map_or_default(|(remove, hint)| form(remove, None, "×", None, Some(hint)));
+    format!("<span class=\"chip\">{shown}{remove}</span>")
+}
+
+/// Choices of which `chosen` holds now, each other a button posting its submission, pressed by
+/// the key it is given with.
+pub fn choice(chosen: &str, options: &[(String, Submission, Option<&str>)]) -> String {
+    let mut out = String::from("<span class=\"choice\">");
+    for (name, submission, key) in options {
+        if name == chosen {
+            write!(out, "<b aria-current=\"true\">{}</b>", escape(name)).expect("writing to a string cannot fail");
+        } else {
+            out.push_str(&button(submission, name, *key));
+        }
+    }
+    out + "</span>"
+}
+
+/// How a field open to edit is filled in.
+#[derive(Clone, Copy)]
+pub enum Entry<'a> {
+    Line,
+    Text,
+    /// Something new, whatever the submission holds, hinted at by `prompt` and completed from
+    /// `suggestions`.
+    Asked {
+        prompt: &'a str,
+        suggestions: &'a [String],
+    },
+}
+
+/// A form posting `submission`, as a button saying `label` that `key` presses.
+pub fn button(submission: &Submission, label: &str, key: Option<&str>) -> String {
+    form(submission, None, label, key, None)
+}
+
+/// A form posting `submission` with its `field` open to edit, in place of what it edits; saving
+/// and cancelling both lead back to where it was shown.
+pub fn editor(submission: &Submission, field: &'static str, entry: Entry<'_>) -> String {
+    let form = form(submission, Some((field, entry)), "Save", None, None);
+    let back = escape(&submission.back.href());
+    format!("<div class=\"editing\">{form} <a href=\"{back}\">Cancel</a></div>\n")
+}
+
+/// A form posting `submission` once its `field` is filled in, folded away under a `+` until asked
+/// for; `key` unfolds it and goes to the field.
+pub fn asking(submission: &Submission, field: &'static str, entry: Entry<'_>, label: &str, key: &str) -> String {
+    let form = form(submission, Some((field, entry)), label, Some(key), None);
+    format!(
+        "<details class=\"ask\"><summary title=\"{0}\" aria-label=\"{0}\">+</summary>{form}</details>",
+        escape(label)
+    )
+}
+
+/// `hint` says what a button too terse to say it does.
+fn form(
+    submission: &Submission,
+    editing: Option<(&'static str, Entry<'_>)>,
+    label: &str,
+    key: Option<&str>,
+    hint: Option<&str>,
+) -> String {
+    let key = pressed_by(key);
+    let (field_key, button_key) = if editing.is_some() { (key.as_str(), "") } else { ("", key.as_str()) };
+    let mut out = format!("<form method=\"post\" action=\"{}\">", action::PATH);
+    for (name, value) in submission.fields() {
+        let value = escape(&value);
+        match editing.filter(|(field, _)| *field == name) {
+            Some((_, Entry::Asked { prompt, suggestions })) => {
+                let prompt = escape(prompt);
+                write!(out, "<input name=\"{name}\"{field_key} placeholder=\"{prompt}\" size=\"24\" required")
+                    .expect("writing to a string cannot fail");
+                if suggestions.is_empty() {
+                    write!(out, ">")
+                } else {
+                    write!(out, " list=\"{name}-suggestions\"><datalist id=\"{name}-suggestions\">")
+                        .expect("writing to a string cannot fail");
+                    for suggestion in suggestions {
+                        write!(out, "<option value=\"{}\">", escape(suggestion))
+                            .expect("writing to a string cannot fail");
+                    }
+                    write!(out, "</datalist>")
+                }
+            }
+            Some((_, Entry::Text)) => {
+                let rows = value.lines().count().max(6) + 2;
+                write!(out, "<textarea name=\"{name}\"{field_key} rows=\"{rows}\" autofocus>\n{value}</textarea>")
+            }
+            Some((_, Entry::Line)) => write!(out, "<input name=\"{name}\"{field_key} value=\"{value}\" autofocus>"),
+            None => write!(out, "<input type=\"hidden\" name=\"{name}\" value=\"{value}\">"),
+        }
+        .expect("writing to a string cannot fail");
+    }
+    let hint = hint.map_or_default(|hint| format!(" title=\"{0}\" aria-label=\"{0}\"", escape(hint)));
+    write!(out, "<button{button_key}{hint}>{}</button></form>", escape(label))
+        .expect("writing to a string cannot fail");
+    out
+}

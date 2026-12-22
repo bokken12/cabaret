@@ -1,7 +1,8 @@
-use std::{num::NonZeroUsize, time::Duration};
+use std::{fmt::Write as _, num::NonZeroUsize, time::Duration};
 
 use cabaret_page::{
-    Home, HomeDetail, HomeGraph, HomeNode, HomeSection, HomeStatus, LastSync, NextStep, Target, Text, WorkspaceState,
+    Home, HomeDetail, HomeGraph, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, NextStep, Target, Text,
+    WorkspaceState,
 };
 use cabaret_types::{ChangeId, Identity};
 use expect_test::{Expect, expect};
@@ -209,6 +210,43 @@ fn a_pushed_label_is_marked() {
         ╰─○   [ChangeId|int] => change:int
     "#]]
     .assert_eq(&super::text::markup(&page));
+}
+
+/// Each change once, indented under the parent it nests in, with any others beside it.
+fn nested(trees: &[HomeTree<'_>], indent: usize) -> String {
+    let mut out = String::new();
+    for tree in trees {
+        write!(out, "{:indent$}{}", "", tree.id).unwrap();
+        for parent in &tree.other_parents {
+            write!(out, " +{parent}").unwrap();
+        }
+        out.push('\n');
+        out.push_str(&nested(&tree.children, indent + 2));
+    }
+    out
+}
+
+#[test]
+fn a_forest_nests_each_change_once_under_its_deepest_parent() {
+    let graph = graph(&[
+        ("main", false, ""),
+        ("a", true, "main"),
+        ("b", true, "a"),
+        ("c", true, "main"),
+        ("deep", true, "main b c"),
+        ("even", true, "a c"),
+        ("lone", true, ""),
+    ]);
+    expect![[r#"
+        lone
+        main
+          a
+            b
+              deep +c +main
+            even +c
+          c
+    "#]]
+    .assert_eq(&nested(&graph.forest().unwrap(), 0));
 }
 
 #[test]
