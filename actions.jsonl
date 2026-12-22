@@ -1,6 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/change.rs","revision":"94488b53b21c80b28e27245e476fdad860a732e7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/next_step.rs","revision":"94488b53b21c80b28e27245e476fdad860a732e7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/obligations.rs","revision":"94488b53b21c80b28e27245e476fdad860a732e7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/reviewing.rs","revision":"94488b53b21c80b28e27245e476fdad860a732e7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/text.rs","revision":"94488b53b21c80b28e27245e476fdad860a732e7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/actions.rs","revision":"94488b53b21c80b28e27245e476fdad860a732e7"}
+{"action":"add-owner","owner":"me@joel.place"}
