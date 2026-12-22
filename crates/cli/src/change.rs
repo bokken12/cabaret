@@ -36,6 +36,8 @@ pub enum ParentsCommand {
     /// Insert a new change between this one and its parents
     Create {
         title: String,
+        #[arg(long, hide = true, value_parser = safeguard_kind())]
+        allow: Vec<SafeguardKind>,
     },
     Add {
         #[arg(add = change_completer())]
@@ -212,6 +214,8 @@ pub enum ChangeCommand {
     Title {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
+        #[arg(long, hide = true, value_parser = safeguard_kind())]
+        allow: Vec<SafeguardKind>,
         title: Option<String>,
     },
     /// List the TODOs on the lines the change adds, each as `path:line: text`: those to resolve
@@ -232,6 +236,30 @@ pub enum ChangeCommand {
         #[arg(long)]
         someday: bool,
     },
+}
+
+impl ParentsCommand {
+    fn run(self, cabaret: &Cabaret, change: &ChangeId) -> Result<()> {
+        match self {
+            ParentsCommand::Show => return Err("change parents show is not implemented yet".into()),
+            ParentsCommand::Create { title, allow } => {
+                let id = ChangeId::generate();
+                cabaret.create_parent(&id, &title, change, &cabaret.identity()?, &BTreeSet::from_iter(allow))?;
+                println!("created {id} as parent of {change}");
+            }
+            ParentsCommand::Add { parent, allow } => {
+                cabaret.add_parent(change, &parent, &BTreeSet::from_iter(allow))?;
+            }
+            ParentsCommand::Remove { parent, allow } => {
+                cabaret.remove_parent(change, &parent, &BTreeSet::from_iter(allow))?;
+            }
+            ParentsCommand::Fix { allow } => cabaret.fix_parents(change, &BTreeSet::from_iter(allow))?,
+            ParentsCommand::Set { parents: _ } => {
+                return Err("change parents set is not implemented yet".into());
+            }
+        }
+        Ok(())
+    }
 }
 
 impl ChangeCommand {
@@ -339,27 +367,7 @@ impl ChangeCommand {
                     }
                 }
             }
-            ChangeCommand::Parents { change, command } => {
-                let change = &or_current(change)?;
-                match command {
-                    ParentsCommand::Show => return Err("change parents show is not implemented yet".into()),
-                    ParentsCommand::Create { title } => {
-                        let id = ChangeId::generate();
-                        cabaret.create_parent(&id, &title, change, &cabaret.identity()?, &BTreeSet::new())?;
-                        println!("created {id} as parent of {change}");
-                    }
-                    ParentsCommand::Add { parent, allow } => {
-                        cabaret.add_parent(change, &parent, &BTreeSet::from_iter(allow))?;
-                    }
-                    ParentsCommand::Remove { parent, allow } => {
-                        cabaret.remove_parent(change, &parent, &BTreeSet::from_iter(allow))?;
-                    }
-                    ParentsCommand::Fix { allow } => cabaret.fix_parents(change, &BTreeSet::from_iter(allow))?,
-                    ParentsCommand::Set { parents: _ } => {
-                        return Err("change parents set is not implemented yet".into());
-                    }
-                }
-            }
+            ChangeCommand::Parents { change, command } => command.run(cabaret, &or_current(change)?)?,
             ChangeCommand::Rebase { change, onto, allow } => {
                 rebase(cabaret, &or_current(change)?, onto.as_deref(), &BTreeSet::from_iter(allow))?;
             }
@@ -376,8 +384,9 @@ impl ChangeCommand {
             ChangeCommand::Show { change, land } => {
                 print!("{}", cabaret.show_text(ChangeAt { change: &or_current(change)?, land })?);
             }
-            ChangeCommand::Title { change, title } => {
-                cabaret.set_title(&or_current(change)?, title.filter(|title| !title.trim().is_empty()))?;
+            ChangeCommand::Title { change, allow, title } => {
+                let title = title.filter(|title| !title.trim().is_empty());
+                cabaret.set_title(&or_current(change)?, title, &BTreeSet::from_iter(allow))?;
             }
             ChangeCommand::Todo { change, all, soon, someday } => {
                 todo(cabaret, &or_current(change)?, all, soon, someday)?;

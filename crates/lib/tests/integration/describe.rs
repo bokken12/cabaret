@@ -1,6 +1,8 @@
 //! Describing: a change's description is a file beside its log, so git merges edits to it
 //! rather than the log's last writer winning.
 
+use std::collections::BTreeSet;
+
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, id};
@@ -52,7 +54,7 @@ fn clearing_leaves_the_file_empty() {
 fn a_log_edit_carries_the_description_along() {
     let fixture = child();
     fixture.cabaret.set_description(&id("child"), Some("Described.".into())).unwrap();
-    fixture.cabaret.set_title(&id("child"), Some("Titled".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Titled".into()), &BTreeSet::new()).unwrap();
     expect![[r#"
         message "{\"action\":\"set-title\",\"title\":\"Titled\"}\n"
         actions.jsonl "{\"action\":\"set-title\",\"title\":\"Titled\"}\n"

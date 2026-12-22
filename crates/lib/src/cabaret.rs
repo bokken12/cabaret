@@ -17,7 +17,7 @@ use cabaret_types::{
     Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
     log::LogAction,
     reading_order,
-    safeguard::{Safeguard, SafeguardKind},
+    safeguard::{MAX_TITLE, Safeguard, SafeguardKind},
 };
 use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
@@ -342,12 +342,8 @@ impl Cabaret {
         })
     }
 
-    /// Refuse to create a change that could not be told apart: one without a title, or whose id an
-    /// archived change has, as the new change would take up its log.
-    fn check_new(&self, change_id: &ChangeIdRef, title: &str) -> Result<()> {
-        if title.trim().is_empty() {
-            Err("a new change needs a title")?;
-        }
+    /// Refuse to create a change whose id an archived one has, as it would take up that one's log.
+    fn check_new(&self, change_id: &ChangeIdRef) -> Result<()> {
         if self.store.query(|txn| Ok(txn.logged(change_id)?.archived))? {
             Err(format!("{change_id} already exists, archived"))?;
         }
@@ -364,11 +360,12 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.check_new(change_id, title)?;
+        self.check_new(change_id)?;
         let (first, rest) = parent_ids.nonempty_iter().next();
         let tip = self.store.query(|txn| txn.tip(first))?;
         let insert = ChangeOp::Insert { id: change_id, tip };
         self.store.transact(allow, &[insert], |txn, [change]| {
+            check_title(txn, title)?;
             for parent_id in rest {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
             }
@@ -390,7 +387,7 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.check_new(change_id, title)?;
+        self.check_new(change_id)?;
         // TODO-someday(joel): currently non-atomic to build tip
         let parents = self.store.query(|txn| Ok(txn.change(child_id)?.parents.clone()))?;
         let mut to_merge = parents.iter();
@@ -399,6 +396,7 @@ impl Cabaret {
         let tip = self.store.query(|txn| txn.tip(first))?;
         let ops = [ChangeOp::Insert { id: change_id, tip }, ChangeOp::Update(child_id)];
         self.store.transact(allow, &ops, |txn, [change, child]| {
+            check_title(txn, title)?;
             for parent_id in to_merge {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
             }
@@ -820,8 +818,16 @@ impl Cabaret {
         })
     }
 
-    pub fn set_title(&self, change_id: &ChangeIdRef, title: Option<String>) -> Result<()> {
-        self.store.update(&BTreeSet::new(), change_id, |_txn, change| {
+    pub fn set_title(
+        &self,
+        change_id: &ChangeIdRef,
+        title: Option<String>,
+        allow: &BTreeSet<SafeguardKind>,
+    ) -> Result<()> {
+        self.store.update(allow, change_id, |txn, change| {
+            if let Some(title) = &title {
+                check_title(txn, title)?;
+            }
             change.record(LogAction::SetTitle { title });
             Ok(())
         })
@@ -998,6 +1004,21 @@ impl Cabaret {
 
     /// Every section of `viewer`'s home, drawn as text.
     pub fn home_text(&self, viewer: &Identity) -> Result<Text> { Text::home(&self.home(viewer)?) }
+}
+
+/// Check a title someone gives; one a forge gives is taken as it is.
+fn check_title(txn: &Transaction<'_>, title: &str) -> Result<()> {
+    if title.trim().is_empty() {
+        Err("a title cannot be blank")?;
+    }
+    if title.contains(['\n', '\r']) {
+        Err("a title is one line")?;
+    }
+    let length = title.chars().count();
+    if length > MAX_TITLE {
+        txn.check(Safeguard::LongTitle { length });
+    }
+    Ok(())
 }
 
 /// `at` as a whole, over the changes landed in it.

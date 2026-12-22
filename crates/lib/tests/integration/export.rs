@@ -70,7 +70,7 @@ fn imported_forge_change_has_nothing_to_export() {
 fn edits_made_knowing_forge_change_are_exported() {
     let fixture = child();
     fixture.cabaret.import_forge_events(&id("child"), &[opened("Opened on forge")]).unwrap();
-    fixture.cabaret.set_title(&id("child"), Some("Retitled here".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Retitled here".into()), &BTreeSet::new()).unwrap();
     check(
         &fixture,
         &expect![[
@@ -93,7 +93,7 @@ fn edits_made_knowing_forge_change_are_exported() {
 fn title_cleared_here_is_exported_as_change_id() {
     let fixture = child();
     fixture.cabaret.import_forge_events(&id("child"), &[opened("Opened on forge")]).unwrap();
-    fixture.cabaret.set_title(&id("child"), None).unwrap();
+    fixture.cabaret.set_title(&id("child"), None, &BTreeSet::new()).unwrap();
     check(
         &fixture,
         &expect![[
@@ -106,14 +106,14 @@ fn title_cleared_here_is_exported_as_change_id() {
 fn cleared_title_forge_change_already_has_is_not_exported() {
     let fixture = child();
     fixture.cabaret.import_forge_events(&id("child"), &[opened("child")]).unwrap();
-    fixture.cabaret.set_title(&id("child"), None).unwrap();
+    fixture.cabaret.set_title(&id("child"), None, &BTreeSet::new()).unwrap();
     check(&fixture, &expect!["[]"]);
 }
 
 #[test]
 fn edit_made_before_seeing_forge_change_loses_to_it() {
     let fixture = child();
-    fixture.cabaret.set_title(&id("child"), Some("Titled before importing".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Titled before importing".into()), &BTreeSet::new()).unwrap();
     fixture.cabaret.import_forge_events(&id("child"), &[opened("Opened on forge")]).unwrap();
     check(&fixture, &expect!["[]"]);
 }
@@ -210,7 +210,7 @@ fn description_forge_says_back_is_not_exported_again() {
 fn forge_change() -> Fixture {
     let fixture = child();
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
-    fixture.cabaret.set_title(&id("child"), Some("Greet briefly".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Greet briefly".into()), &BTreeSet::new()).unwrap();
     fixture.cabaret.set_description(&id("child"), Some("Shorter is friendlier.\n".into())).unwrap();
     fixture.mark_all("child");
     fixture.endorse("child");

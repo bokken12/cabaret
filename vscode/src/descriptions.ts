@@ -1,8 +1,8 @@
-import { type Cabaret, type ChangeId } from "@cabaret/node";
+import { type Cabaret, type ChangeId, type SafeguardKind } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import { type Pages } from "./pages.js";
-import { openCabaret } from "./session.js";
+import { despite, openCabaret } from "./session.js";
 
 export const DESCRIPTION_SCHEME = "cabaret-description";
 
@@ -82,6 +82,9 @@ export async function editTitle(cabaret: Cabaret, pages: Pages, change: ChangeId
   if (edited === undefined || edited === (title ?? "")) {
     return;
   }
-  await cabaret.setTitle(change, edited === "" ? undefined : edited);
+  const setting = (allow: Set<SafeguardKind>) => cabaret.setTitle(change, edited === "" ? undefined : edited, allow);
+  if ((await despite(`Retitle ${called}`, "Retitle Anyway", setting)) === undefined) {
+    return;
+  }
   await pages.refreshOpen();
 }

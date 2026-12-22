@@ -89,7 +89,7 @@ fn change_level_with_parent_lands_as_commit_of_its_own() {
     fixture.solo_root("main", &[("shared.txt", "shared\n")]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
-    fixture.cabaret.set_title(&id("child"), Some("Add child file".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Add child file".into()), &BTreeSet::new()).unwrap();
     fixture.cabaret.set_description(&id("child"), Some("So that there is one.\n".into())).unwrap();
     fixture.mark_all("child");
     fixture.endorse("child");
@@ -137,7 +137,7 @@ fn landed_commit_outlasts_unarchiving() {
 #[test]
 fn untitled_change_lands_under_its_id() {
     let fixture = diverged();
-    fixture.cabaret.set_title(&id("child"), None).unwrap();
+    fixture.cabaret.set_title(&id("child"), None, &BTreeSet::new()).unwrap();
     let names = [("main", fixture.tip("main")), ("child", fixture.tip("child"))];
     expect!["landed into main"].assert_eq(&land(&fixture, "child"));
     expect![[r#"
@@ -497,7 +497,7 @@ fn page_lists_changes_landed_since_bases_latest_first() {
     expect![""].assert_eq(&landed(&fixture, "feature"));
 
     fixture.create("first", "feature", &alice());
-    fixture.cabaret.set_title(&id("first"), Some("Add the first part".into())).unwrap();
+    fixture.cabaret.set_title(&id("first"), Some("Add the first part".into()), &BTreeSet::new()).unwrap();
     land_new(&fixture, "second", "feature");
     fixture.commit("first", &[("first.txt", "first\n")]);
     fixture.mark_all("first");

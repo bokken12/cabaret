@@ -20,7 +20,7 @@ fn second_transaction_waits_for_first() {
     let fixture = parent_and_child();
     let lock = fixture.hold_lock("child");
     thread::scope(|scope| {
-        let second = scope.spawn(|| fixture.cabaret.set_title(&id("child"), Some("titled".into())));
+        let second = scope.spawn(|| fixture.cabaret.set_title(&id("child"), Some("titled".into()), &BTreeSet::new()));
         thread::sleep(Duration::from_millis(500));
         assert!(!second.is_finished(), "the second transaction ran despite the held lock");
         assert_eq!(fixture.snapshot("child").title.as_deref(), Some("child"));
@@ -34,7 +34,7 @@ fn second_transaction_waits_for_first() {
 fn other_changes_are_not_held_up() {
     let fixture = parent_and_child();
     let _lock = fixture.hold_lock("main");
-    fixture.cabaret.set_title(&id("child"), Some("titled".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("titled".into()), &BTreeSet::new()).unwrap();
     assert_eq!(fixture.snapshot("child").title, Some("titled".into()));
 }
 

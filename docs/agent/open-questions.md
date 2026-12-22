@@ -77,7 +77,7 @@ An endorsement holds however the change evolves. It vouches for the change's int
 
 A change keeps its id and its log at `refs/cabaret/changes/<id>` after it is archived, since review of a landed change is common and is written to that log like any other. Two changes with one id would have their logs merged, and devices can create changes without having synced, so ids are generated, like `walnut-ember-7k3qx9fm`, with 65 bits of entropy:
 
-- What a person enters is the title, which may repeat and change. Frontends call a change by it, and ids are for machines and the CLI.
+- What a person enters is the title, which may repeat and change. Frontends call a change by it, and ids are for machines and the CLI. So it is to be short: one over 60 characters is refused by a safeguard, though one from a forge is taken as it is.
 - The id carries nothing of the title, which it would contradict after a retitle. Its two words are to recognise it by, and its digits make it unique.
 - It is also the branch's name, so one can be given instead, for trunks and where a forge's rules look at branch names.
 

@@ -52,7 +52,7 @@ fn open_change_without_branch_is_not_written() {
     let fixture = landed_parent();
     fixture.delete_branch("child");
     assert!(!fixture.cabaret.changes().unwrap().contains(&id("child")));
-    assert!(fixture.cabaret.set_title(&id("child"), Some("Titled".into())).is_err());
+    assert!(fixture.cabaret.set_title(&id("child"), Some("Titled".into()), &BTreeSet::new()).is_err());
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn change_whose_parent_has_no_branch_is_written() {
     fixture.create("parent", "main", &alice());
     fixture.create("child", "parent", &alice());
     fixture.delete_branch("parent");
-    fixture.cabaret.set_title(&id("child"), Some("Titled".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Titled".into()), &BTreeSet::new()).unwrap();
     // Refused for what the parent is rather than failing to read it.
     let error = fixture.cabaret.set_permanent(&id("child"), true, &BTreeSet::new()).unwrap_err();
     assert!(format!("{error:?}").contains("parents not permanent: parent"), "{error:?}");
@@ -137,7 +137,7 @@ fn change_without_branch_is_still_named() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("child", "main", &alice());
-    fixture.cabaret.set_title(&id("child"), Some("Titled".into())).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Titled".into()), &BTreeSet::new()).unwrap();
     fixture.delete_branch("child");
     expect!["Titled"].assert_eq(&fixture.cabaret.name(&id("child")).unwrap());
     expect!["“Titled”"].assert_eq(&fixture.cabaret.called(&id("child")).unwrap());

@@ -505,8 +505,8 @@ fn a_landed_version_is_reviewed_from_where_it_is_listed() {
 #[test]
 fn a_refusal_names_changes_by_title() {
     let fixture = stack();
-    fixture.cabaret.set_title(&id("behind"), Some("Follow up".into())).unwrap();
-    fixture.cabaret.set_title(&id("top"), Some("Top it off".into())).unwrap();
+    fixture.cabaret.set_title(&id("behind"), Some("Follow up".into()), &BTreeSet::new()).unwrap();
+    fixture.cabaret.set_title(&id("top"), Some("Top it off".into()), &BTreeSet::new()).unwrap();
     let app = app(&fixture);
     let refused = post(&app, &form(get(&app, "/change?id=bottom").body(), "Archive", &[]));
     let why = refused.body().lines().find(|line| line.starts_with("<li>")).unwrap();

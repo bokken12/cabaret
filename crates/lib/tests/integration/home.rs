@@ -31,7 +31,7 @@ fn owned_changes_plus_open_ancestors_as_context() {
     fixture.create("infra", "main", &bob());
     fixture.create("feature", "infra", &alice());
     fixture.create("unrelated", "main", &bob());
-    fixture.cabaret.set_title(&id("feature"), Some("My feature".into())).unwrap();
+    fixture.cabaret.set_title(&id("feature"), Some("My feature".into()), &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
         ◌   infra

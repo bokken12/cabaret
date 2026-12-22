@@ -205,7 +205,7 @@ impl Action {
                 format!("removed {owner} as an owner of {called}")
             }
             Self::SetTitle { change, title } => {
-                cabaret.set_title(change, title.clone())?;
+                cabaret.set_title(change, title.clone(), allow)?;
                 format!("set the title of {called}")
             }
             Self::SetDescription { change, description } => {
