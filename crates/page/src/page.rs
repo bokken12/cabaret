@@ -144,6 +144,14 @@ pub enum NextStep {
     FixObligations {
         broken: NEBTreeMap<RepoPath, String>,
     },
+    /// Origin's branch has commits this one does not, as where a workspace's uncommitted changes
+    /// kept syncing from bringing them.
+    Sync,
+    /// Everyone asked by the `CR`s it adds, not put off for later, which are fixed before it lands:
+    /// nobody, where each is for a role without people, which leaves them to its owners.
+    FixCrs {
+        asked: BTreeSet<Identity>,
+    },
     /// It is up for review by no one, yet owners have files left to review.
     RequestReview,
     /// Owners with files left to review, since owners are to review every file of their changes.
@@ -185,6 +193,7 @@ impl NextStep {
     /// forge's merge queue.
     pub fn awaits(&self, viewer: &Identity) -> bool {
         match self {
+            Self::FixCrs { asked } => asked.is_empty() || asked.contains(viewer),
             Self::Review { reviewers } => reviewers.contains(viewer),
             Self::Endorse { owners } => owners.contains(viewer),
             Self::ResolveParentConflicts { .. } | Self::LandParents { .. } | Self::Queued { .. } => false,
@@ -193,6 +202,7 @@ impl NextStep {
             | Self::ResolveConflicts { .. }
             | Self::Rebase { .. }
             | Self::FixObligations { .. }
+            | Self::Sync
             | Self::RequestReview
             | Self::AddOwners
             | Self::Land { .. }
@@ -211,6 +221,9 @@ impl NextStep {
             Self::FixObligations { broken } => {
                 (format!("fix obligations in {}", joined(broken.keys())), BTreeSet::new())
             }
+            Self::Sync => ("sync with origin".to_owned(), BTreeSet::new()),
+            Self::FixCrs { asked } if asked.is_empty() => ("fix CRs".to_owned(), BTreeSet::new()),
+            Self::FixCrs { asked } => (format!("CR fixes by {}", joined(asked)), BTreeSet::new()),
             Self::RequestReview => ("request review".to_owned(), BTreeSet::new()),
             Self::Review { reviewers } => (format!("review by {}", joined(reviewers)), BTreeSet::new()),
             Self::AddOwners => ("add owners".to_owned(), BTreeSet::new()),

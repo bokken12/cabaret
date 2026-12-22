@@ -35,6 +35,7 @@ This follows OCaml stable types as used at Jane Street: `Stable.V1`, `Stable.V2`
 
 - **v1** is the first.
 - **v2** has an archive record the tip it left the change at, a land take the landed revision as a parent, and a mark name the land it is review of. A log then keeps all that reading an archived or landed change takes, whatever becomes of its branch. An archive read from v1 names no tip.
+- **v3** has a land name the change it was into, and the `forge-event` file say which forge change the event is of and its place among that one's events of the same second, as JSON beside the id. All three are lost otherwise: a change can be reparented past its land, two pull requests can share a branch, and a forge tells time in seconds. Read from an earlier format, they are unknown.
 
 ## What Keeps It Honest
 
@@ -51,6 +52,6 @@ This follows OCaml stable types as used at Jane Street: `Stable.V1`, `Stable.V2`
 
 ## Known Gaps
 
-- **Forge commits.** Importing a forge event is meant to write the identical commit on every device. Cabarets on different formats write different commits for the same event, and both are then folded. This is tolerated on the expectation that one dedicated importer does the importing at scale. Deduplicating by event id in the fold would close it.
+- **Forge commits.** Importing a forge event is meant to write the identical commit on every device. Cabarets on different formats write different commits for the same event. The fold counts only the first of them, so the event happens once, though where they differ in content, which is first is down to their hashes.
 - **Fold semantics.** The order commits fold in and what each action does are not storage, so no format guards them. A format can be bumped to gate such a change, but the fold must then keep the old behaviour for commits in old formats.
 - **Unknown files.** A log commit holding a file Cabaret does not know is read as if the file were absent. Only `format` is checked.
