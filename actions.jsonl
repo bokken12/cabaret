@@ -1,2 +1,2 @@
-{"action":"remove-parent","parent":"archived-outlives-branch"}
-{"action":"add-parent","parent":"main"}
+{"action":"land","revision":"164c0ef2626df005feccb46d5b49f315d34589ee","bases":["5121e180a9885dc4b54f91829a0a5949a08c0d83"],"commit":"2d543f07e601d2bec7f9306b8b141c46ff6ecea7"}
+{"action":"set-archived","archived":true}
