@@ -1,6 +1,6 @@
 //! What a change says that its forge change does not yet.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::mpsc};
 
 use cabaret_lib::{
     Identity,
@@ -8,7 +8,10 @@ use cabaret_lib::{
 };
 use expect_test::{Expect, expect};
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::{
+    fixture::{Fixture, alice, bob, id},
+    land_through_forge::github,
+};
 
 /// `child` and `other` on `main`, owned by alice, who the fixture acts as.
 fn child() -> Fixture {
@@ -203,6 +206,35 @@ fn description_forge_says_back_is_not_exported_again() {
     fixture.cabaret.set_description(&id("child"), Some("Described here.".into())).unwrap();
     fixture.cabaret.import_forge_events(&id("child"), &[described(Some("Described here."))]).unwrap();
     check(&fixture, &expect!["[]"]);
+}
+
+#[test]
+fn forge_change_that_cannot_be_edited_leaves_others_to_be_opened() {
+    let fixture = child();
+    fixture.cabaret.import_forge_events(&id("child"), &[opened("Titled there")]).unwrap();
+    fixture.cabaret.set_title(&id("child"), Some("Titled here".into()), &BTreeSet::new()).unwrap();
+    fixture.commit("other", &[("greeting.txt", "hi\n")]);
+    fixture.request_review("other");
+    let (sender, opened) = mpsc::channel();
+    let github = github(move |method, path, body| match (method, path) {
+        ("GET", path) if path.starts_with("/pulls?") => "[]".to_owned(),
+        ("POST", "/pulls") => {
+            sender.send(body.to_owned()).unwrap();
+            "{}".to_owned()
+        }
+        _ => panic!("GitHub was asked to {method} {path}"),
+    });
+    expect![[r#"
+        (
+            true,
+            {
+                "child": "telling the forge of it failed: GitHub does not list it",
+            },
+        )
+    "#]]
+    .assert_debug_eq(&fixture.cabaret.export_to(&github).unwrap());
+    expect![[r#"["{\"base\":\"main\",\"head\":\"other\",\"title\":\"other\"}"]"#]]
+        .assert_eq(&format!("{:?}", opened.try_iter().collect::<Vec<_>>()));
 }
 
 /// `child` with a forge change, titled, described, and reviewed and endorsed by alice, its one

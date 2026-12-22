@@ -52,7 +52,8 @@ pub struct ForgeMerge {
 /// What a sync leaves to be said.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Synced {
-    /// The synced branches left apart from origin's, each with why.
+    /// The changes left apart from origin, each with why: those whose branches are, and those
+    /// whose forge change could not be brought level.
     pub apart: BTreeMap<ChangeId, String>,
     /// The changes this sync learned the forge had landed by a squash or a rebase; see
     /// [`Merge::squashed`](cabaret_forge::github::Merge::squashed).
@@ -139,8 +140,8 @@ impl Cabaret {
     /// began as [`SyncedAt`].
     /// The synced branches are origin's default branch and those of unarchived changes with a
     /// log, counting as such one whose branch on origin was pushed past where archiving left it;
-    /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
-    /// apart from origin's, each with why, and the changes it found squashed.
+    /// any other is fetched only as `refs/remotes/origin/*`. Returns the changes left
+    /// apart from origin, each with why, and those it found squashed.
     pub fn sync(&self) -> Result<Synced> {
         let repo = self.store.repo.to_thread_local();
         let mut remote = repo.find_remote("origin")?;
@@ -212,7 +213,11 @@ impl Cabaret {
             .output()?;
         apart.extend(refused_branches(&pushed)?);
         // A forge change opened just now is known of at once, so that landing goes through it.
-        if self.export_forge()? {
+        let (opened, refused) = self.export_forge()?;
+        for (change_id, reason) in refused {
+            apart.entry(change_id).or_insert(reason);
+        }
+        if opened {
             squashed.extend(self.import_forge()?);
         }
         self.post_review_checks()?;
@@ -323,34 +328,33 @@ impl Cabaret {
     /// Tell origin's forge what your changes say that their forge changes do not; see
     /// [`Self::forge_exports`]. Runs after pushing, since a forge change needs its branch on
     /// origin, and only where the repository has asked for it: unlike importing, it writes where
-    /// people who have never heard of Cabaret will see. Returns whether it opened a forge change.
-    fn export_forge(&self) -> Result<bool> {
+    /// people who have never heard of Cabaret will see. Returns what
+    /// [`Self::export_to`] does.
+    fn export_forge(&self) -> Result<(bool, BTreeMap<ChangeId, String>)> {
         let repo = self.reloaded()?;
         match forge_syncing(&repo)? {
-            ForgeSyncing::Off | ForgeSyncing::Import => return Ok(false),
+            ForgeSyncing::Off | ForgeSyncing::Import => return Ok((false, BTreeMap::new())),
             ForgeSyncing::ImportExport => {}
         }
-        let Some(github) = github(&repo)? else { return Ok(false) };
+        let Some(github) = github(&repo)? else { return Ok((false, BTreeMap::new())) };
+        self.export_to(&github)
+    }
+
+    /// Carry out [`Self::forge_exports`] on `github`. Returns whether there is now a
+    /// forge change to import that there was not, and the changes whose export failed, each with
+    /// why, which stops no other's.
+    pub fn export_to(&self, github: &GitHub) -> Result<(bool, BTreeMap<ChangeId, String>)> {
         let mut opened = false;
-        for ForgeExport { change, exists, title, parent, description } in self.forge_exports()? {
-            let (head, base) = (change.to_string(), parent.to_string());
-            match exists {
-                // Another device may have opened it since the last import.
-                false => {
-                    if github.find(&head, true)?.is_none() {
-                        github.open(&head, &base, &title, description.as_deref())?;
-                        opened = true;
-                    }
-                }
-                true => {
-                    let number = github
-                        .find(&head, false)?
-                        .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?;
-                    github.edit(number, &title, &base, description.as_deref().unwrap_or(""))?;
+        let mut refused = BTreeMap::new();
+        for export in self.forge_exports()? {
+            match carry_out(github, &export) {
+                Ok(()) => opened |= !export.exists,
+                Err(error) => {
+                    refused.insert(export.change, format!("telling the forge of it failed: {error:?}"));
                 }
             }
         }
-        Ok(opened)
+        Ok((opened, refused))
     }
 
     /// The repository as it now is on disk: config is otherwise read as of opening, and an
@@ -525,6 +529,20 @@ impl Cabaret {
             change.follow()?;
             Ok(!rewritten && !behind)
         })
+    }
+}
+
+fn carry_out(github: &GitHub, export: &ForgeExport) -> Result<()> {
+    let ForgeExport { change, exists, title, parent, description } = export;
+    let (head, base) = (change.to_string(), parent.to_string());
+    if *exists {
+        let number = github.find(&head, false)?.ok_or("GitHub does not list it")?;
+        github.edit(number, title, &base, description.as_deref().unwrap_or(""))
+    } else if github.find(&head, true)?.is_none() {
+        github.open(&head, &base, title, description.as_deref())
+    } else {
+        // Another device opened it since the last import.
+        Ok(())
     }
 }
 

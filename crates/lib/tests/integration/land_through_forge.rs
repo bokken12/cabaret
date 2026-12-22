@@ -13,7 +13,7 @@ use super::fixture::{Fixture, bob, id};
 
 /// The repository `owner/name` of a GitHub that answers each request, given its method, path and
 /// body, as `answer` does.
-fn github(answer: impl Fn(&str, &str, &str) -> String + Send + 'static) -> GitHub {
+pub fn github(answer: impl Fn(&str, &str, &str) -> String + Send + 'static) -> GitHub {
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
     let api = format!("http://{}", server.server_addr());
     thread::spawn(move || {
