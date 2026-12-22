@@ -1,2 +1,1 @@
-{"action":"endorse","endorser":"me+claude@joel.place"}
-{"action":"set-reviewing","reviewing":"owners"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/types/src/cr.rs","revision":"271375fdf405931da3e1e3b2ce85c6d93890fa6c"}
