@@ -1,11 +1,11 @@
 //! Importing a forge change's events into a change's log, and a pull request's history as them.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_forge::github::{PullRequest, Response, Updated};
 use cabaret_lib::{
     Identity,
-    log::{ForgeEvent, LogAction},
+    log::{EventPlace, ForgeEvent, LogAction},
 };
 use expect_test::expect;
 use nonempty_collections::NEBTreeSet;
@@ -90,6 +90,34 @@ fn event_is_same_commit_whatever_log_imports_it() {
     // Every device writes it for itself, so not a byte of it may change within a format.
     expect!["b81686ca8b841922d7af86e55158c9acf0b8c401"].assert_eq(&fresh_event.to_string());
     assert!(fresh_join != written_join && written_join != plain_join && fresh_join != plain_join);
+}
+
+#[test]
+fn events_of_one_second_happen_in_the_forges_order() {
+    let fixture = child();
+    let nth = |nth, event| ForgeEvent { place: EventPlace { nth, ..PLACE }, ..event };
+    let mut left = String::new();
+    // Several, as a tie broken by hash could go the right way for one.
+    for time in 20..26 {
+        let events = [
+            nth(1, renamed(&format!("renamed-{time}"), time, "first")),
+            nth(2, renamed(&format!("renamed-again-{time}"), time, "last")),
+            nth(1, described(&format!("edited-{time}"), time, Some("first"))),
+            nth(2, described(&format!("edited-again-{time}"), time, Some(&format!("last at {time}")))),
+        ];
+        fixture.cabaret.import_forge_events(&id("child"), &events).unwrap();
+        let snapshot = fixture.snapshot("child");
+        writeln!(left, "{}, {}", snapshot.title.unwrap(), snapshot.description.unwrap()).unwrap();
+    }
+    expect![[r#"
+        last, last at 20
+        last, last at 21
+        last, last at 22
+        last, last at 23
+        last, last at 24
+        last, last at 25
+    "#]]
+    .assert_eq(&left);
 }
 
 #[test]
