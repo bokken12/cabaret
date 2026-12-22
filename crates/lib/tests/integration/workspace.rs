@@ -148,7 +148,7 @@ fn switch_keeps_untracked_files() {
 }
 
 #[test]
-fn switch_refuses_untracked_files_in_the_way() {
+fn switch_overwrites_untracked_files_in_the_way_only_if_allowed() {
     let fixture = two_changes();
     fixture.create("nested", "main", &alice());
     fixture.commit("nested", &[("dir/file.txt", "nested\n")]);
@@ -156,33 +156,54 @@ fn switch_refuses_untracked_files_in_the_way() {
         let path_on_disk = fixture.path("main").join(path);
         fs::create_dir_all(path_on_disk.parent().unwrap()).unwrap();
         fs::write(&path_on_disk, "notes\n").unwrap();
-        let shown = switch(&fixture, change, &BTreeSet::from([SafeguardKind::Uncommitted]));
-        let shown = format!("{shown}\n{}", fixture.worktree());
-        fs::remove_file(&path_on_disk).unwrap();
-        shown
+        fixture.write("elsewhere.txt", "notes\n");
+        let refused = switch(&fixture, change, &BTreeSet::from([SafeguardKind::Uncommitted]));
+        let before = fixture.worktree();
+        let allowed = switch(&fixture, change, &BTreeSet::from([SafeguardKind::OverwritesUntracked]));
+        let after = fixture.worktree();
+        switch(&fixture, "one", &BTreeSet::new());
+        format!("{refused}\n{before}{allowed}\n{after}")
     };
     expect![[r#"
-        error: untracked two.txt is in the way in workspace main
+        refused: untracked files would be overwritten or deleted: two.txt
         clean
+        elsewhere.txt "notes\n"
         main.txt "main\n"
         one.txt "one\n"
         two.txt "notes\n"
+        done
+        clean
+        elsewhere.txt "notes\n"
+        main.txt "main\n"
+        two.txt "two\n"
     "#]]
     .assert_eq(&blocked("two.txt", "two"));
     expect![[r#"
-        error: untracked dir is in the way in workspace main
+        refused: untracked files would be overwritten or deleted: dir
         clean
         dir "notes\n"
+        elsewhere.txt "notes\n"
         main.txt "main\n"
         one.txt "one\n"
+        done
+        clean
+        dir/file.txt "nested\n"
+        elsewhere.txt "notes\n"
+        main.txt "main\n"
     "#]]
     .assert_eq(&blocked("dir", "nested"));
     expect![[r#"
-        error: untracked dir/file.txt/deeper is in the way in workspace main
+        refused: untracked files would be overwritten or deleted: dir/file.txt/deeper
         clean
         dir/file.txt/deeper "notes\n"
+        elsewhere.txt "notes\n"
         main.txt "main\n"
         one.txt "one\n"
+        done
+        clean
+        dir/file.txt "nested\n"
+        elsewhere.txt "notes\n"
+        main.txt "main\n"
     "#]]
     .assert_eq(&blocked("dir/file.txt/deeper", "nested"));
 }

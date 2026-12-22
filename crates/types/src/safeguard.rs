@@ -43,6 +43,8 @@ pub enum Safeguard {
     NoCommonAncestor { parents: NEBTreeSet<NamedChange> },
     /// You do not own the change.
     NonOwner { you: Identity, owners: BTreeSet<Identity> },
+    /// Untracked files of a workspace sit where the change it switches to has its own.
+    OverwritesUntracked { files: NEBTreeSet<RepoPath> },
     /// A parent should not be archived while its children are still open
     OpenChildren { children: NEBTreeSet<NamedChange> },
     /// The change would be left with no owners to shepherd it.
@@ -101,6 +103,9 @@ impl fmt::Display for Safeguard {
             },
             Self::OpenChildren { children } => write!(f, "children still landing into it: {}", joined(children)),
             Self::Ownerless => f.write_str("it would have no owners"),
+            Self::OverwritesUntracked { files } => {
+                write!(f, "untracked files would be overwritten or deleted: {}", joined(files))
+            }
             Self::ParentConflicted { parent, files } => write!(f, "{parent} has conflicts in {}", joined(files)),
             Self::Parentless => f.write_str("it would have nowhere to land"),
             Self::ParentUnreviewed { parent, reviewers } => {
