@@ -22,6 +22,11 @@
   box-sizing: border-box;
 }
 
+/* So that a page long enough to scroll is laid out as wide as one that is not. */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   margin: 0 auto;
   max-width: 72rem;
@@ -128,11 +133,20 @@ footer {
 }
 
 .heading {
+  display: flex;
+  gap: 0.5rem 2rem;
+  align-items: start;
+  justify-content: space-between;
   margin-bottom: 0.75rem;
 }
 
+.heading > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .heading > .actions {
-  margin-top: 0.5rem;
+  flex: none;
 }
 
 .actions + .files {
@@ -477,6 +491,11 @@ textarea {
   color: var(--muted);
   font-size: 1rem;
   font-weight: 400;
+}
+
+/* Taking no room, so that a title wraps alike where it cannot be edited. */
+h1 .edit {
+  position: absolute;
 }
 
 .edit:hover {

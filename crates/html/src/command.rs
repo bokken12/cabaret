@@ -70,6 +70,11 @@ pub fn button(command: Command, label: &str) -> String {
     format!("<button data-command=\"{id}\" data-key=\"{key}\">{}</button>", escape(label))
 }
 
+/// A button running `command` where its key means something else.
+pub fn keyless_button(command: Command, label: &str) -> String {
+    format!("<button data-command=\"{}\">{}</button>", command.id, escape(label))
+}
+
 /// What a row is, by which the extension's manifest says what to offer where it is right-clicked.
 #[derive(Debug, Clone, Copy)]
 pub enum Context {

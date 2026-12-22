@@ -63,12 +63,18 @@ fn heading(page: &ChangePage, editing: Option<Field>, host: Host) -> String {
         }
         _ => format!("<h1>{called}</h1>\n"),
     };
-    let create = match (host, overview, land) {
-        (Host::Editor, true, None) => format!(
-            "<div class=\"actions\">{}{}</div>\n",
-            command::button(command::CREATE_CHILD, "Create child"),
-            command::button(command::CREATE_PARENT, "Create parent"),
-        ),
+    // On every tab, so that going between them leaves the tabs where they are.
+    let create = match (host, land) {
+        (Host::Editor, None) => {
+            let button = match page.view() {
+                // Whose keys commit its files.
+                Some(DiffView::Workspace) => command::keyless_button,
+                _ => command::button,
+            };
+            let (child, parent) =
+                (button(command::CREATE_CHILD, "Create child"), button(command::CREATE_PARENT, "Create parent"));
+            format!("<div class=\"actions\">{child}{parent}</div>\n")
+        }
         _ => String::new(),
     };
     let mut under = String::new();
@@ -78,10 +84,10 @@ fn heading(page: &ChangePage, editing: Option<Field>, host: Host) -> String {
     if land.is_some() {
         under.push_str("<span class=\"badge\">as landed</span>");
     }
-    if under.is_empty() {
-        return format!("<header class=\"heading\">\n{heading}{create}</header>\n");
+    if !under.is_empty() {
+        under = format!("<p>{under}</p>\n");
     }
-    format!("<header class=\"heading\">\n{heading}<p>{under}</p>\n{create}</header>\n")
+    format!("<header class=\"heading\">\n<div>\n{heading}{under}</div>\n{create}</header>\n")
 }
 
 fn tabs(page: &ChangePage) -> String {
