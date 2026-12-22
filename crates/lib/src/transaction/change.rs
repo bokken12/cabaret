@@ -22,7 +22,7 @@ use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 use super::{
     Transaction,
     log::{self, LogCommit},
-    merge, tree,
+    merge, tree, write_commit,
 };
 
 /// Where the root keeps what every device is to agree on.
@@ -791,14 +791,5 @@ fn virtual_commit(repo: &gix::Repository, tree: TreeId, parents: Vec<RevisionId>
         email: "cabaret".into(),
         time: gix::date::Time { seconds: 0, offset: 0 },
     };
-    let commit = gix::objs::Commit {
-        tree: tree.0,
-        parents: parents.into_iter().map(Into::into).collect(),
-        author: signature.clone(),
-        committer: signature,
-        encoding: None,
-        message: "virtual merge\n".into(),
-        extra_headers: Vec::new(),
-    };
-    Ok(RevisionId(repo.write_object(&commit)?.detach()))
+    write_commit(repo, signature, tree, parents, "virtual merge\n")
 }

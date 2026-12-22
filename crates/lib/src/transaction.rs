@@ -12,6 +12,7 @@ use cabaret_types::{
 use elsa::{FrozenBTreeMap, FrozenVec};
 use gix::{
     Repository,
+    actor::Signature,
     bstr::{BString, ByteSlice},
     lock::Marker,
     objs::Commit,
@@ -338,16 +339,7 @@ impl<'txn> Transaction<'txn> {
             Actor::Committer => self.committer()?.to_owned()?,
             Actor::Authenticated(identity) => signature(identity, gix::date::Time::now_local_or_utc()),
         };
-        let commit = Commit {
-            tree: tree.0,
-            parents: parents.into_iter().map(Into::into).collect(),
-            author: signature.clone(),
-            committer: signature,
-            encoding: None,
-            message: message.into(),
-            extra_headers: Vec::new(),
-        };
-        Ok(RevisionId(self.repo.write_object(&commit)?.detach()))
+        write_commit(&self.repo, signature, tree, parents, message)
     }
 
     /// The change checked out in the current workspace; `None` outside any workspace or when HEAD
@@ -434,8 +426,28 @@ pub(crate) fn changes_under(repo: &Repository, prefix: &str) -> Result<Vec<Chang
     Ok(changes)
 }
 
+/// Write a commit of `tree` on `parents`, a function of the arguments alone, without moving any ref.
+fn write_commit(
+    repo: &Repository,
+    signature: Signature,
+    tree: TreeId,
+    parents: impl IntoIterator<Item = RevisionId>,
+    message: impl Into<BString>,
+) -> Result<RevisionId> {
+    let commit = Commit {
+        tree: tree.0,
+        parents: parents.into_iter().map(Into::into).collect(),
+        author: signature.clone(),
+        committer: signature,
+        encoding: None,
+        message: message.into(),
+        extra_headers: Vec::new(),
+    };
+    Ok(RevisionId(repo.write_object(&commit)?.detach()))
+}
+
 /// `identity` as git records the author of a commit, named by the identity itself since nothing
 /// else is known of them.
-pub(crate) fn signature(identity: &Identity, time: gix::date::Time) -> gix::actor::Signature {
-    gix::actor::Signature { name: identity.as_ref().into(), email: identity.as_ref().into(), time }
+pub(crate) fn signature(identity: &Identity, time: gix::date::Time) -> Signature {
+    Signature { name: identity.as_ref().into(), email: identity.as_ref().into(), time }
 }

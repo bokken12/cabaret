@@ -320,3 +320,19 @@ fn removal_moving_base_refuses_unless_allowed() {
     expect!["done"].assert_eq(&remove_parent(&fixture, "child", "parent", &allow));
     expect![[r#"{"main"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("child").parents));
 }
+
+/// Every device writes it for itself, so not a byte of it may change.
+#[test]
+fn base_on_two_parents_is_same_commit_everywhere() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("main.txt", "main\n")]);
+    fixture.create("left", "main", &alice());
+    fixture.commit("left", &[("left.txt", "left\n")]);
+    fixture.create("right", "main", &alice());
+    fixture.commit("right", &[("right.txt", "right\n")]);
+    fixture.create("join", "left", &alice());
+    fixture.cabaret.add_parent(&id("join"), &id("right"), &BTreeSet::new()).unwrap();
+    fixture.cabaret.rebase(&id("join"), None, &BTreeSet::new()).unwrap();
+    expect!["6b3291e0cd6d92944bb0a0755f2a6d71805990f9"]
+        .assert_eq(&fixture.cabaret.base(&id("join")).unwrap().to_string());
+}
