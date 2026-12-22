@@ -47,14 +47,12 @@ async function fixture(format) {
     }
   };
   git("init", "--initial-branch=main");
-  // Unprefixed, so changes keep the names the tests use.
-  git("config", "cabaret.prefix", "");
   git("config", "cabaret.vscode.pages", format);
   write({ "README.md": "# fixture\n" });
   git("add", ".");
   git("commit", "--message=initial");
   const cabaret = new Cabaret(workspace);
-  await done(cabaret.create("early", "main", []));
+  await done(cabaret.create("early", "main", [], "early"));
   await done(cabaret.workspaceSwitch("early", []));
   write({ "early.txt": "early\n", "notes/early.md": "early\n" });
   await done(cabaret.commit("early", [], []));
@@ -63,7 +61,7 @@ async function fixture(format) {
   await cabaret.mark("early", ["early.txt", "notes/early.md"]);
   await done(cabaret.endorse("early", []));
   await done(cabaret.land("early", ["few-owners"]));
-  await done(cabaret.create("feature", "main", []));
+  await done(cabaret.create("feature", "main", [], "feature"));
   await done(cabaret.workspaceSwitch("feature", []));
   write({ "src/a.txt": "a\n", "src/b.txt": "b\n" });
   await done(cabaret.commit("feature", [], []));

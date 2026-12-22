@@ -106,7 +106,7 @@ fn on_conflicting_parents() -> Fixture {
         fixture.create(side, "main", &alice());
         fixture.commit(side, &[("file.txt", &format!("{side}\n"))]);
     }
-    fixture.cabaret.create("both", &nebts![id("left"), id("right")], &alice(), &BTreeSet::new()).unwrap();
+    fixture.cabaret.create(&id("both"), "both", &nebts![id("left"), id("right")], &alice(), &BTreeSet::new()).unwrap();
     fixture
 }
 

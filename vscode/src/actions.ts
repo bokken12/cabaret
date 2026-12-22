@@ -27,18 +27,18 @@ export async function rebase(cabaret: Cabaret, change: ChangeId): Promise<Step> 
   return { report: report.join("; "), complete: rebase.conflicts.size === 0 && rebase.remaining.size === 0 };
 }
 
-function askChangeName(title: string): Thenable<string | undefined> {
-  return vscode.window.showInputBox({ title, prompt: "Name of the new change", ignoreFocusOut: true });
+function askTitle(title: string): Thenable<string | undefined> {
+  return vscode.window.showInputBox({ title, prompt: "Title of the new change", ignoreFocusOut: true });
 }
 
 export async function createChild(cabaret: Cabaret, parent: ChangeId): Promise<Outcome | undefined> {
   const calledParent = await cabaret.called(parent);
-  const name = await askChangeName(`Cabaret: Create Child of ${calledParent}`);
-  if (name === undefined) {
+  const title = await askTitle(`Cabaret: Create Child of ${calledParent}`);
+  if (title === undefined) {
     return undefined;
   }
-  const creating = (allow: Set<SafeguardKind>) => cabaret.create(name, parent, allow);
-  const created = await despite(`Create ${name}`, "Create Anyway", creating);
+  const creating = (allow: Set<SafeguardKind>) => cabaret.create(title, parent, allow);
+  const created = await despite(`Create ${title}`, "Create Anyway", creating);
   if (created === undefined) {
     return undefined;
   }
@@ -51,11 +51,11 @@ export async function createChild(cabaret: Cabaret, parent: ChangeId): Promise<O
 
 export async function createParent(cabaret: Cabaret, child: ChangeId): Promise<Outcome | undefined> {
   const calledChild = await cabaret.called(child);
-  const name = await askChangeName(`Cabaret: Create Parent of ${calledChild}`);
-  if (name === undefined) {
+  const title = await askTitle(`Cabaret: Create Parent of ${calledChild}`);
+  if (title === undefined) {
     return undefined;
   }
-  const parent = await cabaret.createParent(name, child);
+  const parent = await cabaret.createParent(title, child);
   return {
     report: `created ${await cabaret.called(parent)} as parent of ${calledChild}`,
     show: { kind: "Show", change: parent },
