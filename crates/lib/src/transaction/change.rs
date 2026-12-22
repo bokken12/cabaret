@@ -589,9 +589,8 @@ impl<'txn> Change<'txn> {
         tree::changed_files(repo, Some(&base), &tip, pathspecs)
     }
 
-    // TODO(joel): for users who are not used to stacking workflows, they may find the rebases encouraged by the change
-    // DAG to be somewhat arduous or offputting. To avoid this, it might be good if Cabaret defaulted to a more
-    // permissive merge driver. Perhaps we could integrate with mergiraf? They don't have a great interface though.
+    // TODO-someday(joel): offer resolving the conflicts this leaves with a tool such as mergiraf, as `jj resolve
+    // --tool` does. Given both sides and their base it does better than `mergiraf solve` can from the markers.
 
     /// Merge `other`, which conflicts label `label`, into this change as part of `operation`,
     /// which names the commit: `None` when it already contains `other`, else the files left

@@ -80,6 +80,35 @@ fn conflicts_committed_with_markers() {
 }
 
 #[test]
+fn driver_named_by_the_repository_merges() {
+    let mut fixture = Fixture::new();
+    let merged = ("merged.txt", "hello\n");
+    fixture.root(
+        "main",
+        &[
+            (".gitattributes", "merged.txt merge=both\nundefined.txt merge=nobodys\n"),
+            merged,
+            ("undefined.txt", "hello\n"),
+        ],
+    );
+    fixture.append_config("[merge \"both\"]\n\tdriver = cat %B >> %A\n");
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("merged.txt", "hi\n"), ("undefined.txt", "hi\n")]);
+    fixture.commit("main", &[("merged.txt", "hey\n"), ("undefined.txt", "hey\n")]);
+    fixture.checkout("child");
+    fixture.mark_all("child");
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {"undefined.txt"}, remaining: {} }"#]]
+        .assert_eq(&rebase(&fixture, "child", None));
+    expect![[r#"
+        hi
+        hey
+    "#]]
+    .assert_eq(&fixture.text(fixture.tip("child"), "merged.txt").unwrap());
+    // The base review is against was merged alike.
+    expect!["[]"].assert_eq(&format!("{:?}", fixture.cabaret.review_files(&id("child"), &[]).unwrap()));
+}
+
+#[test]
 fn git_config_does_not_alter_merges() {
     let mut fixture = Fixture::new();
     fixture.root("main", &[("attributed.txt", "hello\n"), ("greeting.txt", "hello\n")]);
