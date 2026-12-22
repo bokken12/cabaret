@@ -237,8 +237,10 @@ impl Cabaret {
     /// Whether pages name the keys that act on them.
     pub fn hints(&self) -> Result<Hints> { Ok(self.config::<Hints>()?.unwrap_or_default()) }
 
-    /// The page `route` names, drawn as text.
-    pub fn page_text(&self, route: &Route) -> Result<Text> { self.page(route)?.text(self.hints()?) }
+    /// The page `route` names, drawn as text for a UI, which calls changes by title.
+    pub fn page_text(&self, route: &Route) -> Result<Text> {
+        self.page(route)?.text(self.hints()?)?.calling(|change| self.called(change))
+    }
 
     /// The change's overview drawn as text without the tabs of its page: as it now is, or as a
     /// land left it.

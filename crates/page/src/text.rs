@@ -1,12 +1,12 @@
 //! Pages drawn as text: lines cut into tagged segments, where a segment or a whole line may name
 //! where it leads. Frontends paint tags in their own style and follow the target under the cursor.
 
-use std::{fmt, path::Path};
+use std::{collections::BTreeSet, fmt, path::Path};
 
 use cabaret_config::Hints;
 use cabaret_types::{
     ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Hunks, Identity, Lands, LineChange,
-    LineCounts, RepoPath, RevisionId,
+    LineCounts, RepoPath, Result, RevisionId,
 };
 
 use crate::{
@@ -187,24 +187,15 @@ impl Text {
                 .leading_to(Target::Reviewing { change: id.to_owned() }),
         );
         lines.push(
-            list(
-                "Parents:",
-                change.parents.iter().map(|parent| {
-                    Segment::tagged(parent.to_string(), Tag::ChangeId).leading_to(Target::Change {
-                        change: parent.clone(),
-                        context: false,
-                        land: None,
-                    })
-                }),
-            )
-            .leading_to(Target::Parents { change: id.to_owned() }),
+            list("Parents:", change.parents.iter().map(change_segment))
+                .leading_to(Target::Parents { change: id.to_owned() }),
         );
         let revision = |revision: &RevisionId| Segment::tagged(revision.to_string(), Tag::Revision);
         lines.push(list("Tip:", std::iter::once(revision(&change.tip))));
         let mut bases = list("Bases:", change.bases.iter().map(revision));
         if !behind.is_empty() {
-            let parents = behind.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-            bases = bases.push(Segment::plain("  ")).push(Segment::tagged(format!("behind {parents}"), Tag::Blocked));
+            bases = bases.push(Segment::plain("  ")).push(Segment::tagged("behind", Tag::Blocked));
+            bases.segments.extend(named(behind));
         }
         lines.push(bases.leading_to(Target::Bases { change: id.to_owned() }));
         lines.extend(change.landed.iter().map(|landed| list("Landed at:", std::iter::once(revision(landed)))));
@@ -271,27 +262,22 @@ impl Text {
         let heading = Line::default()
             .push(Segment::tagged(name(id, landed.title.as_deref()), Tag::Heading))
             .push(Segment::tagged(AS_LANDED, Tag::Muted));
-        let change = |change: &ChangeId| {
-            Segment::tagged(change.to_string(), Tag::ChangeId).leading_to(Target::Change {
-                change: change.clone(),
-                context: false,
-                land: None,
-            })
-        };
         let revision = |revision: &RevisionId| Segment::tagged(revision.to_string(), Tag::Revision);
         let person = |person: &Identity| Segment::plain(person.to_string());
-        let mut lines = vec![
-            heading,
-            Line::default(),
-            list("Id:", std::iter::once(change(&id.to_owned()))),
-            list("Landed in:", landed.parents.iter().map(change)),
-            list("Landed at:", landed.landed.iter().map(revision)),
-            list("Owners:", landed.owners.iter().map(person)),
-            list("Endorsed by:", landed.endorsers.iter().map(person)),
-            list("Tip:", std::iter::once(revision(&landed.tip))),
-            list("Bases:", landed.bases.iter().map(revision)),
-            Line::default(),
-        ];
+        let mut lines =
+            vec![
+                heading,
+                Line::default(),
+                list("Id:", std::iter::once(Segment::tagged(id.to_string(), Tag::ChangeId)))
+                    .leading_to(Target::Change { change: id.to_owned(), context: false, land: None }),
+                list("Landed in:", landed.parents.iter().map(change_segment)),
+                list("Landed at:", landed.landed.iter().map(revision)),
+                list("Owners:", landed.owners.iter().map(person)),
+                list("Endorsed by:", landed.endorsers.iter().map(person)),
+                list("Tip:", std::iter::once(revision(&landed.tip))),
+                list("Bases:", landed.bases.iter().map(revision)),
+                Line::default(),
+            ];
         match &landed.description {
             Some(text) => lines.extend(text.lines().map(Line::plain)),
             None => lines.push(Line::default().push(Segment::tagged("(no description)", Tag::Muted))),
@@ -498,6 +484,19 @@ impl Text {
         Self { lines: vec![Line::default().push(Segment::tagged(text, Tag::Muted))], ..Self::default() }
     }
 
+    /// The page with each change it leads to by id called what `called` says of it instead, as a
+    /// UI does, ids being for machines.
+    pub fn calling(mut self, called: impl Fn(&ChangeIdRef) -> Result<String>) -> Result<Self> {
+        for segment in self.lines.iter_mut().flat_map(|line| &mut line.segments) {
+            if let Some(Target::Change { change, .. }) = &segment.target
+                && segment.text == change.to_string()
+            {
+                segment.text = called(change)?;
+            }
+        }
+        Ok(self)
+    }
+
     /// Take `other`'s tabs, which lie `offset` lines down this page; a page has one strip of them.
     fn take_tabs(&mut self, other: Option<Tabs>, offset: u32) {
         let Some(tabs) = other else { return };
@@ -574,16 +573,23 @@ impl NextStep {
     pub fn segments(&self) -> Vec<Segment> {
         let (text, changes) = self.phrase();
         let mut segments = vec![Segment::tagged(text, Tag::Accent)];
-        for (i, change) in changes.into_iter().enumerate() {
-            segments.push(Segment::plain(if i == 0 { " " } else { ", " }));
-            segments.push(Segment::tagged(change.to_string(), Tag::ChangeId).leading_to(Target::Change {
-                change,
-                context: false,
-                land: None,
-            }));
-        }
+        segments.extend(named(&changes));
         segments
     }
+}
+
+/// `change` by its id, leading there; see [`Text::calling`].
+fn change_segment(change: &ChangeId) -> Segment {
+    let target = Target::Change { change: change.clone(), context: false, land: None };
+    Segment::tagged(change.to_string(), Tag::ChangeId).leading_to(target)
+}
+
+/// ` a, b`, to follow what is said of `changes`.
+fn named(changes: &BTreeSet<ChangeId>) -> impl Iterator<Item = Segment> {
+    changes
+        .iter()
+        .enumerate()
+        .flat_map(|(i, change)| [Segment::plain(if i == 0 { " " } else { ", " }), change_segment(change)])
 }
 
 /// `Label: a, b` or `Label: (none)`.
