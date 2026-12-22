@@ -1,0 +1,11 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":".cabaret/obligations.toml","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github_responses/described_and_edited.json","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/change.rs","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/command.rs","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/home.rs","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/server.md","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/actions.rs","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/pages.rs","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/package.json","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/extension.ts","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/test/html.test.ts","revision":"ad0457e0ffef3c0e94bdd7464e80aa54e75eeb77"}
