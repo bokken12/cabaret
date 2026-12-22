@@ -1,2 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/args.rs","revision":"b0243a2c3cac600c6e77eec58e309952b6d032f9"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/workspace.rs","revision":"b0243a2c3cac600c6e77eec58e309952b6d032f9"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
