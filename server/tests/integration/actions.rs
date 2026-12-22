@@ -41,7 +41,8 @@ fn form(html: &str, label: &str, typed: &[(&str, &str)]) -> String {
         };
         let name = attribute("name").unwrap();
         let value = if field.starts_with("textarea") {
-            unescape(field.split_once('>').unwrap().1)
+            // Opening with a line break that is not part of it.
+            unescape(field.split_once(">\n").unwrap().1)
         } else if field.starts_with("select") {
             let (_, chosen) = form.split_once("<option selected>").unwrap();
             unescape(chosen.split_once('<').unwrap().0)
@@ -87,11 +88,11 @@ fn marking_a_file_from_the_review_list_returns_to_what_is_left() {
     let app = app(&fixture);
     let files = get(&app, "/files?change=feature&view=review").into_body();
     expect![[r#"action=mark&change=feature&tip=TIP&path=one.txt&back=%2Ffiles%3Fchange%3Dfeature%26view%3Dreview"#]]
-        .assert_eq(&form(&files, "mark reviewed", &[]).replace(&fixture.tip("feature").to_string(), "TIP"));
+        .assert_eq(&form(&files, "Mark reviewed", &[]).replace(&fixture.tip("feature").to_string(), "TIP"));
     expect!["303 /files?change=feature&view=review"].assert_eq(&submit(
         &app,
         "/files?change=feature&view=review",
-        "mark reviewed",
+        "Mark reviewed",
         &[],
     ));
     assert_eq!(left_to_review(&fixture), ["src/two.txt"]);
@@ -108,20 +109,20 @@ fn marking_a_files_diff_leads_to_the_next_left_to_review() {
     expect!["303 /diff?change=feature&view=review&path=one.txt"].assert_eq(&submit(
         &app,
         &diff("src%2Ftwo.txt"),
-        "mark reviewed",
+        "Mark reviewed",
         &[],
     ));
     fixture.commit("feature", &[("src/two.txt", "two, again\n")]);
     expect!["303 /diff?change=feature&view=review&path=src%2Ftwo.txt"].assert_eq(&submit(
         &app,
         &diff("one.txt"),
-        "mark reviewed",
+        "Mark reviewed",
         &[],
     ));
     expect!["303 /files?change=feature&view=review"].assert_eq(&submit(
         &app,
         &diff("src%2Ftwo.txt"),
-        "mark reviewed",
+        "Mark reviewed",
         &[],
     ));
     assert_eq!(left_to_review(&fixture), [""; 0]);
@@ -133,10 +134,10 @@ fn marking_reaches_only_what_the_reader_was_shown() {
     let app = app(&fixture);
     let shown = get(&app, "/diff?change=feature&view=review&path=one.txt").into_body();
     fixture.commit("feature", &[("one.txt", "one, again\n")]);
-    assert_eq!(post(&app, &form(&shown, "mark reviewed", &[])).status(), 303);
+    assert_eq!(post(&app, &form(&shown, "Mark reviewed", &[])).status(), 303);
     assert_eq!(left_to_review(&fixture), ["one.txt", "src/two.txt"]);
     expect![[r#"
-        <summary class="line" data-cursor><a href="/diff?change=feature&amp;view=review&amp;path=one.txt"><span class="modified">one.txt</span><span class="added"> +1</span><span class="deleted"> -1</span></a>FORM</summary>
+        <summary class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=feature&amp;view=review&amp;path=one.txt">one.txt</a><span class="counts"><span class="added">+1</span><span class="deleted">-1</span></span>FORM</summary>
     "#]]
     .assert_eq(&{
         let again = get(&app, "/diff?change=feature&view=review&path=one.txt").into_body();
@@ -153,10 +154,12 @@ fn refused_action_shows_why_and_offers_to_proceed() {
     assert_eq!(refused.status(), 409);
     let (_, shown) = refused.body().split_once("<main class=\"page\">\n").unwrap();
     expect![[r#"
-        <div class="line" data-cursor><span class="muted">Refused:</span></div>
-        <div class="line">  files left to review by: alice@example.com</div>
+        <h1>Refused</h1>
+        <ul class="refused">
+        <li>files left to review by: alice@example.com</li>
+        </ul>
+        <div class="actions"><form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="allow" value="unreviewed"><input type="hidden" name="back" value="/change?id=feature"><button>Proceed anyway</button></form><a class="button" href="/change?id=feature">Cancel</a></div>
         </main>
-        <section class="actions"><form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="allow" value="unreviewed"><input type="hidden" name="back" value="/change?id=feature"><button>Proceed anyway</button></form><a href="/change?id=feature">Cancel</a></section>
         </body>
         </html>
     "#]]
@@ -174,9 +177,6 @@ fn change_page_offers_its_actions() {
     let fixture = feature();
     let body = get(&app(&fixture), "/change?id=feature").into_body();
     expect![[r#"
-        <section class="actions">
-
-        </section>
         </body>
         </html>
     "#]]
@@ -204,23 +204,23 @@ fn a_field_is_edited_where_it_is_shown() {
     let fixture = stack();
     let app = app(&fixture);
     expect![[r#"
-        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title#editing" title="Edit" aria-label="Edit">✎</a></div>
-        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description#editing" title="Edit" aria-label="Edit">✎</a></div>
+        <h1 data-row data-cursor>bottom<a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit" aria-label="Edit">✎</a></h1>
+        <h2>Description<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description" title="Edit" aria-label="Edit">✎</a></h2>
     "#]].assert_eq(&editing(&app, "/change?id=bottom"));
     expect![[r#"
-        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title#editing" title="Edit" aria-label="Edit">✎</a></div>
-        <div class="editing" id="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="bottom"><textarea name="description" rows="8" cols="100" autofocus>Says &lt;more&gt;.</textarea><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
+        <h1 data-row data-cursor>bottom<a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit" aria-label="Edit">✎</a></h1>
+        <div class="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="bottom"><textarea name="description" rows="8" autofocus>
     "#]].assert_eq(&editing(&app, "/edit?change=bottom&field=description"));
     expect![[r#"
-        <div class="editing" id="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="bottom"><input name="title" value="bottom" size="80" autofocus><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
-        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description#editing" title="Edit" aria-label="Edit">✎</a></div>
+        <div class="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="bottom"><input name="title" value="bottom" autofocus><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
+        <h2>Description<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description" title="Edit" aria-label="Edit">✎</a></h2>
     "#]].assert_eq(&editing(&app, "/edit?change=bottom&field=title"));
 }
 
 /// The lines of the page at `url` that hold controls, a control to a line.
 fn controls(app: &App, url: &str) -> String {
     let body = get(app, url).into_body();
-    let fields = body.lines().filter(|line| line.contains("class=\"line field\""));
+    let fields = body.lines().filter(|line| line.contains("class=\"fact\"") || line.contains("class=\"actions\""));
     let shown = fields.map(|line| {
         let hidden =
             line.split("<input type=\"hidden\"").map(|part| part.split_once('>').map_or(part, |(_, rest)| rest));
@@ -237,20 +237,24 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
     let app = app(&fixture);
     let change = "/change?id=top";
     expect![[r#"
-        <div class="line field"><span class="label">Status:</span> open 
+        <div class="actions">
+          <button data-key="!e">Endorse</button>
+          <button data-key="!r">Rebase onto bottom</button></div>
+        <div class="fact" data-row><dt>Status</dt><dd><span class="badge">open</span>
           <button>Archive</button>
-          <button>Make permanent</button></div>
-        <div class="line field"><span class="label">Owners:</span> <span class="chip">alice@example.com
-          <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span>
-          <input name="owner" data-key="!o" placeholder="add an owner" size="24" required><button>Add owner</button></div>
-        <div class="line field"><span class="label">Endorsed by:</span> 
-          <button data-key="!e">Endorse</button></div>
-        <div class="line field"><span class="label">Reviewing:</span> <span class="choice"><b aria-current="true">none</b>
+          <button>Make permanent</button></dd></div>
+        <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice"><b aria-current="true">none</b>
           <button data-key="!v">owners</button>
-          <button>all</button></span></div>
-        <div class="line field"><span class="label">Parents:</span> <span class="chip"><a href="/change?id=bottom">bottom</a>
-          <button title="Remove bottom" aria-label="Remove bottom">×</button></span>
-          <input name="parent" data-key="!p" placeholder="add a parent" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind"><option value="main"></datalist><button>Add parent</button></div>
+          <button>all</button></span></dd></div>
+        <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com
+          <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary>
+          <input name="owner" data-key="!o" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
+        <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
+        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a class="id" href="/change?id=bottom">bottom</a>
+          <button title="Remove bottom" aria-label="Remove bottom">×</button></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary>
+          <input name="parent" data-key="!p" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind"><option value="main"></datalist><button>Add parent</button></details></dd></div>
+        <div class="fact" data-row><dt>Tip</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
+        <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code> <span class="badge blocked">behind bottom</span></dd></div>
     "#]].assert_eq(&controls(&app, change));
     // What a press comes to, pressed again past any safeguard that refuses it.
     let done = |label: &str, typed: &[(&str, &str)]| {
@@ -271,19 +275,21 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
     expect!["refused, then 303 cabaret_notice=top+is+now+permanent"].assert_eq(&done("Make permanent", &[]));
     expect!["refused, then 303 cabaret_notice=archived+top"].assert_eq(&done("Archive", &[]));
     expect![[r#"
-        <div class="line field"><span class="label">Status:</span> archived 
-          <button>Unarchive</button></div>
-        <div class="line field"><span class="label">Owners:</span> <span class="chip">alice@example.com
-          <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span>
-          <input name="owner" data-key="!o" placeholder="add an owner" size="24" required><button>Add owner</button></div>
-        <div class="line field"><span class="label">Endorsed by:</span> 
-          <button data-key="!e">Endorse</button></div>
-        <div class="line field"><span class="label">Reviewing:</span> <span class="choice">
+        <div class="actions"></div>
+        <div class="fact" data-row><dt>Status</dt><dd><span class="badge">archived</span>
+          <button>Unarchive</button></dd></div>
+        <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice">
           <button>none</button><b aria-current="true">owners</b>
-          <button data-key="!v">all</button></span></div>
-        <div class="line field"><span class="label">Parents:</span> <span class="chip"><a href="/change?id=behind">behind</a>
-          <button title="Remove behind" aria-label="Remove behind">×</button></span>
-          <input name="parent" data-key="!p" placeholder="add a parent" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="bottom"><option value="main"></datalist><button>Add parent</button></div>
+          <button data-key="!v">all</button></span></dd></div>
+        <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com
+          <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary>
+          <input name="owner" data-key="!o" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
+        <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
+        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a class="id" href="/change?id=behind">behind</a>
+          <button title="Remove behind" aria-label="Remove behind">×</button></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary>
+          <input name="parent" data-key="!p" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="bottom"><option value="main"></datalist><button>Add parent</button></details></dd></div>
+        <div class="fact" data-row><dt>Tip</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
+        <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
     "#]].assert_eq(&controls(&app, change));
     expect!["303 cabaret_notice=unarchived+top"].assert_eq(&done("Unarchive", &[]));
 }
@@ -397,12 +403,10 @@ fn a_change_behind_its_parent_offers_to_rebase() {
     let app = app(&fixture);
     assert!(!get(&app, "/change?id=bottom").body().contains("Rebase"));
     let behind = get(&app, "/change?id=behind").into_body();
-    let bases = behind.lines().find(|line| line.contains("Bases:")).unwrap();
+    let actions = behind.lines().find(|line| line.contains("class=\"actions\"")).unwrap();
     expect![[r#"
-        <span class="blocked">behind bottom</span><form method="post" action="/act">
-        <input type="hidden" name="action" value="rebase">
-        <input type="hidden" name="change" value="behind">
-        <input type="hidden" name="back" value="/change?id=behind"><button data-key="!r">Rebase onto bottom</button></form></div>"#]].assert_eq(&bases.split_once("</span>  ").unwrap().1.replace("<input", "\n<input"));
+        <div class="actions"><span class="primary">
+        <form method="post" action="/act"><input type="hidden" name="action" value="rebase"><input type="hidden" name="change" value="behind"><input type="hidden" name="back" value="/change?id=behind"><button data-key="!r">Rebase onto bottom</button></form></span></div>"#]].assert_eq(&actions.replace("<form", "\n<form"));
     let rebased = post(&app, &form(get(&app, "/change?id=behind").body(), "Rebase onto bottom", &[]));
     expect![[r#"
         (
@@ -446,7 +450,7 @@ fn a_change_ready_to_land_offers_to() {
 fn the_page_after_an_action_says_what_it_did() {
     let fixture = feature();
     let app = app(&fixture);
-    let done = post(&app, &form(get(&app, "/files?change=feature&view=review").body(), "mark reviewed", &[]));
+    let done = post(&app, &form(get(&app, "/files?change=feature&view=review").body(), "Mark reviewed", &[]));
     let left = done.headers()[SET_COOKIE].to_str().unwrap().split_once(';').unwrap().0.to_owned();
     expect!["cabaret_notice=marked+one.txt+of+feature+reviewed"].assert_eq(&left);
     let back = app.respond(&request(Method::GET, location(&done)).header(COOKIE, &left).body(String::new()).unwrap());

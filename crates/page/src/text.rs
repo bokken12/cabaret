@@ -1,7 +1,7 @@
 //! Pages drawn as text: lines cut into tagged segments, where a segment or a whole line may name
 //! where it leads. Frontends paint tags in their own style and follow the target under the cursor.
 
-use std::{collections::BTreeSet, fmt, path::Path};
+use std::{fmt, path::Path};
 
 use cabaret_config::Hints;
 use cabaret_types::{
@@ -539,27 +539,7 @@ impl NextStep {
 
     /// What to do, each change it names leading there.
     pub fn segments(&self) -> Vec<Segment> {
-        let (text, changes) = match self {
-            Self::AddCode => ("add code".to_owned(), BTreeSet::new()),
-            Self::FixParents => ("fix parents".to_owned(), BTreeSet::new()),
-            Self::ResolveConflicts { files } => (format!("resolve conflicts in {}", joined(files)), BTreeSet::new()),
-            Self::ResolveParentConflicts { parents } => ("resolve conflicts in".to_owned(), parents.clone().into()),
-            Self::Rebase { parents } => ("rebase onto".to_owned(), parents.clone().into()),
-            Self::FixObligations { broken } => {
-                (format!("fix obligations in {}", joined(broken.keys())), BTreeSet::new())
-            }
-            Self::RequestReview => ("request review".to_owned(), BTreeSet::new()),
-            Self::Review { reviewers } => (format!("review by {}", joined(reviewers)), BTreeSet::new()),
-            Self::AddOwners => ("add owners".to_owned(), BTreeSet::new()),
-            Self::Endorse { owners } => (format!("endorsement by {}", joined(owners)), BTreeSet::new()),
-            Self::LandParents { parents } => ("land parents".to_owned(), parents.clone().into()),
-            Self::Land { into } => ("land into".to_owned(), BTreeSet::from([into.clone()])),
-            Self::Queued { into } => ("queued to land into".to_owned(), BTreeSet::from([into.clone()])),
-            Self::LandAgain { into, reason } => {
-                let why = reason.as_ref().map_or_default(|reason| format!(" ({reason})"));
-                (format!("dropped from the merge queue{why}; land again into"), BTreeSet::from([into.clone()]))
-            }
-        };
+        let (text, changes) = self.phrase();
         let mut segments = vec![Segment::tagged(text, Tag::Accent)];
         for (i, change) in changes.into_iter().enumerate() {
             segments.push(Segment::plain(if i == 0 { " " } else { ", " }));
@@ -609,8 +589,3 @@ const AS_LANDED: &str = " · as landed";
 fn as_landed(land: Option<RevisionId>) -> &'static str { land.map_or("", |_| AS_LANDED) }
 
 pub fn name(id: &ChangeIdRef, title: Option<&str>) -> String { title.map_or_else(|| id.to_string(), str::to_owned) }
-
-/// `a, b, c`.
-fn joined(items: impl IntoIterator<Item: fmt::Display>) -> String {
-    items.into_iter().map(|item| item.to_string()).collect::<Vec<_>>().join(", ")
-}

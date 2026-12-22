@@ -1,7 +1,12 @@
 //! Cabaret's pages as HTML, for any frontend that shows it: what each view shows, the URL that
 //! names it, and the forms that act from it. How requests for them arrive is the frontend's.
 
+// Pages are short, and markup reads better whole than written out piece by piece.
+#![allow(clippy::format_collect, clippy::format_push_string)]
+
 pub mod action;
+mod change;
+mod home;
 pub mod markup;
 pub mod render;
 pub mod view;

@@ -1,14 +1,24 @@
 // Keyboard navigation over a page the server rendered. The server says what each key does, as
 // `data-key` on the element it acts on; this only moves a cursor over the lines and presses them.
 
-const lines = () => [...document.querySelectorAll(".page .line")].filter((line) => line.checkVisibility());
+const lines = () => [...document.querySelectorAll("[data-row]")].filter((line) => line.checkVisibility());
 
-let cursor = document.querySelector(".page .line[data-cursor]") ?? lines()[0];
+let cursor = document.querySelector("[data-row][data-cursor]") ?? lines()[0];
 let pending = "";
 let pendingSince = 0;
 
 // How long a chord waits for its next key, in milliseconds.
 const CHORD = 2000;
+
+// The cursor shows once a key has been pressed, so that whoever points instead is not left to
+// wonder at it, and stays shown on the pages after.
+const root = document.documentElement;
+root.classList.toggle("keyboard", sessionStorage.getItem("keyboard") !== null);
+
+function showCursor() {
+  root.classList.add("keyboard");
+  sessionStorage.setItem("keyboard", "");
+}
 
 function moveTo(line) {
   if (line === undefined) {
@@ -60,7 +70,7 @@ function help() {
     ];
     const offered = [...document.querySelectorAll("[data-key]")].map((element) => [
       element.dataset.key,
-      (element.closest("form")?.querySelector("button") ?? element).textContent.trim().replace(/^\[.\] /, ""),
+      (element.closest("form")?.querySelector("button") ?? element).textContent.trim(),
     ]);
     const seen = new Set();
     for (const [key, does] of [...fixed, ...offered]) {
@@ -78,10 +88,7 @@ function help() {
 }
 
 function stepOut() {
-  const up = document.querySelector('link[rel="up"]');
-  if (up !== null) {
-    location.assign(up.href);
-  }
+  document.querySelector('a[rel="up"]')?.click();
 }
 
 const fixed = {
@@ -111,7 +118,7 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   // A control under focus takes its own keys: enter submits the form the reader tabbed through.
-  if (["Enter", " "].includes(event.key) && event.target.matches("button, a, summary:not(.line)")) {
+  if (["Enter", " "].includes(event.key) && event.target.matches("button, a, summary:not([data-row])")) {
     return;
   }
   if (event.key === "Shift") {
@@ -121,6 +128,7 @@ document.addEventListener("keydown", (event) => {
     pending = "";
   }
   pendingSince = event.timeStamp;
+  showCursor();
   if (event.key === "Tab" && !event.shiftKey && cursor?.matches("summary")) {
     pending = "";
     cursor.parentElement.open = !cursor.parentElement.open;
@@ -150,26 +158,12 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-// A fold opens and closes from its arrow alone: its line reaches across the page, and a click
-// on the rest of it is not one on the fold.
-document.addEventListener("click", (event) => {
-  const summary = event.target.closest("summary.line");
-  if (summary === null || event.target.closest("a, button, input, textarea") !== null) {
-    return;
-  }
-  const contents = document.createRange();
-  contents.selectNodeContents(summary);
-  if (event.clientX >= contents.getBoundingClientRect().left) {
-    event.preventDefault();
-  }
-});
-
 // A fold closed by the mouse may hide the cursor, which then rests on what closed over it.
 document.addEventListener(
   "toggle",
   (event) => {
     if (cursor?.checkVisibility() === false) {
-      moveTo(event.target.querySelector("summary.line"));
+      moveTo(event.target.querySelector("summary[data-row]"));
     }
   },
   true,
@@ -179,7 +173,5 @@ moveTo(cursor);
 
 // Double-clicking what can be edited opens it to edit, as the link beside it does.
 document.addEventListener("dblclick", (event) => {
-  const line = event.target.closest(".line");
-  const edit = line?.querySelector("a.edit") ?? (line?.matches(".prose") ? bound("!d") : undefined);
-  edit?.click();
+  event.target.closest("[data-row]")?.querySelector("a.edit")?.click();
 });

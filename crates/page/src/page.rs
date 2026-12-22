@@ -1,7 +1,7 @@
 //! What pages show, as data for each frontend to present in its own way: drawn as [`Text`], or as
 //! whatever richer a frontend has.
 
-use std::{collections::BTreeSet, path::PathBuf};
+use std::{collections::BTreeSet, fmt, path::PathBuf};
 
 use cabaret_config::Hints;
 use cabaret_types::{
@@ -27,6 +27,7 @@ pub struct ChangePage {
     /// The commit that made the land the change is shown as left by; `None` for as it now is.
     pub land: Option<RevisionId>,
     pub title: Option<String>,
+    pub tip: RevisionId,
     pub counts: TabCounts,
     pub body: ChangeBody,
 }
@@ -162,6 +163,11 @@ pub enum NextStep {
     },
 }
 
+/// `a, b, c`.
+fn joined(items: impl IntoIterator<Item: fmt::Display>) -> String {
+    items.into_iter().map(|item| item.to_string()).collect::<Vec<_>>().join(", ")
+}
+
 impl NextStep {
     /// Whether the step is `viewer`'s to take as an owner of the change, not one they wait on
     /// others for: fellow reviewers and endorsers, whoever is to mend or land its parents, or the
@@ -180,6 +186,31 @@ impl NextStep {
             | Self::AddOwners
             | Self::Land { .. }
             | Self::LandAgain { .. } => true,
+        }
+    }
+
+    /// What to do, followed by the changes it is to do with.
+    pub fn phrase(&self) -> (String, BTreeSet<ChangeId>) {
+        match self {
+            Self::AddCode => ("add code".to_owned(), BTreeSet::new()),
+            Self::FixParents => ("fix parents".to_owned(), BTreeSet::new()),
+            Self::ResolveConflicts { files } => (format!("resolve conflicts in {}", joined(files)), BTreeSet::new()),
+            Self::ResolveParentConflicts { parents } => ("resolve conflicts in".to_owned(), parents.clone().into()),
+            Self::Rebase { parents } => ("rebase onto".to_owned(), parents.clone().into()),
+            Self::FixObligations { broken } => {
+                (format!("fix obligations in {}", joined(broken.keys())), BTreeSet::new())
+            }
+            Self::RequestReview => ("request review".to_owned(), BTreeSet::new()),
+            Self::Review { reviewers } => (format!("review by {}", joined(reviewers)), BTreeSet::new()),
+            Self::AddOwners => ("add owners".to_owned(), BTreeSet::new()),
+            Self::Endorse { owners } => (format!("endorsement by {}", joined(owners)), BTreeSet::new()),
+            Self::LandParents { parents } => ("land parents".to_owned(), parents.clone().into()),
+            Self::Land { into } => ("land into".to_owned(), BTreeSet::from([into.clone()])),
+            Self::Queued { into } => ("queued to land into".to_owned(), BTreeSet::from([into.clone()])),
+            Self::LandAgain { into, reason } => {
+                let why = reason.as_ref().map_or_default(|reason| format!(" ({reason})"));
+                (format!("dropped from the merge queue{why}; land again into"), BTreeSet::from([into.clone()]))
+            }
         }
     }
 

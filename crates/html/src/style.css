@@ -1,114 +1,97 @@
+/* What frontends with colors of their own replace, as an editor does with its theme's. */
 :root {
   color-scheme: light dark;
-  --muted: light-dark(#6e7781, #8b949e);
-  --accent: light-dark(#8250df, #d2a8ff);
+  --background: light-dark(#ffffff, #0d1117);
+  --surface: light-dark(#f6f8fa, #161b22);
+  --hover: light-dark(#eef1f4, #1c2128);
+  --border: light-dark(#d1d9e0, #30363d);
+  --text: light-dark(#1f2328, #e6edf3);
+  --muted: light-dark(#59636e, #9198a1);
   --link: light-dark(#0969da, #58a6ff);
+  --primary: light-dark(#0969da, #1f6feb);
+  --on-primary: #ffffff;
   --added: light-dark(#1a7f37, #3fb950);
   --deleted: light-dark(#cf222e, #f85149);
   --modified: light-dark(#9a6700, #d29922);
+  --sans: system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --size: 14px;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
-  font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  margin: 1.5em 2em;
-}
-
-header,
-footer {
-  margin: 1em 0;
-}
-
-.line {
-  white-space: pre;
-  min-height: 1lh;
-}
-
-.line.prose {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-width: 100ch;
-}
-
-/* A page's outermost folds keep their line in view while what they fold scrolls by, so that
-   what the line offers, as a file's does marking it reviewed, stays in reach. */
-:where(.page > details) > summary.line {
-  position: sticky;
-  top: 0;
-  background: Canvas;
-}
-
-details:not([open]) > summary.line::after {
-  content: " …";
-  color: var(--muted);
+  margin: 0 auto;
+  max-width: 72rem;
+  padding: 1rem 1.5rem 3rem;
+  background: var(--background);
+  color: var(--text);
+  font: var(--size) / 1.5 var(--sans);
 }
 
 a {
-  color: inherit;
+  color: var(--link);
   text-decoration: none;
 }
 
-.tabs {
-  display: flex;
-  margin: 0.5em 0;
-  border-bottom: 1px solid var(--muted);
-}
-
-.tabs a {
-  padding: 0.25em 1.5ch;
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: 6px 6px 0 0;
-  /* Over the strip's rule, which the tab showing then breaks. */
-  margin-bottom: -1px;
-}
-
-.tabs a:hover {
-  text-decoration: none;
-  background: light-dark(#eaeef2, #21262d);
-}
-
-.tabs a.showing {
-  font-weight: bold;
-  border-color: var(--muted);
-  background: Canvas;
-}
-
-a:hover,
-header a {
+a:hover {
   text-decoration: underline;
 }
 
-.heading {
-  font-weight: bold;
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
-.change-id,
-.revision {
-  color: var(--link);
+h1,
+h2,
+p,
+ul,
+dl,
+dd,
+pre {
+  margin: 0;
+  padding: 0;
 }
 
+ul {
+  list-style: none;
+}
+
+h2 {
+  color: var(--muted);
+  font-size: 1em;
+  font-weight: 600;
+}
+
+code,
+pre,
+.path {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+.id,
+.also,
+.empty,
 .label,
-.muted {
+.freshness {
   color: var(--muted);
 }
 
-.accent,
-.shortcut {
-  color: var(--accent);
-}
-
-.archived {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-
-.blocked,
-.deleted {
-  color: var(--deleted);
+a.id {
+  color: var(--link);
 }
 
 .added {
   color: var(--added);
+}
+
+.deleted,
+.blocked {
+  color: var(--deleted);
 }
 
 .modified,
@@ -117,9 +100,326 @@ header a {
   color: var(--modified);
 }
 
+/* The frame around a page. */
+
+.frame {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  color: var(--muted);
+}
+
+.frame > a {
+  margin-right: auto;
+  color: var(--text);
+  font-weight: 600;
+}
+
+footer {
+  margin-top: 1.5rem;
+}
+
+/* Headings and tabs. */
+
+.up {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.heading {
+  margin-bottom: 0.75rem;
+}
+
+.heading p {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+h1 {
+  font-size: 1.6em;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.tabs a {
+  padding: 0.4rem 0.75rem;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tabs a:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.tabs a[aria-current] {
+  border-bottom-color: var(--primary);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.count {
+  padding: 0 0.45em;
+  border-radius: 1em;
+  background: var(--hover);
+  font-size: 0.85em;
+  font-weight: 400;
+}
+
+.count.none {
+  background: none;
+  opacity: 0.7;
+}
+
+/* The key pressing a tab or a button, for whoever wants it. */
+.hints :is(.tabs a, .actions button, .actions .button)[data-key]::after {
+  content: attr(data-key);
+  margin-left: 0.5em;
+  padding: 0 0.35em;
+  border: 1px solid;
+  border-radius: 3px;
+  font: 0.75em var(--mono);
+  opacity: 0.6;
+}
+
+.badge {
+  padding: 0.05em 0.6em;
+  border: 1px solid var(--border);
+  border-radius: 1em;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.badge:is(.modified, .blocked) {
+  border-color: currentcolor;
+}
+
+/* Rows: each leads somewhere from wherever on it is clicked, but for what it holds of its own. */
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.1rem;
+  padding: 0.2rem 0.6rem 0.2rem 1.6rem;
+  border-radius: 5px;
+}
+
+.row:hover {
+  background: var(--hover);
+}
+
+.row .title {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Short of the arrow folding it. */
+.row > .title::after {
+  position: absolute;
+  inset: 0 0 0 1.5rem;
+  content: "";
+}
+
+.row > .title:hover {
+  text-decoration: none;
+}
+
+.row > :not(.title) {
+  flex: none;
+}
+
+.row :is(a:not(.title), form) {
+  position: relative;
+  z-index: 1;
+}
+
+.row .id {
+  flex: 0 1 auto;
+  overflow: hidden;
+  font-size: 0.9em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row :is(.detail, .counts) {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.row.context .title {
+  color: var(--muted);
+}
+
+.row.archived .title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.step {
+  color: var(--muted);
+}
+
+.step.blocked {
+  color: var(--deleted);
+}
+
+summary.row {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.row::-webkit-details-marker {
+  display: none;
+}
+
+summary.row::before {
+  position: absolute;
+  left: 0.55rem;
+  width: 0.4em;
+  height: 0.4em;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  content: "";
+  transform: rotate(-45deg);
+  transition: transform 0.1s;
+}
+
+details[open] > summary.row::before {
+  transform: rotate(45deg);
+}
+
+.stack {
+  margin-left: 0.8rem;
+  padding-left: 0.8rem;
+  border-left: 1px solid var(--border);
+}
+
+.file .title,
+.folder .title,
+.counts {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+.kind {
+  width: 1.2em;
+  font: 600 0.85em var(--mono);
+  text-align: center;
+}
+
+.keyboard .cursor {
+  background: var(--hover);
+  box-shadow: inset 2px 0 var(--primary);
+}
+
+/* A change's overview. */
+
+.next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.next > p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  margin-right: auto;
+}
+
+.next .step {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.next > :is(p:not(:first-child), pre) {
+  width: 100%;
+  white-space: pre-wrap;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+  gap: 1.5rem 2rem;
+  align-items: start;
+}
+
+@media (width < 48rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.prose {
+  margin-top: 0.4rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.fact:last-child {
+  border-bottom: none;
+}
+
+.fact dt {
+  color: var(--muted);
+}
+
+.fact dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  overflow-wrap: anywhere;
+}
+
+.landed {
+  margin-top: 1.5rem;
+}
+
+/* Controls. */
+
 button,
 input,
 textarea {
+  color: inherit;
   font: inherit;
 }
 
@@ -127,23 +427,201 @@ form {
   display: inline;
 }
 
-.line form {
-  margin-left: 2ch;
+button,
+.button {
+  padding: 0.2rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+:is(button, .button):hover {
+  border-color: var(--muted);
+  background: var(--hover);
+  text-decoration: none;
+}
+
+.primary :is(button, .button),
+.editing button {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+:is(.fact, .row) button {
+  padding: 0 0.5rem;
+  font-size: 0.9em;
+}
+
+input,
+textarea {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--background);
+}
+
+.edit {
+  margin-left: 0.5rem;
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.edit:hover {
+  color: var(--link);
+  text-decoration: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.6em;
+  border-radius: 1em;
+  background: var(--hover);
+}
+
+.chip:has(form) {
+  padding-right: 0;
+}
+
+.chip button {
+  border: none;
+  background: none;
+  color: var(--muted);
+}
+
+.chip button:hover {
+  color: var(--deleted);
+}
+
+.choice {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.choice form {
+  display: flex;
+}
+
+.choice :is(button, b) {
+  padding: 0 0.7rem;
+  border: none;
+  border-radius: 0;
+  background: none;
+  font-size: 0.9em;
+  font-weight: 400;
+}
+
+.choice button:hover {
+  background: var(--hover);
+}
+
+.choice b {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.ask > summary {
+  padding: 0 0.5em;
+  border-radius: 1em;
+  color: var(--muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.ask > summary:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.ask[open] {
+  width: 100%;
+}
+
+.ask form {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.ask input {
+  flex: 1;
+  min-width: 0;
+}
+
+.editing form {
+  display: contents;
+}
+
+.editing :is(input:not([type="hidden"]), textarea) {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.5rem;
+}
+
+.editing textarea {
+  font-family: var(--mono);
+}
+
+/* Diffs. */
+
+.diff {
+  margin-bottom: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* In view while its lines scroll by, so that marking it reviewed stays in reach. */
+.diff > summary {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+}
+
+.hunk {
+  overflow-x: auto;
+  border-top: 1px solid var(--border);
+}
+
+.hunk > * {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 0.75rem;
+  text-decoration: none;
+}
+
+.hunk > :is(b, i) {
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 400;
+}
+
+.hunk ins {
+  background: color-mix(in srgb, var(--added) 15%, transparent);
+}
+
+.hunk del {
+  background: color-mix(in srgb, var(--deleted) 15%, transparent);
 }
 
 /* What an action did, said in passing from a corner as an editor does: it leaves by itself,
    and waits while pointed at. */
 .notice {
   position: fixed;
-  right: 2ch;
-  bottom: 1lh;
-  z-index: 1;
-  max-width: min(60ch, calc(100vw - 4ch));
-  margin: 0;
-  padding: 0.5em 1.5ch;
-  border: 1px solid var(--muted);
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 3;
+  max-width: min(30rem, calc(100vw - 2rem));
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: light-dark(#eaeef2, #21262d);
+  background: var(--surface);
   box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
   animation: leave 0.5s 5s forwards;
 }
@@ -159,162 +637,21 @@ form {
   }
 }
 
-.actions {
-  margin: 1em 0;
-}
-
-.actions > form {
-  margin-right: 1ch;
-}
-
-.edit {
-  margin-left: 1ch;
-  color: var(--muted);
-  text-decoration: none;
-}
-
-.edit:hover,
-.edit:focus-visible {
-  color: var(--accent);
-}
-
-/* Controls sit in a line of text without making it taller. */
-.line button,
-.line input {
-  padding: 0 1ch;
-  border: 1px solid var(--muted);
-  border-radius: 4px;
-  background: none;
-  color: inherit;
-  line-height: inherit;
-}
-
-.line button {
-  cursor: pointer;
-}
-
-.line button:hover,
-.line button:focus-visible {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.field form {
-  margin-left: 1ch;
-}
-
-.chip {
-  margin-right: 1ch;
-  padding-left: 1ch;
-  border: 1px solid var(--muted);
-  border-radius: 1lh;
-}
-
-.chip:not(:has(form)) {
-  padding-right: 1ch;
-}
-
-.chip form {
-  margin-left: 0;
-}
-
-.chip button {
-  border: none;
-  border-radius: 1lh;
-  color: var(--muted);
-}
-
-.choice {
-  display: inline-flex;
-  border: 1px solid var(--muted);
-  border-radius: 4px;
-}
-
-.choice form {
-  margin-left: 0;
-}
-
-.choice button,
-.choice b {
-  padding: 0 1ch;
-  border: none;
-  border-radius: 3px;
-  font-weight: normal;
-}
-
-.choice b {
-  background: var(--accent);
-  color: Canvas;
-}
-
-.editing {
-  margin: 0.25em 0;
-}
-
-.editing input,
-.editing textarea {
-  display: block;
-  box-sizing: border-box;
-  max-width: 100%;
-  margin-bottom: 0.25em;
-}
-
-/* A page is mostly read: where a pointer can hover, what changes a line waits until the pointer
-   has rested on the line a moment, or the line is focused or under the cursor. It keeps its place
-   meanwhile, so nothing shifts. */
-@media (hover: hover) {
-  .edit,
-  .field form,
-  .chip,
-  .choice,
-  .choice b {
-    transition: all 0.15s 0.6s;
-  }
-
-  .choice form {
-    display: inline-block;
-    max-width: 12ch;
-    overflow: hidden;
-  }
-
-  /* Leaving is at once, as is arriving by the keyboard. */
-  .line:not(:hover) :is(.edit, .field form, .chip, .choice, .choice b) {
-    transition-delay: 0s;
-  }
-
-  .line:not(:hover, :focus-within, .cursor) :is(.edit, .field form) {
-    opacity: 0;
-  }
-
-  .page:has(.prose:hover) .prose .edit {
-    opacity: 1;
-  }
-
-  .line:not(:hover, :focus-within, .cursor) :is(.chip, .choice) {
-    border-color: transparent;
-  }
-
-  .line:not(:hover, :focus-within, .cursor) .choice form {
-    max-width: 0;
-  }
-
-  .line:not(:hover, :focus-within, .cursor) .choice b {
-    padding: 0;
-    background: none;
-    color: inherit;
-  }
-
-  .line:not(:hover, :focus-within, .cursor) .chip {
-    padding-left: 0;
-  }
-}
-
-.line.cursor {
-  background: light-dark(#eaeef2, #21262d);
+dialog.keys {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
 }
 
 dialog.keys kbd {
   display: inline-block;
-  min-width: 8ch;
-  color: var(--accent);
+  min-width: 6rem;
+  font-family: var(--mono);
+}
+
+.refused {
+  margin: 0.75rem 0;
+  padding-left: 1.2rem;
+  list-style: disc;
 }

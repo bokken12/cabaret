@@ -212,8 +212,8 @@ impl Cabaret {
         })
     }
 
-    /// Whether to name keys on the pages drawn as text.
-    fn hints(&self) -> Result<Hints> { Ok(self.config::<Hints>()?.unwrap_or_default()) }
+    /// Whether pages name the keys that act on them.
+    pub fn hints(&self) -> Result<Hints> { Ok(self.config::<Hints>()?.unwrap_or_default()) }
 
     /// The page `route` names, drawn as text.
     pub fn page_text(&self, route: &Route) -> Result<Text> { self.page(route)?.text(self.hints()?) }
@@ -1032,7 +1032,14 @@ fn change_page<'txn>(
         review: change.review_diffs(&txn.identity()?, &[])?.len(),
         workspace,
     };
-    Ok(ChangePage { id: at.change.to_owned(), land: at.land, title: change.title.clone(), counts, body })
+    Ok(ChangePage {
+        id: at.change.to_owned(),
+        land: at.land,
+        title: change.title.clone(),
+        tip: change.tip,
+        counts,
+        body,
+    })
 }
 
 /// What each of `changes` checked out in one of this device's workspaces is to be found as there.
