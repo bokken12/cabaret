@@ -1,0 +1,3 @@
+The web page's "Request review" button always asked for review by owners. Once owners had finished and only those obliged by an obligations file were left to ask, the next step was still "request review" but pressing the button changed nothing. It now widens to whoever is next, as `!v` does: owners from none, all from owners.
+
+Text pages now show `!v` beside that step. The web button shows no key of its own, because the Reviewing choice on the same page already has `!v` and a key two buttons share works only with the cursor on one of them.
