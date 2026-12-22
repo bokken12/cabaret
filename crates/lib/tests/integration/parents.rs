@@ -205,6 +205,96 @@ fn base_holds_all_that_parent_and_change_both_merged() {
     .assert_eq(&fixture.describe("child"));
 }
 
+/// `join`, all reviewed, on `left` and `right`, both ready to land.
+fn join() -> Fixture {
+    let fixture = Fixture::new();
+    fixture.solo_root("main", &[]);
+    for side in ["left", "right"] {
+        fixture.create(side, "main", &alice());
+        fixture.commit(side, &[(side, "new\n")]);
+        fixture.mark_all(side);
+        fixture.endorse(side);
+    }
+    fixture.cabaret.create(&id("join"), "join", &nebts![id("left"), id("right")], &alice(), &short_id()).unwrap();
+    fixture.commit("join", &[("join.txt", "join\n")]);
+    fixture.mark_all("join");
+    fixture.endorse("join");
+    fixture
+}
+
+/// The parents, diff and next step of `join`, which is to review it whenever a file is unread.
+fn joined(fixture: &Fixture) -> String {
+    let (shown, page) = (fixture.describe("join"), fixture.cabaret.show_text(&id("join")).unwrap().to_string());
+    let kept = |line: &&str| ["  parents ", "  diff ", "Next step: "].iter().any(|kept| line.starts_with(kept));
+    let lines: Vec<&str> = shown.lines().chain(page.lines()).filter(kept).map(str::trim_start).collect();
+    lines.join("\n") + "\n"
+}
+
+fn land(fixture: &Fixture, change: &str) {
+    expect!["done"].assert_eq(&shown(fixture.cabaret.land(&id(change), &BTreeSet::new()).map(|_| ())));
+}
+
+#[test]
+fn join_keeps_base_as_parents_land() {
+    let fixture = join();
+    expect![[r#"
+        parents left right
+        diff +join.txt
+        Next step: [^] land parents left, right
+    "#]]
+    .assert_eq(&joined(&fixture));
+    land(&fixture, "left");
+    expect![[r#"
+        parents main right
+        diff +join.txt
+        Next step: [!r] rebase onto main
+    "#]]
+    .assert_eq(&joined(&fixture));
+    land(&fixture, "right");
+    expect![[r#"
+        parents main
+        diff +join.txt
+        Next step: [!r] rebase onto main
+    "#]]
+    .assert_eq(&joined(&fixture));
+}
+
+/// `join` is on `main` besides `right` for only as long as `right` lacks the land of `left`.
+#[test]
+fn join_leaves_trunk_once_other_parent_catches_up() {
+    let fixture = join();
+    let rebase = |change: &str| fixture.cabaret.rebase(&id(change), None, &BTreeSet::new()).unwrap();
+    land(&fixture, "left");
+    rebase("join");
+    expect![[r#"
+        parents main right
+        diff +join.txt
+        Next step: [^] land parents right
+    "#]]
+    .assert_eq(&joined(&fixture));
+    rebase("right");
+    expect![[r#"
+        parents main right
+        diff +join.txt
+        Next step: [!pf] fix parents
+    "#]]
+    .assert_eq(&joined(&fixture));
+    expect!["done"].assert_eq(&fix_parents(&fixture, "join", &BTreeSet::new()));
+    expect![[r#"
+        parents right
+        diff +join.txt
+        Next step: [!r] rebase onto right
+    "#]]
+    .assert_eq(&joined(&fixture));
+    land(&fixture, "right");
+    expect![[r#"
+        parents main
+        diff +join.txt
+        Next step: [!r] rebase onto main
+    "#]]
+    .assert_eq(&joined(&fixture));
+}
+
 #[test]
 fn children_are_open_changes_with_it_as_parent() {
     let fixture = Fixture::new();

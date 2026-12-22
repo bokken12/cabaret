@@ -1312,7 +1312,11 @@ fn next_step<'txn>(
             Some(Queue::Dropped { reason }) => NextStep::LandAgain { into: (*into).clone(), reason: reason.clone() },
             Some(Queue::Queued) | None => NextStep::Land { into: (*into).clone() },
         },
-        _ => NextStep::LandParents { parents },
+        // One that others are on waits for them to land in it.
+        _ => NextStep::LandParents {
+            parents: NEBTreeSet::try_from_set(txn.maximal_changes(&change.parents)?)
+                .expect("some parent is on no other"),
+        },
     }))
 }
 
