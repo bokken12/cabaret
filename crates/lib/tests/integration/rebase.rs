@@ -130,6 +130,25 @@ fn git_config_does_not_alter_merges() {
     .assert_eq(&fixture.worktree());
 }
 
+/// The union driver keeps both sides, so a clean merge shows which attributes were read.
+#[test]
+fn attributes_are_those_of_the_side_merged_in() {
+    let fixture = Fixture::new();
+    let union = "*.txt merge=union\n";
+    fixture.root("main", &[("a/deep/file.txt", "hello\n"), ("b/file.txt", "hello\n"), ("c/file.txt", "hello\n")]);
+    fixture.create("child", "main", &alice());
+    let hi = [("a/deep/file.txt", "hi\n"), ("b/file.txt", "hi\n"), ("c/file.txt", "hi\n")];
+    fixture.commit("child", &hi);
+    fixture.commit("child", &[("b/.gitattributes", union)]);
+    let hey = [("a/deep/file.txt", "hey\n"), ("b/file.txt", "hey\n"), ("c/file.txt", "hey\n")];
+    fixture.commit("main", &hey);
+    fixture.commit("main", &[("a/.gitattributes", union)]);
+    fixture.write_info_attributes("c/file.txt merge=union\n");
+    fixture.checkout("child");
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {"b/file.txt", "c/file.txt"}, remaining: {} }"#]]
+        .assert_eq(&rebase(&fixture, "child", None));
+}
+
 #[test]
 fn conflict_keeps_lines_common_to_both_sides_within_markers() {
     let fixture = Fixture::new();

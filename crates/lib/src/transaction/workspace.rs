@@ -33,7 +33,7 @@ use gix::{
 };
 use nonempty_collections::NEBTreeSet;
 
-use super::{Change, Transaction, submodule, tree};
+use super::{Change, Transaction, merge, submodule, tree};
 
 /// A workspace as a transaction first saw it: where it is and what it has checked out. A
 /// transaction's body only reads it; what writes its files or HEAD is deferred until the refs
@@ -473,14 +473,12 @@ fn merge_local_changes<'repo>(
     tip: RevisionId,
 ) -> Result<(Tree<'repo>, Tree<'repo>)> {
     let from = repo.find_commit(from)?.tree_id()?;
-    let to = repo.find_commit(tip)?.tree_id()?;
+    let to = repo.find_commit(tip)?.tree()?;
     let disk = repo.find_tree(disk_tree(repo, &[])?.0.0)?;
     let labels =
         Labels { ancestor: Some("base".into()), current: Some("local".into()), other: Some(change_id.as_bstr()) };
-    let merging = tree::merge_repo(repo)?;
-    let mut merge = merging.merge_trees(from, disk.id, to, labels, tree::merge_options(&merging)?)?;
-    let merged = repo.find_tree(merge.tree.write()?.detach())?;
-    Ok((disk, merged))
+    let merged = merge::trees(repo, from.detach(), &disk, &to, labels)?.tree;
+    Ok((disk, repo.find_tree(merged)?))
 }
 
 /// The repository as seen from `workspace`: its HEAD, index, and working directory.
