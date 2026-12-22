@@ -25,6 +25,9 @@ const HTML: &str = "text/html; charset=utf-8";
 
 const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
 
+/// What a proxy the browser reaches over HTTPS says it was reached by, the server itself speaking HTTP alone.
+const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
+
 /// Where a request was made from, as the browser says. A form posted from another site would
 /// act as whoever it tricked into posting it, so only this site's own are taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,8 +112,19 @@ pub struct App {
 }
 
 impl App {
-    /// Answer `request`, whose body is a posted form, still encoded.
+    /// Answer `request`, whose body is a posted form, still encoded. Cookies given over HTTPS come
+    /// back over nothing else.
     pub fn respond(&self, request: &Request<String>) -> Response<String> {
+        let mut response = self.answer(request);
+        if request.headers().get(X_FORWARDED_PROTO).is_some_and(|proto| proto == "https") {
+            for (_, cookie) in response.headers_mut().iter_mut().filter(|(name, _)| *name == SET_COOKIE) {
+                *cookie = header(&format!("{}; Secure", cookie.to_str().expect("cookies set here are ASCII")));
+            }
+        }
+        response
+    }
+
+    fn answer(&self, request: &Request<String>) -> Response<String> {
         let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
         let asset = |content_type, body: &str| response(StatusCode::OK, content_type, body.to_owned());
         match (request.method(), path) {

@@ -142,6 +142,20 @@ fn stranger_is_sent_to_github_and_back_to_where_they_were_headed() {
         .assert_eq(&browser.viewer(&app, "/"));
 }
 
+/// Over plain HTTP, as on localhost, a browser may refuse a cookie marked `Secure`.
+#[test]
+fn cookies_are_secure_behind_https_alone() {
+    let fixture = two_owners();
+    let app = signing_in(&fixture);
+    let secure = |proto: Option<&str>| {
+        let request =
+            proto.into_iter().fold(request(Method::GET, "/"), |head, proto| head.header("X-Forwarded-Proto", proto));
+        let response = app.respond(&request.body(String::new()).unwrap());
+        response.headers()[SET_COOKIE].to_str().unwrap().ends_with("; Secure")
+    };
+    assert_eq!([None, Some("http"), Some("https")].map(secure), [false, false, true]);
+}
+
 #[test]
 fn each_viewer_sees_their_own_home_and_writes_as_themselves() {
     let fixture = two_owners();

@@ -24,6 +24,8 @@ All of it comes from flags or the environment, so that nothing of a deployment l
 | `CABARET_GITHUB_CLIENT_ID`, `CABARET_GITHUB_CLIENT_SECRET` | The OAuth app to sign in through, for `github`. |
 | `GITHUB_TOKEN` | What forge import authenticates with, as for `cab sync`. |
 
+The server speaks plain HTTP. A proxy giving it HTTPS is to send `X-Forwarded-Proto: https`, which marks its cookies `Secure`.
+
 What syncing exchanges with the forge is the clone's own setting: `cab config forge-sync set import` there. Whether it posts the review check is another: `cab config forge-check set true`.
 
 ## Who Is Asking
