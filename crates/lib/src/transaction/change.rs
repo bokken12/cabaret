@@ -7,8 +7,8 @@ use std::{
 };
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, Identity, Land, Lands, Pathspec, RepoPath, Result,
-    Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, ForgeChangeId, Identity, Land, Lands, Pathspec,
+    RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
     log::{LogAction, render},
     safeguard::Safeguard,
 };
@@ -64,9 +64,11 @@ pub enum Queue {
 }
 
 /// What a change's forge change says of it: what its forge events alone fold to, in the forge's
-/// own order.
+/// own order. Of several from the change's branch, this is the latest.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ForgeChange {
+    /// `None` when no event in the log says.
+    pub number: Option<ForgeChangeId>,
     pub title: Option<String>,
     pub description: Option<String>,
     pub parents: BTreeSet<ChangeId>,
@@ -380,8 +382,8 @@ impl<'txn> Change<'txn> {
     /// this differs from the change itself, a write here has yet to reach the forge.
     pub fn forge(&self) -> Result<Option<ForgeChange>> {
         let Some(head) = self.head else { return Ok(None) };
-        let Some(actions) = log::forge_actions(&self.txn.repo, head)? else { return Ok(None) };
-        let mut forge = ForgeChange::default();
+        let Some((number, actions)) = log::forge_actions(&self.txn.repo, head)? else { return Ok(None) };
+        let mut forge = ForgeChange { number, ..ForgeChange::default() };
         for action in actions {
             match action {
                 LogAction::AddParent { parent } => {

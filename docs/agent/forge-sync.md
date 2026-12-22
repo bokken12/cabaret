@@ -33,7 +33,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 ## Decisions
 
 - Every open pull request whose head branch is on origin is imported. Pull requests from forks are skipped.
-- The change is the one named for the head branch.
+- The change is the one named for the head branch. Of several pull requests from one branch, the change exports to the one with the highest number, and is compared with that one alone.
 - Whoever a person asks to review becomes an owner, as does whoever reviews unasked; there is no separate reviewer concept. Whoever an app asks does not, nor by reviewing, and nor does its withdrawing the request remove an owner: the app that syncs asks for whoever the change already asks, and what it asked must not come back as ownership. GitHub says who made each request.
 - An approval reviews every file as the head it was made at had them, and endorses; "changes requested" and a dismissal remove the endorsement. So a forge account owes review of files like any reviewer, a commit after its approval leaves it files again, and approving again reviews them. The review is one action naming the commit, not a mark per file, since which files the approver has review of is the log's to say and an event is written from the forge alone. An approval of a commit origin no longer has only endorses.
 - Whoever opened a pull request is its change's forge author, who owes no review of its files: GitHub lets nobody approve their own. An app that opened one did so for a change's owners, so is neither its forge author nor an owner.
