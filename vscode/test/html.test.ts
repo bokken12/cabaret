@@ -1,4 +1,5 @@
 import * as assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { setTimeout } from "node:timers/promises";
 import * as vscode from "vscode";
 
@@ -89,5 +90,25 @@ cabaret.mark
   > page feature
 `,
     );
+  });
+
+  test("a file right-clicked on the review page is marked where the cursor is", async () => {
+    const workspace = vscode.workspace.workspaceFolders?.[0]?.uri;
+    assert.ok(workspace);
+    const lastAction = () =>
+      execFileSync("git", ["log", "-1", "--format=%B", "refs/cabaret/changes/feature"], {
+        cwd: workspace.fsPath,
+        encoding: "utf8",
+      });
+    await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(workspace, "src/c.txt"), Buffer.from("c\n"));
+    await openPage("cabaret:/workspace/feature");
+    await vscode.commands.executeCommand("cabaret.commitAll");
+    await openPage("cabaret:/review/feature");
+    // Until the page's script has said where its cursor is, there is no file to mark.
+    while (!lastAction().includes("src/c.txt")) {
+      await vscode.commands.executeCommand("cabaret.mark", { webviewSection: "unreviewed" });
+      await setTimeout(20);
+    }
+    assert.match(lastAction(), /"action":"mark".*"file":"src\/c\.txt"/);
   });
 });

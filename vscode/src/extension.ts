@@ -103,8 +103,9 @@ export function activate(context: vscode.ExtensionContext) {
     command("cabaret.stepIn", (cabaret) => stepIn(context, cabaret, pages)),
     command("cabaret.stepOut", () => stepOut(pages)),
     command("cabaret.refresh", () => pages.refreshOpen()),
-    vscode.commands.registerCommand("cabaret.mark", (clicked?: vscode.Uri) =>
-      reporting(() => mark(openCabaret(), pages, clicked)),
+    vscode.commands.registerCommand("cabaret.mark", (clicked?: unknown) =>
+      // A page's context menu passes what was clicked too, but its cursor is already there.
+      reporting(() => mark(openCabaret(), pages, clicked instanceof vscode.Uri ? clicked : undefined)),
     ),
     command("cabaret.stepUp", (cabaret) => step(cabaret, pages, "up")),
     command("cabaret.stepDown", (cabaret) => step(cabaret, pages, "down")),
