@@ -245,6 +245,10 @@ Such a file is a file like any other: the obligations files above it govern it, 
 
 A change whose tip holds an obligations or role file that cannot be read, or a rule naming a role that does not exist, is broken in the way a conflicted change is. It is shown red on home, its owners' next step is to fix the file, it is not shown to those who do not own it, and landing it is refused by a safeguard. Nothing else fails on its account.
 
+### A join stays on what one parent landed into until the others catch up
+
+A change on `left` and `right` is on `main` and `right` once `left` has landed, though `right` is on `main` itself. Listing `right` alone would measure the change against a parent without the work of `left`, and ask for its review again. Fixing the parents drops `main` once `right` has taken the land in.
+
 ### A land is recorded in the log
 
 Landing writes to the change's log the tip it landed at and the bases it then had. A landed change's diff is otherwise empty, its parent having taken everything in, so this is what lets review left on it be shown and done afterwards, follow review above all. It also gives the change's landed hash, and gives a revert something exact to undo. A land performed by the forge records the same when its merge is imported.
