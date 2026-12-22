@@ -1,0 +1,1 @@
+`root_lists_only_its_latest_lands` landed 51 changes to pass the limit of 50, taking 5s alone and holding up the rest of the lib suite. It now writes the commits and log entries those lands would leave, in 0.2s.
