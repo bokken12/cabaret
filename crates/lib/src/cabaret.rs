@@ -441,9 +441,7 @@ impl Cabaret {
     ) -> Result<RevisionId> {
         self.store.update(allow, change_id, |txn, change| {
             let workspace = change.checked_out()?;
-            if change.archived {
-                Err(format!("{change_id} is archived"))?;
-            }
+            change.check_open()?;
             workspace.check_settled()?;
             let tree = workspace.saved_tree(pathspecs)?;
             if tree.0 == txn.repo.find_commit(change.tip)?.tree_id()?.detach() {
@@ -511,9 +509,7 @@ impl Cabaret {
         let parent_id = self.store.query(|txn| Ok(txn.change(change_id)?.landing_parent()?.clone()))?;
         let ops = [ChangeOp::Update(change_id), ChangeOp::Update(&parent_id)];
         self.store.transact(allow, &ops, |txn, [child, parent]| {
-            if child.archived {
-                Err(format!("{change_id} is archived"))?;
-            }
+            child.check_open()?;
             let before = parent.tip;
             let landed = parent.land(child, land_message(child))?;
             let conflicts: BTreeSet<RepoPath> = child.conflicted_files()?.into_iter().chain(landed).collect();
@@ -566,6 +562,7 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<Rebase> {
         self.store.update(allow, change_id, |txn, change| {
+            change.check_open()?;
             let targets = rebase_targets(change, onto)?;
             txn.check_owner(change_id)?;
             change.check_parents_fixed()?;
@@ -877,9 +874,7 @@ impl Cabaret {
             if change.permanent == permanent {
                 return Ok(());
             }
-            if change.archived {
-                Err(format!("{change_id} is archived"))?;
-            }
+            change.check_open()?;
             txn.check_owner(change_id)?;
             if permanent {
                 let mut impermanent = BTreeSet::new();
