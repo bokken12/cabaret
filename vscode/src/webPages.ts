@@ -33,14 +33,6 @@ type Message =
 /** What the page's script keeps for the page to be shown again once the window reloads. */
 type State = { link: string };
 
-<<<<<<< scouts-stock-7q4svdcj
-/** Forms of actions the extension has a command for that does more, such as deleting workspaces. */
-const COMMANDS = new Map([
-  ["land", "cabaret.land"],
-  ["archive", "cabaret.toggleArchived"],
-  ["unarchive", "cabaret.toggleArchived"],
-]);
-
 /** Whether a row leading to `link` stands for `file`, itself or in the folder the row is for. */
 function names(link: Link, { path }: ChangedFile): boolean {
   switch (link.kind) {
@@ -52,24 +44,6 @@ function names(link: Link, { path }: ChangedFile): boolean {
     case "Line":
       return false;
   }
-||||||| base
-/** Forms of actions the extension has a command for that does more, such as deleting workspaces. */
-const COMMANDS = new Map([
-  ["land", "cabaret.land"],
-  ["archive", "cabaret.toggleArchived"],
-  ["unarchive", "cabaret.toggleArchived"],
-]);
-
-/** The files of `link`'s view that it names. */
-async function linkedFiles(cabaret: Cabaret, link: Link & { kind: "Diff" }): Promise<ChangedFile[]> {
-  const files = await cabaret.viewFiles(link.change, link.view, link.land);
-  return link.paths.length === 0 ? files : files.filter((file) => link.paths.includes(file.path));
-=======
-/** The files of `link`'s view that it names. */
-async function linkedFiles(cabaret: Cabaret, link: Link & { kind: "Diff" }): Promise<ChangedFile[]> {
-  const files = await cabaret.viewFiles(link.change, link.view, link.land);
-  return link.paths.length === 0 ? files : files.filter((file) => link.paths.includes(file.path));
->>>>>>> main
 }
 
 function linkedPage(link: string): Link & { kind: "Page" } {
