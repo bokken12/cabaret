@@ -15,7 +15,7 @@ use gix::{
     bstr::{BString, ByteSlice},
     lock::Marker,
     objs::Commit,
-    refs::TargetRef,
+    refs::{FullName, TargetRef},
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
@@ -136,26 +136,66 @@ impl<'txn> Transaction<'txn> {
         Ok(self.changes.insert(change_id.to_owned(), Box::new(Change::load(self, change_id)?)))
     }
 
+    /// Where `change_id`'s branch points; `None` without one here.
+    pub fn branch(&self, change_id: &ChangeIdRef) -> Result<Option<RevisionId>> {
+        self.pointed(&change_id.branch_ref())
+    }
+
+    /// The commit the ref `name` points at, if there is one.
+    fn pointed(&self, name: &FullName) -> Result<Option<RevisionId>> {
+        let Some(reference) = self.repo.try_find_reference(name)? else { return Ok(None) };
+        Ok(Some(RevisionId(reference.into_fully_peeled_id()?.detach())))
+    }
+
     /// Where archiving left `change_id`, whatever has become of its branch, or for an open change
     /// where its branch pointed when first asked for.
     pub fn tip(&'txn self, change_id: &ChangeIdRef) -> Result<RevisionId> {
         if let Some(&tip) = self.tips.borrow().get(change_id) {
             return Ok(tip);
         }
-        let tip = match self.logged(change_id)?.archive_tip {
+        let logged = self.logged(change_id)?;
+        let tip = match logged.archive_tip.filter(|_| logged.archived) {
             Some(tip) => tip,
-            None => RevisionId(self.repo.find_reference(&change_id.branch_ref())?.peel_to_commit()?.id),
+            None => self.branch(change_id)?.ok_or_else(|| format!("{change_id} has no branch"))?,
         };
         self.tips.borrow_mut().insert(change_id.to_owned(), tip);
         Ok(tip)
     }
 
-    /// What `change_id`'s log said of it when first asked for.
+    /// What `change_id`'s log said of it when first asked for, but that one whose branch has been
+    /// pushed past where archiving left it is open; see [`Self::pushed_past`].
     pub fn logged(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Logged> {
         if let Some(logged) = self.logs.get(change_id) {
             return Ok(logged);
         }
-        Ok(self.logs.insert(change_id.to_owned(), Box::new(Logged::load(&self.repo, change_id)?)))
+        let mut logged = Logged::load(&self.repo, change_id)?;
+        if logged.archived
+            && let Some(branch) = self.branch(change_id)?
+        {
+            logged.archived = !self.pushed_past(&logged, branch)?;
+        }
+        Ok(self.logs.insert(change_id.to_owned(), Box::new(logged)))
+    }
+
+    /// Whether `branch`, a branch of the archived change `logged`, has work on it that archiving
+    /// did not know of, as when someone commits while another lands: commits in neither what was
+    /// archived nor the change's parents, here or on origin. An archive that does not say what it
+    /// left is not told apart from its branch, so is never pushed past.
+    pub fn pushed_past(&self, logged: &Logged, branch: RevisionId) -> Result<bool> {
+        let Some(left) = logged.archive_tip else { return Ok(false) };
+        if branch == left {
+            return Ok(false);
+        }
+        for parent in &logged.parents {
+            for name in [parent.branch_ref(), parent.origin_branch_ref()] {
+                if let Some(parent) = self.pointed(&name)?
+                    && self.is_predecessor(branch, parent)?
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(!self.is_predecessor(branch, left)?)
     }
 
     /// `workspace_id`'s workspace as committed when first asked for.
@@ -174,7 +214,8 @@ impl<'txn> Transaction<'txn> {
             changes.insert(reference?.name().shorten().to_str()?.parse()?);
         }
         for change_id in self.logs()? {
-            if self.logged(&change_id)?.archive_tip.is_some() {
+            let logged = self.logged(&change_id)?;
+            if logged.archived && logged.archive_tip.is_some() {
                 changes.insert(change_id);
             }
         }
@@ -186,7 +227,7 @@ impl<'txn> Transaction<'txn> {
 
     /// Fail unless `change_id` has a branch, as a workspace needs to hold it.
     pub fn check_branch(&self, change_id: &ChangeIdRef) -> Result<()> {
-        if self.repo.try_find_reference(&change_id.branch_ref())?.is_none() {
+        if self.branch(change_id)?.is_none() {
             Err(format!("{change_id} has no branch to check out"))?;
         }
         Ok(())

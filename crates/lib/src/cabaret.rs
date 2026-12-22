@@ -584,7 +584,7 @@ impl Cabaret {
     /// Open `change_id` again, where its branch is or, if that is gone, on a new one where
     /// archiving left it.
     pub fn unarchive(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
-        let gone = self.store.query(|txn| match txn.repo.try_find_reference(&change_id.branch_ref())? {
+        let gone = self.store.query(|txn| match txn.branch(change_id)? {
             Some(_) => Ok(None),
             None => Ok(Some(txn.tip(change_id)?)),
         })?;
@@ -1020,8 +1020,8 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
 }
 
 /// The lands of `change` since moved on from whose files `viewer` has yet to finish reviewing, of
-/// those `among` holds of, in the order they were made: each with the change as it left it and how many files those
-/// are. One that `change` still stands at is not among them, being `change` itself.
+/// those `among` holds of, in the order they were made: each with the change as it left it and how
+/// many files those are. One that `change` still stands at is not among them, being `change` itself.
 fn landed_left<'txn>(
     txn: &'txn Transaction<'txn>,
     change: &Change<'txn>,
