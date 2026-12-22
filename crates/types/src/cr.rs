@@ -130,8 +130,22 @@ impl Cr {
         self.author.as_ref() == Some(viewer) && !self.asks(viewer, owners)
     }
 
-    /// Every one in the file at `path`; a binary file has none.
-    pub fn all(path: &RepoPath, file: &FileVersion) -> Vec<Self> { Self::changed(path, None, Some(file)).1 }
+    /// Every one in the file at `path` holding `data`; a binary file has none.
+    pub fn all(path: &RepoPath, data: &[u8]) -> Vec<Self> {
+        if is_binary(data) {
+            return Vec::new();
+        }
+        (1..).zip(data.lines()).filter_map(|(number, line)| Self::read(path, number, line)).collect()
+    }
+
+    /// The one on `line` of the file at `path`, if any, which is its line `number`.
+    fn read(path: &RepoPath, number: u32, line: &[u8]) -> Option<Self> {
+        let Parsed { marker, kind, author, asked } = parse(line)?;
+        let column = |byte: usize| line[..byte].to_str_lossy().encode_utf16().count().try_into().expect("a line fits");
+        let marker = column(marker.start)..column(marker.end);
+        let text = line.trim().to_str_lossy().into_owned();
+        Some(Self { path: path.clone(), line: number, marker, kind, author, asked, text })
+    }
 
     /// The text of those on the lines that the diff from `before` to `after` removes, and those on
     /// the lines it adds to the file at `path`: a missing side counts as empty, and a binary file
@@ -148,15 +162,7 @@ impl Cr {
         }
         let input = InternedInput::new(old, new);
         let diff = line_diff(&input);
-        let read = |side: &[Token], index: u32| {
-            let line = input.interner[side[index as usize]];
-            let Parsed { marker, kind, author, asked } = parse(line)?;
-            let column =
-                |byte: usize| line[..byte].to_str_lossy().encode_utf16().count().try_into().expect("a line fits");
-            let marker = column(marker.start)..column(marker.end);
-            let text = line.trim().to_str_lossy().into_owned();
-            Some(Self { path: path.clone(), line: index + 1, marker, kind, author, asked, text })
-        };
+        let read = |side: &[Token], index: u32| Self::read(path, index + 1, input.interner[side[index as usize]]);
         let removed = diff.hunks().flat_map(|hunk| hunk.before);
         let added = diff.hunks().flat_map(|hunk| hunk.after);
         (

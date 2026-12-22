@@ -16,6 +16,7 @@ import {
   widenReviewing,
 } from "./actions.js";
 import { commitAll, commitSelected, discardSelected } from "./commits.js";
+import { CrHighlights } from "./crHighlights.js";
 import { CrProblems } from "./crs.js";
 import { DESCRIPTION_SCHEME, DescriptionProvider, editDescription, editTitle } from "./descriptions.js";
 import { BLOB_SCHEME, BlobProvider } from "./fileDiffs.js";
@@ -44,12 +45,14 @@ export function activate(context: vscode.ExtensionContext) {
   const html = new WebPages(context.extensionUri, rendering);
   const pages: Pages = new PreferredPages({ html, text });
   const problems = new CrProblems();
+  const highlights = new CrHighlights(problems.onDidFind);
   for (const document of vscode.workspace.textDocuments) {
     void inPageLanguage(document);
   }
   context.subscriptions.push(
     text,
     problems,
+    highlights,
     html.register(),
     new vscode.Disposable(() => watching?.dispose()),
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, text),

@@ -39,7 +39,7 @@ function blobUri({ land, ...diff }: FileDiff, revision: RevisionId | undefined, 
 }
 
 /** The file diff a blob is a side of. */
-function blobFileDiff(uri: vscode.Uri): FileDiff {
+export function blobFileDiff(uri: vscode.Uri): FileDiff {
   const query = new URLSearchParams(uri.query);
   const [view, change, path, tip] = [query.get("view"), query.get("change"), query.get("path"), query.get("tip")];
   if (!isDiffView(view) || change === null || path === null || tip === null) {

@@ -1,3 +1,4 @@
+import { type PlacedCr } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import { watchRepository } from "./repository.js";
@@ -9,6 +10,9 @@ import { errorMessage, openCabaret, workspaceFolder } from "./session.js";
  */
 export class CrProblems implements vscode.Disposable {
   private readonly problems = vscode.languages.createDiagnosticCollection("cabaret");
+  private readonly found = new vscode.EventEmitter<PlacedCr[]>();
+  /** Fires with every `CR` the change adds, whoever it asks, after each search. */
+  readonly onDidFind = this.found.event;
   private watching: vscode.Disposable | undefined;
   /** The latest search, as one may finish after another started since. */
   private latest = 0;
@@ -29,6 +33,7 @@ export class CrProblems implements vscode.Disposable {
   dispose(): void {
     this.watching?.dispose();
     this.problems.dispose();
+    this.found.dispose();
   }
 
   async refresh(): Promise<void> {
@@ -70,5 +75,6 @@ export class CrProblems implements vscode.Disposable {
       });
       this.problems.set(vscode.Uri.joinPath(workspaceFolder(), path), problems);
     }
+    this.found.fire(crs);
   }
 }

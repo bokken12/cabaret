@@ -76,9 +76,9 @@ pub struct Refused {
     pub safeguards: Vec<Safeguard>,
 }
 
-/// A [`Cr`] in the workspace this instance was opened in.
+/// A [`Cr`] as an editor places it.
 #[napi(object, object_from_js = false)]
-pub struct WorkspaceCr {
+pub struct PlacedCr {
     pub path: RepoPath,
     /// Counted from zero, as are `start` and `end`, which its marker spans on the line.
     pub line: u32,
@@ -88,6 +88,18 @@ pub struct WorkspaceCr {
     pub kind: CrKind,
     /// Whether it asks git's user.email to act.
     pub asks_you: bool,
+}
+
+/// `crs` of the change `at`, whose owners a bare one asks; of no change, it asks nobody.
+fn placed(cabaret: &Cabaret, at: Option<ChangeAt<'_>>, crs: Vec<Cr>) -> Result<Vec<PlacedCr>> {
+    let you = cabaret.identity()?;
+    let owners = at.map(|at| cabaret.snapshot(at)).transpose()?.map_or_default(|change| change.owners);
+    let place = |cr: Cr| {
+        let asks_you = cr.asks(&you, &owners);
+        let Cr { path, line, marker, text, kind, .. } = cr;
+        PlacedCr { path, line: line - 1, start: marker.start, end: marker.end, text, kind, asks_you }
+    };
+    Ok(crs.into_iter().map(place).collect())
 }
 
 /// The style of HTML pages, in colors of its own for an editor to replace.
@@ -209,16 +221,32 @@ impl CabaretJs {
 
     /// The `CR`s that what is saved in this workspace adds to its change, committed or not.
     #[napi]
-    pub async fn workspace_crs(&self) -> napi::Result<Vec<WorkspaceCr>> {
+    pub async fn workspace_crs(&self) -> napi::Result<Vec<PlacedCr>> {
         self.blocking(|cabaret| {
             let Some(change) = cabaret.current_change()? else { return Ok(Vec::new()) };
-            let (you, owners) = (cabaret.identity()?, cabaret.snapshot(&change)?.owners);
-            let crs = cabaret.saved_crs(&change)?.into_iter().map(|cr| {
-                let asks_you = cr.asks(&you, &owners);
-                let Cr { path, line, marker, text, kind, .. } = cr;
-                WorkspaceCr { path, line: line - 1, start: marker.start, end: marker.end, text, kind, asks_you }
-            });
-            Ok(crs.collect())
+            placed(cabaret, Some(ChangeAt { change: &change, land: None }), cabaret.saved_crs(&change)?)
+        })
+        .await
+    }
+
+    /// Every `CR` in `text`, that of the file at `path` in `change`, as the land that the commit
+    /// `land` made left it when given, or in the change checked out here when neither is; whether
+    /// or not the change adds it.
+    #[napi]
+    pub async fn text_crs(
+        &self,
+        path: RepoPath,
+        text: String,
+        change: Option<ChangeId>,
+        land: Option<RevisionId>,
+    ) -> napi::Result<Vec<PlacedCr>> {
+        self.blocking(move |cabaret| {
+            let change = match change {
+                Some(change) => Some(change),
+                None => cabaret.current_change()?,
+            };
+            let at = change.as_deref().map(|change| ChangeAt { change, land });
+            placed(cabaret, at, Cr::all(&path, text.as_bytes()))
         })
         .await
     }
