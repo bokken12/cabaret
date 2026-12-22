@@ -23,7 +23,7 @@ use gix::{
     },
 };
 
-use super::{Transaction, archive, signature, tree::diff3};
+use super::{Transaction, archive, signature, tree::diff3, write_commit};
 
 const ACTIONS_FILE: &str = "actions.jsonl";
 /// Always present, empty for no description, so clearing it on one device while editing it on
@@ -190,20 +190,11 @@ pub(crate) fn forge_actions(repo: &Repository, head: ObjectId) -> Result<Option<
 
 /// The log commit recording `event`, written from nothing but the event so that it is the same
 /// commit on every device.
-fn forge_commit(repo: &Repository, event: &ForgeEvent) -> Result<ObjectId> {
+fn forge_commit(repo: &Repository, event: &ForgeEvent) -> Result<RevisionId> {
     let text = log::render(&event.actions)?;
     let revisions: BTreeSet<RevisionId> = event.actions.iter().flat_map(LogAction::revisions).collect();
     let signature = signature(&event.author, gix::date::Time { seconds: event.time, offset: 0 });
-    let commit = gix::objs::Commit {
-        tree: write_tree(repo, &text, "", Some(event))?.0,
-        parents: revisions.into_iter().map(ObjectId::from).collect(),
-        author: signature.clone(),
-        committer: signature,
-        encoding: None,
-        message: text.into(),
-        extra_headers: Vec::new(),
-    };
-    Ok(repo.write_object(&commit)?.detach())
+    write_commit(repo, signature, write_tree(repo, &text, "", Some(event))?, revisions, text)
 }
 
 /// The description as the log commit `id` has it, empty for none.
@@ -340,7 +331,7 @@ pub(crate) fn import(txn: &Transaction<'_>, id: &ChangeIdRef, events: &[ForgeEve
     let mut set = None;
     for event in events.iter().filter(|event| !held.contains(&event.id)) {
         let commit = forge_commit(repo, event)?;
-        imported.insert(RevisionId(commit));
+        imported.insert(commit);
         let description = event.actions.iter().rev().find_map(|action| match action {
             LogAction::SetDescription { description } => Some(description.as_deref().unwrap_or("")),
             _ => None,

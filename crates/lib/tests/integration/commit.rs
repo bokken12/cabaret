@@ -2,22 +2,13 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, Pathspec, safeguard::SafeguardKind};
+use cabaret_lib::{Pathspec, safeguard::SafeguardKind};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, id, worktree};
-
-/// `one` and `two` on `main`, each adding a file of its own; `one` is checked out.
-fn two_changes() -> Fixture {
-    let fixture = Fixture::new();
-    fixture.root("main", &[("main.txt", "main\n")]);
-    fixture.create("one", "main", &alice());
-    fixture.commit("one", &[("one.txt", "one\n")]);
-    fixture.create("two", "main", &alice());
-    fixture.commit("two", &[("two.txt", "two\n")]);
-    fixture.checkout("one");
-    fixture
-}
+use super::{
+    fixture::{Fixture, id, outcome, worktree},
+    workspace::two_changes,
+};
 
 fn commit(fixture: &Fixture, change: &str, pathspecs: &[&str]) -> String {
     commit_allowing(fixture, change, pathspecs, &BTreeSet::new())
@@ -25,14 +16,9 @@ fn commit(fixture: &Fixture, change: &str, pathspecs: &[&str]) -> String {
 
 fn commit_allowing(fixture: &Fixture, change: &str, pathspecs: &[&str], allow: &BTreeSet<SafeguardKind>) -> String {
     let pathspecs = pathspecs.iter().map(|spec| spec.parse().unwrap()).collect::<Vec<_>>();
-    match fixture.cabaret.commit(&id(change), &pathspecs, allow) {
-        Ok(revision) => format!("committed {:?}", fixture.message(revision)),
-        Err(Error::Refused(refused)) => {
-            let shown: Vec<String> = refused.iter().map(ToString::to_string).collect();
-            format!("refused: {}", shown.join("; "))
-        }
-        Err(error) => format!("error: {error:?}"),
-    }
+    outcome(fixture.cabaret.commit(&id(change), &pathspecs, allow), |revision| {
+        format!("committed {:?}", fixture.message(revision))
+    })
 }
 
 #[test]

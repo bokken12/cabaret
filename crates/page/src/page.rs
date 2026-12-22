@@ -144,6 +144,9 @@ pub enum NextStep {
     FixObligations {
         broken: NEBTreeMap<RepoPath, String>,
     },
+    /// Origin's branch has commits this one does not, as where a workspace's uncommitted changes
+    /// kept syncing from bringing them.
+    Sync,
     /// It is up for review by no one, yet owners have files left to review.
     RequestReview,
     /// Owners with files left to review, since owners are to review every file of their changes.
@@ -193,6 +196,7 @@ impl NextStep {
             | Self::ResolveConflicts { .. }
             | Self::Rebase { .. }
             | Self::FixObligations { .. }
+            | Self::Sync
             | Self::RequestReview
             | Self::AddOwners
             | Self::Land { .. }
@@ -211,6 +215,7 @@ impl NextStep {
             Self::FixObligations { broken } => {
                 (format!("fix obligations in {}", joined(broken.keys())), BTreeSet::new())
             }
+            Self::Sync => ("sync with origin".to_owned(), BTreeSet::new()),
             Self::RequestReview => ("request review".to_owned(), BTreeSet::new()),
             Self::Review { reviewers } => (format!("review by {}", joined(reviewers)), BTreeSet::new()),
             Self::AddOwners => ("add owners".to_owned(), BTreeSet::new()),

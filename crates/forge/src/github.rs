@@ -1,9 +1,15 @@
 //! GitHub pull requests, read as the history of events that importing records in a change's log.
 
+<<<<<<< pushiness-scored-75bg2m5h
 use std::{
     collections::{BTreeMap, BTreeSet},
     process::Command,
 };
+||||||| base
+use std::{collections::BTreeSet, process::Command};
+=======
+use std::{collections::BTreeSet, process::Command, time::Duration};
+>>>>>>> main
 
 use cabaret_types::{
     ChangeId, ForgeChangeId, Identity, Result, Reviewing, RevisionId, TimestampS,
@@ -1001,6 +1007,10 @@ impl GitHub {
     }
 }
 
+/// How long a request may go with nothing arriving, connecting included, before it fails: past
+/// the ten seconds after which GitHub itself gives up on answering one.
+const STALLED: Duration = Duration::from_secs(30);
+
 /// What GitHub answers to `method` at `url`, sent with `body` if given, as whoever `token`
 /// authenticates and in the media type asked for by `accept`.
 fn request<T: DeserializeOwned>(
@@ -1022,6 +1032,10 @@ fn request<T: DeserializeOwned>(
     headers.append("User-Agent: cabaret")?;
     let mut easy = Easy::new();
     easy.url(url)?;
+    easy.connect_timeout(STALLED)?;
+    // Not a limit on the whole, which would fail a long answer that is still arriving.
+    easy.low_speed_limit(1)?;
+    easy.low_speed_time(STALLED)?;
     easy.http_headers(headers)?;
     if let Some(body) = body {
         easy.post_fields_copy(body)?;
