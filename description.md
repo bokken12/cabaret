@@ -1,0 +1,1 @@
+`Cabaret::behind` and `Cabaret::next_step` had no callers, tests included; pages work both out for themselves. Doc comments that had slid onto a neighbouring item are back on their own, `ChangeSnapshot` no longer cites types that are gone, and an answered `DONE` is removed.
