@@ -1,4 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/config.rs","revision":"7dd0d5b47bf1edf5676a01458d72c297e8766abd"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/config.rs","revision":"7dd0d5b47bf1edf5676a01458d72c297e8766abd"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/config.rs","revision":"7dd0d5b47bf1edf5676a01458d72c297e8766abd"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/repository.ts","revision":"7dd0d5b47bf1edf5676a01458d72c297e8766abd"}
+{"action":"add-owner","owner":"me@joel.place"}
