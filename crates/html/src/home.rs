@@ -85,7 +85,7 @@ fn row(cabaret: &Cabaret, tree: &HomeTree<'_>) -> Result<String> {
     Ok(out)
 }
 
-fn details(cabaret: &Cabaret, HomeDetail { status, todos }: &HomeDetail) -> Result<String> {
+fn details(cabaret: &Cabaret, HomeDetail { status, crs }: &HomeDetail) -> Result<String> {
     let count = |count: usize, noun: &str| format!("{count} {noun}{}", if count == 1 { "" } else { "s" });
     let mut out = match status {
         Some(HomeStatus::Review { files }) => {
@@ -103,8 +103,8 @@ fn details(cabaret: &Cabaret, HomeDetail { status, todos }: &HomeDetail) -> Resu
         }
         None => String::new(),
     };
-    if *todos > 0 {
-        out.push_str(&format!("<span class=\"badge\">{}</span>", count(*todos, "TODO")));
+    if *crs > 0 {
+        out.push_str(&format!("<span class=\"badge\">{}</span>", count(*crs, "CR")));
     }
     Ok(out)
 }

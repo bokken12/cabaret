@@ -347,10 +347,10 @@ fn owned_changes_waiting_on_others_leave_the_inbox() {
     .assert_eq(&home(&fixture));
 }
 
-/// A `TODO` a change adds brings it to the inbox of whoever it asks, and to the outbox of whoever
+/// A `CR` a change adds brings it to the inbox of whoever it asks, and to the outbox of whoever
 /// wrote it for another, whether or not they own the change; those put off for later do neither.
 #[test]
-fn added_todos_wait_on_whom_they_ask_for_whoever_wrote_them() {
+fn added_crs_wait_on_whom_they_ask_for_whoever_wrote_them() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("theirs", "main", &bob());
@@ -358,23 +358,23 @@ fn added_todos_wait_on_whom_they_ask_for_whoever_wrote_them() {
         "theirs",
         &[(
             "theirs.txt",
-            "TODO(bob for alice@example.com): check\nTODO(alice@example.com): rename\nTODO-soon(alice@example.com): later\n",
+            "CR(bob for alice@example.com): check\nCR(alice@example.com): rename\nCR-soon(alice@example.com): later\n",
         )],
     );
     fixture.create("mine", "main", &alice());
     fixture.cabaret.add_owner(&id("mine"), &bob()).unwrap();
-    fixture.commit("mine", &[("mine.txt", "TODO: finish\nTODO(alice@example.com for bob@example.com): look\n")]);
+    fixture.commit("mine", &[("mine.txt", "CR: finish\nCR(alice@example.com for bob@example.com): look\n")]);
     fixture.request_review("mine");
     fixture.mark_all("mine");
     fixture.endorse("mine");
     expect![[r#"
         Inbox
-        ○   mine    1 TODO
-        ○   theirs  1 TODO
+        ○   mine    1 CR
+        ○   theirs  1 CR
 
         Outbox
-        ○   mine    review by bob@example.com · 1 TODO
-        ○   theirs  1 TODO
+        ○   mine    review by bob@example.com · 1 CR
+        ○   theirs  1 CR
 
         Workspaces
         ○   main  main

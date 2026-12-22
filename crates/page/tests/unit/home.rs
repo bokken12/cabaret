@@ -18,7 +18,7 @@ fn graph(nodes: &[(&str, bool, &str)]) -> HomeGraph {
         .map(|(id, selected, parents)| {
             let node = HomeNode {
                 title: None,
-                detail: selected.then_some(HomeDetail { status: None, todos: 0 }),
+                detail: selected.then_some(HomeDetail { status: None, crs: 0 }),
                 archived: false,
                 blocked: false,
                 parents: parents.split_whitespace().filter(|parent| ids.contains(parent)).map(key).collect(),
@@ -707,16 +707,16 @@ fn blocked_change_keeps_its_tag_on_next_step() {
 }
 
 #[test]
-fn todos_follow_the_status_or_stand_alone() {
+fn crs_follow_the_status_or_stand_alone() {
     let mut graph = graph(&[("both", true, ""), ("alone", true, ""), ("several", true, "")]);
     let files = NonZeroUsize::new(2).unwrap();
-    detailed(&mut graph, "both", HomeDetail { status: Some(HomeStatus::Review { files }), todos: 1 });
-    detailed(&mut graph, "alone", HomeDetail { status: None, todos: 1 });
-    detailed(&mut graph, "several", HomeDetail { status: None, todos: 3 });
+    detailed(&mut graph, "both", HomeDetail { status: Some(HomeStatus::Review { files }), crs: 1 });
+    detailed(&mut graph, "alone", HomeDetail { status: None, crs: 1 });
+    detailed(&mut graph, "several", HomeDetail { status: None, crs: 3 });
     expect![[r#"
-        ○   [ChangeId|alone]    [Muted|1 TODO] => change:alone
-        ○   [ChangeId|both]     [Muted|2 files][Muted| · ][Muted|1 TODO] => change:both
-        ○   [ChangeId|several]  [Muted|3 TODOs] => change:several
+        ○   [ChangeId|alone]    [Muted|1 CR] => change:alone
+        ○   [ChangeId|both]     [Muted|2 files][Muted| · ][Muted|1 CR] => change:both
+        ○   [ChangeId|several]  [Muted|3 CRs] => change:several
     "#]]
     .assert_eq(&super::text::markup(&Text::graph(&graph).unwrap()));
 }
