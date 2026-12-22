@@ -384,6 +384,13 @@ fn unfixed_parents_refuse_unless_allowed() {
 }
 
 #[test]
+fn archived_change_is_error() {
+    let fixture = diverged();
+    fixture.archive("child");
+    expect!["error: child is archived"].assert_eq(&rebase(&fixture, "child", None));
+}
+
+#[test]
 fn errors_come_before_safeguards() {
     let fixture = diverged();
     fixture.cabaret.set_owners(&id("child"), &[bob()].into(), &BTreeSet::new()).unwrap();

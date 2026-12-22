@@ -408,3 +408,19 @@ fn set_refuses_what_adding_does() {
         refused: main, other share no ancestor, so it could never land"#]]
     .assert_eq(&refusals.join("\n"));
 }
+
+/// Every device writes it for itself, so not a byte of it may change.
+#[test]
+fn base_on_two_parents_is_same_commit_everywhere() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("main.txt", "main\n")]);
+    fixture.create("left", "main", &alice());
+    fixture.commit("left", &[("left.txt", "left\n")]);
+    fixture.create("right", "main", &alice());
+    fixture.commit("right", &[("right.txt", "right\n")]);
+    fixture.create("join", "left", &alice());
+    fixture.cabaret.add_parent(&id("join"), &id("right"), &BTreeSet::new()).unwrap();
+    fixture.cabaret.rebase(&id("join"), None, &BTreeSet::new()).unwrap();
+    expect!["6b3291e0cd6d92944bb0a0755f2a6d71805990f9"]
+        .assert_eq(&fixture.cabaret.base(&id("join")).unwrap().to_string());
+}

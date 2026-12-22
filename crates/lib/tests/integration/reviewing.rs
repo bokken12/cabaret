@@ -2,7 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Error, Identity, Reviewing, Scope, safeguard::SafeguardKind};
+use cabaret_lib::{
+    Error, Identity, Reviewing, Scope,
+    log::{ForgeEvent, LogAction},
+    safeguard::SafeguardKind,
+};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, id};
@@ -136,6 +140,29 @@ fn enough_owners_done_open_review_by_all() {
     fixture.mark_all("feature");
     expect!["owners"].assert_eq(&reviewing(&fixture));
     fixture.endorse("feature");
+    expect!["all"].assert_eq(&reviewing(&fixture));
+}
+
+/// As the sync that imported the approval does once it has the change's branch.
+#[test]
+fn last_owners_approval_on_forge_opens_review_by_all() {
+    let fixture = written();
+    let carol = Identity("github:carol".into());
+    fixture.cabaret.add_owner(&id("feature"), &carol).unwrap();
+    fixture.mark_all("feature");
+    fixture.endorse("feature");
+    let approved = ForgeEvent {
+        id: "approved".parse().unwrap(),
+        author: carol.clone(),
+        time: 20,
+        actions: vec![
+            LogAction::MarkAll { reviewer: carol.clone(), revision: fixture.tip("feature") },
+            LogAction::Endorse { endorser: carol },
+        ],
+    };
+    fixture.cabaret.import_forge_events(&id("feature"), &[approved]).unwrap();
+    expect!["owners"].assert_eq(&reviewing(&fixture));
+    fixture.cabaret.open_endorsed(&id("feature")).unwrap();
     expect!["all"].assert_eq(&reviewing(&fixture));
 }
 

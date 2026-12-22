@@ -16,6 +16,8 @@ import { type ActivePage, type Pages } from "./pages.js";
 import { followLine, openPageUri, pageKind, parseRoute, routeUri, SCHEME, targetRoute } from "./routes.js";
 import { errorMessage, openCabaret } from "./session.js";
 
+// CR-someday: delete text pages from the editor, which shows HTML ones unless told otherwise.
+
 // TODO-someday(joel): ensure unicode glyph appearance is okay on linux and windows.
 
 /** The language of pages, whose `configurationDefaults` close line gaps in their box drawing. */

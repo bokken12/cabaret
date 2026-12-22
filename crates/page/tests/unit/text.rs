@@ -742,7 +742,7 @@ fn a_land_page_shows_the_change_as_it_landed_and_changes_nothing() {
         [Muted| │][Heading>change:lexer@cccc| overview ][Muted|│][>files:diff:lexer@cccc| [d] diff 2 ][Muted|│][Muted>files:review:lexer@cccc| [r] review 0 ][Muted|│]
         [Muted|─┘          └────────────┴──────────────┴─]
 
-        [Label|Id:] [ChangeId>change:lexer|lexer]
+        [Label|Id:] [ChangeId|lexer] => change:lexer
         [Label|Landed in:] [ChangeId>change:trunk|trunk]
         [Label|Landed at:] [Revision|cccccccccccccccccccccccccccccccccccccccc]
         [Label|Owners:] alice@example.com

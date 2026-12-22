@@ -76,9 +76,7 @@ impl Change<'_> {
     /// What of review keeps the change from landing into its one parent, whoever asks and whatever
     /// they would allow; nothing once its review lets it land.
     pub fn review_left(&self) -> Result<Vec<Safeguard>> {
-        if self.archived {
-            Err(format!("{} is archived", self.id()))?;
-        }
+        self.check_open()?;
         self.review_safeguards(self.txn().change(self.landing_parent()?)?)
     }
 
