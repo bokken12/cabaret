@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"docs/agent/open-questions.md","revision":"c784f7d117df75f3381e6637cfc1d56f6fafa0ce"}
+{"action":"land","revision":"c784f7d117df75f3381e6637cfc1d56f6fafa0ce","bases":["ed0e7c35398f0a721182021fb929e28f6ad22428"],"commit":"7fb482d782ac08226835f153d6c81b74bce6fb77"}
+{"action":"set-archived","archived":true}
