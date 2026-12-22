@@ -1,6 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"Cargo.lock","revision":"bae35ff827728d9ddf6dd75970ac1af1eb9d111a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/github.rs","revision":"bae35ff827728d9ddf6dd75970ac1af1eb9d111a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/Cargo.toml","revision":"bae35ff827728d9ddf6dd75970ac1af1eb9d111a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"bae35ff827728d9ddf6dd75970ac1af1eb9d111a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_through_forge.rs","revision":"bae35ff827728d9ddf6dd75970ac1af1eb9d111a"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mod.rs","revision":"bae35ff827728d9ddf6dd75970ac1af1eb9d111a"}
+{"action":"add-owner","owner":"me@joel.place"}
