@@ -242,7 +242,8 @@ fn change_landed_before_opening_to_all_still_asks_its_followers() {
     expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "child"));
     expect![[r#"
         Inbox
-        ○   child  1 file
+        ◌   main
+        ╰─○   child  1 file
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
 }
@@ -261,7 +262,8 @@ fn follow_review_stays_due_after_land_until_done() {
     act_as(&mut fixture, &bob());
     expect![[r#"
         Inbox
-        ○   child  1 file
+        ◌   main
+        ╰─○   child  1 file
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
     expect![[r#"
@@ -287,14 +289,16 @@ fn change_archived_without_landing_awaits_no_review() {
     fixture.request_review("child");
     expect![[r#"
         Inbox
-        ○   mid      request review
-        ╰─○   child  1 file
+        ◌   main
+        ╰─○   mid      request review
+          ╰─○   child  1 file
     "#]]
     .assert_eq(&awaiting(&fixture, &alice()));
     fixture.archive("child");
     expect![[r#"
         Inbox
-        ○   mid  request review
+        ◌   main
+        ╰─○   mid  request review
     "#]]
     .assert_eq(&awaiting(&fixture, &alice()));
     expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "child"));

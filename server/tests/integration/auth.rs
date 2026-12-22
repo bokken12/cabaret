@@ -153,7 +153,9 @@ fn each_viewer_sees_their_own_home_and_writes_as_themselves() {
         let body = browser.get(&app, "/home?section=outbox").into_body();
         body.lines().filter(|line| line.contains("href=\"/change")).map(str::to_owned).collect::<Vec<_>>().join("\n")
     };
-    expect![[r#"<li><div class="row" data-row><a class="title" href="/change?id=danas">danas</a><span class="detail"><span class="step">add code</span></span></div></li>"#]]
+    expect![[r#"
+        <li><details open><summary class="row context" data-row><a class="title" href="/change?id=main">main</a></summary>
+        <li><div class="row" data-row><a class="title" href="/change?id=danas">danas</a><span class="detail"><span class="step">add code</span></span></div></li>"#]]
         .assert_eq(&owned(&mut dana));
     expect![""].assert_eq(&owned(&mut erin));
 

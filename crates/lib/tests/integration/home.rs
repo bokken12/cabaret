@@ -22,8 +22,6 @@ fn home(fixture: &Fixture) -> String {
     out
 }
 
-/// Trunk is drawn only where it is selected, as the fixture's main workspace has it checked out;
-/// as mere context under every stack it is dropped.
 #[test]
 fn owned_changes_plus_open_ancestors_as_context() {
     let fixture = Fixture::new();
@@ -34,12 +32,14 @@ fn owned_changes_plus_open_ancestors_as_context() {
     fixture.cabaret.set_title(&id("feature"), Some("My feature".into()), &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
-        ◌   infra
-        ╰─○   My feature  add code
+        ◌   main
+        ╰─◌   infra
+          ╰─○   My feature  add code
 
         Outbox
-        ◌   infra
-        ╰─○   My feature  add code
+        ◌   main
+        ╰─◌   infra
+          ╰─○   My feature  add code
 
         Workspaces
         ○   main  main
@@ -57,14 +57,16 @@ fn archived_parent_stays_above_children_until_they_are_fixed() {
     fixture.archive("base");
     expect![[r#"
         Inbox
-        ◌   base (archived)
-        ├─○   left   fix parents
-        ╰─○   right  fix parents
+        ◌   main
+        ╰─◌   base (archived)
+          ├─○   left   fix parents
+          ╰─○   right  fix parents
 
         Outbox
-        ◌   base (archived)
-        ├─○   left   fix parents
-        ╰─○   right  fix parents
+        ◌   main
+        ╰─◌   base (archived)
+          ├─○   left   fix parents
+          ╰─○   right  fix parents
 
         Workspaces
         ○   main  main
@@ -78,14 +80,16 @@ fn archived_parent_stays_above_children_until_they_are_fixed() {
     fixture.cabaret.fix_parents(&id("left"), &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
-        ◌   base (archived)
-        ╰─○   right  fix parents
-        ○   left     add code
+        ◌   main
+        ├─◌   base (archived)
+        │ ╰─○   right  fix parents
+        ╰─○   left     add code
 
         Outbox
-        ◌   base (archived)
-        ╰─○   right  fix parents
-        ○   left     add code
+        ◌   main
+        ├─◌   base (archived)
+        │ ╰─○   right  fix parents
+        ╰─○   left     add code
 
         Workspaces
         ○   main  main
@@ -104,17 +108,20 @@ fn workspaces_section_shows_checked_out_changes_with_context() {
     fixture.add_workspace("feature");
     expect![[r#"
         Inbox
-        ◌   infra
-        ╰─○   feature  add code
+        ◌   main
+        ╰─◌   infra
+          ╰─○   feature  add code
 
         Outbox
-        ◌   infra
-        ╰─○   feature  add code
+        ◌   main
+        ╰─◌   infra
+          ╰─○   feature  add code
 
         Workspaces
-        ◌   infra
-        ╰─○   feature  main-feature
-        ○   theirs     main
+        ◌   main
+        ├─◌   infra
+        │ ╰─○   feature  main-feature
+        ╰─○   theirs     main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -129,10 +136,12 @@ fn workspace_with_deleted_directory_is_marked_missing() {
     fs::remove_dir_all(workspace.workdir().unwrap()).unwrap();
     expect![[r#"
         Inbox
-        ○   feature  add code
+        ◌   main
+        ╰─○   feature  add code
 
         Outbox
-        ○   feature  add code
+        ◌   main
+        ╰─○   feature  add code
 
         Workspaces
         ○   main       main
@@ -151,10 +160,12 @@ fn workspace_with_edited_file_is_marked_uncommitted() {
     fixture.write("kept.txt", "edited\n");
     expect![[r#"
         Inbox
-        ○   feature  add code
+        ◌   main
+        ╰─○   feature  add code
 
         Outbox
-        ○   feature  add code
+        ◌   main
+        ╰─○   feature  add code
 
         Workspaces
         ○   main       main uncommitted
@@ -175,40 +186,19 @@ fn workspaces_section_keeps_archived_changes() {
     fixture.add_workspace("after-done");
     expect![[r#"
         Inbox
-        ◌   done (archived)
-        ╰─○   after-done  fix parents
+        ◌   main
+        ╰─◌   done (archived)
+          ╰─○   after-done  fix parents
 
         Outbox
-        ◌   done (archived)
-        ╰─○   after-done  fix parents
+        ◌   main
+        ╰─◌   done (archived)
+          ╰─○   after-done  fix parents
 
         Workspaces
-        ○   done (archived)          main
-        ╰─○   after-done  main-after-done
-    "#]]
-    .assert_eq(&home(&fixture));
-}
-
-/// Once selected, trunk roots the stacks that target it like any other change.
-#[test]
-fn checked_out_trunk_roots_its_stacks() {
-    let fixture = Fixture::new();
-    fixture.root("main", &[]);
-    fixture.create("feature", "main", &bob());
-    fixture.create("other", "main", &bob());
-    fixture.add_workspace("feature");
-    fixture.add_workspace("other");
-    expect![[r#"
-        Inbox
-        nothing waiting on alice@example.com
-
-        Outbox
-        alice@example.com is waiting on nothing
-
-        Workspaces
-        ○   main       main
-        ├─○   feature  main-feature
-        ╰─○   other    main-other
+        ◌   main
+        ╰─○   done (archived)          main
+          ╰─○   after-done  main-after-done
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -246,14 +236,16 @@ fn owned_changes_with_unmarked_files_await_review() {
     fixture.create("empty", "main", &alice());
     expect![[r#"
         Inbox
-        ○   empty      add code
-        ◌   infra
-        ╰─○   feature  1 file
+        ◌   main
+        ├─○   empty      add code
+        ╰─◌   infra
+          ╰─○   feature  1 file
 
         Outbox
-        ○   empty      add code
-        ◌   infra
-        ╰─○   feature  review by alice@example.com
+        ◌   main
+        ├─○   empty      add code
+        ╰─◌   infra
+          ╰─○   feature  review by alice@example.com
 
         Workspaces
         ○   main  main
@@ -262,14 +254,16 @@ fn owned_changes_with_unmarked_files_await_review() {
     fixture.mark_all("feature");
     expect![[r#"
         Inbox
-        ○   empty      add code
-        ◌   infra
-        ╰─○   feature  endorse
+        ◌   main
+        ├─○   empty      add code
+        ╰─◌   infra
+          ╰─○   feature  endorse
 
         Outbox
-        ○   empty      add code
-        ◌   infra
-        ╰─○   feature  endorsement by alice@example.com
+        ◌   main
+        ├─○   empty      add code
+        ╰─◌   infra
+          ╰─○   feature  endorsement by alice@example.com
 
         Workspaces
         ○   main  main
@@ -278,14 +272,16 @@ fn owned_changes_with_unmarked_files_await_review() {
     fixture.endorse("feature");
     expect![[r#"
         Inbox
-        ○   empty      add code
-        ◌   infra
-        ╰─○   feature  add owners
+        ◌   main
+        ├─○   empty      add code
+        ╰─◌   infra
+          ╰─○   feature  add owners
 
         Outbox
-        ○   empty      add code
-        ◌   infra
-        ╰─○   feature  add owners
+        ◌   main
+        ├─○   empty      add code
+        ╰─◌   infra
+          ╰─○   feature  add owners
 
         Workspaces
         ○   main  main
@@ -295,14 +291,16 @@ fn owned_changes_with_unmarked_files_await_review() {
     fixture.commit("feature", &[("feature.txt", "feature 2\n")]);
     expect![[r#"
         Inbox
-        ○   empty      add code
-        ◌   infra
-        ╰─○   feature  1 file
+        ◌   main
+        ├─○   empty      add code
+        ╰─◌   infra
+          ╰─○   feature  1 file
 
         Outbox
-        ○   empty      add code
-        ◌   infra
-        ╰─○   feature  review by alice@example.com
+        ◌   main
+        ├─○   empty      add code
+        ╰─◌   infra
+          ╰─○   feature  review by alice@example.com
 
         Workspaces
         ○   main  main
@@ -327,7 +325,8 @@ fn owned_changes_waiting_on_others_leave_the_inbox() {
         nothing waiting on alice@example.com
 
         Outbox
-        ○   shared  review by bob@example.com
+        ◌   main
+        ╰─○   shared  review by bob@example.com
 
         Workspaces
         ○   main  main
@@ -336,10 +335,12 @@ fn owned_changes_waiting_on_others_leave_the_inbox() {
     fixture.commit("main", &[("main.txt", "main\n")]);
     expect![[r#"
         Inbox
-        ○   shared  rebase onto main
+        ◌   main
+        ╰─○   shared  rebase onto main
 
         Outbox
-        ○   shared  rebase onto main
+        ◌   main
+        ╰─○   shared  rebase onto main
 
         Workspaces
         ○   main  main uncommitted
@@ -369,12 +370,14 @@ fn added_crs_wait_on_whom_they_ask_for_whoever_wrote_them() {
     fixture.endorse("mine");
     expect![[r#"
         Inbox
-        ○   mine    1 CR
-        ○   theirs  1 CR
+        ◌   main
+        ├─○   mine    1 CR
+        ╰─○   theirs  1 CR
 
         Outbox
-        ○   mine    review by bob@example.com · 1 CR
-        ○   theirs  1 CR
+        ◌   main
+        ├─○   mine    review by bob@example.com · 1 CR
+        ╰─○   theirs  1 CR
 
         Workspaces
         ○   main  main
@@ -394,12 +397,14 @@ fn changes_await_review_only_once_up_for_it() {
     fixture.review_by_all("everyone");
     expect![[r#"
         Inbox
-        ○   draft     request review
-        ○   everyone  1 file
+        ◌   main
+        ├─○   draft     request review
+        ╰─○   everyone  1 file
 
         Outbox
-        ○   draft     request review
-        ○   everyone  review by alice@example.com
+        ◌   main
+        ├─○   draft     request review
+        ╰─○   everyone  review by alice@example.com
 
         Workspaces
         ○   main  main
@@ -421,10 +426,12 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
-        ○   feature  endorse
+        ◌   main
+        ╰─○   feature  endorse
 
         Outbox
-        ○   feature  endorsement by alice@example.com
+        ◌   main
+        ╰─○   feature  endorsement by alice@example.com
 
         Workspaces
         ○   main  main uncommitted
@@ -434,10 +441,12 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
-        ○   feature  resolve conflicts in greeting.txt
+        ◌   main
+        ╰─○   feature  resolve conflicts in greeting.txt
 
         Outbox
-        ○   feature  resolve conflicts in greeting.txt
+        ◌   main
+        ╰─○   feature  resolve conflicts in greeting.txt
 
         Workspaces
         ○   main  main uncommitted
@@ -446,10 +455,12 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     fixture.commit("feature", &[("greeting.txt", "hey there\n")]);
     expect![[r#"
         Inbox
-        ○   feature  1 file
+        ◌   main
+        ╰─○   feature  1 file
 
         Outbox
-        ○   feature  review by alice@example.com
+        ◌   main
+        ╰─○   feature  review by alice@example.com
 
         Workspaces
         ○   main  main uncommitted

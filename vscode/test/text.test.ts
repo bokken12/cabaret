@@ -117,7 +117,7 @@ cabaret.stepOut
   cabaret:/home/inbox:1:  │ inbox 1 │ outbox 1 │ workspaces 1 │
 cabaret.stepIn at "outbox"
   > outbox
-  cabaret:/home/outbox:4: ○   feature  request review
+  cabaret:/home/outbox:5: ╰─○   feature  request review
 cabaret.stepIn at "feature"
   > feature
   cabaret:/show/feature:0: feature
@@ -297,7 +297,7 @@ feature · changed files
   cabaret:/home/inbox:1:  │ inbox 1 │ outbox 1 │ workspaces 1 │
 cabaret.stepIn at "outbox"
   > outbox
-  cabaret:/home/outbox:4: ○   feature  endorsement by test@example.com
+  cabaret:/home/outbox:5: ╰─○   feature  endorsement by test@example.com
 cabaret.stepIn at "feature"
   > feature
   cabaret:/show/feature:0: feature

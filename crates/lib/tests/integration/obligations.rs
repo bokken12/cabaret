@@ -81,7 +81,8 @@ fn one_of_role_drops_other_members_once_one_marks() {
     expect![[r#"["db/schema.sql"]"#]].assert_eq(&left(&mut fixture, &carol()));
     expect![[r#"
         Inbox
-        ○   child  1 file
+        ◌   main
+        ╰─○   child  1 file
     "#]]
     .assert_eq(&awaiting(&fixture, &carol()));
     mark(&mut fixture, &bob(), "db/schema.sql");
