@@ -4,11 +4,12 @@ use std::{
     cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
     ops::Deref,
+    sync::Mutex,
 };
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Error, FileDiff, Identity, Land, Lands, Pathspec, RepoPath,
-    Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, ForgeChangeId, Identity, Land, Lands, Pathspec,
+    RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
     log::{LogAction, render},
     safeguard::Safeguard,
 };
@@ -23,7 +24,7 @@ use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator as _};
 use super::{
     Transaction,
     log::{self, LogCommit},
-    merge, tree,
+    merge, tree, write_commit,
 };
 
 /// Where the root keeps what every device is to agree on.
@@ -40,6 +41,8 @@ pub struct Landed {
     pub bases: NEBTreeSet<RevisionId>,
     /// The commit that landed it in its parent.
     pub commit: RevisionId,
+    /// The change it landed into; `None` for a land whose log did not say.
+    pub into: Option<ChangeId>,
     pub time: TimestampS,
 }
 
@@ -62,9 +65,11 @@ pub enum Queue {
 }
 
 /// What a change's forge change says of it: what its forge events alone fold to, in the forge's
-/// own order.
+/// own order. Of several from the change's branch, this is the latest.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ForgeChange {
+    /// `None` when no event in the log says.
+    pub number: Option<ForgeChangeId>,
     pub title: Option<String>,
     pub description: Option<String>,
     pub parents: BTreeSet<ChangeId>,
@@ -180,10 +185,16 @@ impl Logged {
             LogAction::Forget { reviewer, file } => {
                 self.review.entry(reviewer.clone()).or_default().remove(file);
             }
-            LogAction::Land { revision, bases, commit } => {
+            LogAction::Land { revision, bases, commit, into } => {
                 // A land made through the forge is written both by whoever asked for it and as its event.
                 self.lands.retain(|landed| landed.commit != *commit);
-                self.lands.push(Landed { revision: *revision, bases: bases.clone(), commit: *commit, time });
+                self.lands.push(Landed {
+                    revision: *revision,
+                    bases: bases.clone(),
+                    commit: *commit,
+                    into: into.clone(),
+                    time,
+                });
             }
             LogAction::Mark { reviewer, file, revision, land } => {
                 let files = match land {
@@ -233,6 +244,15 @@ impl Logged {
     /// The latest land of the change.
     pub fn landed(&self) -> Option<&Landed> { self.lands.last() }
 
+    /// What has the work of the change, taking it as archived: what it landed into, or its parents
+    /// if archived without landing. The parents can have been set since by someone yet to see the land.
+    pub(crate) fn archived_into(&self) -> BTreeSet<ChangeId> {
+        let landed = self.landed().filter(|landed| self.archive_tip == Some(landed.revision));
+        landed
+            .and_then(|landed| landed.into.clone())
+            .map_or_else(|| self.parents.clone(), |into| BTreeSet::from([into]))
+    }
+
     /// Take the review made since `land` of the change as that left it into `review`, for reading
     /// the change so.
     fn take_land_review(&mut self, land: RevisionId) {
@@ -249,10 +269,15 @@ impl Logged {
 }
 
 /// A revision under the name a merge labels its conflicts by.
-struct LabeledRevision {
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LabeledRevision {
     label: ChangeId,
     revision: RevisionId,
 }
+
+/// The virtual merges made of one revision with another, which are the same each time but slow to
+/// make: a driver is a program run for each file.
+pub type VirtualMerges = Mutex<BTreeMap<[LabeledRevision; 2], RevisionId>>;
 
 impl<'txn> Change<'txn> {
     /// `id` as committed, which must have a tip; see [`Transaction::tip`].
@@ -295,13 +320,7 @@ impl<'txn> Change<'txn> {
         let mut logged = Logged { head: Some(head), ..Logged::default() };
         let mut landed = false;
         for log_commit in &folded {
-            if landed {
-                for action in log_commit.actions.iter().filter(|action| reviews(action, tip, commit)) {
-                    logged.replay(log_commit, action);
-                }
-                continue;
-            }
-            if let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
+            if !landed && let (None, Some(description)) = (&log_commit.forge_event, log_commit.description) {
                 let text = String::from_utf8(txn.repo.find_blob(description)?.take_data())?;
                 logged.description = Some(text).filter(|text| !text.is_empty());
             }
@@ -314,6 +333,9 @@ impl<'txn> Change<'txn> {
         }
         assert!(landed, "the land was just found");
         logged.archived = true;
+        if let Some(into) = logged.landed().and_then(|landed| landed.into.clone()) {
+            logged.parents = BTreeSet::from([into]);
+        }
         logged.take_land_review(commit);
         Ok(Some(Self::new(txn, id.to_owned(), tip, logged)))
     }
@@ -327,6 +349,13 @@ impl<'txn> Change<'txn> {
 
     /// Whether the change lands into nothing, as a trunk does.
     pub fn is_root(&self) -> bool { self.parents.is_empty() }
+
+    pub fn check_open(&self) -> Result<()> {
+        if self.archived {
+            Err(format!("{} is archived", self.id))?;
+        }
+        Ok(())
+    }
 
     /// The one parent the change lands into.
     pub fn landing_parent(&self) -> Result<&ChangeId> {
@@ -348,8 +377,8 @@ impl<'txn> Change<'txn> {
     /// this differs from the change itself, a write here has yet to reach the forge.
     pub fn forge(&self) -> Result<Option<ForgeChange>> {
         let Some(head) = self.head else { return Ok(None) };
-        let Some(actions) = log::forge_actions(&self.txn.repo, head)? else { return Ok(None) };
-        let mut forge = ForgeChange::default();
+        let Some((number, actions)) = log::forge_actions(&self.txn.repo, head)? else { return Ok(None) };
+        let mut forge = ForgeChange { number, ..ForgeChange::default() };
         for action in actions {
             match action {
                 LogAction::AddParent { parent } => {
@@ -396,9 +425,9 @@ impl<'txn> Change<'txn> {
     /// Owners who have not endorsed the change, since every owner is to approve it before it lands.
     pub fn unendorsed(&self) -> BTreeSet<Identity> { self.owners.difference(&self.endorsers).cloned().collect() }
 
-    /// What fixing the parents leaves: archived ones replaced by their own parents, and those
-    /// already an ancestor of another dropped. An archived change's parents are what it landed
-    /// into, so stay as they are.
+    /// What fixing the parents leaves: archived ones replaced by what has their work, and those
+    /// already an ancestor of another dropped, once that other has all that this change took from
+    /// them. An archived change lands no more, so keeps its own.
     pub fn fixed_parents(&self) -> Result<BTreeSet<ChangeId>> {
         if self.archived {
             return Ok(self.parents.clone());
@@ -409,12 +438,32 @@ impl<'txn> Change<'txn> {
         while let Some(candidate_id) = frontier.pop() {
             let candidate = self.txn.logged(&candidate_id)?;
             if candidate.archived {
-                frontier.extend(candidate.parents.iter().cloned());
+                frontier.extend(candidate.archived_into());
             } else {
                 candidates.insert(candidate_id);
             }
         }
-        self.txn.maximal_changes(&candidates)
+        let mut fixed = candidates.clone();
+        for descendant in &candidates {
+            for ancestor in &self.txn.ancestors(descendant)? & &candidates {
+                if ancestor != *descendant && self.shares_through(&ancestor, descendant)? {
+                    fixed.remove(&ancestor);
+                }
+            }
+        }
+        Ok(fixed)
+    }
+
+    /// Whether `descendant` has all that this change shares with `ancestor`, which is not so while
+    /// it has yet to catch up with a land this change already had the work of.
+    fn shares_through(&self, ancestor: &ChangeIdRef, descendant: &ChangeIdRef) -> Result<bool> {
+        let (txn, tip) = (self.txn, self.txn.tip(descendant)?);
+        for shared in txn.merge_bases(self.tip, txn.tip(ancestor)?)? {
+            if !txn.is_predecessor(shared, tip)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Parents in need of fixing make for a base and a landing target the change does not mean.
@@ -439,13 +488,26 @@ impl<'txn> Change<'txn> {
         self.described = true;
     }
 
-    pub fn set_owners(&mut self, owners: &BTreeSet<Identity>) {
+    /// Set the owners, against safeguards on dropping others than you and on leaving none.
+    pub fn set_owners(&mut self, owners: &BTreeSet<Identity>) -> Result<()> {
+        if self.owners == *owners {
+            return Ok(());
+        }
+        let mut others = &self.owners - owners;
+        others.remove(&self.txn.identity()?);
+        if let Some(owners) = NEBTreeSet::try_from_set(others) {
+            self.txn.check(Safeguard::RemovesOthers { owners });
+        }
+        if owners.is_empty() {
+            self.txn.check(Safeguard::Ownerless);
+        }
         for owner in &self.owners - owners {
             self.record(LogAction::RemoveOwner { owner });
         }
         for owner in owners - &self.owners {
             self.record(LogAction::AddOwner { owner });
         }
+        Ok(())
     }
 
     pub fn set_parents(&mut self, parents: &BTreeSet<ChangeId>) {
@@ -486,7 +548,7 @@ impl<'txn> Change<'txn> {
     /// This change's tip, which merges label by its name.
     fn labeled(&self) -> LabeledRevision { LabeledRevision { label: self.id.clone(), revision: self.tip } }
 
-    /// The revisions the change is measured against: the merge base with each of its parents,
+    /// The revisions the change is measured against: the merge bases with each of its parents,
     /// keeping only the maximal ones. A root is its own base, so presents no diff. So would a
     /// landed change, its parent holding all of it, so it stays measured against what its land
     /// recorded.
@@ -506,19 +568,15 @@ impl<'txn> Change<'txn> {
                 .map(|&revision| LabeledRevision { label: self.id.clone(), revision })
                 .collect());
         }
-        let base = |parent: &ChangeId| {
-            let revision = txn
-                .merge_base(self.tip, txn.tip(parent)?)?
-                .ok_or_else(|| Error::from(format!("{} shares no history with {parent}", self.id)))?;
-            Ok::<_, Error>(LabeledRevision { label: parent.clone(), revision })
-        };
-        let mut parents = self.parents.iter();
-        let Some(first) = parents.next() else { return Ok(NEVec::new(self.labeled())) };
-        let mut bases = NEVec::new(base(first)?);
-        for parent in parents {
-            bases.push(base(parent)?);
+        let mut bases = Vec::new();
+        for parent in &self.parents {
+            let shared = txn.merge_bases(self.tip, txn.tip(parent)?)?;
+            if shared.is_empty() {
+                Err(format!("{} shares no history with {parent}", self.id))?;
+            }
+            bases.extend(shared.into_iter().map(|revision| LabeledRevision { label: parent.clone(), revision }));
         }
-        Ok(bases)
+        Ok(NEVec::try_from_vec(bases).unwrap_or_else(|| NEVec::new(self.labeled())))
     }
 
     /// The changes landed in this change since its bases, as its first parents tell of them: each
@@ -603,9 +661,18 @@ impl<'txn> Change<'txn> {
     /// `start` with each of `bases` merged in as this change merges its parents, so that a
     /// conflict reads as it does in this change's own merges.
     fn merged(&self, start: RevisionId, bases: &NEVec<LabeledRevision>) -> Result<RevisionId> {
+        let Transaction { repo, virtual_merges, .. } = self.txn;
         let mut merged = LabeledRevision { label: self.id.clone(), revision: start };
         for base in bases {
-            merge(self.txn, &mut merged, base, |tree, parents| virtual_commit(&self.txn.repo, tree, parents))?;
+            let key = [merged.clone(), base.clone()];
+            let kept = virtual_merges.lock().expect("no holder panics").get(&key).copied();
+            // No ref holds one, so git may since have pruned it.
+            if let Some(kept) = kept.filter(|kept| repo.has_object(kept.0)) {
+                merged.revision = kept;
+                continue;
+            }
+            merge(self.txn, &mut merged, base, |tree, parents| virtual_commit(repo, tree, parents))?;
+            virtual_merges.lock().expect("no holder panics").insert(key, merged.revision);
         }
         Ok(merged.revision)
     }
@@ -825,14 +892,5 @@ fn virtual_commit(repo: &gix::Repository, tree: TreeId, parents: Vec<RevisionId>
         email: "cabaret".into(),
         time: gix::date::Time { seconds: 0, offset: 0 },
     };
-    let commit = gix::objs::Commit {
-        tree: tree.0,
-        parents: parents.into_iter().map(Into::into).collect(),
-        author: signature.clone(),
-        committer: signature,
-        encoding: None,
-        message: "virtual merge\n".into(),
-        extra_headers: Vec::new(),
-    };
-    Ok(RevisionId(repo.write_object(&commit)?.detach()))
+    write_commit(repo, signature, tree, parents, "virtual merge\n")
 }
