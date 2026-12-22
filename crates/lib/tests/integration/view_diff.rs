@@ -7,7 +7,7 @@ use expect_test::expect;
 use nonempty_collections::nebts;
 
 use super::{
-    fixture::{Fixture, alice, id},
+    fixture::{Fixture, alice, id, short_id},
     workspace::two_changes,
 };
 
@@ -106,7 +106,7 @@ fn on_conflicting_parents() -> Fixture {
         fixture.create(side, "main", &alice());
         fixture.commit(side, &[("file.txt", &format!("{side}\n"))]);
     }
-    fixture.cabaret.create(&id("both"), "both", &nebts![id("left"), id("right")], &alice(), &BTreeSet::new()).unwrap();
+    fixture.cabaret.create(&id("both"), "both", &nebts![id("left"), id("right")], &alice(), &short_id()).unwrap();
     fixture
 }
 

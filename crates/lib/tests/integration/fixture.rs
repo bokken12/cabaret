@@ -52,6 +52,9 @@ pub struct Fixture {
     clock: Cell<i64>,
 }
 
+/// Allows ids as short as the ones tests read best with.
+pub fn short_id() -> BTreeSet<SafeguardKind> { BTreeSet::from([SafeguardKind::ShortId]) }
+
 pub fn id(change: &str) -> ChangeId { change.parse().unwrap() }
 
 /// What `landing` landed into; nothing here has a forge to queue it.
@@ -196,7 +199,7 @@ impl Fixture {
 
     /// Create `change` on `parent` owned by `owner`, through the real creation path.
     pub fn create(&self, change: &str, parent: &str, owner: &Identity) {
-        self.cabaret.create(&id(change), change, &NEBTreeSet::new(id(parent)), owner, &BTreeSet::new()).unwrap();
+        self.cabaret.create(&id(change), change, &NEBTreeSet::new(id(parent)), owner, &short_id()).unwrap();
     }
 
     /// Archive `change`, allowing every safeguard, since tests archive to shape the graph.

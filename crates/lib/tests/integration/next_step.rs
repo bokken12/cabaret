@@ -10,7 +10,7 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, SOLO, alice, bob, carol, id, scene};
+use super::fixture::{Fixture, SOLO, alice, bob, carol, id, scene, short_id};
 
 fn next_step(fixture: &Fixture, change: &str) -> String {
     let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
@@ -138,7 +138,7 @@ fn conflict_between_parents_is_resolved_in_their_join() {
     fixture.commit("left", &[("file.txt", "left\n")]);
     fixture.create("right", "main", &alice());
     fixture.commit("right", &[("file.txt", "right\n")]);
-    fixture.cabaret.create(&id("join"), "join", &nebts![id("left"), id("right")], &alice(), &BTreeSet::new()).unwrap();
+    fixture.cabaret.create(&id("join"), "join", &nebts![id("left"), id("right")], &alice(), &short_id()).unwrap();
     expect!["resolve conflicts in file.txt"].assert_eq(&next_step(&fixture, "join"));
 }
 
