@@ -179,6 +179,32 @@ fn base_stays_however_fixing_orders_parents() {
     .assert_eq(&fixture.describe("zeta"));
 }
 
+/// Neither `left` nor `right`, merged into `main` and `child` apart, contains the other.
+#[test]
+fn base_holds_all_that_parent_and_change_both_merged() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    for side in ["left", "right"] {
+        fixture.create(side, "main", &alice());
+        fixture.commit(side, &[(side, "new\n")]);
+    }
+    fixture.create("child", "main", &alice());
+    for merged in ["main", "child"] {
+        fixture.merge(merged, "left", &[]);
+        fixture.merge(merged, "right", &[]);
+    }
+    fixture.commit("child", &[("child.txt", "child\n")]);
+    expect![[r#"
+        child
+          parents main
+          owners alice@example.com
+          title child
+          base 72469ab3
+          diff +child.txt
+    "#]]
+    .assert_eq(&fixture.describe("child"));
+}
+
 #[test]
 fn children_are_open_changes_with_it_as_parent() {
     let fixture = Fixture::new();
