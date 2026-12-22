@@ -26,6 +26,7 @@ mod owners;
 mod parents;
 mod permanence;
 mod pushed_past;
+mod quiet_logs;
 mod rebase;
 mod review;
 mod review_check;

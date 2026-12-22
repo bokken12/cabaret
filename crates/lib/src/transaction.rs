@@ -5,8 +5,8 @@ use std::{
 };
 
 use cabaret_types::{
-    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, RepoPath, Result, RevisionId, TreeId, WorkspaceId,
-    WorkspaceIdRef,
+    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, RepoPath, Result, RevisionId, SharedConfig, TimestampS,
+    TreeId, WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
 };
 use elsa::{FrozenBTreeMap, FrozenVec};
@@ -19,7 +19,7 @@ use gix::{
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
-mod archive;
+pub(crate) mod archive;
 mod change;
 mod log;
 mod merge;
@@ -29,7 +29,6 @@ mod submodule;
 mod tree;
 mod workspace;
 
-pub(crate) use archive::{ORIGIN_REF as ORIGIN_ARCHIVE_REF, REF as ARCHIVE_REF};
 pub use change::{Change, Landed, Logged, Queue};
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
@@ -144,7 +143,7 @@ impl<'txn> Transaction<'txn> {
     }
 
     /// The commit the ref `name` points at, if there is one.
-    fn pointed(&self, name: &FullName) -> Result<Option<RevisionId>> {
+    pub fn pointed(&self, name: &FullName) -> Result<Option<RevisionId>> {
         let Some(reference) = self.repo.try_find_reference(name)? else { return Ok(None) };
         Ok(Some(RevisionId(reference.into_fully_peeled_id()?.detach())))
     }
@@ -177,6 +176,16 @@ impl<'txn> Transaction<'txn> {
             logged.archived = !self.pushed_past(&logged, branch)?;
         }
         Ok(self.logs.insert(change_id.to_owned(), Box::new(logged)))
+    }
+
+    /// Whether origin's branch for the archived change `change_id` was pushed past where archiving
+    /// left it.
+    pub fn reopened_on_origin(&'txn self, change_id: &ChangeIdRef) -> Result<bool> {
+        let logged = self.logged(change_id)?;
+        match self.pointed(&change_id.origin_branch_ref())? {
+            Some(branch) if logged.archived => self.pushed_past(logged, branch),
+            _ => Ok(false),
+        }
     }
 
     /// Whether `branch`, a branch of the archived change `logged`, has work on it that archiving
@@ -234,6 +243,17 @@ impl<'txn> Transaction<'txn> {
             Err(format!("{change_id} has no branch to check out"))?;
         }
         Ok(())
+    }
+
+    /// The time before which nothing having happened to an archived change makes it a quiet one, as
+    /// the config of the trunk has it.
+    pub fn quiet_since(&'txn self) -> Result<TimestampS> {
+        let trunk = self.default_branch()?;
+        let config = match self.branch(&trunk)? {
+            Some(_) => self.change(&trunk)?.config()?,
+            None => SharedConfig::default(),
+        };
+        Ok(jiff::Timestamp::now().as_second() - i64::from(config.quiet_days) * 24 * 60 * 60)
     }
 
     /// `change_id` and every change it lands through.

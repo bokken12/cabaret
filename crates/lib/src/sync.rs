@@ -22,7 +22,7 @@ use gix::{
 use crate::{
     cabaret::{Cabaret, land_message},
     review::carry_review,
-    transaction::{ARCHIVE_REF, Change, ChangeOp, ORIGIN_ARCHIVE_REF, Status, changes_under},
+    transaction::{Change, ChangeOp, Status, archive, changes_under},
 };
 
 /// A forge change as its change says it should be, where it is not yet so: edited to match where
@@ -123,12 +123,14 @@ impl Cabaret {
     pub fn has_origin(&self) -> bool { self.store.repo.to_thread_local().remote_names().contains(b"origin".as_bstr()) }
 
     /// Exchange logs and branches with origin, so that both end up having seen every write either
-    /// has: fetch origin's, forgetting what it no longer has, merge each of its logs into the local one, import what
-    /// its forge changes have seen happen (see [`Self::import_forge`]), bring each synced branch level with
+    /// has: fetch origin's, forgetting what it no longer has, merge each of its logs into the
+    /// local one, drop what its archive holds (see [`Self::drop_archived`]), import what its forge
+    /// changes have seen happen (see [`Self::import_forge`]), bring each synced branch level with
     /// origin's, push every local log and each synced branch origin is behind on, then tell the
-    /// forge what your changes say that it does not (see [`Self::export_forge`]) and whether
-    /// each forge change's review lets it land (see [`Self::post_review_checks`]), and record
-    /// when it began as [`SyncedAt`].
+    /// forge what your changes say that it does not (see [`Self::export_forge`]) and whether each
+    /// forge change's review lets it land (see [`Self::post_review_checks`]), move the logs of
+    /// quiet changes to origin's archive (see [`Self::archive_quiet_logs`]), and record when it
+    /// began as [`SyncedAt`].
     /// The synced branches are origin's default branch and those of unarchived changes with a
     /// log, counting as such one whose branch on origin was pushed past where archiving left it;
     /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
@@ -139,8 +141,8 @@ impl Cabaret {
         let logs = format!("{}*", ChangeIdRef::LOG_REF_PREFIX);
         let origin_logs = format!("+{logs}:{}*", ChangeIdRef::ORIGIN_LOG_REF_PREFIX);
         // A pattern, as gix takes a ref named in full for one origin must have.
-        let archive = format!("+{ARCHIVE_REF}*:{ORIGIN_ARCHIVE_REF}*");
-        let refspecs = ["+refs/heads/*:refs/remotes/origin/*", &origin_logs, &archive];
+        let archived = format!("+{}*:{}*", archive::REF, archive::ORIGIN_REF);
+        let refspecs = ["+refs/heads/*:refs/remotes/origin/*", &origin_logs, &archived];
         remote.replace_refspecs(refspecs, Direction::Fetch)?;
         let seen = origin_branches(&repo)?;
         let started = SyncedAt(jiff::Timestamp::now().as_second());
@@ -156,6 +158,8 @@ impl Cabaret {
         for change_id in changes_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
             self.store.merge_origin_log(&change_id)?;
         }
+        // Before pushing, which would give back its ref to every log another device archived.
+        self.drop_archived()?;
         let mut squashed = self.import_forge()?;
 
         let mut synced = BTreeSet::new();
@@ -169,14 +173,12 @@ impl Cabaret {
         }
         self.store.query(|txn| {
             for change_id in txn.logs()? {
-                let logged = txn.logged(&change_id)?;
-                let reopened = match repo.try_find_reference(&change_id.origin_branch_ref())? {
-                    Some(origin) if logged.archived => {
-                        txn.pushed_past(logged, RevisionId(origin.into_fully_peeled_id()?.detach()))?
-                    }
-                    _ => false,
-                };
-                if !logged.archived || reopened {
+                if !txn.logged(&change_id)?.archived {
+                    synced.insert(change_id);
+                }
+            }
+            for change_id in changes_under(&txn.repo, "refs/remotes/origin/")? {
+                if txn.reopened_on_origin(&change_id)? {
                     synced.insert(change_id);
                 }
             }
@@ -208,6 +210,7 @@ impl Cabaret {
             squashed.extend(self.import_forge()?);
         }
         self.post_review_checks()?;
+        self.archive_quiet_logs()?;
         cabaret_config::set(&repo, Scope::Local, &started)?;
         Ok(Synced { apart, squashed })
     }

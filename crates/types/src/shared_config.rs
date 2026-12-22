@@ -11,8 +11,9 @@ pub struct SharedConfig {
     /// How many owners a change is to have before it goes up for review by all, or lands.
     #[serde(default = "two")]
     pub minimum_owners: NonZeroUsize,
-    /// How many days a landed change can go without a land or a reviewer's mark before what they
-    /// have left of it leaves their home.
+    /// How many days nothing can happen to an archived change before it is put away: what a reviewer
+    /// has left of a land leaves their home this long after it or their last mark of it, and a log
+    /// goes to origin's archive this long after its last write.
     #[serde(default = "thirty")]
     pub quiet_days: u16,
 }
