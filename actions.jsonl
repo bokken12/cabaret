@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":".cabaret/config.toml","revision":"a82f14e1843990e9a709eb32a4257b9c1d3a446e"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
