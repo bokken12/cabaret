@@ -6,8 +6,8 @@ use std::{
 };
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, Identity, Land, Lands, Pathspec, RepoPath, Result,
-    Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, FileDiff, Identity, Land, Lands, Pathspec,
+    RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
     log::{LogAction, render},
     safeguard::Safeguard,
 };
@@ -656,11 +656,11 @@ impl<'txn> Change<'txn> {
         Ok(text?.parse::<SharedConfig>().map_err(|error| format!("{CONFIG_FILE}: {error:?}"))?)
     }
 
-    /// The files whose tip holds conflict markers, as a conflicting [`Self::merge`] commits them
-    /// until resolved, among those written by the revisions exclusive to this change: any
+    /// The conflict markers its tip holds, as a conflicting [`Self::merge`] commits them until
+    /// resolved, among the files written by the revisions exclusive to this change: any
     /// conflict older than those came from a parent, and is that parent's to resolve. A root is
     /// never conflicted, since landing refuses conflicts.
-    pub fn conflicted_files(&self) -> Result<BTreeSet<RepoPath>> {
+    pub fn conflicts(&self) -> Result<BTreeSet<ConflictMarker>> {
         if self.is_root() {
             return Ok(BTreeSet::new());
         }
@@ -675,7 +675,7 @@ impl<'txn> Change<'txn> {
         }
 
         let tip = txn.repo.find_commit(self.tip.0)?.tree()?;
-        let mut conflicted = BTreeSet::new();
+        let mut conflicts = BTreeSet::new();
         for path in written {
             // A deleted file holds nothing.
             let Some(entry) = tip.lookup_entry_by_path(path.as_ref())? else { continue };
@@ -683,11 +683,16 @@ impl<'txn> Change<'txn> {
             if entry.mode().is_commit() {
                 continue;
             }
-            if entry.object()?.data.lines().any(opens_conflict) {
-                conflicted.insert(path);
-            }
+            let object = entry.object()?;
+            let opening = (1..).zip(object.data.lines()).filter(|(_, line)| opens_conflict(line));
+            conflicts.extend(opening.map(|(line, _)| ConflictMarker { path: path.clone(), line }));
         }
-        Ok(conflicted)
+        Ok(conflicts)
+    }
+
+    /// The files [`Self::conflicts`] are in.
+    pub fn conflicted_files(&self) -> Result<BTreeSet<RepoPath>> {
+        Ok(self.conflicts()?.into_iter().map(|conflict| conflict.path).collect())
     }
 
     /// The files `revision` itself writes: those differing from every one of its parents, so a

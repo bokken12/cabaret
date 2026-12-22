@@ -113,6 +113,34 @@ fn conflict_markers_are_resolved_first() {
     expect!["resolve conflicts in greeting.txt"].assert_eq(&next_step(&fixture, "child"));
 }
 
+#[test]
+fn page_leads_to_each_conflict_until_resolved() {
+    let fixture = Fixture::new();
+    let lines = |first: &str, last: &str| format!("{first}\n\nkept\nkept\nkept\nkept\n\n{last}\n");
+    fixture.root("main", &[("greeting.txt", &lines("hello", "bye"))]);
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("greeting.txt", &lines("hi", "ciao"))]);
+    fixture.commit("main", &[("greeting.txt", &lines("hey", "later"))]);
+    fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    let below_description = || {
+        let page = fixture.cabaret.show_text(&id("child")).unwrap().to_string();
+        page.split_once("(no description)").unwrap().1.to_owned()
+    };
+    expect![[r#"
+
+
+        Conflicts:
+        greeting.txt:1
+        greeting.txt:14
+    "#]]
+    .assert_eq(&below_description());
+    fixture.commit("child", &[("greeting.txt", &lines("hi", "ciao"))]);
+    expect![[r#"
+
+    "#]]
+    .assert_eq(&below_description());
+}
+
 /// Review and endorse `change` as its lone owner, so that only catching up with its parents is
 /// left before it lands.
 fn finish(fixture: &Fixture, change: &str) {
