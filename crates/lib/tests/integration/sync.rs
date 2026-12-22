@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::Cabaret;
+use cabaret_lib::{Cabaret, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, carol, id, open_cabaret};
@@ -215,6 +215,33 @@ fn merges_conflicting_branches_with_markers() {
         >>>>>>> origin/child
     "#]]
     .assert_eq(&clone.text(clone.tip("child"), "child.txt").unwrap());
+}
+
+/// The changes that `main`'s page lists as landed, by title.
+fn landed(fixture: &Fixture) -> BTreeSet<String> {
+    let page = fixture.cabaret.show_text(&id("main")).unwrap().to_string();
+    let (_, landed) = page.split_once("Landed:\n").unwrap();
+    landed.lines().map(|line| line.trim().to_owned()).filter(|line| !line.is_empty()).collect()
+}
+
+#[test]
+fn lands_of_two_devices_are_all_listed_by_both() {
+    let (origin, clone) = synced();
+    origin.create("other", "main", &alice());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    let allow = BTreeSet::from([
+        SafeguardKind::FewOwners,
+        SafeguardKind::NonOwner,
+        SafeguardKind::Unendorsed,
+        SafeguardKind::Unreviewed,
+    ]);
+    for (fixture, change) in [(&origin, "other"), (&clone, "child")] {
+        fixture.commit(change, &[(change, "landed\n")]);
+        fixture.cabaret.land(&id(change), &allow).unwrap();
+    }
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    expect![[r#"{"child", "other"}"#]].assert_eq(&format!("{:?}", landed(&clone)));
+    assert_eq!(landed(&origin), landed(&clone));
 }
 
 #[test]

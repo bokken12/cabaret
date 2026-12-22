@@ -1,6 +1,7 @@
 //! A change: its branch, the one ref of it that a workspace can hold, and what its log says.
 
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
     ops::Deref,
 };
@@ -525,15 +526,28 @@ impl<'txn> Change<'txn> {
     /// `Change` trailer, as lands from before changes recorded what landed in them do. Either
     /// way that change's log records it as a land of it. One the log does not record is left
     /// out, as there is no reading the change as it left it: those from before logs recorded
-    /// lands, and those of a change whose log was never fetched. Each is titled as it landed. A
-    /// root has no base to stop at, so tells of its latest [`ROOT_LANDS`] alone.
+    /// lands, and those of a change whose log was never fetched. A land its log records is told of
+    /// too where a merge, as of diverged trunks, left it off the first parents. Each is titled as it
+    /// landed. A root has no base to stop at, so tells of its latest [`ROOT_LANDS`] alone.
     pub fn lands(&self) -> Result<Lands> {
-        let (hidden, limit) = match self.is_root() {
+        let txn = self.txn;
+        let (bases, limit) = match self.is_root() {
             true => (Vec::new(), ROOT_LANDS),
-            false => (self.bases()?.into_iter().map(|base| base.0).collect(), usize::MAX),
+            false => (self.bases()?.into_iter().collect(), usize::MAX),
         };
-        let mut lands = Lands::default();
-        for info in self.txn.repo.rev_walk([self.tip.0]).first_parent_only().with_hidden(hidden).all()? {
+        let land = |change: ChangeId, commit| -> Result<Option<Land>> {
+            let landed = Self::at_land(txn, &change, commit)?;
+            Ok(landed.map(|landed| Land {
+                title: landed.title.clone().unwrap_or_else(|| change.to_string()),
+                change,
+                commit,
+            }))
+        };
+        let mut latest = Vec::new();
+        // When the first land left out was made, past which there is no looking.
+        let mut earlier = None;
+        let hidden = bases.iter().map(|base: &RevisionId| base.0);
+        for info in txn.repo.rev_walk([self.tip.0]).first_parent_only().with_hidden(hidden).all()? {
             let commit = info?.object()?;
             let revision = RevisionId(commit.id);
             let change = match self.received.get(&revision) {
@@ -549,15 +563,35 @@ impl<'txn> Change<'txn> {
                     change
                 }
             };
-            let Some(landed) = Self::at_land(self.txn, &change, revision)? else { continue };
-            if lands.latest.len() == limit {
-                lands.earlier = true;
+            let Some(land) = land(change, revision)? else { continue };
+            let made = commit.time()?.seconds;
+            if latest.len() == limit {
+                earlier = Some(made);
                 break;
             }
-            let title = landed.title.clone().unwrap_or_else(|| change.to_string());
-            lands.latest.push(Land { change, commit: revision, title });
+            latest.push((made, land));
         }
-        Ok(lands)
+
+        let listed: BTreeSet<RevisionId> = latest.iter().map(|(_, land)| land.commit).collect();
+        for (&revision, change) in self.received.iter().filter(|(revision, _)| !listed.contains(revision)) {
+            // A merge the forge made may have yet to be fetched.
+            let Some(commit) = txn.repo.try_find_object(revision.0)? else { continue };
+            let made = commit.try_into_commit()?.time()?.seconds;
+            if earlier.is_some_and(|earlier| made <= earlier) || !txn.is_predecessor(revision, self.tip)? {
+                continue;
+            }
+            let mut before = false;
+            for &base in &bases {
+                before |= txn.is_predecessor(revision, base)?;
+            }
+            if !before && let Some(land) = land(change.clone(), revision)? {
+                latest.push((made, land));
+            }
+        }
+        latest.sort_by_key(|(made, _)| Reverse(*made));
+        let earlier = earlier.is_some() || latest.len() > limit;
+        latest.truncate(limit);
+        Ok(Lands { latest: latest.into_iter().map(|(_, land)| land).collect(), earlier })
     }
 
     /// The revision this change's diff is computed against.
