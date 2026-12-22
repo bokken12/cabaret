@@ -3,14 +3,14 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    Error, Identity, Reviewing, RevisionId,
+    Identity, Reviewing, RevisionId,
     log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
 use expect_test::expect;
-use nonempty_collections::NEBTreeSet;
+use nonempty_collections::{NEBTreeSet, nebts};
 
-use super::fixture::{Fixture, alice, bob, id, landed_into, short};
+use super::fixture::{Fixture, PLACE, alice, bob, id, landed_into, outcome, short, short_id};
 
 fn shown(safeguards: impl IntoIterator<Item = Safeguard>) -> String {
     let shown: Vec<String> = safeguards.into_iter().map(|safeguard| safeguard.to_string()).collect();
@@ -33,11 +33,7 @@ fn diverged() -> Fixture {
 fn land(fixture: &Fixture, change: &str) -> String { land_allowing(fixture, change, &BTreeSet::new()) }
 
 fn land_allowing(fixture: &Fixture, change: &str, allow: &BTreeSet<SafeguardKind>) -> String {
-    match fixture.cabaret.land(&id(change), allow) {
-        Ok(landing) => format!("landed into {}", landed_into(landing)),
-        Err(Error::Refused(refused)) => format!("refused: {}", shown(refused)),
-        Err(error) => format!("error: {error:?}"),
-    }
+    outcome(fixture.cabaret.land(&id(change), allow), |landing| format!("landed into {}", landed_into(landing)))
 }
 
 #[test]
@@ -120,10 +116,10 @@ fn land_recorded_in_log_of_landed_change() {
         log = log.replace(&revision.to_string(), &format!("<{name}>"));
     }
     expect![[r#"
-        message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
-        actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
+        message "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\",\"into\":\"main\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
+        actions.jsonl "{\"action\":\"land\",\"revision\":\"<child>\",\"bases\":[\"<fork>\"],\"commit\":\"<landed>\",\"into\":\"main\"}\n{\"action\":\"archive\",\"tip\":\"<child>\"}\n"
         description.md ""
-        format "v2"
+        format "v3"
     "#]].assert_eq(&log);
 }
 
@@ -308,6 +304,17 @@ fn unreviewed_refuses_unless_allowed() {
 }
 
 #[test]
+fn crs_left_refuse_unless_allowed() {
+    let fixture = diverged();
+    fixture.commit("child", &[("later.txt", "CR-soon: polish\n")]);
+    fixture.commit("child", &[("asks.txt", "CR: finish\n")]);
+    fixture.mark_all("child");
+    expect!["refused: CRs left to fix in asks.txt"].assert_eq(&land(&fixture, "child"));
+    let allow = BTreeSet::from([SafeguardKind::UnfixedCrs]);
+    expect!["landed into main"].assert_eq(&land_allowing(&fixture, "child", &allow));
+}
+
+#[test]
 fn unendorsed_refuses_unless_allowed() {
     let fixture = diverged();
     fixture.cabaret.unendorse(&id("child")).unwrap();
@@ -325,14 +332,20 @@ fn unendorsed_refuses_unless_allowed() {
 fn forge_account_owner_reviews_by_approving_at_a_commit() {
     let fixture = diverged();
     let carol = Identity("github:carol".into());
-    let event = |id: &str, time, actions| ForgeEvent { id: id.parse().unwrap(), author: carol.clone(), time, actions };
+    let event = |id: &str, time, actions| ForgeEvent {
+        id: id.parse().unwrap(),
+        place: PLACE,
+        author: carol.clone(),
+        time,
+        actions,
+    };
     let requested = event("requested", 20, vec![LogAction::AddOwner { owner: carol.clone() }]);
     fixture.cabaret.import_forge_events(&id("child"), &[requested]).unwrap();
     // A change with a forge change lands through the forge, so only what landing would do is asked.
-    let would_land = || match fixture.cabaret.land_dry_run(&id("child"), &BTreeSet::new()) {
-        Ok(parent) => format!("would land into {parent}"),
-        Err(Error::Refused(refused)) => format!("refused: {}", shown(refused)),
-        Err(error) => format!("error: {error:?}"),
+    let would_land = || {
+        outcome(fixture.cabaret.land_dry_run(&id("child"), &BTreeSet::new()), |parent| {
+            format!("would land into {parent}")
+        })
     };
     expect!["refused: files left to review by: github:carol; owners not yet endorsed: github:carol"]
         .assert_eq(&would_land());
@@ -361,6 +374,7 @@ fn forge_author_owes_no_review_of_what_they_wrote() {
     let (carol, dave) = (Identity("github:carol".into()), Identity("github:dave".into()));
     let opened = ForgeEvent {
         id: "opened".parse().unwrap(),
+        place: PLACE,
         author: carol.clone(),
         time: 20,
         actions: vec![
@@ -376,6 +390,7 @@ fn forge_author_owes_no_review_of_what_they_wrote() {
     expect!["it has fewer owners (1) than the 2 it is to have"].assert_eq(&left());
     let approved = ForgeEvent {
         id: "approved".parse().unwrap(),
+        place: PLACE,
         author: dave.clone(),
         time: 30,
         actions: vec![
@@ -465,6 +480,31 @@ fn landing_fixes_parents_of_children() {
 }
 
 #[test]
+fn child_whose_base_would_move_is_left_to_fix() {
+    let fixture = diverged();
+    fixture.create("dropped", "main", &alice());
+    fixture.commit("dropped", &[("dropped.txt", "dropped\n")]);
+    fixture.cabaret.create(&id("join"), "join", &nebts![id("child"), id("dropped")], &alice(), &short_id()).unwrap();
+    fixture.create("last", "child", &alice());
+    fixture.archive("dropped");
+    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+    let parents = |change: &str| format!("{:?}", fixture.snapshot(change).parents);
+    expect![[r#"{"child", "dropped"}"#]].assert_eq(&parents("join"));
+    expect![[r#"{"main"}"#]].assert_eq(&parents("last"));
+}
+
+#[test]
+fn child_failing_to_be_fixed_is_named_once_the_rest_are() {
+    let fixture = diverged();
+    fixture.create("broken", "child", &alice());
+    fixture.create("last", "child", &alice());
+    std::fs::write(format!("{}/refs/cabaret/changes/broken.lock", fixture.repo_dir()), "").unwrap();
+    expect![[r#"error: landed into main, but failed to fix the parents of broken: Could not prepare reference edit, reference="refs/cabaret/changes/broken""#]]
+        .assert_eq(&land(&fixture, "child"));
+    expect![[r#"{"main"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("last").parents));
+}
+
+#[test]
 fn errors_come_before_safeguards() {
     let fixture = diverged();
     fixture.cabaret.set_owners(&id("child"), &[bob()].into(), &BTreeSet::new()).unwrap();
@@ -547,7 +587,8 @@ fn root_lists_only_its_latest_lands() {
         .map(|i| {
             let change = format!("change-{i}");
             let commit = fixture.commit("main", &[("landed.txt", &change)]);
-            let land = LogAction::Land { revision: commit, bases: NEBTreeSet::new(base), commit };
+            let land =
+                LogAction::Land { revision: commit, bases: NEBTreeSet::new(base), commit, into: Some(id("main")) };
             fixture.move_log(&change, fixture.log_commit(&[commit], i, &[land]));
             (commit, LogAction::Receive { change: id(&change), commit })
         })

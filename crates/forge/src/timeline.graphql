@@ -2,6 +2,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       id
+      number
       createdAt
       title
       isDraft

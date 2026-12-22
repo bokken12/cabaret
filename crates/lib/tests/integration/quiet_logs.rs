@@ -1,12 +1,12 @@
 //! The logs of quiet changes moving into origin's archive, and what devices that did not see it
 //! happen do to it.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, thread};
 
 use cabaret_lib::{Actor, Identity, log::LogAction};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, alice, choices, id};
 
 /// `child` on `main` at origin, reviewed and endorsed, where changes are quiet once archived, and
 /// `N` repositories of alice's synced with it.
@@ -229,37 +229,39 @@ fn commit_pushed_after_the_move_reopens_the_change() {
     }
 }
 
-/// Whatever order devices write and sync in, all end up having seen every write.
+/// Whatever order devices write and sync in, all end up having seen every write. The orders are
+/// tried at once, as each mostly waits on git.
 #[test]
 fn every_order_of_syncing_keeps_every_write() {
-    for seed in 0..3_u64 {
-        let (_origin, clones) = shared::<3>(AT_ONCE);
-        land(&clones[0], "child");
-        let mut written = BTreeSet::from([alice()]);
-        let mut state = seed;
-        let mut choose = |among: usize| {
-            // Knuth's MMIX generator, whose high bits are the random ones.
-            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-            usize::try_from(state >> 33).unwrap() % among
-        };
-        for step in 0..10 {
-            let clone = &clones[choose(clones.len())];
-            match choose(2) {
-                0 => sync(clone),
-                _ => {
-                    let owner = owner(&format!("owner-{step}"));
-                    clone.cabaret.add_owner(&id("child"), &owner).unwrap();
-                    written.insert(owner);
-                }
+    thread::scope(|scope| {
+        for seed in 0..3 {
+            scope.spawn(move || keeps_every_write(seed));
+        }
+    });
+}
+
+fn keeps_every_write(seed: u64) {
+    let (_origin, clones) = shared::<3>(AT_ONCE);
+    land(&clones[0], "child");
+    let mut written = BTreeSet::from([alice()]);
+    let mut choose = choices(seed);
+    for step in 0..10 {
+        let clone = &clones[choose(clones.len())];
+        match choose(2) {
+            0 => sync(clone),
+            _ => {
+                let owner = owner(&format!("owner-{step}"));
+                clone.cabaret.add_owner(&id("child"), &owner).unwrap();
+                written.insert(owner);
             }
         }
-        for clone in clones.iter().chain(&clones) {
-            sync(clone);
-        }
-        for clone in &clones {
-            let child = clone.snapshot("child");
-            assert_eq!(child.owners, written, "seed {seed}");
-            assert!(child.archived, "seed {seed}");
-        }
+    }
+    for clone in clones.iter().chain(&clones) {
+        sync(clone);
+    }
+    for clone in &clones {
+        let child = clone.snapshot("child");
+        assert_eq!(child.owners, written, "seed {seed}");
+        assert!(child.archived, "seed {seed}");
     }
 }
