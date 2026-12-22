@@ -5,7 +5,9 @@ use std::{collections::BTreeSet, fmt};
 use nonempty_collections::NEBTreeSet;
 use strum::{Display, EnumDiscriminants, EnumString, VariantNames};
 
-use crate::{identity::Identity, named_change::NamedChange, repo_path::RepoPath, workspace_id::WorkspaceId};
+use crate::{
+    change_id::ChangeId, identity::Identity, named_change::NamedChange, repo_path::RepoPath, workspace_id::WorkspaceId,
+};
 
 /// The most characters a title may have without [`Safeguard::LongTitle`] refusing it.
 pub const MAX_TITLE: usize = 60;
@@ -105,7 +107,7 @@ impl fmt::Display for Safeguard {
             Self::Permanent => f.write_str("it is permanent"),
             Self::RemovesOthers { owners } => write!(f, "{} would no longer own it", joined(owners)),
             Self::ShortId { id } => {
-                format!("{id} is under {MIN_CHOSEN_ID} characters, so may be chosen twice; leave it to be generated")
+                write!(f, "{id} is under {MIN_CHOSEN_ID} characters, so may be chosen twice; leave it to be generated")
             }
             Self::Uncommitted { workspace } => write!(f, "workspace {workspace} has uncommitted changes"),
             Self::Unendorsed { owners } => write!(f, "owners not yet endorsed: {}", joined(owners)),
