@@ -172,6 +172,7 @@ dependencies = [
  "cabaret-lib",
  "form_urlencoded",
  "nonempty-collections",
+ "serde_json",
 ]
 
 [[package]]
@@ -197,6 +198,7 @@ dependencies = [
 name = "cabaret-node"
 version = "0.0.0"
 dependencies = [
+ "cabaret-html",
  "cabaret-lib",
  "gix",
  "libc",

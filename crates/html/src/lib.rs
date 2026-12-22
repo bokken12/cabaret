@@ -6,6 +6,7 @@
 
 pub mod action;
 mod change;
+pub mod command;
 mod home;
 pub mod markup;
 pub mod render;

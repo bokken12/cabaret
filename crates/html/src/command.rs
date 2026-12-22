@@ -1,0 +1,120 @@
+//! What pages shown in an editor offer beyond the web UI: commands of its extension, which can ask
+//! more of the user than a form can and reach the workspaces on their device.
+
+use cabaret_lib::{DiffView, Route};
+
+use crate::markup::escape;
+
+/// What shows a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    Browser,
+    Editor,
+}
+
+/// A command of the extension, acting on what the page or its cursor is about, under the key the
+/// extension's manifest binds it to on text pages.
+#[derive(Debug, Clone, Copy)]
+pub struct Command {
+    pub id: &'static str,
+    pub key: &'static str,
+}
+
+const fn command(id: &'static str, key: &'static str) -> Command { Command { id, key } }
+
+pub const CREATE_CHILD: Command = command("cabaret.createChild", "!c");
+pub const CREATE_PARENT: Command = command("cabaret.createParent", "!pc");
+pub const CREATE_WORKSPACE: Command = command("cabaret.createWorkspace", "!wc");
+pub const DELETE_WORKSPACE: Command = command("cabaret.deleteWorkspace", "!wd");
+pub const GOTO_WORKSPACE: Command = command("cabaret.gotoWorkspace", "!wg");
+pub const COMMIT_ALL: Command = command("cabaret.commitAll", "!C");
+pub const COMMIT_SELECTED: Command = command("cabaret.commitSelected", "!c");
+pub const DISCARD_SELECTED: Command = command("cabaret.discardSelected", "!-c");
+
+const ANYWHERE: [(&str, Command); 4] = [
+    ("Refresh", command("cabaret.refresh", "R")),
+    ("Close", command("workbench.action.closeActiveEditor", "q")),
+    ("Go to a parent", command("cabaret.stepUp", "^")),
+    ("Go to a child", command("cabaret.stepDown", "$")),
+];
+
+const ON_HOME: [(&str, Command); 3] = [
+    ("Diff", command("cabaret.diff", "d")),
+    ("Review", command("cabaret.review", "r")),
+    ("Workspace diff", command("cabaret.workspaceDiff", "w")),
+];
+
+const ON_CHANGE: [(&str, Command); 15] = [
+    ("Create child", CREATE_CHILD),
+    ("Create parent", CREATE_PARENT),
+    ("Add owner", command("cabaret.addOwner", "!oa")),
+    ("Remove owner", command("cabaret.removeOwner", "!or")),
+    ("Add parent", command("cabaret.addParent", "!pa")),
+    ("Remove parent", command("cabaret.removeParent", "!pr")),
+    ("Fix parents", command("cabaret.fixParents", "!pf")),
+    ("Land", command("cabaret.land", "!l")),
+    ("Rebase", command("cabaret.rebase", "!r")),
+    ("Archive or unarchive", command("cabaret.toggleArchived", "!a")),
+    ("Endorse or withdraw", command("cabaret.toggleEndorsed", "!e")),
+    ("Widen reviewing", command("cabaret.widenReviewing", "!v")),
+    ("Create workspace", CREATE_WORKSPACE),
+    ("Delete workspace", DELETE_WORKSPACE),
+    ("Go to workspace", GOTO_WORKSPACE),
+];
+
+/// A button running `command`.
+pub fn button(command: Command, label: &str) -> String {
+    let Command { id, key } = command;
+    format!("<button data-command=\"{id}\" data-key=\"{key}\">{}</button>", escape(label))
+}
+
+/// Every command there are keys for on the page of `route`, unseen: what the page shows of its own
+/// under the same key comes first.
+pub fn menu(route: &Route) -> String {
+    let home = matches!(route, Route::Home { .. });
+    // The workspace page's keys commit its files, and a change as it landed is only read.
+    let acts = match route {
+        Route::Home { .. } | Route::Show { land: None, .. } => true,
+        Route::Files { view, land: None, .. } => *view != DiffView::Workspace,
+        Route::Show { .. } | Route::Files { .. } => false,
+    };
+    let commands = ANYWHERE.iter().chain(ON_HOME.iter().filter(|_| home)).chain(ON_CHANGE.iter().filter(|_| acts));
+    let buttons: String = commands.map(|(label, command)| button(*command, label)).collect();
+    format!("<menu hidden>{buttons}</menu>\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    /// `shift+1 o a` as the page's script reads what is typed: `!oa`.
+    fn typed(key: &str) -> String {
+        key.split(' ')
+            .map(|stroke| match stroke {
+                "shift+1" => "!".to_owned(),
+                "shift+4" => "$".to_owned(),
+                "shift+6" => "^".to_owned(),
+                _ => stroke.strip_prefix("shift+").map_or_else(|| stroke.to_owned(), str::to_uppercase),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn keys_are_those_the_extension_binds() {
+        let manifest: serde_json::Value =
+            serde_json::from_str(include_str!("../../../vscode/package.json")).expect("the manifest is JSON");
+        let bindings = manifest["contributes"]["keybindings"].as_array().expect("the manifest binds keys");
+        let bound: BTreeSet<(&str, String)> = bindings
+            .iter()
+            .map(|binding| (binding["command"].as_str().unwrap(), typed(binding["key"].as_str().unwrap())))
+            .collect();
+        let offered = ANYWHERE.iter().chain(&ON_HOME).chain(&ON_CHANGE).map(|(_, command)| *command);
+        let unbound: Vec<_> = offered
+            .chain([COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED])
+            .filter(|Command { id, key }| !bound.contains(&(id, (*key).to_owned())))
+            .collect();
+        assert!(unbound.is_empty(), "{unbound:?}");
+    }
+}

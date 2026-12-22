@@ -204,16 +204,16 @@ fn a_field_is_edited_where_it_is_shown() {
     let fixture = stack();
     let app = app(&fixture);
     expect![[r#"
-        <h1 data-row data-cursor>bottom<a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit" aria-label="Edit">✎</a></h1>
-        <h2>Description<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description" title="Edit" aria-label="Edit">✎</a></h2>
+        <h1 data-row data-cursor>bottom<a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit title" aria-label="Edit title">✎</a></h1>
+        <h2>Description<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description" title="Edit description" aria-label="Edit description">✎</a></h2>
     "#]].assert_eq(&editing(&app, "/change?id=bottom"));
     expect![[r#"
-        <h1 data-row data-cursor>bottom<a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit" aria-label="Edit">✎</a></h1>
+        <h1 data-row data-cursor>bottom<a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit title" aria-label="Edit title">✎</a></h1>
         <div class="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-description"><input type="hidden" name="change" value="bottom"><textarea name="description" rows="8" autofocus>
     "#]].assert_eq(&editing(&app, "/edit?change=bottom&field=description"));
     expect![[r#"
         <div class="editing"><form method="post" action="/act"><input type="hidden" name="action" value="set-title"><input type="hidden" name="change" value="bottom"><input name="title" value="bottom" autofocus><input type="hidden" name="back" value="/change?id=bottom"><button>Save</button></form> <a href="/change?id=bottom">Cancel</a></div>
-        <h2>Description<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description" title="Edit" aria-label="Edit">✎</a></h2>
+        <h2>Description<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description" title="Edit description" aria-label="Edit description">✎</a></h2>
     "#]].assert_eq(&editing(&app, "/edit?change=bottom&field=title"));
 }
 
@@ -248,11 +248,11 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
           <button>all</button></span></dd></div>
         <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com
           <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary>
-          <input name="owner" data-key="!o" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
+          <input name="owner" data-key="!oa" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
         <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a class="id" href="/change?id=bottom">bottom</a>
           <button title="Remove bottom" aria-label="Remove bottom">×</button></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary>
-          <input name="parent" data-key="!p" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind"><option value="main"></datalist><button>Add parent</button></details></dd></div>
+          <input name="parent" data-key="!pa" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind"><option value="main"></datalist><button>Add parent</button></details></dd></div>
         <div class="fact" data-row><dt>Tip</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
         <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code> <span class="badge blocked">behind bottom</span></dd></div>
     "#]].assert_eq(&controls(&app, change));
@@ -283,11 +283,11 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
           <button data-key="!v">all</button></span></dd></div>
         <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com
           <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary>
-          <input name="owner" data-key="!o" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
+          <input name="owner" data-key="!oa" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
         <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a class="id" href="/change?id=behind">behind</a>
           <button title="Remove behind" aria-label="Remove behind">×</button></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary>
-          <input name="parent" data-key="!p" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="bottom"><option value="main"></datalist><button>Add parent</button></details></dd></div>
+          <input name="parent" data-key="!pa" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="bottom"><option value="main"></datalist><button>Add parent</button></details></dd></div>
         <div class="fact" data-row><dt>Tip</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
         <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
     "#]].assert_eq(&controls(&app, change));

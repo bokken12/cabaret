@@ -10,10 +10,11 @@ use std::{
     sync::Arc,
 };
 
+use cabaret_html::{action::Submission, command::Host, markup, render, view::View};
 use cabaret_lib::{
     Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, DiffView, Error, Identity, Landing,
-    Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Route, SyncInterval, Text, ViewDiff, WorkspaceId,
-    safeguard::SafeguardKind,
+    PageFormat, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Route, SyncInterval, Text, ViewDiff,
+    WorkspaceId, safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
@@ -73,6 +74,47 @@ pub struct Safeguard {
 #[napi(object, object_from_js = false)]
 pub struct Refused {
     pub safeguards: Vec<Safeguard>,
+}
+
+/// The style of HTML pages, in colors of its own for an editor to replace.
+#[napi]
+pub const PAGE_STYLE: &str = cabaret_html::STYLE;
+
+/// The script giving HTML pages their keys.
+#[napi]
+pub const PAGE_KEYS: &str = cabaret_html::KEYS;
+
+/// Where a link on an HTML page leads.
+#[napi(discriminant = "kind", object_from_js = false)]
+pub enum Link {
+    /// To a page, called `title`.
+    Page { title: String, route: Route },
+    /// To the diffs of `paths` among the files `change`'s `view` diffs, all of them when empty.
+    Diff { change: ChangeId, land: Option<RevisionId>, view: DiffView, paths: Vec<RepoPath> },
+}
+
+fn view(href: &str) -> Result<View> { Ok(View::from_href(href).ok_or_else(|| format!("no page is at {href}"))?) }
+
+#[napi]
+pub fn parse_link(href: String) -> napi::Result<Link> {
+    let view = view(&href)?;
+    let title = view.title();
+    Ok(match (view.route(), view) {
+        (_, View::Diff { change, land, view, paths }) => Link::Diff { change, land, view, paths },
+        (Some(route), View::Page(_) | View::Edit { .. }) => Link::Page { title, route },
+        (None, View::Page(_) | View::Edit { .. }) => unreachable!("only diffs show no page"),
+    })
+}
+
+/// The link to `route`'s page.
+#[napi]
+pub fn page_link(route: Route) -> String { View::Page(route).href() }
+
+/// What a form on an HTML page did, and the link to return to.
+#[napi(object, object_from_js = false)]
+pub struct Acted {
+    pub report: String,
+    pub back: String,
 }
 
 /// Refusals as a value to present, other failures as the errors they are.
@@ -152,6 +194,34 @@ impl CabaretJs {
     #[napi]
     pub async fn page(&self, route: Route) -> napi::Result<Text> {
         self.blocking(move |cabaret| cabaret.page_text(&route)).await
+    }
+
+    /// How git config asks for pages to be shown.
+    #[napi(ts_return_type = "'html' | 'text'")]
+    pub fn page_format(&self) -> napi::Result<String> {
+        Ok(self.cabaret.config::<PageFormat>()?.unwrap_or_default().to_string())
+    }
+
+    /// The page `link` leads to as HTML, as git's user.email sees it. A failure is shown in its
+    /// place.
+    #[napi]
+    pub async fn html_page(&self, link: String) -> napi::Result<String> {
+        self.blocking(move |cabaret| {
+            let view = view(&link)?;
+            Ok(render::page(cabaret, &view, Host::Editor)
+                .unwrap_or_else(|error| markup::message(&format!("unavailable ({error:?})"))))
+        })
+        .await
+    }
+
+    /// Do what the form that posts `body` asks, with the safeguards in `allow` allowed.
+    #[napi]
+    pub async fn act(&self, body: String, allow: BTreeSet<SafeguardKind>) -> napi::Result<Either<Acted, Refused>> {
+        self.blocking(move |cabaret| {
+            let Submission { action, back, .. } = Submission::parse(&body).ok_or("no form posts that")?;
+            attempt(action.perform(cabaret, &allow).map(|report| Acted { report, back: back.href() }))
+        })
+        .await
     }
 
     /// The files `change`'s `view` diffs, of the change as the land that the commit `land` made

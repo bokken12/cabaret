@@ -66,6 +66,21 @@ impl View {
         Self::Diff { change: at.change.to_owned(), land: at.land, view, paths }
     }
 
+    /// The page this shows, or shows opened to edit; none for diffs, which are no page of the core's.
+    pub fn route(&self) -> Option<Route> {
+        match self {
+            Self::Page(route) => Some(route.clone()),
+            Self::Edit { change, .. } => Some(Route::Show { change: change.clone(), land: None }),
+            Self::Diff { .. } => None,
+        }
+    }
+
+    /// The view an [`Self::href`] leads to.
+    pub fn from_href(href: &str) -> Option<Self> {
+        let (path, query) = href.split_once('?').unwrap_or((href, ""));
+        Self::parse(path, query)
+    }
+
     /// The view `path` and `query` name, if any. A change is named in the query, since its id
     /// may hold slashes.
     pub fn parse(path: &str, query: &str) -> Option<Self> {

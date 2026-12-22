@@ -11,23 +11,30 @@ use nonempty_collections::NEBTreeSet;
 
 use crate::{
     action::{Action, Submission},
+    command::{self, Host},
     home::step,
     markup::{self, Entry, Tab, change_link, escape},
     view::{Field, View},
 };
 
 /// `page`, with `editing` open to edit where it is shown.
-pub fn page(cabaret: &Cabaret, page: &ChangePage, editing: Option<Field>) -> Result<String> {
-    let mut out = heading(page, editing);
+pub fn page(cabaret: &Cabaret, page: &ChangePage, editing: Option<Field>, host: Host) -> Result<String> {
+    let mut out = heading(page, editing, host);
     out.push_str(&tabs(page));
     out.push_str(&match &page.body {
-        ChangeBody::Overview(overview) => self::overview(cabaret, page, overview, editing)?,
+        ChangeBody::Overview(overview) => self::overview(cabaret, page, overview, editing, host)?,
         ChangeBody::Files { view, files } => match files.is_empty() {
             true => nothing(*view),
             false => {
                 let tree = FileTree::new(files);
                 let first = tree.listed_files().first().copied();
-                format!("<ul class=\"files\">\n{}</ul>\n", entries(page, *view, &tree.entries(), first))
+                let all = match (host, view) {
+                    (Host::Editor, DiffView::Workspace) => {
+                        format!("<div class=\"actions\">{}</div>\n", command::button(command::COMMIT_ALL, "Commit all"))
+                    }
+                    _ => String::new(),
+                };
+                format!("{all}<ul class=\"files\">\n{}</ul>\n", entries(page, *view, &tree.entries(), first, host))
             }
         },
         ChangeBody::Diff { view, files } => match files.is_empty() {
@@ -41,7 +48,7 @@ pub fn page(cabaret: &Cabaret, page: &ChangePage, editing: Option<Field>) -> Res
 fn nothing(view: DiffView) -> String { format!("<p class=\"empty\">no {} files</p>\n", view.kind()) }
 
 /// What the change is called, over its id where that differs.
-fn heading(page: &ChangePage, editing: Option<Field>) -> String {
+fn heading(page: &ChangePage, editing: Option<Field>, host: Host) -> String {
     let ChangePage { id, land, title, body, .. } = page;
     let called = escape(&name(id, title.as_deref()));
     let overview = matches!(body, ChangeBody::Overview(_));
@@ -51,10 +58,18 @@ fn heading(page: &ChangePage, editing: Option<Field>) -> String {
             markup::editor(&submission(set, View::show(id)), Field::Title.name(), Entry::Line)
         }
         (true, None, _) => {
-            let edit = markup::edit(&View::Edit { change: id.clone(), field: Field::Title });
+            let edit = markup::edit(&View::Edit { change: id.clone(), field: Field::Title }, Field::Title);
             format!("<h1 data-row data-cursor>{called}{edit}</h1>\n")
         }
         _ => format!("<h1>{called}</h1>\n"),
+    };
+    let create = match (host, overview, land) {
+        (Host::Editor, true, None) => format!(
+            "<div class=\"actions\">{}{}</div>\n",
+            command::button(command::CREATE_CHILD, "Create child"),
+            command::button(command::CREATE_PARENT, "Create parent"),
+        ),
+        _ => String::new(),
     };
     let mut under = String::new();
     if title.as_ref().is_some_and(|title| *title != id.to_string()) || land.is_some() {
@@ -64,9 +79,9 @@ fn heading(page: &ChangePage, editing: Option<Field>) -> String {
         under.push_str("<span class=\"badge\">as landed</span>");
     }
     if under.is_empty() {
-        return format!("<header class=\"heading\">\n{heading}</header>\n");
+        return format!("<header class=\"heading\">\n{heading}{create}</header>\n");
     }
-    format!("<header class=\"heading\">\n{heading}<p>{under}</p>\n</header>\n")
+    format!("<header class=\"heading\">\n{heading}<p>{under}</p>\n{create}</header>\n")
 }
 
 fn tabs(page: &ChangePage) -> String {
@@ -97,11 +112,17 @@ fn tabs(page: &ChangePage) -> String {
 fn submission(action: Action, back: View) -> Submission { Submission { action, allow: BTreeSet::new(), back } }
 
 /// What to do next, then the change's description beside the facts of it, then what landed in it.
-fn overview(cabaret: &Cabaret, page: &ChangePage, overview: &Overview, editing: Option<Field>) -> Result<String> {
+fn overview(
+    cabaret: &Cabaret,
+    page: &ChangePage,
+    overview: &Overview,
+    editing: Option<Field>,
+    host: Host,
+) -> Result<String> {
     let Overview { change, now, lands } = overview;
     let mut out = now.as_ref().map_or_default(|standing| next(page, change, standing));
     let facts = match now {
-        Some(standing) => facts(cabaret, page, change, standing)?,
+        Some(standing) => facts(cabaret, page, change, standing, host)?,
         None => facts_as_landed(change),
     };
     let description = description(page, change, now.is_some(), editing);
@@ -172,7 +193,7 @@ fn description(page: &ChangePage, change: &ChangeSnapshot, editable: bool, editi
         return format!("<article class=\"description\">\n{editor}</article>\n");
     }
     let edit = match editable {
-        true => markup::edit(&View::Edit { change: id.clone(), field: Field::Description }),
+        true => markup::edit(&View::Edit { change: id.clone(), field: Field::Description }, Field::Description),
         false => String::new(),
     };
     let text = match &change.description {
@@ -200,7 +221,13 @@ fn people<'a>(people: impl IntoIterator<Item = &'a Identity>) -> String {
 }
 
 /// Each fact with the controls that change it.
-fn facts(cabaret: &Cabaret, page: &ChangePage, change: &ChangeSnapshot, standing: &Standing) -> Result<String> {
+fn facts(
+    cabaret: &Cabaret,
+    page: &ChangePage,
+    change: &ChangeSnapshot,
+    standing: &Standing,
+    host: Host,
+) -> Result<String> {
     let Standing { viewer, workspace, behind, .. } = standing;
     let id = || page.id.clone();
     let submission = |action| self::submission(action, View::show(&page.id));
@@ -232,7 +259,7 @@ fn facts(cabaret: &Cabaret, page: &ChangePage, change: &ChangeSnapshot, standing
     // The form asks who; the viewer stands in until it is filled in.
     let add = submission(Action::AddOwner { change: id(), owner: viewer.clone() });
     let asked = Entry::Asked { prompt: "email", suggestions: &[] };
-    owners.push_str(&markup::asking(&add, "owner", asked, "Add owner", "!o"));
+    owners.push_str(&markup::asking(&add, "owner", asked, "Add owner", "!oa"));
 
     let mut endorsers = String::new();
     for endorser in &change.endorsers {
@@ -256,7 +283,7 @@ fn facts(cabaret: &Cabaret, page: &ChangePage, change: &ChangeSnapshot, standing
     // The form asks which; the change stands in until it is filled in.
     let add = submission(Action::AddParent { change: id(), parent: id() });
     let asked = Entry::Asked { prompt: "change", suggestions: &candidates };
-    parents.push_str(&markup::asking(&add, "parent", asked, "Add parent", "!p"));
+    parents.push_str(&markup::asking(&add, "parent", asked, "Add parent", "!pa"));
 
     let mut bases = revisions(&change.bases);
     if !behind.is_empty() {
@@ -279,13 +306,24 @@ fn facts(cabaret: &Cabaret, page: &ChangePage, change: &ChangeSnapshot, standing
     }
     match workspace {
         CheckedOut::Hidden => {}
-        CheckedOut::Nowhere => out.push_str(&markup::fact("Workspace", &or_none(String::new()))),
+        CheckedOut::Nowhere => {
+            let create = in_editor(host, &[(command::CREATE_WORKSPACE, "Create")]);
+            out.push_str(&markup::fact("Workspace", &(or_none(String::new()) + &create)));
+        }
         CheckedOut::In(path) => {
             let path = escape(&path.display().to_string());
-            out.push_str(&markup::fact("Workspace", &format!("<code>{path}</code>")));
+            let use_it = in_editor(host, &[(command::GOTO_WORKSPACE, "Open"), (command::DELETE_WORKSPACE, "Delete")]);
+            out.push_str(&markup::fact("Workspace", &format!("<code>{path}</code>{use_it}")));
         }
     }
     Ok(out)
+}
+
+fn in_editor(host: Host, commands: &[(command::Command, &str)]) -> String {
+    match host {
+        Host::Browser => String::new(),
+        Host::Editor => commands.iter().map(|(command, label)| command::button(*command, label)).collect(),
+    }
 }
 
 fn facts_as_landed(change: &ChangeSnapshot) -> String {
@@ -327,15 +365,28 @@ fn landed(Lands { latest, earlier }: &Lands) -> String {
 
 /// `entries` of a view's files, the cursor starting on `first` so that diffs can be read in order
 /// from the top.
-fn entries(page: &ChangePage, view: DiffView, entries: &[FileEntry<'_>], first: Option<&ChangedFile>) -> String {
+fn entries(
+    page: &ChangePage,
+    view: DiffView,
+    entries: &[FileEntry<'_>],
+    first: Option<&ChangedFile>,
+    host: Host,
+) -> String {
     let mut out = String::new();
+    // Acting on the row the cursor is on, as pressing them moves it there.
+    let commit = match view {
+        DiffView::Workspace => {
+            in_editor(host, &[(command::COMMIT_SELECTED, "Commit"), (command::DISCARD_SELECTED, "Discard")])
+        }
+        DiffView::Diff | DiffView::Review => String::new(),
+    };
     for entry in entries {
         match entry {
             FileEntry::File { name, file, counts } => {
                 let cursor = if first == Some(*file) { " data-cursor" } else { "" };
                 let row = file_row(page, view, file, name, *counts);
                 let mark = mark(page, view, &[file], View::files(page.at(), view));
-                out.push_str(&format!("<li><div class=\"row file\" data-row{cursor}>{row}{mark}</div></li>\n"));
+                out.push_str(&format!("<li><div class=\"row file\" data-row{cursor}>{row}{mark}{commit}</div></li>\n"));
             }
             FileEntry::Folder { name, files, counts, entries } => {
                 let href = escape(&View::diff(page.at(), view, files.iter().copied()).href());
@@ -343,9 +394,9 @@ fn entries(page: &ChangePage, view: DiffView, entries: &[FileEntry<'_>], first: 
                 let mark = mark(page, view, files, View::files(page.at(), view));
                 out.push_str(&format!(
                     "<li><details open><summary class=\"row folder\" data-row><a class=\"title\" \
-                     href=\"{href}\">{}</a>{counts}{mark}</summary>\n<ul class=\"stack\">\n{}</ul>\n</details></li>\n",
+                     href=\"{href}\">{}</a>{counts}{mark}{commit}</summary>\n<ul class=\"stack\">\n{}</ul>\n</details></li>\n",
                     escape(name),
-                    self::entries(page, view, entries, first),
+                    self::entries(page, view, entries, first, host),
                 ));
             }
         }

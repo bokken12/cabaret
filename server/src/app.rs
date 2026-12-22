@@ -5,6 +5,7 @@ use std::{sync::Arc, time::Duration};
 use cabaret_html::{
     KEYS, STYLE,
     action::{self, Submission},
+    command::Host,
     markup, render,
     view::View,
 };
@@ -163,8 +164,7 @@ impl App {
             Err("that sign-in did not start in this browser; open Cabaret again to start one")?
         };
         let session = sessions.sign_in(param("code").ok_or("GitHub sent back no code")?)?;
-        let (path, query) = back.split_once('?').unwrap_or((back, ""));
-        let back = View::parse(path, query).map_or_else(|| "/".to_owned(), |view| view.href());
+        let back = View::from_href(back).map_or_else(|| "/".to_owned(), |view| view.href());
         Ok(with_cookie(with_cookie(redirect(&back), &session), &auth::set_cookie(&signing_in, "", Duration::ZERO)))
     }
 }
@@ -234,7 +234,7 @@ impl Visit<'_> {
     /// The document of `view`, under `notice` of what led to it.
     fn view(&self, view: &View, notice: Option<&str>) -> Result<String> {
         let mut body = notice.map_or_default(markup::notice);
-        body.push_str(&render::page(&self.cabaret, view)?);
+        body.push_str(&render::page(&self.cabaret, view, Host::Browser)?);
         self.document(&view.title(), &body)
     }
 

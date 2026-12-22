@@ -24,28 +24,34 @@ import { onChange, parentForNewChange } from "./pickChange.js";
 import { syncPeriodically, watchRepository } from "./repository.js";
 import { HOME, parseRoute, SCHEME } from "./routes.js";
 import { action, plannedSequence, sequencedAction } from "./sequence.js";
+import { type Pages, PreferredPages } from "./pages.js";
 import { command, openCabaret, reporting } from "./session.js";
 import { inPageLanguage, TextPages } from "./textPages.js";
+import { WebPages } from "./webPages.js";
 import { gotoWorkspace, takeHandoff } from "./workspaces.js";
 
 export function activate(context: vscode.ExtensionContext) {
   let watching: vscode.Disposable | undefined;
-  const pages = new TextPages(() => {
+  const rendering = () => {
     // From the first page rendered, as a window not on a repository has none to watch or sync with.
     watching ??= vscode.Disposable.from(
       watchRepository(() => pages.refreshOpen()),
       syncPeriodically(),
     );
-  });
+  };
+  const text = new TextPages(rendering);
+  const html = new WebPages(context.extensionUri, rendering);
+  const pages: Pages = new PreferredPages({ html, text });
   for (const document of vscode.workspace.textDocuments) {
     void inPageLanguage(document);
   }
   context.subscriptions.push(
-    pages,
+    text,
+    html.register(),
     new vscode.Disposable(() => watching?.dispose()),
-    vscode.workspace.registerTextDocumentContentProvider(SCHEME, pages),
-    vscode.languages.registerDocumentLinkProvider({ scheme: SCHEME }, pages),
-    vscode.languages.registerFoldingRangeProvider({ scheme: SCHEME }, pages),
+    vscode.workspace.registerTextDocumentContentProvider(SCHEME, text),
+    vscode.languages.registerDocumentLinkProvider({ scheme: SCHEME }, text),
+    vscode.languages.registerFoldingRangeProvider({ scheme: SCHEME }, text),
     vscode.workspace.registerTextDocumentContentProvider(BLOB_SCHEME, new BlobProvider()),
     vscode.workspace.registerFileSystemProvider(DESCRIPTION_SCHEME, new DescriptionProvider(), {
       isCaseSensitive: true,
@@ -54,9 +60,9 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidOpenTextDocument(inPageLanguage),
     vscode.window.onDidChangeVisibleTextEditors((editors) => {
       for (const editor of editors) {
-        pages.decorate(editor);
+        text.decorate(editor);
       }
-      void reporting(() => pages.refreshArrivals(editors));
+      void reporting(() => text.refreshArrivals(editors));
     }),
     // Coming back to the window, as from a terminal, is when changes made outside it show up.
     vscode.window.onDidChangeWindowState(({ focused }) => {
@@ -68,7 +74,7 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.workspace.onDidSaveTextDocument(() => reporting(() => pages.refreshOpen())),
     vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
       if (textEditor.document.uri.scheme === SCHEME) {
-        pages.rememberSelection(textEditor);
+        text.rememberSelection(textEditor);
       }
     }),
     // A re-rendered page needs its new lines painted too.
@@ -76,7 +82,7 @@ export function activate(context: vscode.ExtensionContext) {
       if (document.uri.scheme === SCHEME) {
         for (const editor of vscode.window.visibleTextEditors) {
           if (editor.document === document) {
-            pages.decorate(editor);
+            text.decorate(editor);
           }
         }
       }
@@ -130,6 +136,6 @@ export function activate(context: vscode.ExtensionContext) {
   if (vscode.extensions.getExtension("JimmyZJX.leaderkey") !== undefined) {
     void vscode.commands.executeCommand("leaderkey.refreshConfigs").then(undefined, () => undefined);
   }
-  void reporting(() => pages.revive());
+  void reporting(() => text.revive());
   void reporting(() => takeHandoff(context, pages));
 }

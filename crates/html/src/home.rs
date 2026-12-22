@@ -3,11 +3,12 @@
 use cabaret_lib::{Home, HomeDetail, HomeSection, HomeStatus, HomeTree, NextStep, Result, Route, WorkspaceState, name};
 
 use crate::{
+    command::Host,
     markup::{Tab, change_link, escape, tabs},
     view::View,
 };
 
-pub fn page(home: &Home, section: HomeSection) -> Result<String> {
+pub fn page(home: &Home, section: HomeSection, host: Host) -> Result<String> {
     let strip: Vec<_> = home
         .sections()
         .map(|(tab, graph)| Tab {
@@ -22,7 +23,7 @@ pub fn page(home: &Home, section: HomeSection) -> Result<String> {
     if forest.is_empty() {
         out.push_str(&format!("<p class=\"empty\">{}</p>\n", escape(&home.nothing(section))));
     } else {
-        out.push_str(&stacks(&forest, "stacks"));
+        out.push_str(&stacks(&forest, "stacks", host));
     }
     if let Some(freshness) = home.freshness() {
         out.push_str(&format!("<footer class=\"freshness\">{}</footer>\n", escape(&freshness)));
@@ -30,20 +31,32 @@ pub fn page(home: &Home, section: HomeSection) -> Result<String> {
     Ok(out)
 }
 
-fn stacks(trees: &[HomeTree<'_>], class: &str) -> String {
+fn stacks(trees: &[HomeTree<'_>], class: &str, host: Host) -> String {
     let mut out = format!("<ul class=\"{class}\">\n");
     for tree in trees {
-        let row = row(tree);
+        let (row, menu) = (row(tree), menu(host));
         out.push_str(&match tree.children.is_empty() {
-            true => format!("<li><div class=\"row{}\" data-row>{row}</div></li>\n", state(tree)),
+            true => format!("<li><div class=\"row{}\" data-row{menu}>{row}</div></li>\n", state(tree)),
             false => format!(
-                "<li><details open><summary class=\"row{}\" data-row>{row}</summary>\n{}</details></li>\n",
+                "<li><details open><summary class=\"row{}\" data-row{menu}>{row}</summary>\n{}</details></li>\n",
                 state(tree),
-                stacks(&tree.children, "stack"),
+                stacks(&tree.children, "stack", host),
             ),
         });
     }
     out + "</ul>\n"
+}
+
+/// What tells an editor to offer a change's commands where its row is right-clicked, which moves the
+/// cursor they act on there.
+fn menu(host: Host) -> &'static str {
+    match host {
+        Host::Browser => "",
+        Host::Editor => {
+            " data-vscode-context=\"{&quot;webviewSection&quot;:&quot;change&quot;,\
+             &quot;preventDefaultContextMenuItems&quot;:true}\""
+        }
+    }
 }
 
 /// How a row is set apart from the changes the section is about.

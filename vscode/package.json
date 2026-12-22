@@ -191,6 +191,68 @@
           "when": "resourceScheme == 'cabaret-blob' && cabaret.view != 'workspace' && !cabaret.landed",
           "group": "navigation"
         }
+      ],
+      "webview/context": [
+        {
+          "command": "cabaret.showChange",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "1_open@1"
+        },
+        {
+          "command": "cabaret.review",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "1_open@2"
+        },
+        {
+          "command": "cabaret.gotoWorkspace",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "1_open@3"
+        },
+        {
+          "command": "cabaret.createChild",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "2_create@1"
+        },
+        {
+          "command": "cabaret.createParent",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "2_create@2"
+        },
+        {
+          "command": "cabaret.createWorkspace",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "2_create@3"
+        },
+        {
+          "command": "cabaret.toggleEndorsed",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "3_act@1"
+        },
+        {
+          "command": "cabaret.widenReviewing",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "3_act@2"
+        },
+        {
+          "command": "cabaret.rebase",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "3_act@3"
+        },
+        {
+          "command": "cabaret.land",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "3_act@4"
+        },
+        {
+          "command": "cabaret.toggleArchived",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "4_end@1"
+        },
+        {
+          "command": "cabaret.deleteWorkspace",
+          "when": "webviewId == 'cabaret.page' && webviewSection == 'change'",
+          "group": "4_end@2"
+        }
       ]
     },
     "keybindings": [

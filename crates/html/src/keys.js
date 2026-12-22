@@ -1,5 +1,5 @@
-// Keyboard navigation over a page the server rendered. The server says what each key does, as
-// `data-key` on the element it acts on; this only moves a cursor over the lines and presses them.
+// Keyboard navigation over a page. The page says what each key does, as `data-key` on the element
+// it acts on; this only moves a cursor over the lines and presses them.
 
 const lines = () => [...document.querySelectorAll("[data-row]")].filter((line) => line.checkVisibility());
 
@@ -28,6 +28,7 @@ function moveTo(line) {
   cursor = line;
   cursor.classList.add("cursor");
   cursor.scrollIntoView({ block: "nearest" });
+  cursor.dispatchEvent(new Event("cursor", { bubbles: true }));
 }
 
 function step(by) {
@@ -36,10 +37,13 @@ function step(by) {
   moveTo(shown[Math.min(Math.max(at + by, 0), shown.length - 1)]);
 }
 
-// The element `key` acts on: the cursor line's own, else the only one on the page.
+// The element `key` acts on: the cursor line's own, else the only one on the page, else one in the
+// unseen menu.
 function bound(key) {
   const all = [...document.querySelectorAll("[data-key]")].filter((element) => element.dataset.key === key);
-  return all.find((element) => cursor?.contains(element)) ?? (all.length === 1 ? all[0] : undefined);
+  const seen = all.filter((element) => element.closest("menu") === null);
+  const [only, ...others] = seen.length === 0 ? all : seen;
+  return seen.find((element) => cursor?.contains(element)) ?? (others.length === 0 ? only : undefined);
 }
 
 function press(element) {
@@ -55,35 +59,35 @@ function press(element) {
 }
 
 function help() {
-  let dialog = document.querySelector("dialog.keys");
-  if (dialog === null) {
-    dialog = document.createElement("dialog");
-    dialog.className = "keys";
-    const fixed = [
-      ["j / k, ↓ / ↑", "move down / up"],
-      ["gg / G", "move to the top / bottom"],
-      ["enter", "open what the line leads to"],
-      ["tab", "fold or unfold the line"],
-      ["escape", "step out to the page above"],
-      ["R", "reload"],
-      ["?", "show these keys"],
-    ];
-    const offered = [...document.querySelectorAll("[data-key]")].map((element) => [
-      element.dataset.key,
-      (element.closest("form")?.querySelector("button") ?? element).textContent.trim(),
-    ]);
-    const seen = new Set();
-    for (const [key, does] of [...fixed, ...offered]) {
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-      const row = dialog.appendChild(document.createElement("div"));
-      row.appendChild(document.createElement("kbd")).textContent = key;
-      row.append(` ${does}`);
+  const dialog = document.createElement("dialog");
+  dialog.className = "keys";
+  const fixed = [
+    ["j / k, ↓ / ↑", "move down / up"],
+    ["gg / G", "move to the top / bottom"],
+    ["enter", "open what the line leads to"],
+    ["tab", "fold or unfold the line"],
+    ["escape", "step out to the page above"],
+    ["R", "reload"],
+    ["?", "show these keys"],
+  ];
+  // The menu's first, as it says in full what a button may say in the light of what is beside it.
+  const keyed = ["menu [data-key]", "[data-key]"].flatMap((each) => [...document.querySelectorAll(each)]);
+  const offered = keyed.map((element) => [
+    element.dataset.key,
+    element.ariaLabel ?? (element.closest("form")?.querySelector("button") ?? element).textContent.trim(),
+  ]);
+  const seen = new Set();
+  for (const [key, does] of [...fixed, ...offered]) {
+    if (seen.has(key)) {
+      continue;
     }
-    document.body.appendChild(dialog);
+    seen.add(key);
+    const row = dialog.appendChild(document.createElement("div"));
+    row.appendChild(document.createElement("kbd")).textContent = key;
+    row.append(` ${does}`);
   }
+  document.body.appendChild(dialog);
+  dialog.addEventListener("close", () => dialog.remove());
   dialog.showModal();
 }
 
@@ -170,6 +174,9 @@ document.addEventListener(
 );
 
 moveTo(cursor);
+
+// What is pressed on a row acts where the cursor is.
+document.addEventListener("pointerdown", (event) => moveTo(event.target.closest("[data-row]") ?? undefined));
 
 // Double-clicking what can be edited opens it to edit, as the link beside it does.
 document.addEventListener("dblclick", (event) => {
