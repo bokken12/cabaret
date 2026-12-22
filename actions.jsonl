@@ -1,6 +1,6 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"Cargo.lock","revision":"3bbee1e1df0b616dceb3a7e477fa391de5eaeb82"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/github.rs","revision":"3bbee1e1df0b616dceb3a7e477fa391de5eaeb82"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/Cargo.toml","revision":"3bbee1e1df0b616dceb3a7e477fa391de5eaeb82"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"3bbee1e1df0b616dceb3a7e477fa391de5eaeb82"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_through_forge.rs","revision":"3bbee1e1df0b616dceb3a7e477fa391de5eaeb82"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mod.rs","revision":"3bbee1e1df0b616dceb3a7e477fa391de5eaeb82"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"Cargo.lock","revision":"345a384103983466b7f681af0d5ca410d54825d1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/github.rs","revision":"345a384103983466b7f681af0d5ca410d54825d1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/Cargo.toml","revision":"345a384103983466b7f681af0d5ca410d54825d1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"345a384103983466b7f681af0d5ca410d54825d1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_through_forge.rs","revision":"345a384103983466b7f681af0d5ca410d54825d1"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mod.rs","revision":"345a384103983466b7f681af0d5ca410d54825d1"}
