@@ -22,6 +22,7 @@ pub struct Command {
 
 const fn command(id: &'static str, key: &'static str) -> Command { Command { id, key } }
 
+pub const ADD_PARENT: Command = command("cabaret.addParent", "!pa");
 pub const CREATE_CHILD: Command = command("cabaret.createChild", "!c");
 pub const CREATE_PARENT: Command = command("cabaret.createParent", "!pc");
 pub const CREATE_WORKSPACE: Command = command("cabaret.createWorkspace", "!wc");
@@ -49,7 +50,7 @@ const ON_CHANGE: [(&str, Command); 15] = [
     ("Create parent", CREATE_PARENT),
     ("Add owner", command("cabaret.addOwner", "!oa")),
     ("Remove owner", command("cabaret.removeOwner", "!or")),
-    ("Add parent", command("cabaret.addParent", "!pa")),
+    ("Add parent", ADD_PARENT),
     ("Remove parent", command("cabaret.removeParent", "!pr")),
     ("Fix parents", command("cabaret.fixParents", "!pf")),
     ("Land", command("cabaret.land", "!l")),
