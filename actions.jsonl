@@ -1,1 +1,2 @@
-{"action":"endorse","endorser":"me@joel.place"}
+{"action":"remove-parent","parent":"archived-outlives-branch"}
+{"action":"add-parent","parent":"main"}
