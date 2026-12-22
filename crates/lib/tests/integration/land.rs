@@ -8,9 +8,9 @@ use cabaret_lib::{
     safeguard::{Safeguard, SafeguardKind},
 };
 use expect_test::expect;
-use nonempty_collections::NEBTreeSet;
+use nonempty_collections::{NEBTreeSet, nebts};
 
-use super::fixture::{Fixture, alice, bob, id, landed_into, short};
+use super::fixture::{Fixture, alice, bob, id, landed_into, short, short_id};
 
 fn shown(safeguards: impl IntoIterator<Item = Safeguard>) -> String {
     let shown: Vec<String> = safeguards.into_iter().map(|safeguard| safeguard.to_string()).collect();
@@ -462,6 +462,31 @@ fn landing_fixes_parents_of_children() {
           diff +grandchild.txt
     "#]]
     .assert_eq(&fixture.describe("grandchild"));
+}
+
+#[test]
+fn child_whose_base_would_move_is_left_to_fix() {
+    let fixture = diverged();
+    fixture.create("dropped", "main", &alice());
+    fixture.commit("dropped", &[("dropped.txt", "dropped\n")]);
+    fixture.cabaret.create(&id("join"), "join", &nebts![id("child"), id("dropped")], &alice(), &short_id()).unwrap();
+    fixture.create("last", "child", &alice());
+    fixture.archive("dropped");
+    expect!["landed into main"].assert_eq(&land(&fixture, "child"));
+    let parents = |change: &str| format!("{:?}", fixture.snapshot(change).parents);
+    expect![[r#"{"child", "dropped"}"#]].assert_eq(&parents("join"));
+    expect![[r#"{"main"}"#]].assert_eq(&parents("last"));
+}
+
+#[test]
+fn child_failing_to_be_fixed_is_named_once_the_rest_are() {
+    let fixture = diverged();
+    fixture.create("broken", "child", &alice());
+    fixture.create("last", "child", &alice());
+    std::fs::write(format!("{}/refs/cabaret/changes/broken.lock", fixture.repo_dir()), "").unwrap();
+    expect![[r#"error: landed into main, but failed to fix the parents of broken: Could not prepare reference edit, reference="refs/cabaret/changes/broken""#]]
+        .assert_eq(&land(&fixture, "child"));
+    expect![[r#"{"main"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("last").parents));
 }
 
 #[test]

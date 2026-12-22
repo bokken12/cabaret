@@ -13,8 +13,8 @@ use cabaret_page::{
     LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts, Text, WorkspaceState, name,
 };
 use cabaret_types::{
-    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, FileDiff, FileVersion, Hunks,
-    Identity, Land, Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
+    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Error, FileDiff, FileVersion,
+    Hunks, Identity, Land, Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
     log::LogAction,
     reading_order,
     safeguard::{MAX_TITLE, MIN_CHOSEN_ID, Safeguard, SafeguardKind},
@@ -477,15 +477,21 @@ impl Cabaret {
     /// refuse, checked last so that allowing them cannot run into an error. A change with a forge change is merged
     /// by the forge instead, once the same has been weighed; see [`Self::land_through_forge`]. Once landed,
     /// the change's open children have their parents fixed, which keeps their bases since it
-    /// landed; children this repository has yet to see are left to fix their own.
+    /// landed; children this repository has yet to see, or that a safeguard refuses, are left to fix their own.
     pub fn land(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<Landing> {
         let landing = match self.forge_merge(change_id, allow)? {
             Some(merge) => self.land_through_forge(&merge)?,
             None => Landing::Landed { into: self.land_recording(change_id, allow, true)? },
         };
-        if let Landing::Landed { .. } = landing {
+        if let Landing::Landed { into } = &landing {
+            let mut failed = Vec::new();
             for child in self.children(change_id)? {
-                self.fix_parents(&child, &BTreeSet::new())?;
+                if let Err(Error::Failed(error)) = self.fix_parents(&child, &BTreeSet::new()) {
+                    failed.push(format!("{child}: {error}"));
+                }
+            }
+            if !failed.is_empty() {
+                Err(format!("landed into {into}, but failed to fix the parents of {}", failed.join("; ")))?;
             }
         }
         Ok(landing)
