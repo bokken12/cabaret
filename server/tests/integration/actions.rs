@@ -185,6 +185,28 @@ fn reviewing_widens_a_step_at_a_time() {
     assert!(get(&app, "/change?id=feature").body().contains("<b aria-current=\"true\">all</b>"));
 }
 
+#[test]
+fn requesting_review_widens_it_to_whoever_is_next() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("feature", "main", &alice());
+    fixture.commit(
+        "feature",
+        &[
+            (".cabaret/config.toml", "minimum-owners = 1\n"),
+            (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**\"]\nblock = \"bob@example.com\"\n"),
+        ],
+    );
+    let app = app(&fixture);
+    let request = || {
+        submit(&app, "/change?id=feature", "Request review", &[]);
+        fixture.snapshot("feature").reviewing.to_string()
+    };
+    expect!["owners"].assert_eq(&request());
+    fixture.mark_all("feature");
+    expect!["all"].assert_eq(&request());
+}
+
 /// The lines of the page at `url` that edit something or lead to editing it.
 fn editing(app: &App, url: &str) -> String {
     let body = get(app, url).into_body();

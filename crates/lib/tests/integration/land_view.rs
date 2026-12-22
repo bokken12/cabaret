@@ -334,7 +334,7 @@ fn pages_of_a_land_lead_through_what_landed_in_it() {
         ─┘          └────────────┴──────────────┴─
 
         Id: part
-        Landed in: feature
+        Landed in: “Since renamed”
         Landed at: <hash>
         Owners: alice@example.com
         Endorsed by: (none)

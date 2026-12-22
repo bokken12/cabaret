@@ -17,7 +17,7 @@ use std::{
 };
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, DiffView, Identity, Landing, Pathspec, Reviewing, RevisionId,
+    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, DiffView, Error, Identity, Landing, Pathspec, Result, Reviewing, RevisionId,
     TreeId,
     log::{self, Format, LogAction},
     safeguard::SafeguardKind,
@@ -57,6 +57,28 @@ pub struct Fixture {
 pub fn short_id() -> BTreeSet<SafeguardKind> { BTreeSet::from([SafeguardKind::ShortId]) }
 
 pub fn id(change: &str) -> ChangeId { change.parse().unwrap() }
+
+/// What came of `attempt`: `done` of it, else what refused it or went wrong.
+pub fn outcome<T>(attempt: Result<T>, done: impl FnOnce(T) -> String) -> String {
+    match attempt {
+        Ok(value) => done(value),
+        Err(refused @ Error::Refused(_)) => format!("{refused:?}"),
+        Err(error) => format!("error: {error:?}"),
+    }
+}
+
+/// [`outcome`] of what has nothing to say when done.
+pub fn shown(attempt: Result<()>) -> String { outcome(attempt, |()| "done".to_owned()) }
+
+/// Picks below the number asked for, the same ones each time for a `seed`.
+pub fn choices(seed: u64) -> impl FnMut(usize) -> usize {
+    let mut state = seed;
+    move |among| {
+        // Knuth's MMIX generator, whose high bits are the random ones.
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(state >> 33).unwrap() % among
+    }
+}
 
 /// What `landing` landed into; nothing here has a forge to queue it.
 pub fn landed_into(landing: Landing) -> ChangeId {

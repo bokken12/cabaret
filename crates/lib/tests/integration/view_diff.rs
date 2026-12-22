@@ -27,7 +27,7 @@ pub fn view_diff(fixture: &Fixture, change: &str, view: DiffView, pathspecs: &[&
 }
 
 /// `change` makes `edits` on top of a parent `main` holding `files`.
-fn edited(files: &[(&str, &str)], edits: &[(&str, &str)]) -> Fixture {
+pub fn edited(files: &[(&str, &str)], edits: &[(&str, &str)]) -> Fixture {
     let fixture = Fixture::new();
     fixture.root("main", files);
     fixture.create("change", "main", &alice());
