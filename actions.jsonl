@@ -1,3 +1,1 @@
-{"action":"set-title","title":"push-past-archive-reopens"}
-{"action":"add-parent","parent":"landed-review-fades"}
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"set-title","title":"Commits pushed past a land reopen the change"}
