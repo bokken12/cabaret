@@ -9,13 +9,13 @@ How Cabaret changes sync with a forge's pull requests, and what is left to build
 The log stays the source of truth: a device without forge credentials, or offline, reads everything from it. Each event in a forge change's history (a rename, a review, a merge) is recorded as one log commit.
 
 - **Written from the event alone.** Tree, author, time, and message all come from the forge, and the commit has no parents. Every device importing the event writes the same commit, so two logs that both imported it hold it once.
-- **Marked by a `forge-event` file** holding the forge's id for the event, beside `actions.jsonl`. A commit with that file and parents is refused.
+- **Marked by a `forge-event` file** holding the forge's id for the event, the number of its forge change and its place among those of its second, beside `actions.jsonl`. A commit with that file and parents is refused.
 - **Joined by a commit taking no actions**, whose parents are the log's head and the new event commits. Joins differ between devices and carry nothing to disagree about.
 - **One commit per event, never a batch.** A batch depends on what one poll happened to see, so two devices' batches would overlap without git knowing.
 
 ### Ordering Uses No Clocks Across the Boundary
 
-Among commits ready to fold, forge events go last, and are ordered among themselves by the forge's own time.
+Among commits ready to fold, forge events go last, and are ordered among themselves by the forge's own time, then by their place in its history, since it tells time in seconds. Those of one second imported before their place was recorded fold by hash.
 
 - A local write folds after exactly the forge events it descends from, through a join.
 - A forge event beats any local write that had not seen it.
@@ -33,13 +33,13 @@ Every imported commit carries its forge event id. Nothing links a local write to
 ## Decisions
 
 - Every open pull request whose head branch is on origin is imported. Pull requests from forks are skipped.
-- The change is the one named for the head branch.
+- The change is the one named for the head branch. Of several pull requests from one branch, the change exports to the one with the highest number, and is compared with that one alone.
 - Whoever a person asks to review becomes an owner, as does whoever reviews unasked; there is no separate reviewer concept. Whoever an app asks does not, nor by reviewing, and nor does its withdrawing the request remove an owner: the app that syncs asks for whoever the change already asks, and what it asked must not come back as ownership. GitHub says who made each request.
 - An approval reviews every file as the head it was made at had them, and endorses; "changes requested" and a dismissal remove the endorsement. So a forge account owes review of files like any reviewer, a commit after its approval leaves it files again, and approving again reviews them. The review is one action naming the commit, not a mark per file, since which files the approver has review of is the log's to say and an event is written from the forge alone. An approval of a commit origin no longer has only endorses.
 - Whoever opened a pull request is its change's forge author, who owes no review of its files: GitHub lets nobody approve their own. An app that opened one did so for a change's owners, so is neither its forge author nor an owner.
 - A draft is `reviewing: none` and not endorsed by its author; ready is `reviewing: owners` and endorsed by its author, whom GitHub does not let approve it. So opening a pull request ready, or marking a draft ready, endorses as the author, and converting to draft unendorses. A log that imported an event before it carried its endorsement holds it without.
 - The base branch is the change's parent. A change with several parents gets no pull request.
-- Merged and closed both archive, but for a permanent change, which stays open. A merge also records the land, as landing here does: the head merged, the merge base of that head and what the base branch was at, and the commit the merge left. All three are the forge's, the merge base asked of it rather than computed here, so every device writes the same event.
+- Merged and closed both archive, but for a permanent change, which stays open. Opening a pull request unarchives, as reopening one does, since an earlier one from the same branch may have been closed. A merge also records the land, as landing here does: the head merged, the merge base of that head and what the base branch was at, and the commit the merge left. All three are the forge's, the merge base asked of it rather than computed here, so every device writes the same event.
 - A pull request is opened when review is requested, by a device of one of the change's owners, once the change adds something to its parent.
 - Landing a change that has a forge change asks GitHub to merge its pull request by a merge commit worded as a land here words one: the title over the description and the `Change:` trailer. GitHub drops the message's final newline, which is the one difference. Landing syncs first, so origin has what is being landed, names the head it expects, so a push that raced it is refused, and syncs after, which imports the merge.
 - Where the pull request's base branch has a merge queue, landing enqueues it instead, again naming the head it expects, and reports the land as queued. The sync that follows the queue's merge imports it like any other.
@@ -85,7 +85,6 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - **A sync fails when the forge does.** An error from GitHub, a rate limit included, fails the whole sync before it pushes.
 - **Paging is untested.** No recorded pull request has more than one page of events.
 - **A per-repository setting** saying a dedicated bridge exists, so other devices stop polling.
-- **Two versions serializing one event differently** write it twice. Importing skips an event id the log holds, which does not cover two devices importing at once.
 - **A renamed login** changes the identity an old event imports under.
 - **Surfacing a local edit that lost** to a forge event.
 - **Draft and closed do not export.** Setting `reviewing: none` or archiving a change leaves its pull request as it was.

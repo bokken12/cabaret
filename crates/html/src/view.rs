@@ -50,6 +50,14 @@ pub enum View {
         view: DiffView,
         paths: Vec<RepoPath>,
     },
+    /// The diffs of every file under `folder` among those [`Self::Diff`] picks from. A folder of
+    /// many files is named rather than spelled out, since servers refuse long URLs.
+    Folder {
+        change: ChangeId,
+        land: Option<RevisionId>,
+        view: DiffView,
+        folder: RepoPath,
+    },
     /// The line numbered `line`, from one, of the file `change` has at `path`: editors open the
     /// file there, and a page has its diff.
     Line {
@@ -80,7 +88,7 @@ impl View {
         match self {
             Self::Page(route) => Some(route.clone()),
             Self::Edit { change, .. } => Some(Route::Show { change: change.clone(), land: None }),
-            Self::Diff { .. } | Self::Line { .. } => None,
+            Self::Diff { .. } | Self::Folder { .. } | Self::Line { .. } => None,
         }
     }
 
@@ -125,6 +133,12 @@ impl View {
                 land: land(take("land"))?,
                 view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
                 paths: take("path").iter().map(|path| path.parse().ok()).collect::<Option<_>>()?,
+            },
+            "/folder" => Self::Folder {
+                change: one(take("change"))?.parse().ok()?,
+                land: land(take("land"))?,
+                view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
+                folder: one(take("path"))?.parse().ok()?,
             },
             "/line" => Self::Line {
                 change: one(take("change"))?.parse().ok()?,
@@ -173,6 +187,12 @@ impl View {
                 }
                 "/diff"
             }
+            Self::Folder { change, land, view, folder } => {
+                query.append_pair("change", &change.to_string());
+                landed(&mut query, land);
+                query.append_pair("view", named(&DIFF_VIEWS, *view)).append_pair("path", folder.as_ref());
+                "/folder"
+            }
             Self::Line { change, path, line } => {
                 query
                     .append_pair("change", &change.to_string())
@@ -192,7 +212,10 @@ impl View {
             Self::Page(Route::Files { view: DiffView::Workspace, .. }) => Some("w"),
             Self::Edit { field: Field::Title, .. } => Some("!t"),
             Self::Edit { field: Field::Description, .. } => Some("!d"),
-            Self::Page(Route::Home { .. } | Route::Show { .. }) | Self::Diff { .. } | Self::Line { .. } => None,
+            Self::Page(Route::Home { .. } | Route::Show { .. })
+            | Self::Diff { .. }
+            | Self::Folder { .. }
+            | Self::Line { .. } => None,
         }
     }
 
@@ -207,7 +230,7 @@ impl View {
             | Self::Edit { change, .. }
             | Self::Line { change, .. } => Some(show(change, None)),
             Self::Page(Route::Files { change, land, .. }) => Some(show(change, *land)),
-            Self::Diff { change, land, view, .. } => {
+            Self::Diff { change, land, view, .. } | Self::Folder { change, land, view, .. } => {
                 Some(Self::Page(Route::Files { view: *view, change: change.clone(), land: *land }))
             }
         }
@@ -218,11 +241,13 @@ impl View {
         Ok(match self {
             Self::Page(Route::Home { .. }) => "Home".to_owned(),
             Self::Page(Route::Show { change, land: Some(_) } | Route::Files { change, land: Some(_), .. })
-            | Self::Diff { change, land: Some(_), .. } => format!("{} as landed", cabaret.name(change)?),
+            | Self::Diff { change, land: Some(_), .. }
+            | Self::Folder { change, land: Some(_), .. } => format!("{} as landed", cabaret.name(change)?),
             Self::Page(Route::Show { change, land: None } | Route::Files { change, land: None, .. })
             | Self::Edit { change, .. }
             | Self::Line { change, .. }
-            | Self::Diff { change, land: None, .. } => cabaret.name(change)?,
+            | Self::Diff { change, land: None, .. }
+            | Self::Folder { change, land: None, .. } => cabaret.name(change)?,
         })
     }
 }

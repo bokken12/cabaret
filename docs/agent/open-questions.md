@@ -245,6 +245,10 @@ Such a file is a file like any other: the obligations files above it govern it, 
 
 A change whose tip holds an obligations or role file that cannot be read, or a rule naming a role that does not exist, is broken in the way a conflicted change is. It is shown red on home, its owners' next step is to fix the file, it is not shown to those who do not own it, and landing it is refused by a safeguard. Nothing else fails on its account.
 
+### A join stays on what one parent landed into until the others catch up
+
+A change on `left` and `right` is on `main` and `right` once `left` has landed, though `right` is on `main` itself. Listing `right` alone would measure the change against a parent without the work of `left`, and ask for its review again. Fixing the parents drops `main` once `right` has taken the land in.
+
 ### A land is recorded in the log
 
 Landing writes to the change's log the tip it landed at and the bases it then had. A landed change's diff is otherwise empty, its parent having taken everything in, so this is what lets review left on it be shown and done afterwards, follow review above all. It also gives the change's landed hash, and gives a revert something exact to undo. A land performed by the forge records the same when its merge is imported.
@@ -331,10 +335,9 @@ A mark's commit takes the reviewed revision as a parent, so a log keeps every re
 
 ### 20. Comments in the log
 
-Decided: a `CR` in the code is the main comment, and forge comments are imported as comments on the change. Left open:
+Decided: a `CR` in the code is the main comment, and forge comments are imported as comments on the change. The `CR`s a change adds, but for `CR-soon` and `CR-someday`, are to be fixed before it lands: fixing them comes ahead of endorsing, and landing with any left is refused by a safeguard. Left open:
 
 - Whether Cabaret users write log comments themselves, or say such things in the description.
-- Whose `CR`s block a land: only those added within the change, as `cab change crs` searches?
 - Writing a `CR` needs a workspace for a change the reviewer may only be reading.
 
 ## Committing And Syncing
