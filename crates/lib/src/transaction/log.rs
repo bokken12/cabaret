@@ -55,7 +55,7 @@ pub(crate) struct LogCommit {
 
 impl LogCommit {
     /// Every parent of a log commit is another log commit except the revisions its actions refer
-    /// to, see [`LogAction::revision`].
+    /// to, see [`LogAction::revisions`].
     fn read(repo: &Repository, id: ObjectId) -> Result<Self> {
         let commit = repo.find_commit(id)?;
         let tree = commit.tree()?;
@@ -67,9 +67,12 @@ impl LogCommit {
         let actions = log::parse(format, &text)?;
         let forge_event = file(&tree, FORGE_EVENT_FILE)?.map(|event| event.parse()).transpose()?;
         let referenced: BTreeSet<ObjectId> =
-            actions.iter().filter_map(LogAction::revision).map(ObjectId::from).collect();
+            actions.iter().flat_map(LogAction::revisions).map(ObjectId::from).collect();
         let parents: Vec<ObjectId> = commit.parent_ids().map(gix::Id::detach).collect();
-        if let Some(missing) = referenced.iter().find(|revision| !parents.contains(revision)) {
+        // The first format's lands took no parent for the revision that landed.
+        if format != Format::V1
+            && let Some(missing) = referenced.iter().find(|revision| !parents.contains(revision))
+        {
             Err(format!("log commit {id} refers to {missing} without taking it as a parent"))?;
         }
         let parents: Vec<ObjectId> = parents.into_iter().filter(|parent| !referenced.contains(parent)).collect();
@@ -185,10 +188,11 @@ pub(crate) fn forge_actions(repo: &Repository, head: ObjectId) -> Result<Option<
 /// commit on every device.
 fn forge_commit(repo: &Repository, event: &ForgeEvent) -> Result<ObjectId> {
     let text = log::render(&event.actions)?;
+    let revisions: BTreeSet<RevisionId> = event.actions.iter().flat_map(LogAction::revisions).collect();
     let signature = signature(&event.author, gix::date::Time { seconds: event.time, offset: 0 });
     let commit = gix::objs::Commit {
         tree: write_tree(repo, &text, "", Some(&event.id))?.0,
-        parents: event.actions.iter().filter_map(LogAction::revision).map(ObjectId::from).collect(),
+        parents: revisions.into_iter().map(ObjectId::from).collect(),
         author: signature.clone(),
         committer: signature,
         encoding: None,

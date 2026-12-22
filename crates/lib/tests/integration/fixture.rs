@@ -17,7 +17,7 @@ use std::{
 
 use cabaret_lib::{
     Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Identity, Landing, Pathspec, Reviewing, RevisionId, TreeId,
-    log::{self, LogAction},
+    log::{self, Format, LogAction},
     safeguard::SafeguardKind,
 };
 use expect_test::expect;
@@ -404,10 +404,15 @@ impl Fixture {
 
     /// A log commit of `actions` on `parents` at `seconds`, as another device might have written.
     pub fn log_commit(&self, parents: &[RevisionId], seconds: i64, actions: &[LogAction]) -> RevisionId {
+        self.stored_commit(log::LATEST, parents, seconds, &log::render(actions).unwrap())
+    }
+
+    /// A log commit storing its actions as `stored`, the text a Cabaret writing `format` left.
+    pub fn stored_commit(&self, format: Format, parents: &[RevisionId], seconds: i64, stored: &str) -> RevisionId {
         let files = BTreeMap::from([
-            ("actions.jsonl".into(), log::render(actions).unwrap()),
+            ("actions.jsonl".into(), stored.into()),
             ("description.md".into(), String::new()),
-            ("format".into(), log::LATEST.name().into()),
+            ("format".into(), format.name().into()),
         ]);
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)
     }

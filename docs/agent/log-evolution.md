@@ -31,6 +31,11 @@ This follows OCaml stable types as used at Jane Street: `Stable.V1`, `Stable.V2`
 4. In `crates/types/tests/unit/log.rs`, leave the previous format's stored lines as they are and add the new format's.
 5. Anything a new format changes outside the actions file, such as which files a log commit holds, is dispatched on `Format` in `crates/lib/src/transaction/log.rs`.
 
+## The Formats
+
+- **v1** is the first.
+- **v2** has an archive record the tip it left the change at, a land take the landed revision as a parent, and a mark name the land it is review of. A log then keeps all that reading an archived or landed change takes, whatever becomes of its branch. An archive read from v1 names no tip.
+
 ## What Keeps It Honest
 
 - **Stored lines under test.** The types test holds every action of every format as the text logs hold it, with a snapshot of what each is read as. Those lines are only ever added, never edited. A refactor that would change what is stored fails there.

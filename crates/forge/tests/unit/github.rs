@@ -52,9 +52,9 @@ fn reviewed() {
               {"action":"add-owner","owner":"github:bob"}
               {"action":"endorse","endorser":"github:bob"}
             ME_lADOSmvcWM8AAAABVRjCz88AAAAHnURKJw at 1791387281 by github:bob
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":null}
             CE_lADOSmvcWM8AAAABVRjCz88AAAAHnURKuA at 1791387281 by github:bob
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":null}
         "#]],
     );
 }
@@ -79,9 +79,9 @@ fn renamed_and_retargeted() {
               {"action":"remove-parent","parent":"fix-and-commit"}
               {"action":"add-parent","parent":"main"}
             ME_lADOSmvcWM8AAAABJ6GDic8AAAAGnEdBOQ at 1784821941 by github:bob
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":null}
             CE_lADOSmvcWM8AAAABJ6GDic8AAAAGnEdBeQ at 1784821941 by github:bob
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":null}
         "#]],
     );
 }
@@ -108,9 +108,9 @@ fn drafted_dismissed_reopened() {
             CTDE_1 at 1767571200 by github:alice
               {"action":"set-reviewing","reviewing":"none"}
             CE_1 at 1767657600 by github:alice
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":null}
             RE_1 at 1767744000 by github:ghost
-              {"action":"set-archived","archived":false}
+              {"action":"unarchive"}
         "#]],
     );
 }
@@ -191,9 +191,9 @@ fn merged() {
               {"action":"set-description","description":"Adds land-merge.txt.\n\nSecond paragraph."}
             ME_lADOWMSYA88AAAABnVD8188AAAAJEnCIdA at 1796951547 by github:alice
               {"action":"land","revision":"578710b716c3a9700a1c9e7f5c185699015ea811","bases":["ecff322c3282dac2510273c494688eb1aceda18a"],"commit":"5ae78b878b3994d76a4b723f5894aefbd9f7b833"}
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":"578710b716c3a9700a1c9e7f5c185699015ea811"}
             CE_lADOWMSYA88AAAABnVD8188AAAAJEnCJGQ at 1796951547 by github:alice
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":null}
         "#]],
     );
 }
@@ -223,9 +223,9 @@ fn squashed() {
               {"action":"set-description","description":"Adds land-squash.txt.\n\nSecond paragraph."}
             ME_lADOWMSYA88AAAABnVD-j88AAAAJEnDmMQ at 1796951566 by github:alice
               {"action":"land","revision":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2","bases":["5ae78b878b3994d76a4b723f5894aefbd9f7b833"],"commit":"8d68998d8b1a9942579f3ac3b9b14faf586494fd"}
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2"}
             CE_lADOWMSYA88AAAABnVD-j88AAAAJEnDm4g at 1796951566 by github:alice
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":null}
         "#]],
     );
 }
@@ -254,9 +254,9 @@ fn queued() {
               {"action":"enqueue"}
             ME_lADOAQnScc8AAAABolM3Xc8AAAAJG8E82g at 1797423291 by github:bob
               {"action":"land","revision":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae","bases":["6224e044bc15eab79d950917a727e1eaa5933386"],"commit":"e88a5e96b787cac3682aab2eebcaeecf5859d8e6"}
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae"}
             CE_lADOAQnScc8AAAABolM3Xc8AAAAJG8E9OA at 1797423291 by github:bob
-              {"action":"set-archived","archived":true}
+              {"action":"archive","tip":null}
         "#]],
     );
 }
