@@ -1,14 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/change.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/home.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/lib.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_view.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/home.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/lib.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/page.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/text.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/tests/unit/home.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/tests/unit/text.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/actions.rs","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/textPages.ts","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/webPages.ts","revision":"074ef2fc8689a8768a58ec4a7a53d6952f2b50a5"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
