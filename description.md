@@ -1,0 +1,1 @@
+Shell completion describes each change by its title, and `cab workspace list` has a column for it.
