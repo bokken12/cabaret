@@ -86,7 +86,7 @@ impl fmt::Display for Safeguard {
             }
             Self::ImpermanentParents { parents } => write!(f, "parents not permanent: {}", joined(parents)),
             Self::LongTitle { length } => {
-                format!("its title is {length} characters, over {MAX_TITLE}; detail belongs in the description")
+                write!(f, "its title is {length} characters, over {MAX_TITLE}; detail belongs in the description")
             }
             Self::NoCommonAncestor { parents } => {
                 write!(f, "{} share no ancestor, so it could never land", joined(parents))
