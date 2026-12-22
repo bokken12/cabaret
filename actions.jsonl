@@ -1,1 +1,2 @@
-{"action":"endorse","endorser":"me@joel.place"}
+{"action":"remove-parent","parent":"forge-merge-keeps-permanent-open"}
+{"action":"add-parent","parent":"main"}
