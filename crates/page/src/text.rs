@@ -158,7 +158,7 @@ impl Text {
     /// there is one and it is the viewer's to take: reviewing for its reviewers, acting on the
     /// change itself for owners, and stepping up to parents for anyone.
     pub fn show(id: &ChangeIdRef, change: &ChangeSnapshot, standing: &Standing, hints: Hints) -> Self {
-        let Standing { viewer, workspace, next_step, behind } = standing;
+        let Standing { viewer, workspace, next_step, behind, left_landed } = standing;
         let next_step = next_step.as_ref();
         let heading = Line::default().push(Segment::tagged(name(id, change.title.as_deref()), Tag::Heading));
         let mut lines = vec![heading.leading_to(Target::Title { change: id.to_owned() }), Line::default()];
@@ -220,6 +220,20 @@ impl Text {
                 lines.push(Line::default().push(Segment::tagged(format!("{file}:"), Tag::Blocked)));
                 lines.extend(why.lines().map(Line::plain));
             }
+        }
+        for left in left_landed {
+            let count = match left.files.get() {
+                1 => "1 file".to_owned(),
+                files => format!("{files} files"),
+            };
+            let version = Segment::tagged(format!("{}{AS_LANDED}", left.land.title), Tag::Archived);
+            let target =
+                Target::Change { change: left.land.change.clone(), context: false, land: Some(left.land.commit) };
+            lines.push(
+                list("Left to review:", std::iter::once(version))
+                    .push(Segment::tagged(format!("  {count}"), Tag::Muted))
+                    .leading_to(target),
+            );
         }
         lines.push(Line::default());
         let description = || Target::Description { change: id.to_owned() };
@@ -586,6 +600,6 @@ impl fmt::Display for Text {
 /// What a heading says of a change shown as a land left it.
 const AS_LANDED: &str = " · as landed";
 
-fn as_landed(land: Option<RevisionId>) -> &'static str { land.map_or("", |_| AS_LANDED) }
+pub fn as_landed(land: Option<RevisionId>) -> &'static str { land.map_or("", |_| AS_LANDED) }
 
 pub fn name(id: &ChangeIdRef, title: Option<&str>) -> String { title.map_or_else(|| id.to_string(), str::to_owned) }

@@ -9,11 +9,11 @@ use std::{
 
 use cabaret_config::{Hints, Prefix, SyncedAt};
 use cabaret_page::{
-    ChangeBody, ChangePage, CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeNode, HomeStatus, LastSync,
-    NextStep, Overview, Page, Route, Standing, TabCounts, Text, WorkspaceState,
+    ChangeBody, ChangePage, CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeKey, HomeLand, HomeNode, HomeStatus,
+    LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts, Text, WorkspaceState, name,
 };
 use cabaret_types::{
-    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity,
+    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity, Land,
     Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
     log::LogAction,
     reading_order,
@@ -893,12 +893,13 @@ impl Cabaret {
 impl Cabaret {
     /// The changes waiting on `viewer`: those up for review with files they have left to review
     /// (see `review_diffs`), open or landed, since review left on a change stays due after its
-    /// land, the open ones they own whose next step is theirs to take, and the open ones adding a
-    /// `TODO` that asks them. The changes `viewer` waits on: every open one they own, since
-    /// owners are to see those through, whoever they wait on, and the open ones adding a `TODO`
-    /// they wrote for another to act on. And every change checked out in this device's workspaces, archived or not,
-    /// since those are still active here. Each comes with its ancestors as context. Also how long ago
-    /// this device last synced, since every section is only as fresh as that.
+    /// land, whatever has become of the change since; the open ones they own whose next step is
+    /// theirs to take; and the open ones adding a `TODO` that asks them. The changes `viewer` waits
+    /// on: every open one they own, since owners are to see those through, whoever they wait on,
+    /// and the open ones adding a `TODO` they wrote for another to act on. And every change checked
+    /// out in this device's workspaces, archived or not, since those are still active here. Each
+    /// comes with its ancestors as context. Also how long ago this device last synced, since every
+    /// section is only as fresh as that.
     pub fn home(&self, viewer: &Identity) -> Result<Home> {
         let last_sync = match self.has_origin() {
             // Reloaded, since another instance may have synced since this one read config.
@@ -922,6 +923,7 @@ impl Cabaret {
             // they were read from.
             // TODO-someday(joel): every landed change is searched for review left on every render,
             // which grows with the repository's history; the keeping above would bound it.
+            let mut landed = BTreeMap::new();
             let mut inbox = BTreeMap::new();
             let mut outbox = BTreeMap::new();
             let mut blocked = BTreeSet::new();
@@ -951,12 +953,17 @@ impl Cabaret {
                 todos.retain(|todo| todo.kind == TodoKind::Now);
                 let asking = todos.iter().filter(|todo| todo.asks(viewer, &change.owners)).count();
                 if status.is_some() || asking > 0 {
-                    inbox.insert(id.clone(), HomeDetail { status, todos: asking });
+                    inbox.insert(id.clone().into(), HomeDetail { status, todos: asking });
+                }
+                for (land, version, files) in landed_left(txn, change, viewer)? {
+                    let key = HomeKey { change: id.clone(), land: Some(land) };
+                    landed.insert(key.clone(), version);
+                    inbox.insert(key, HomeStatus::Review { files }.into());
                 }
                 let awaited = todos.iter().filter(|todo| todo.awaited_by(viewer, &change.owners)).count();
                 if pending || awaited > 0 {
                     let status = step.map(|next_step| HomeStatus::Owned { next_step });
-                    outbox.insert(id.clone(), HomeDetail { status, todos: awaited });
+                    outbox.insert(id.clone().into(), HomeDetail { status, todos: awaited });
                 }
             }
             let checked_out = match self.audience {
@@ -966,9 +973,9 @@ impl Cabaret {
             Ok(Home {
                 viewer: viewer.clone(),
                 last_sync,
-                inbox: home_graph(&changes, inbox, &blocked, &trunk),
-                outbox: home_graph(&changes, outbox, &blocked, &trunk),
-                workspaces: checked_out.map(|checked_out| home_graph(&changes, checked_out, &blocked, &trunk)),
+                inbox: home_graph(&changes, &landed, inbox, &blocked, &trunk),
+                outbox: home_graph(&changes, &landed, outbox, &blocked, &trunk),
+                workspaces: checked_out.map(|checked_out| home_graph(&changes, &landed, checked_out, &blocked, &trunk)),
             })
         })
     }
@@ -993,10 +1000,40 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
             };
             let viewer = txn.identity()?;
             let next_step = next_step(txn, change_id, &viewer)?;
-            Some(Standing { workspace, next_step, behind: behind(txn, change_id)?, viewer })
+            let left_landed = landed_left(txn, txn.change(change_id)?, &viewer)?
+                .into_iter()
+                .map(|(HomeLand { commit, .. }, landed, files)| {
+                    let title = name(change_id, landed.title.as_deref());
+                    LeftLanded { land: Land { change: change_id.to_owned(), commit, title }, files }
+                })
+                .collect();
+            Some(Standing { workspace, next_step, behind: behind(txn, change_id)?, viewer, left_landed })
         }
     };
     Ok(Overview { change, now, lands: viewed(txn, at)?.lands()? })
+}
+
+/// The lands of `change` since moved on from whose files `viewer` has yet to finish reviewing, in
+/// the order they were made, each with the change as it left it and how many files those are. One
+/// that `change` still stands at is not among them, being `change` itself.
+fn landed_left<'txn>(
+    txn: &'txn Transaction<'txn>,
+    change: &Change<'txn>,
+    viewer: &Identity,
+) -> Result<Vec<(HomeLand, Change<'txn>, NonZeroUsize)>> {
+    let current = change.landed_at().map(|landed| landed.commit);
+    let mut left = Vec::new();
+    for (nth, land) in change.lands.iter().enumerate() {
+        // Logs of the first format did not hold on to what landed, which can be gone with its branch.
+        if Some(land.commit) == current || !txn.repo.has_object(land.revision.0) {
+            continue;
+        }
+        let landed = Change::at_land(txn, change.id(), land.commit)?.expect("the log records the land");
+        if let Some(files) = NonZeroUsize::new(landed.review_diffs(viewer, &[])?.len()) {
+            left.push((HomeLand { nth, commit: land.commit }, landed, files));
+        }
+    }
+    Ok(left)
 }
 
 /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty), with the lines of
@@ -1085,7 +1122,7 @@ fn change_page<'txn>(
 fn checked_out<'txn, V>(
     txn: &'txn Transaction<'txn>,
     changes: &BTreeMap<ChangeId, V>,
-) -> Result<BTreeMap<ChangeId, HomeDetail>> {
+) -> Result<BTreeMap<HomeKey, HomeDetail>> {
     let project = project_directory(&txn.repo)?;
     let mut checked_out = BTreeMap::new();
     for workspace in txn.workspaces()? {
@@ -1100,7 +1137,7 @@ fn checked_out<'txn, V>(
                 Err(error) => return Err(error.into()),
             };
             let path = path.strip_prefix(&project).map(Path::to_owned).unwrap_or(path);
-            checked_out.insert(id.clone(), HomeStatus::Workspace { path, state }.into());
+            checked_out.insert(id.clone().into(), HomeStatus::Workspace { path, state }.into());
         }
     }
     Ok(checked_out)
@@ -1356,34 +1393,37 @@ fn project_directory(repo: &gix::Repository) -> Result<PathBuf> {
     Ok(inside.parent().ok_or("the repository has no parent directory")?.to_owned())
 }
 
-/// `selected`, each with what its section says of it, and their ancestors within `changes`; an
-/// archived change hangs off what it landed into. Trunk is drawn only when selected: as mere
-/// context it would root every stack, saying nothing. Those in `blocked` are drawn as such.
-fn home_graph(
-    changes: &BTreeMap<ChangeId, &Change<'_>>,
-    mut selected: BTreeMap<ChangeId, HomeDetail>,
+/// `selected`, each with what its section says of it, and their ancestors within `changes`; those
+/// that a land since moved on from left are read from `landed`. An archived change hangs off what
+/// it landed into. Trunk is drawn only when selected: as mere context it would root every stack,
+/// saying nothing. Those in `blocked` are drawn as such.
+fn home_graph<'txn>(
+    changes: &BTreeMap<ChangeId, &Change<'txn>>,
+    landed: &BTreeMap<HomeKey, Change<'txn>>,
+    mut selected: BTreeMap<HomeKey, HomeDetail>,
     blocked: &BTreeSet<ChangeId>,
     trunk: &ChangeId,
 ) -> HomeGraph {
-    let trunk_drawn = selected.contains_key(trunk);
+    let trunk_drawn = selected.contains_key(&HomeKey::from(trunk.clone()));
     let drawn = |id: &ChangeId| changes.contains_key(id) && (id != trunk || trunk_drawn);
     let mut nodes = BTreeMap::new();
-    let mut frontier: VecDeque<ChangeId> = selected.keys().cloned().collect();
-    while let Some(id) = frontier.pop_front() {
-        if nodes.contains_key(&id) {
+    let mut frontier: VecDeque<HomeKey> = selected.keys().cloned().collect();
+    while let Some(key) = frontier.pop_front() {
+        if nodes.contains_key(&key) {
             continue;
         }
-        let change = changes[&id];
-        let parents: BTreeSet<ChangeId> = change.parents.iter().filter(|id| drawn(id)).cloned().collect();
+        let change = landed.get(&key).unwrap_or_else(|| changes[&key.change]);
+        let parents: BTreeSet<HomeKey> =
+            change.parents.iter().filter(|id| drawn(id)).cloned().map(HomeKey::from).collect();
         frontier.extend(parents.iter().cloned());
         let node = HomeNode {
             title: change.title.clone(),
-            detail: selected.remove(&id),
+            detail: selected.remove(&key),
             archived: change.archived,
-            blocked: blocked.contains(&id),
+            blocked: key.land.is_none() && blocked.contains(&key.change),
             parents,
         };
-        nodes.insert(id, node);
+        nodes.insert(key, node);
     }
     HomeGraph { nodes }
 }

@@ -41,7 +41,13 @@ fn viewer() -> Identity { Identity("alice@example.com".into()) }
 
 /// Checked out nowhere, with nothing to do.
 fn standing() -> Standing {
-    Standing { viewer: viewer(), workspace: CheckedOut::Nowhere, next_step: None, behind: BTreeSet::new() }
+    Standing {
+        viewer: viewer(),
+        workspace: CheckedOut::Nowhere,
+        next_step: None,
+        behind: BTreeSet::new(),
+        left_landed: Vec::new(),
+    }
 }
 
 fn describe(target: &Target) -> String {

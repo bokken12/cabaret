@@ -5,7 +5,10 @@ mod text;
 
 pub use file_tree::{FileEntry, FileTree, origin};
 pub use home::{
-    Home, HomeDetail, HomeGraph, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, WorkspaceState, ago,
+    Home, HomeDetail, HomeGraph, HomeKey, HomeLand, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync,
+    WorkspaceState, ago,
 };
-pub use page::{ChangeBody, ChangePage, CheckedOut, DiffView, NextStep, Overview, Page, Route, Standing, TabCounts};
+pub use page::{
+    ChangeBody, ChangePage, CheckedOut, DiffView, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts,
+};
 pub use text::{Fold, Line, Segment, Tab, Tabs, Tag, Target, Text, name};

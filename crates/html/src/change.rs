@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use cabaret_lib::{
     Cabaret, ChangeBody, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, DiffView, FileEntry, FileTree, Hunks,
-    Identity, Lands, LineChange, LineCounts, NextStep, Overview, Result, Reviewing, RevisionId, Route, Standing, name,
-    origin,
+    Identity, Lands, LeftLanded, LineChange, LineCounts, NextStep, Overview, Result, Reviewing, RevisionId, Route,
+    Standing, name, origin,
 };
 use nonempty_collections::NEBTreeSet;
 
@@ -152,6 +152,7 @@ fn overview(
         None => facts_as_landed(change),
     };
     let description = description(page, change, now.is_some(), editing);
+    out.push_str(&now.as_ref().map_or_default(left_landed));
     out.push_str(&format!("<div class=\"columns\">\n{description}<dl class=\"facts\">\n{facts}</dl>\n</div>\n"));
     out.push_str(&landed(lands));
     Ok(out)
@@ -368,6 +369,27 @@ fn facts_as_landed(change: &ChangeSnapshot) -> String {
         markup::fact("Bases", &revisions(&change.bases)),
     ]
     .concat()
+}
+
+/// The lands since moved on from that the viewer has files left of, each leading to the change as it
+/// left it.
+fn left_landed(standing: &Standing) -> String {
+    if standing.left_landed.is_empty() {
+        return String::new();
+    }
+    let mut out =
+        String::from("<section class=\"landed\">\n<h2>Left to review as landed</h2>\n<ul class=\"stacks\">\n");
+    for LeftLanded { land, files } in &standing.left_landed {
+        let view = View::Page(Route::Show { change: land.change.clone(), land: Some(land.commit) });
+        let noun = if files.get() == 1 { "file" } else { "files" };
+        out.push_str(&format!(
+            "<li><div class=\"row\" data-row><a class=\"title\" href=\"{}\">{}</a>\
+             <span class=\"detail\"><span class=\"badge\">review {files} {noun}</span></span></div></li>\n",
+            escape(&view.href()),
+            escape(&land.title),
+        ));
+    }
+    out + "</ul>\n</section>\n"
 }
 
 /// The changes landed in a change, each leading to itself as that land left it.

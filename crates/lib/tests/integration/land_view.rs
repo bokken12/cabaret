@@ -497,3 +497,85 @@ fn a_mark_of_the_very_tip_that_landed_counts_for_the_land() {
     "#]]
     .assert_eq(&left(&fixture, &alice(), &[commit]));
 }
+
+/// Bob's inbox, then what the page of `child` shows them above its description.
+fn asked_of_bob(fixture: &Fixture) -> String {
+    let cabaret = fixture.cabaret.acting_as(Actor::Authenticated(bob()));
+    let home = cabaret.home_text(&bob()).unwrap().to_string();
+    let page = cabaret.show_text(&id("child")).unwrap().to_string();
+    let (_, next) = page.split_once("\n\n\n").unwrap();
+    let (next, _) = next.split_once("\n\n").unwrap();
+    format!("{}\n---\n{next}\n", home.split("\n\nOutbox").next().unwrap())
+}
+
+#[test]
+fn landed_versions_with_review_left_stay_listed_until_each_is_reviewed() {
+    let fixture = followed();
+    fixture.cabaret.set_title(&id("child"), Some("First batch".into())).unwrap();
+    fixture.commit("child", &[("shared.txt", "one\n"), ("one.txt", "one\n")]);
+    let first = land(&fixture, "child");
+    fixture.cabaret.set_title(&id("child"), Some("Second batch".into())).unwrap();
+    fixture.commit("child", &[("shared.txt", "two\n")]);
+    let second = land(&fixture, "child");
+    fixture.cabaret.set_title(&id("child"), Some("Third batch".into())).unwrap();
+    fixture.commit("child", &[("shared.txt", "three\n")]);
+    fixture.cabaret.set_reviewing(&id("child"), Reviewing::All, &BTreeSet::new()).unwrap();
+    expect![[r#"
+        Inbox
+        ○   Third batch               1 file
+        ○   First batch · as landed   2 files
+        ○   Second batch · as landed  1 file
+        ---
+        Next step: rebase onto main
+        Left to review: First batch · as landed  2 files
+        Left to review: Second batch · as landed  1 file
+    "#]]
+    .assert_eq(&asked_of_bob(&fixture));
+
+    let home = fixture.cabaret.home_text(&bob()).unwrap();
+    let lands: Vec<_> = home
+        .lines
+        .iter()
+        .filter_map(|line| match &line.target {
+            Some(Target::Change { change, land: Some(land), .. }) => Some((change.clone(), *land)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lands, [(id("child"), first), (id("child"), second)]);
+
+    mark(&fixture, &bob(), None, "shared.txt");
+    mark(&fixture, &bob(), Some(second), "shared.txt");
+    expect![[r#"
+        Inbox
+        ○   First batch · as landed  2 files
+        ---
+        Next step: rebase onto main
+        Left to review: First batch · as landed  2 files
+    "#]]
+    .assert_eq(&asked_of_bob(&fixture));
+}
+
+/// While it stands where it landed, the change's own row is the landed version's.
+#[test]
+fn a_landed_change_is_listed_once_until_it_is_reopened() {
+    let fixture = followed();
+    fixture.cabaret.set_permanent(&id("child"), false, &BTreeSet::new()).unwrap();
+    fixture.commit("child", &[("one.txt", "one\n")]);
+    land(&fixture, "child");
+    expect![[r#"
+        Inbox
+        ○   child  1 file
+        ---
+        Next step: (none)
+    "#]]
+    .assert_eq(&asked_of_bob(&fixture));
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    expect![[r#"
+        Inbox
+        ○   child · as landed  1 file
+        ---
+        Next step: add code
+        Left to review: child · as landed  1 file
+    "#]]
+    .assert_eq(&asked_of_bob(&fixture));
+}
