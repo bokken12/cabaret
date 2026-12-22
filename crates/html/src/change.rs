@@ -147,7 +147,7 @@ fn overview(
     host: Host,
 ) -> Result<String> {
     let Overview { change, now, lands } = overview;
-    let next = now.as_ref().map(|standing| next(cabaret, page, change, standing));
+    let next = now.as_ref().map(|standing| next(cabaret, page, change, standing, host));
     let mut out = next.transpose()?.unwrap_or_default();
     let facts = match now {
         Some(standing) => facts(cabaret, page, change, standing, host)?,
@@ -162,21 +162,24 @@ fn overview(
 }
 
 /// The next step and what the viewer can do about it, or besides.
-fn next(cabaret: &Cabaret, page: &ChangePage, change: &ChangeSnapshot, standing: &Standing) -> Result<String> {
+fn next(
+    cabaret: &Cabaret,
+    page: &ChangePage,
+    change: &ChangeSnapshot,
+    standing: &Standing,
+    host: Host,
+) -> Result<String> {
     let Standing { viewer, next_step, behind, .. } = standing;
     let id = &page.id;
     let button = |action, label: &str, key| markup::button(&submission(action, View::show(id)), label, key);
+    // An editor asks first, and deletes the workspace after.
+    let land = |label: &str| match host {
+        Host::Editor => command::button(command::LAND, label),
+        Host::Browser => button(Action::Land { change: id.clone() }, label, Some("!l")),
+    };
     let taking = match next_step {
-        Some(NextStep::Land { into }) => Some(button(
-            Action::Land { change: id.clone() },
-            &format!("Land into {}", cabaret.called(into)?),
-            Some("!l"),
-        )),
-        Some(NextStep::LandAgain { into, .. }) => Some(button(
-            Action::Land { change: id.clone() },
-            &format!("Land again into {}", cabaret.called(into)?),
-            Some("!l"),
-        )),
+        Some(NextStep::Land { into }) => Some(land(&format!("Land into {}", cabaret.called(into)?))),
+        Some(NextStep::LandAgain { into, .. }) => Some(land(&format!("Land again into {}", cabaret.called(into)?))),
         // Its tab has the key.
         Some(NextStep::Review { reviewers }) if reviewers.contains(viewer) => {
             Some(markup::button_link(&View::files(page.at(), DiffView::Review), "Review", None))
@@ -266,14 +269,22 @@ fn facts(
     let submission = |action| self::submission(action, View::show(&page.id));
     let button = |action, label: &str| markup::button(&submission(action), label, None);
 
+    // An editor deletes the workspace too.
+    let archiving = |action, label: &str| match host {
+        Host::Editor => command::button(command::ARCHIVE, label),
+        Host::Browser => button(action, label),
+    };
     let status = match (change.archived, change.permanent) {
         (true, _) => {
-            format!("<span class=\"badge\">archived</span>{}", button(Action::Unarchive { change: id() }, "Unarchive"))
+            format!(
+                "<span class=\"badge\">archived</span>{}",
+                archiving(Action::Unarchive { change: id() }, "Unarchive")
+            )
         }
         (false, permanent) => {
             let (status, lasting) =
                 if permanent { ("permanent", "Make impermanent") } else { ("open", "Make permanent") };
-            let archive = button(Action::Archive { change: id() }, "Archive");
+            let archive = archiving(Action::Archive { change: id() }, "Archive");
             let last = button(Action::SetPermanent { change: id(), permanent: !permanent }, lasting);
             format!("<span class=\"badge\">{status}</span>{archive}{last}")
         }

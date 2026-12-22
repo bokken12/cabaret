@@ -33,13 +33,6 @@ type Message =
 /** What the page's script keeps for the page to be shown again once the window reloads. */
 type State = { link: string };
 
-/** Forms of actions the extension has a command for that does more, such as deleting workspaces. */
-const COMMANDS = new Map([
-  ["land", "cabaret.land"],
-  ["archive", "cabaret.toggleArchived"],
-  ["unarchive", "cabaret.toggleArchived"],
-]);
-
 /** The files of `link`'s view that it names. */
 async function linkedFiles(cabaret: Cabaret, link: Link & { kind: "Diff" }): Promise<ChangedFile[]> {
   const files = await cabaret.viewFiles(link.change, link.view, link.land);
@@ -161,11 +154,6 @@ class WebPage implements ActivePage {
   }
 
   private async submit(label: string, body: string): Promise<void> {
-    const command = COMMANDS.get(new URLSearchParams(body).get("action") ?? "");
-    if (command !== undefined) {
-      await vscode.commands.executeCommand(command);
-      return;
-    }
     const acted = await despite(label, "Proceed Anyway", (allow) => openCabaret().act(body, allow));
     if (acted !== undefined) {
       vscode.window.showInformationMessage(`Cabaret: ${acted.done.report}`);
