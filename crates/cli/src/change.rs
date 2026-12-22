@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, io::Write};
 
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, ChangeIdRef, DiffView, Identity, Pathspec, Result, Reviewing, RevisionId, Todo,
-    TodoKind, name, safeguard::SafeguardKind,
+    Cabaret, ChangeAt, ChangeId, ChangeIdRef, Cr, CrKind, DiffView, Identity, Pathspec, Result, Reviewing, RevisionId,
+    name, safeguard::SafeguardKind,
 };
 use clap::{Subcommand, ValueHint};
 use nonempty_collections::{IntoNonEmptyIterator, NEBTreeSet, NEVec, NonEmptyIterator};
@@ -210,21 +210,21 @@ pub enum ChangeCommand {
         change: Option<ChangeId>,
         title: Option<String>,
     },
-    /// List the TODOs on the lines the change adds, each as `path:line: text`: those to resolve
+    /// List the CRs on the lines the change adds, each as `path:line: text`: those to resolve
     /// within it. With `--soon` or `--someday`, list instead those put off, wherever in the
-    /// repository the change has them. Only those asking you are listed: a `TODO` or
-    /// `TODO(author)` asks the change's owners, a `TODO(author for you@example.com)` asks you,
-    /// and a `DONE(you@example.com)` asks you to confirm what was done about yours.
-    Todo {
+    /// repository the change has them. Only those asking you are listed: a `CR` or
+    /// `CR(author)` asks the change's owners, a `CR(author for you@example.com)` asks you,
+    /// and an `XCR(you@example.com)` asks you to confirm what was done about yours.
+    Crs {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
         /// List those asking anyone.
         #[arg(long)]
         all: bool,
-        /// List each `TODO-soon` in the repository.
+        /// List each `CR-soon` in the repository.
         #[arg(long)]
         soon: bool,
-        /// List each `TODO-someday` in the repository.
+        /// List each `CR-someday` in the repository.
         #[arg(long)]
         someday: bool,
     },
@@ -373,8 +373,8 @@ impl ChangeCommand {
             ChangeCommand::Title { change, title } => {
                 cabaret.set_title(&or_current(change)?, title.filter(|title| !title.trim().is_empty()))?;
             }
-            ChangeCommand::Todo { change, all, soon, someday } => {
-                todo(cabaret, &or_current(change)?, all, soon, someday)?;
+            ChangeCommand::Crs { change, all, soon, someday } => {
+                crs(cabaret, &or_current(change)?, all, soon, someday)?;
             }
         }
 
@@ -419,29 +419,29 @@ fn endorse(cabaret: &Cabaret, change: &ChangeIdRef, undo: bool, allow: &BTreeSet
     Ok(())
 }
 
-fn todo(cabaret: &Cabaret, change: &ChangeIdRef, all: bool, soon: bool, someday: bool) -> Result<()> {
+fn crs(cabaret: &Cabaret, change: &ChangeIdRef, all: bool, soon: bool, someday: bool) -> Result<()> {
     // Those put off outlive the change that adds them, so they are looked for everywhere.
-    let mut todos = match soon || someday {
-        false => cabaret.added_todos(change)?,
-        true => cabaret.tree_todos(change)?,
+    let mut crs = match soon || someday {
+        false => cabaret.added_crs(change)?,
+        true => cabaret.tree_crs(change)?,
     };
-    todos.retain(|todo| match todo.kind {
-        TodoKind::Now => !(soon || someday),
-        TodoKind::Soon => soon,
-        TodoKind::Someday => someday,
+    crs.retain(|cr| match cr.kind {
+        CrKind::Now => !(soon || someday),
+        CrKind::Soon => soon,
+        CrKind::Someday => someday,
     });
     if !all {
         let you = cabaret.identity()?;
         let owners = cabaret.snapshot(change)?.owners;
-        todos.retain(|todo| todo.asks(&you, &owners));
+        crs.retain(|cr| cr.asks(&you, &owners));
     }
-    if todos.is_empty() {
+    if crs.is_empty() {
         match all {
-            true => println!("no TODOs in {change}"),
-            false => println!("no TODOs asking you in {change}"),
+            true => println!("no CRs in {change}"),
+            false => println!("no CRs asking you in {change}"),
         }
     }
-    for Todo { path, line, text, kind: _, author: _, asked: _ } in todos {
+    for Cr { path, line, text, kind: _, author: _, asked: _ } in crs {
         println!("{path}:{line}: {text}");
     }
     Ok(())

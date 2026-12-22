@@ -57,7 +57,7 @@ A draft on the forge is the same state: importing one does not endorse it, and i
 
 Review runs in two stages. First every owner reviews and endorses. Only then are those the obligations files name asked. An agent's change therefore goes: the agent reviews its own work and adds the relevant person as an owner; that person reviews; then file reviewers see it.
 
-`Reviewing` records the stage and advances on its own: to `owners` at the first endorsement, and to `all` once every owner has reviewed and endorsed. It never moves back on its own. A later commit gives owners files to review again but leaves the change with everyone, since commits, a reviewer's `TODO` among them, are part of reviewing and should not pull a change out from under those midway through it. An owner narrows it by hand when, say, a rewrite makes further file review a waste.
+`Reviewing` records the stage and advances on its own: to `owners` at the first endorsement, and to `all` once every owner has reviewed and endorsed. It never moves back on its own. A later commit gives owners files to review again but leaves the change with everyone, since commits, a reviewer's `CR` among them, are part of reviewing and should not pull a change out from under those midway through it. An owner narrows it by hand when, say, a rewrite makes further file review a waste.
 
 A change is expected to have a second owner, so that someone other than its creator reviews it before the second stage. So the move to `all` happens on its own only when there are at least two owners; a lone owner who has reviewed and endorsed is told to add owners as the next step. Setting `all` by hand with one owner is a safeguard like any other, and can be allowed past, as a repository of one person will.
 
@@ -150,7 +150,7 @@ A workspace with uncommitted changes is left alone, and its branch with it, so f
 
 ### Review is the conversation
 
-A reviewer comments by committing a `TODO` into the change. That commit gives every owner the file to review again, which is how the comment is seen. The author answers beneath it or acts on it and commits, which gives the reviewer review in turn. Lines that only add or remove a `TODO` are reviewed like any others. The same back and forth is expected in the description.
+A reviewer comments by committing a `CR` into the change. That commit gives every owner the file to review again, which is how the comment is seen. The author answers beneath it or acts on it and commits, which gives the reviewer review in turn. Lines that only add or remove a `CR` are reviewed like any others. The same back and forth is expected in the description.
 
 ### Forge comments are imported, as comments on the change
 
@@ -328,11 +328,11 @@ A mark's commit takes the reviewed revision as a parent, so a log keeps every re
 
 ### 20. Comments in the log
 
-Decided: a `TODO` in the code is the main comment, and forge comments are imported as comments on the change. Left open:
+Decided: a `CR` in the code is the main comment, and forge comments are imported as comments on the change. Left open:
 
 - Whether Cabaret users write log comments themselves, or say such things in the description.
-- Whose `TODO`s block a land: only those added within the change, as `cab change todo` searches?
-- Writing a `TODO` needs a workspace for a change the reviewer may only be reading.
+- Whose `CR`s block a land: only those added within the change, as `cab change crs` searches?
+- Writing a `CR` needs a workspace for a change the reviewer may only be reading.
 
 ## Committing And Syncing
 

@@ -1,0 +1,142 @@
+//! The `CR`s a change adds or has, found by searching its diff or its files.
+
+use std::fmt::Write;
+
+use cabaret_lib::{Asked, Cr};
+use expect_test::expect;
+
+use super::fixture::{Fixture, alice, bob, carol, id};
+
+/// `change` makes `edits` on top of a parent `main` holding `files`.
+fn edited(files: &[(&str, &str)], edits: &[(&str, &str)]) -> Fixture {
+    let fixture = Fixture::new();
+    fixture.root("main", files);
+    fixture.create("change", "main", &alice());
+    fixture.commit("change", edits);
+    fixture
+}
+
+fn render(crs: Vec<Cr>) -> String {
+    let mut out = String::new();
+    for Cr { path, line, kind, author: _, asked, text } in crs {
+        let asked = match asked {
+            Asked::Owners => "owners".to_owned(),
+            Asked::Identity(identity) => identity.to_string(),
+        };
+        writeln!(out, "{path}:{line}: {kind:?} asking {asked}: {text}").unwrap();
+    }
+    out
+}
+
+/// Those `change` adds by making `edits`.
+fn crs(files: &[(&str, &str)], edits: &[(&str, &str)]) -> String {
+    render(edited(files, edits).cabaret.added_crs(&id("change")).unwrap())
+}
+
+#[test]
+fn added_only_on_added_lines() {
+    expect![[r#"
+        file.rs:3: Now asking owners: // CR: new
+        new.rs:2: Now asking owners: // CR(alice): in a new file
+    "#]]
+    .assert_eq(&crs(
+        &[("file.rs", "// CR: old\nfn f() {}\n"), ("untouched.rs", "// CR: elsewhere\n")],
+        &[
+            ("file.rs", "// CR: old\nfn f() {}\n    // CR: new\n"),
+            ("new.rs", "fn g() {}\n// CR(alice): in a new file\n"),
+        ],
+    ));
+}
+
+#[test]
+fn kind_from_a_word_of_its_own() {
+    expect![[r#"
+        file.md:1: Now asking owners: CR
+        file.md:2: Now asking owners: a `CR` in prose
+        file.md:3: Now asking owners: CR(alice): named
+        file.md:4: Someday asking owners: CR-someday(alice): put off
+        file.md:5: Soon asking owners: // CR-soon: next
+    "#]]
+    .assert_eq(&crs(
+        &[],
+        &[(
+            "file.md",
+            "CR\na `CR` in prose\nCR(alice): named\nCR-someday(alice): put off\n// CR-soon: next\nCR-later\nCR-somedays\nCRs\nSCRAP\ncr!()\n",
+        )],
+    ));
+}
+
+#[test]
+fn added_none_in_binary_or_deleted_files() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("old.rs", "// CR: going\n")]);
+    fixture.create("change", "main", &alice());
+    fixture.commit("change", &[("binary", "CR\0")]);
+    fixture.remove("change", &["old.rs"]);
+    assert_eq!(fixture.cabaret.added_crs(&id("change")).unwrap(), []);
+}
+
+#[test]
+fn tree_has_those_of_every_file_at_the_tip() {
+    let fixture = edited(
+        &[("dir/old.rs", "// CR-someday(alice): old\n"), ("gone.rs", "// CR: gone\n"), ("binary", "CR\0")],
+        &[("dir/old.rs", "// CR-someday(alice): old\nfn f() {}\n"), ("new.rs", "\n// CR-soon: new\n")],
+    );
+    fixture.remove("change", &["gone.rs"]);
+    expect![[r#"
+        dir/old.rs:1: Someday asking owners: // CR-someday(alice): old
+        new.rs:2: Soon asking owners: // CR-soon: new
+    "#]]
+    .assert_eq(&render(fixture.cabaret.tree_crs(&id("change")).unwrap()));
+}
+
+#[test]
+fn asked_from_parentheses_after_the_word() {
+    expect![[r#"
+        file.md:1: Now asking owners: CR(alice@example.com): signed
+        file.md:2: Someday asking github:bob: // CR-someday(alice@example.com for github:bob) put off
+        file.md:3: Now asking owners: CR (alice@example.com for bob@example.com): apart
+        file.md:4: Now asking owners: CR(): no one
+        file.md:5: Now asking owners: CR(unclosed for bob@example.com
+        file.md:6: Now asking owners: CR: later (alice@example.com for bob@example.com)
+        file.md:7: Now asking alice@example.com: XCR(alice@example.com): back to its author
+        file.md:8: Soon asking alice@example.com: XCR-soon(alice@example.com for bob@example.com): back
+        file.md:10: Now asking owners: XCR() CR: after
+    "#]].assert_eq(&crs(
+        &[],
+        &[(
+            "file.md",
+            "CR(alice@example.com): signed\n// CR-someday(alice@example.com for github:bob) put off\nCR (alice@example.com for bob@example.com): apart\nCR(): no one\nCR(unclosed for bob@example.com\nCR: later (alice@example.com for bob@example.com)\nXCR(alice@example.com): back to its author\nXCR-soon(alice@example.com for bob@example.com): back\nXCR: unsigned\nXCR() CR: after\nAXCR(alice@example.com)\n",
+        )],
+    ));
+}
+
+#[test]
+fn asks_whom_it_names_or_else_the_owners() {
+    let fixture = edited(
+        &[],
+        &[(
+            "file.rs",
+            "// CR: bare\n// CR(carol@example.com): signed\n// CR(alice@example.com for bob@example.com): bob's\n// XCR(carol@example.com): carol's\n",
+        )],
+    );
+    let owners = fixture.snapshot("change").owners;
+    let asked = |viewer| {
+        let mut crs = fixture.cabaret.added_crs(&id("change")).unwrap();
+        crs.retain(|cr| cr.asks(&viewer, &owners));
+        render(crs)
+    };
+    expect![[r#"
+        file.rs:1: Now asking owners: // CR: bare
+        file.rs:2: Now asking owners: // CR(carol@example.com): signed
+    "#]]
+    .assert_eq(&asked(alice()));
+    expect![[r#"
+        file.rs:3: Now asking bob@example.com: // CR(alice@example.com for bob@example.com): bob's
+    "#]]
+    .assert_eq(&asked(bob()));
+    expect![[r#"
+        file.rs:4: Now asking carol@example.com: // XCR(carol@example.com): carol's
+    "#]]
+    .assert_eq(&asked(carol()));
+}

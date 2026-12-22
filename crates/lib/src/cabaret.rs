@@ -13,8 +13,8 @@ use cabaret_page::{
     LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts, Text, WorkspaceState, name,
 };
 use cabaret_types::{
-    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, FileVersion, Hunks, Identity, Land,
-    Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, Todo, TodoKind, ViewDiff,
+    Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, FileDiff, FileVersion, Hunks,
+    Identity, Land, Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
     log::LogAction,
     reading_order,
     safeguard::{Safeguard, SafeguardKind},
@@ -315,23 +315,23 @@ impl Cabaret {
         self.store.query(|txn| view_diff(txn, self.audience, at, view, pathspecs))
     }
 
-    /// The `TODO`s of every kind on the lines `change_id` adds from its base to its tip, in file
+    /// The `CR`s of every kind on the lines `change_id` adds from its base to its tip, in file
     /// then line order. They are searched for anew each time, so there is nothing kept to fall
     /// out of date.
-    pub fn added_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
-        self.store.query(|txn| added_todos(txn.change(change_id)?))
+    pub fn added_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
+        self.store.query(|txn| added_crs(txn.change(change_id)?))
     }
 
-    /// The `TODO`s of every kind anywhere in the files `change_id` has at its tip, searched for
-    /// anew as [`Self::added_todos`] are.
-    pub fn tree_todos(&self, change_id: &ChangeIdRef) -> Result<Vec<Todo>> {
+    /// The `CR`s of every kind anywhere in the files `change_id` has at its tip, searched for
+    /// anew as [`Self::added_crs`] are.
+    pub fn tree_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
         self.store.query(|txn| {
-            let mut todos = Vec::new();
+            let mut crs = Vec::new();
             txn.each_file(txn.tip(change_id)?, |path, file| {
-                todos.extend(Todo::added(&path, None, Some(&file)));
+                crs.extend(Cr::added(&path, None, Some(&file)));
                 Ok(())
             })?;
-            Ok(todos)
+            Ok(crs)
         })
     }
 
@@ -900,9 +900,9 @@ impl Cabaret {
     /// (see `review_diffs`), open or landed, since review left on a change stays due after its
     /// land, whatever has become of the change since, for as many quiet days as the trunk's
     /// config says; the open ones they own whose next step is
-    /// theirs to take; and the open ones adding a `TODO` that asks them. The changes `viewer` waits
+    /// theirs to take; and the open ones adding a `CR` that asks them. The changes `viewer` waits
     /// on: every open one they own, since owners are to see those through, whoever they wait on,
-    /// and the open ones adding a `TODO` they wrote for another to act on. And every change checked
+    /// and the open ones adding a `CR` they wrote for another to act on. And every change checked
     /// out in this device's workspaces, archived or not, since those are still active here. Each
     /// comes with its ancestors as context. Also how long ago this device last synced, since every
     /// section is only as fresh as that.
@@ -924,7 +924,7 @@ impl Cabaret {
             for id in txn.changes()? {
                 changes.insert(id.clone(), txn.change(&id)?);
             }
-            // TODO-someday(joel): a next step, the files left to review, the `TODO`s added and a
+            // TODO-someday(joel): a next step, the files left to review, the `CR`s added and a
             // workspace's status are each worked out afresh for every change on every render; keep them by the refs
             // they were read from.
             let quiet = txn.quiet_since()?;
@@ -956,21 +956,21 @@ impl Cabaret {
                     (None, None) => None,
                 };
                 // Those of a change no longer open went with it, or were dropped.
-                let mut todos = if change.archived { Vec::new() } else { added_todos(change)? };
-                todos.retain(|todo| todo.kind == TodoKind::Now);
-                let asking = todos.iter().filter(|todo| todo.asks(viewer, &change.owners)).count();
+                let mut crs = if change.archived { Vec::new() } else { added_crs(change)? };
+                crs.retain(|cr| cr.kind == CrKind::Now);
+                let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
                 if status.is_some() || asking > 0 {
-                    inbox.insert(id.clone().into(), HomeDetail { status, todos: asking });
+                    inbox.insert(id.clone().into(), HomeDetail { status, crs: asking });
                 }
                 for (land, version, files) in landed_left(txn, change, viewer, fresh)? {
                     let key = HomeKey { change: id.clone(), land: Some(land) };
                     landed.insert(key.clone(), version);
                     inbox.insert(key, HomeStatus::Review { files }.into());
                 }
-                let awaited = todos.iter().filter(|todo| todo.awaited_by(viewer, &change.owners)).count();
+                let awaited = crs.iter().filter(|cr| cr.awaited_by(viewer, &change.owners)).count();
                 if pending || awaited > 0 {
                     let status = step.map(|next_step| HomeStatus::Owned { next_step });
-                    outbox.insert(id.clone().into(), HomeDetail { status, todos: awaited });
+                    outbox.insert(id.clone().into(), HomeDetail { status, crs: awaited });
                 }
             }
             let checked_out = match self.audience {
@@ -1355,15 +1355,15 @@ fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<F
     Ok(reading_order(files, |diff| diff.file.path()))
 }
 
-/// The `TODO`s of every kind on the lines `change` adds from its base to its tip, in file then
+/// The `CR`s of every kind on the lines `change` adds from its base to its tip, in file then
 /// line order.
-fn added_todos(change: &Change<'_>) -> Result<Vec<Todo>> {
-    let mut todos = Vec::new();
+fn added_crs(change: &Change<'_>) -> Result<Vec<Cr>> {
+    let mut crs = Vec::new();
     for diff in diffs(change, &[])? {
         let (before, after) = sides(change.txn(), &diff)?;
-        todos.extend(Todo::added(diff.file.path(), before.as_ref(), after.as_ref()));
+        crs.extend(Cr::added(diff.file.path(), before.as_ref(), after.as_ref()));
     }
-    Ok(todos)
+    Ok(crs)
 }
 
 fn diffs(change: &Change<'_>, pathspecs: &[Pathspec]) -> Result<Vec<FileDiff>> {
