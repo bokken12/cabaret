@@ -107,7 +107,9 @@ fn commits(repo: &Repository, head: ObjectId) -> Result<BTreeMap<ObjectId, LogCo
 /// written without seeing each other go in time order, ties broken by id, so that every device
 /// folds the same log alike. A forge event goes after every write that did not see it, whatever
 /// their clocks say: the forge holds what it reports, so only a write made knowing of the event
-/// can mean to change it.
+/// can mean to change it. An event several commits record, as devices that import it at once may
+/// write it differently, happened once, so only the first counts: a later one could undo what was
+/// written knowing of the first.
 pub(crate) fn folded(repo: &Repository, head: ObjectId) -> Result<Vec<LogCommit>> {
     let mut commits = commits(repo, head)?;
 
@@ -124,9 +126,13 @@ pub(crate) fn folded(repo: &Repository, head: ObjectId) -> Result<Vec<LogCommit>
         .filter(|(_, commit)| commit.parents.is_empty())
         .map(|(id, commit)| commit.fold_order(*id))
         .collect();
+    let mut events = BTreeSet::new();
     let mut folded = Vec::new();
     while let Some((_, _, id)) = ready.pop_first() {
-        folded.push(commits.remove(&id).expect("each commit is ready once"));
+        let commit = commits.remove(&id).expect("each commit is ready once");
+        if commit.forge_event.as_ref().is_none_or(|event| events.insert(event.clone())) {
+            folded.push(commit);
+        }
         for child in children.remove(&id).into_iter().flatten() {
             let unfolded = unfolded_parents.get_mut(&child).expect("every child is a commit of the log");
             *unfolded -= 1;
@@ -177,13 +183,8 @@ pub(crate) fn head(repo: &Repository, id: &ChangeIdRef) -> Result<Option<ObjectI
 /// What the forge events of the log ending at `head` did, in the forge's own order; `None` when it
 /// holds none.
 pub(crate) fn forge_actions(repo: &Repository, head: ObjectId) -> Result<Option<Vec<LogAction>>> {
-    let mut events: Vec<_> =
-        commits(repo, head)?.into_iter().filter(|(_, commit)| commit.forge_event.is_some()).collect();
-    if events.is_empty() {
-        return Ok(None);
-    }
-    events.sort_by_key(|(id, commit)| commit.fold_order(*id));
-    Ok(Some(events.into_iter().flat_map(|(_, commit)| commit.actions).collect()))
+    let events: Vec<_> = folded(repo, head)?.into_iter().filter(|commit| commit.forge_event.is_some()).collect();
+    Ok((!events.is_empty()).then(|| events.into_iter().flat_map(|commit| commit.actions).collect()))
 }
 
 /// The log commit recording `event`, written from nothing but the event so that it is the same

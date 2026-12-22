@@ -134,7 +134,7 @@ fn change_not_up_for_review_by_all_asks_nobody_obliged() {
         nothing waiting on bob@example.com
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
-    expect!["request review"].assert_eq(&next_step(&fixture));
+    expect!["[!v] request review"].assert_eq(&next_step(&fixture));
     fixture.review_by_all("child");
     expect!["review by bob@example.com"].assert_eq(&next_step(&fixture));
     expect!["refused: files left to review by: bob@example.com"].assert_eq(&land(&fixture));

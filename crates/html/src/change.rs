@@ -138,7 +138,8 @@ fn tabs(page: &ChangePage) -> String {
 
 fn submission(action: Action, back: View) -> Submission { Submission { action, allow: BTreeSet::new(), back } }
 
-/// What to do next, then the change's description beside the facts of it, then what landed in it.
+/// What to do next, then the change's description beside the facts of it, then the `CR`s it adds,
+/// then what landed in it.
 fn overview(
     cabaret: &Cabaret,
     page: &ChangePage,
@@ -155,8 +156,8 @@ fn overview(
     };
     let description = description(page, change, now.is_some(), editing);
     out.push_str(&now.as_ref().map_or_default(left_landed));
-    out.push_str(&now.as_ref().map_or_default(|standing| crs(page, change, standing)));
     out.push_str(&format!("<div class=\"columns\">\n{description}<dl class=\"facts\">\n{facts}</dl>\n</div>\n"));
+    out.push_str(&now.as_ref().map_or_default(|standing| crs(page, change, standing)));
     out.push_str(&landed(lands));
     Ok(out)
 }
@@ -185,7 +186,9 @@ fn next(
             Some(markup::button_link(&View::files(page.at(), DiffView::Review), "Review", None))
         }
         Some(NextStep::RequestReview) if change.owners.contains(viewer) => {
-            let request = Action::SetReviewing { change: id.clone(), reviewing: Reviewing::Owners };
+            let reviewing = change.reviewing.widened().expect("review is requested only while someone is unasked");
+            let request = Action::SetReviewing { change: id.clone(), reviewing };
+            // The choice of who reviews has the key.
             Some(button(request, "Request review", None))
         }
         _ => None,
@@ -469,9 +472,9 @@ fn entries(
 ) -> String {
     let mut out = String::new();
     // Files are to be marked where they are read, so marking them from here is offered less openly.
-    let context = match (view, page.land) {
-        (DiffView::Review, None) => command::context(host, Context::Unreviewed),
-        _ => String::new(),
+    let context = match view {
+        DiffView::Review => command::context(host, Context::Unreviewed),
+        DiffView::Diff | DiffView::Workspace => String::new(),
     };
     // Acting on the row the cursor is on, as pressing them moves it there.
     let commit = match view {

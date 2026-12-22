@@ -53,7 +53,7 @@ fn scene_next_steps_up_for_review() {
 #[test]
 fn unreviewed_change_requests_review_until_up_for_it() {
     let fixture = scene();
-    expect!["request review"].assert_eq(&next_step(&fixture, "single"));
+    expect!["[!v] request review"].assert_eq(&next_step(&fixture, "single"));
     fixture.request_review("single");
     expect!["[r] review by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
     fixture.review_by_all("single");
@@ -196,7 +196,7 @@ fn rebase_comes_after_own_tasks_and_before_waiting_on_others() {
     fixture.cabaret.add_owner(&id("child"), &bob()).unwrap();
     fixture.commit("main", &[("main.txt", "moved\n")]);
 
-    expect!["request review"].assert_eq(&next_step(&fixture, "child"));
+    expect!["[!v] request review"].assert_eq(&next_step(&fixture, "child"));
     fixture.mark_all("child");
     fixture.endorse("child");
     expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture, "child"));

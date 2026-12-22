@@ -591,7 +591,7 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
 }
 
 #[test]
-fn crs_stand_out_when_they_ask_the_viewer() {
+fn crs_follow_the_description_and_stand_out_when_they_ask_the_viewer() {
     let path = "src/lib.rs".parse().unwrap();
     let page = Text::show(
         &"parser".parse::<ChangeId>().unwrap(),
@@ -606,14 +606,15 @@ fn crs_stand_out_when_they_ask_the_viewer() {
         },
         Hints::Hidden,
     );
-    let start = page.lines.iter().position(|line| line.segments.iter().any(|label| label.text == "CRs:")).unwrap();
+    let start =
+        page.lines.iter().position(|line| line.segments.iter().any(|label| label.text == "(no description)")).unwrap();
     expect![[r#"
+        [Muted|(no description)] => description:parser
+
         [Label|CRs:]
         src/lib.rs:1:[Accent| // CR: asks owners] => line:parser:src/lib.rs:1
         src/lib.rs:3: // CR(alice@example.com for bob@example.com): asks bob => line:parser:src/lib.rs:3
         src/lib.rs:4:[Muted| // CR-soon: later] => line:parser:src/lib.rs:4
-
-        [Muted|(no description)] => description:parser
     "#]]
     .assert_eq(&markup(&Text { lines: page.lines[start..].to_vec(), ..Text::default() }));
 }

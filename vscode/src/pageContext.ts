@@ -18,7 +18,7 @@ export function activeLand(pages: Pages): RevisionId | undefined {
  * Expose the active page's kind as the `cabaret.page` context, on a file diff its view as
  * `cabaret.view`, whether it shows a change as a land left it as `cabaret.landed`, and whether
  * its `!` keys act on its change as `cabaret.actsOnChange`, so keybindings can scope to pages.
- * Nothing acts on a change as it landed.
+ * A change as it landed can only be reviewed.
  */
 export function updatePageContext(pages: Pages): void {
   const filesDiff = activeFilesDiff();

@@ -207,6 +207,13 @@ impl Text {
                     .leading_to(target),
             );
         }
+        lines.push(Line::default());
+        let description = || Target::Description { change: id.to_owned() };
+        match &change.description {
+            Some(text) => lines.extend(text.lines().map(|line| Line::plain(line).leading_to(description()))),
+            None => lines
+                .push(Line::default().push(Segment::tagged("(no description)", Tag::Muted)).leading_to(description())),
+        }
         if !crs.is_empty() {
             lines.extend([Line::default(), Line::default().push(Segment::tagged("CRs:", Tag::Label))]);
         }
@@ -223,13 +230,6 @@ impl Text {
                 path: path.clone(),
                 line: *line,
             }));
-        }
-        lines.push(Line::default());
-        let description = || Target::Description { change: id.to_owned() };
-        match &change.description {
-            Some(text) => lines.extend(text.lines().map(|line| Line::plain(line).leading_to(description()))),
-            None => lines
-                .push(Line::default().push(Segment::tagged("(no description)", Tag::Muted)).leading_to(description())),
         }
         Self { lines, ..Self::default() }
     }
@@ -538,6 +538,7 @@ impl NextStep {
             Self::Rebase { .. } => owner.then_some("!r"),
             Self::Review { reviewers } => reviewers.contains(viewer).then_some("r"),
             Self::Endorse { owners } => owners.contains(viewer).then_some("!e"),
+            Self::RequestReview => owner.then_some("!v"),
             Self::Land { .. } | Self::LandAgain { .. } => owner.then_some("!l"),
             Self::AddCode
             | Self::Queued { .. }
@@ -545,7 +546,6 @@ impl NextStep {
             | Self::FixObligations { .. }
             | Self::Sync
             | Self::FixCrs { .. }
-            | Self::RequestReview
             | Self::AddOwners => None,
         }
     }

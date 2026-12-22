@@ -36,6 +36,7 @@ fn reviewed() {
         &expect![[r#"
             change highlight-next-step
             PR_kwDOSmvcWM8AAAABG1q_Gg at 1791258786 by github:alice
+              {"action":"unarchive"}
               {"action":"add-owner","owner":"github:alice"}
               {"action":"set-forge-author","author":"github:alice"}
               {"action":"endorse","endorser":"github:alice"}
@@ -66,6 +67,7 @@ fn renamed_and_retargeted() {
         &expect![[r#"
             change rebase-outcome
             PR_kwDOSmvcWM71arpc at 1784817105 by github:carol
+              {"action":"unarchive"}
               {"action":"add-owner","owner":"github:carol"}
               {"action":"set-forge-author","author":"github:carol"}
               {"action":"endorse","endorser":"github:carol"}
@@ -93,6 +95,7 @@ fn drafted_dismissed_reopened() {
         &expect![[r#"
             change drafted
             PR_drafted at 1767225600 by github:ghost
+              {"action":"unarchive"}
               {"action":"set-title","title":"Drafted"}
               {"action":"add-parent","parent":"main"}
               {"action":"set-reviewing","reviewing":"none"}
@@ -158,6 +161,7 @@ fn described_and_edited() {
         &expect![[r#"
             change described
             PR_kwDOWMSYA88AAAABV5Njqw at 1796941432 by github:alice
+              {"action":"unarchive"}
               {"action":"add-owner","owner":"github:alice"}
               {"action":"set-forge-author","author":"github:alice"}
               {"action":"endorse","endorser":"github:alice"}
@@ -182,6 +186,7 @@ fn merged() {
         &expect![[r#"
             change land-merge
             PR_kwDOWMSYA88AAAABV7Kw-Q at 1796951534 by github:alice
+              {"action":"unarchive"}
               {"action":"add-owner","owner":"github:alice"}
               {"action":"set-forge-author","author":"github:alice"}
               {"action":"endorse","endorser":"github:alice"}
@@ -214,6 +219,7 @@ fn squashed() {
             change land-squash
             squashed
             PR_kwDOWMSYA88AAAABV7KyZg at 1796951536 by github:alice
+              {"action":"unarchive"}
               {"action":"add-owner","owner":"github:alice"}
               {"action":"set-forge-author","author":"github:alice"}
               {"action":"endorse","endorser":"github:alice"}
@@ -239,6 +245,7 @@ fn queued() {
         &expect![[r#"
             change land-queued
             PR_kwDOAQnScc8AAAABolM3XQ at 1797309611 by github:alice
+              {"action":"unarchive"}
               {"action":"add-owner","owner":"github:alice"}
               {"action":"set-forge-author","author":"github:alice"}
               {"action":"endorse","endorser":"github:alice"}
@@ -294,6 +301,7 @@ fn asked_by_app() {
         &expect![[r#"
     change asked-by-app
     PR_asked-by-app at 1791258786 by github:alice
+      {"action":"unarchive"}
       {"action":"add-owner","owner":"github:alice"}
       {"action":"set-forge-author","author":"github:alice"}
       {"action":"endorse","endorser":"github:alice"}
@@ -357,6 +365,7 @@ fn opened_by_app() {
         &expect![[r#"
     change opened-by-app
     PR_opened-by-app at 1791258786 by github:cabaret
+      {"action":"unarchive"}
       {"action":"set-title","title":"Asked by an app"}
       {"action":"add-parent","parent":"main"}
       {"action":"set-reviewing","reviewing":"none"}
