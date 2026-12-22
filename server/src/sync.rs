@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use cabaret_lib::Cabaret;
+use cabaret_lib::{Cabaret, squashed_note};
 
 /// How syncing stands.
 #[derive(Debug, Clone, Default)]
@@ -49,6 +49,9 @@ impl Schedule {
             Ok(synced) => {
                 for (change, reason) in synced.apart {
                     eprintln!("sync kept {change}: {reason}");
+                }
+                for change in synced.squashed {
+                    eprintln!("sync found {}", squashed_note(&change));
                 }
                 None
             }

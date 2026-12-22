@@ -14,7 +14,7 @@ use cabaret_html::{action::Submission, command::Host, markup, render, view::View
 use cabaret_lib::{
     Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, DiffView, Error, Identity,
     Landing, PageFormat, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Roles, Route, SyncInterval, Text,
-    ViewDiff, WorkspaceId, safeguard::SafeguardKind,
+    ViewDiff, WorkspaceId, safeguard::SafeguardKind, squashed_note,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
@@ -386,8 +386,14 @@ impl CabaretJs {
 
     // TODO-someday(joel): show the editor which branches sync kept apart from origin's
     #[napi]
-    // TODO-someday(joel): say what the sync left apart and found squashed, which the CLI prints.
-    pub async fn sync(&self) -> napi::Result<()> { self.blocking(|cabaret| cabaret.sync().map(drop)).await }
+    /// Returns what to say of each change the sync found squashed.
+    pub async fn sync(&self) -> napi::Result<Vec<String>> {
+        self.blocking(|cabaret| {
+            let squashed = cabaret.sync()?.squashed;
+            squashed.iter().map(|change| Ok(squashed_note(&cabaret.called(change)?))).collect()
+        })
+        .await
+    }
 
     #[napi]
     pub fn common_dir(&self) -> napi::Result<String> { Ok(path_string(self.cabaret.common_dir())?) }

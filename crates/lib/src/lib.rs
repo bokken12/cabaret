@@ -20,5 +20,5 @@ pub use cabaret_types::{
     Reviewing, RevisionId, Roles, TreeId, ViewDiff, WorkspaceId, WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
 pub use gix;
-pub use sync::{ForgeExport, ForgeMerge, Synced};
+pub use sync::{ForgeExport, ForgeMerge, Synced, squashed_note};
 pub use workspace::Prune;

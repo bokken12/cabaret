@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use cabaret_lib::{Cabaret, Identity, Result};
+use cabaret_lib::{Cabaret, Identity, Result, squashed_note};
 use clap::{Parser, Subcommand, ValueHint};
 
 pub mod args;
@@ -69,9 +69,7 @@ pub fn run() -> Result<()> {
                 println!("kept {change}: {reason}");
             }
             for change in synced.squashed {
-                println!(
-                    "squashed {change}: the forge landed it without its history, so whatever was built on it meets its work again when rebasing"
-                );
+                println!("{}", squashed_note(&change));
             }
         }
         Command::Home { viewer } => {

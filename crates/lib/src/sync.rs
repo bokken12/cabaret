@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fmt::Display,
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
     thread,
@@ -59,6 +60,13 @@ pub struct Synced {
     // TODO-someday(joel): landing such a change from here is to be a safeguard, once landing
     // asks a repository that allows no merge commits for a squash.
     pub squashed: BTreeSet<ChangeId>,
+}
+
+/// What to say of a [squashed](Synced::squashed) change, `called` as its reader knows it.
+pub fn squashed_note(called: &impl Display) -> String {
+    format!(
+        "squashed {called}: the forge landed it without its history, so whatever was built on it meets its work again when rebasing"
+    )
 }
 
 impl Cabaret {

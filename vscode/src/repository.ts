@@ -18,7 +18,9 @@ export function syncPeriodically(): vscode.Disposable {
       return;
     }
     try {
-      await cabaret.sync();
+      for (const note of await cabaret.sync()) {
+        void vscode.window.showWarningMessage(`Cabaret: ${note}`);
+      }
       failing = false;
     } catch (error) {
       if (!failing) {
