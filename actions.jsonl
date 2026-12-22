@@ -1,1 +1,15 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/actions.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/commits.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/descriptions.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/extension.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/fileDiffs.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/navigate.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/pageContext.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/pages.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/pickChange.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/repository.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/routes.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/sequence.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/session.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/textPages.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
+{"action":"mark","reviewer":"me@joel.place","file":"vscode/src/workspaces.ts","revision":"665c0eb503c4c30a0e436ded4a28f426cd3b1f5f"}
