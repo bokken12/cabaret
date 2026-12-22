@@ -182,7 +182,9 @@ fn next(cabaret: &Cabaret, page: &ChangePage, change: &ChangeSnapshot, standing:
             Some(markup::button_link(&View::files(page.at(), DiffView::Review), "Review", None))
         }
         Some(NextStep::RequestReview) if change.owners.contains(viewer) => {
-            let request = Action::SetReviewing { change: id.clone(), reviewing: Reviewing::Owners };
+            let reviewing = change.reviewing.widened().expect("review is requested only while someone is unasked");
+            let request = Action::SetReviewing { change: id.clone(), reviewing };
+            // The choice of who reviews has the key.
             Some(button(request, "Request review", None))
         }
         _ => None,

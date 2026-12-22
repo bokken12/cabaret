@@ -560,12 +560,12 @@ impl NextStep {
             Self::Rebase { .. } => owner.then_some("!r"),
             Self::Review { reviewers } => reviewers.contains(viewer).then_some("r"),
             Self::Endorse { owners } => owners.contains(viewer).then_some("!e"),
+            Self::RequestReview => owner.then_some("!v"),
             Self::Land { .. } | Self::LandAgain { .. } => owner.then_some("!l"),
             Self::AddCode
             | Self::Queued { .. }
             | Self::ResolveConflicts { .. }
             | Self::FixObligations { .. }
-            | Self::RequestReview
             | Self::AddOwners => None,
         }
     }
