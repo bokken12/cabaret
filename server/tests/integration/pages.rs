@@ -4,7 +4,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use cabaret_html::view::{Field, View};
-use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, Target, safeguard::SafeguardKind};
+use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, safeguard::SafeguardKind};
 use cabaret_server::{app::App, auth::Auth, sync::Schedule};
 use expect_test::expect;
 use http::{
@@ -40,7 +40,7 @@ pub fn page(app: &App, url: &str) -> String {
     let response = get(app, url);
     let body = response.body();
     assert_eq!(response.status(), 200, "{body}");
-    let (_, rest) = body.split_once("<main class=\"page\">\n").unwrap();
+    let (_, rest) = body.split_once("<main class=\"page hints\">\n").unwrap();
     rest.split_once("</main>").unwrap().0.to_owned()
 }
 
@@ -79,11 +79,10 @@ fn whole_document() {
         <script src="/keys.js" defer></script>
         </head>
         <body>
-        <header><a href="/">Cabaret</a> <span class="muted">alice@example.com</span></header>
-        <main class="page">
-        <nav class="tabs"><a class="muted" href="/">inbox 0</a><a class="showing" aria-current="page" href="/home?section=outbox">outbox 0</a></nav>
-        <div class="line"></div>
-        <div class="line"><span class="muted">alice@example.com is waiting on nothing</span></div>
+        <header class="frame"><a href="/">Cabaret</a><span>alice@example.com</span></header>
+        <main class="page hints">
+        <nav class="tabs"><a href="/">Inbox <span class="count none">0</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count none">0</span></a></nav>
+        <p class="empty">alice@example.com is waiting on nothing</p>
         </main>
         </body>
         </html>
@@ -93,70 +92,78 @@ fn whole_document() {
 #[test]
 fn home_links_each_change() {
     expect![[r#"
-        <nav class="tabs"><a href="/">inbox 3</a><a class="showing" aria-current="page" href="/home?section=outbox">outbox 3</a></nav>
-        <div class="line"></div>
-        <details open>
-        <summary class="line"><a href="/change?id=bottom">○   <span class="change-id">bottom</span>    <span class="accent">review by alice@example.com, bob@example.com</span></a></summary>
-        <div class="line"><a href="/change?id=behind">├─○   </a><a class="change-id" href="/change?id=behind">behind</a><a href="/change?id=behind">  </a><a class="accent" href="/change?id=behind">rebase onto</a><a href="/change?id=behind"> </a><a class="change-id" href="/change?id=bottom">bottom</a></div>
-        <div class="line"><a href="/change?id=top">╰─○   <span class="change-id">top</span>     <span class="accent">add code</span></a></div>
-        </details>
+        <nav class="tabs"><a href="/">Inbox <span class="count">3</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count">3</span></a></nav>
+        <ul class="stacks">
+        <li><details open><summary class="row" data-row><a class="title" href="/change?id=bottom">bottom</a><span class="detail"><span class="step">review by alice@example.com, bob@example.com</span></span></summary>
+        <ul class="stack">
+        <li><div class="row" data-row><a class="title" href="/change?id=behind">behind</a><span class="detail"><span class="step">rebase onto <a class="id" href="/change?id=bottom">bottom</a></span></span></div></li>
+        <li><div class="row" data-row><a class="title" href="/change?id=top">top</a><span class="detail"><span class="step">add code</span></span></div></li>
+        </ul>
+        </details></li>
+        </ul>
     "#]].assert_eq(&page(&app(&stack()), "/home?section=outbox"));
 }
 
 #[test]
 fn change_page() {
     expect![[r#"
-        <div class="line" data-cursor><span class="heading">bottom</span><a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title#editing" title="Edit" aria-label="Edit">✎</a></div>
-        <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
-        <div class="line"></div>
-        <div class="line"><span class="label">Id:</span> <span class="change-id">bottom</span></div>
-        <div class="line field"><span class="label">Status:</span> open <form method="post" action="/act"><input type="hidden" name="action" value="archive"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button>Archive</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-permanent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="permanent" value="true"><input type="hidden" name="back" value="/change?id=bottom"><button>Make permanent</button></form></div>
-        <div class="line field"><span class="label">Owners:</span> <span class="chip">alice@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="alice@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></form></span><span class="chip">bob@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="bob@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove bob@example.com" aria-label="Remove bob@example.com">×</button></form></span><form method="post" action="/act"><input type="hidden" name="action" value="add-owner"><input type="hidden" name="change" value="bottom"><input name="owner" data-key="!o" placeholder="add an owner" size="24" required><input type="hidden" name="back" value="/change?id=bottom"><button>Add owner</button></form></div>
-        <div class="line field"><span class="label">Endorsed by:</span> <form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button data-key="!e">Endorse</button></form></div>
-        <div class="line field"><span class="label">Reviewing:</span> <span class="choice"><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="none"><input type="hidden" name="back" value="/change?id=bottom"><button>none</button></form><b aria-current="true">owners</b><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="all"><input type="hidden" name="back" value="/change?id=bottom"><button data-key="!v">all</button></form></span></div>
-        <div class="line field"><span class="label">Parents:</span> <span class="chip"><a href="/change?id=main">main</a><form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="parent" value="main"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove main" aria-label="Remove main">×</button></form></span><form method="post" action="/act"><input type="hidden" name="action" value="add-parent"><input type="hidden" name="change" value="bottom"><input name="parent" data-key="!p" placeholder="add a parent" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind"><option value="top"></datalist><input type="hidden" name="back" value="/change?id=bottom"><button>Add parent</button></form></div>
-        <div class="line"><span class="label">Tip:</span> <span class="revision">5ba0304fbde0984969fdab5fabe37e4f365f1ff9</span></div>
-        <div class="line"><span class="label">Bases:</span> <span class="revision">d66108685f609eb5a44d04bc0a84bf1c490ed197</span></div>
-        <div class="line"></div>
-        <div class="line"></div>
-        <div class="line"><span class="accent">Next step:</span> <span class="shortcut">[r]</span> <span class="accent">review by alice@example.com, bob@example.com</span></div>
-        <div class="line"></div>
-        <div class="line prose">Says &lt;more&gt;.<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description#editing" title="Edit" aria-label="Edit">✎</a></div>
+        <a class="up" rel="up" href="/">‹ Home</a>
+        <header class="heading">
+        <h1 data-row data-cursor>bottom<a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit title" aria-label="Edit title">✎</a></h1>
+        </header>
+        <nav class="tabs"><a href="/change?id=bottom" aria-current="page">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review">Review <span class="count">2</span></a></nav>
+        <section class="next" data-row>
+        <p><span class="label">Next step</span><span class="step">review by alice@example.com, bob@example.com</span></p>
+        <div class="actions"><span class="primary"><a class="button" href="/files?change=bottom&amp;view=review">Review</a></span><form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button data-key="!e">Endorse</button></form></div>
+        </section>
+        <div class="columns">
+        <article class="description" data-row>
+        <h2>Description<a class="edit" data-key="!d" href="/edit?change=bottom&amp;field=description" title="Edit description" aria-label="Edit description">✎</a></h2>
+        <div class="prose">Says &lt;more&gt;.</div>
+        </article>
+        <dl class="facts">
+        <div class="fact" data-row><dt>Status</dt><dd><span class="badge">open</span><form method="post" action="/act"><input type="hidden" name="action" value="archive"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button>Archive</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-permanent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="permanent" value="true"><input type="hidden" name="back" value="/change?id=bottom"><button>Make permanent</button></form></dd></div>
+        <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice"><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="none"><input type="hidden" name="back" value="/change?id=bottom"><button>none</button></form><b aria-current="true">owners</b><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="all"><input type="hidden" name="back" value="/change?id=bottom"><button data-key="!v">all</button></form></span></dd></div>
+        <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="alice@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></form></span><span class="chip">bob@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="bob@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove bob@example.com" aria-label="Remove bob@example.com">×</button></form></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary><form method="post" action="/act"><input type="hidden" name="action" value="add-owner"><input type="hidden" name="change" value="bottom"><input name="owner" data-key="!oa" placeholder="email" size="24" required><input type="hidden" name="back" value="/change?id=bottom"><button>Add owner</button></form></details></dd></div>
+        <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
+        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a class="id" href="/change?id=main">main</a><form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="parent" value="main"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove main" aria-label="Remove main">×</button></form></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary><form method="post" action="/act"><input type="hidden" name="action" value="add-parent"><input type="hidden" name="change" value="bottom"><input name="parent" data-key="!pa" placeholder="change" size="24" required list="parent-suggestions"><datalist id="parent-suggestions"><option value="behind"><option value="top"></datalist><input type="hidden" name="back" value="/change?id=bottom"><button>Add parent</button></form></details></dd></div>
+        <div class="fact" data-row><dt>Tip</dt><dd><code title="5ba0304fbde0984969fdab5fabe37e4f365f1ff9">5ba0304fbde0</code></dd></div>
+        <div class="fact" data-row><dt>Bases</dt><dd><code title="d66108685f609eb5a44d04bc0a84bf1c490ed197">d66108685f60</code></dd></div>
+        </dl>
+        </div>
     "#]].assert_eq(&page(&app(&stack()), "/change?id=bottom"));
 }
 
 #[test]
 fn files_fold_under_their_folders() {
     expect![[r#"
-        <div class="line"><span class="heading">bottom</span><span class="muted"> · unreviewed files</span></div>
-        <nav class="tabs"><a href="/change?id=bottom">overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a class="showing" aria-current="page" data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
-        <div class="line"></div>
-        <div class="line" data-cursor><a href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">○ <span class="modified">greeting.txt</span><span class="added"> +1</span></a><form method="post" action="/act"><input type="hidden" name="action" value="mark"><input type="hidden" name="change" value="bottom"><input type="hidden" name="tip" value="5ba0304fbde0984969fdab5fabe37e4f365f1ff9"><input type="hidden" name="path" value="greeting.txt"><input type="hidden" name="back" value="/files?change=bottom&amp;view=review"><button data-key="!m">mark reviewed</button></form></div>
-        <div class="line"><a href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">○ <span class="added">src/new.txt</span><span class="added"> +1</span></a><form method="post" action="/act"><input type="hidden" name="action" value="mark"><input type="hidden" name="change" value="bottom"><input type="hidden" name="tip" value="5ba0304fbde0984969fdab5fabe37e4f365f1ff9"><input type="hidden" name="path" value="src/new.txt"><input type="hidden" name="back" value="/files?change=bottom&amp;view=review"><button data-key="!m">mark reviewed</button></form></div>
+        <a class="up" rel="up" href="/change?id=bottom">‹ bottom</a>
+        <header class="heading">
+        <h1>bottom</h1>
+        </header>
+        <nav class="tabs"><a href="/change?id=bottom">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page">Review <span class="count">2</span></a></nav>
+        <ul class="files">
+        <li><div class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">greeting.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
+        <li><div class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
+        </ul>
     "#]].assert_eq(&page(&app(&stack()), "/files?change=bottom&view=review"));
 }
 
 #[test]
 fn diff_folds_files_and_hunks() {
     expect![[r#"
-        <div class="line"><span class="heading">bottom</span><span class="muted"> · changed lines</span></div>
-        <nav class="tabs"><a href="/change?id=bottom">overview</a><a class="showing" aria-current="page" data-key="d" href="/files?change=bottom&amp;view=diff">[d] diff 2</a><a data-key="r" href="/files?change=bottom&amp;view=review">[r] review 2</a></nav>
-        <div class="line"></div>
-        <details open>
-        <summary class="line" data-cursor><a href="/diff?change=bottom&amp;view=diff&amp;path=greeting.txt"><span class="modified">greeting.txt</span><span class="added"> +1</span></a></summary>
-        <details open>
-        <summary class="line"><span class="muted">@@ -1,1 +1,2 @@</span></summary>
-        <div class="line"> hello</div>
-        <div class="line"><span class="added">+world</span></div>
+        <a class="up" rel="up" href="/files?change=bottom&amp;view=diff">‹ bottom</a>
+        <header class="heading">
+        <h1>bottom</h1>
+        </header>
+        <nav class="tabs"><a href="/change?id=bottom">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff" aria-current="page">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review">Review <span class="count">2</span></a></nav>
+        <details class="diff" open>
+        <summary class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=bottom&amp;view=diff&amp;path=greeting.txt">greeting.txt</a><span class="counts"><span class="added">+1</span></span></summary>
+        <pre class="hunk" data-row><b>@@ -1,1 +1,2 @@</b><span> hello</span><ins>+world</ins></pre>
         </details>
-        </details>
-        <div class="line"></div>
-        <details open>
-        <summary class="line"><a href="/diff?change=bottom&amp;view=diff&amp;path=src%2Fnew.txt"><span class="added">src/new.txt</span><span class="added"> +1</span></a></summary>
-        <details open>
-        <summary class="line"><span class="muted">@@ -1,0 +1,1 @@</span></summary>
-        <div class="line"><span class="added">+newer</span></div>
-        </details>
+        <details class="diff" open>
+        <summary class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=diff&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></summary>
+        <pre class="hunk" data-row><b>@@ -1,0 +1,1 @@</b><ins>+newer</ins></pre>
         </details>
     "#]].assert_eq(&page(&app(&stack()), "/diff?change=bottom&view=diff"));
     let one = page(&app(&stack()), "/diff?change=bottom&view=diff&path=src%2Fnew.txt");
@@ -169,21 +176,18 @@ fn unknown_pages_and_failures_say_so() {
     let app = app(&fixture);
     let shown = |url: &str| {
         let response = get(&app, url);
-        let line = response.body().lines().find(|line| line.starts_with("<div class=\"line\"")).unwrap();
+        let line = response.body().lines().find(|line| line.starts_with("<p class=\"empty\"")).unwrap();
         format!("{} {line}", response.status().as_u16())
     };
-    expect![[r#"404 <div class="line" data-cursor><span class="muted">no such page</span></div>"#]]
-        .assert_eq(&shown("/nowhere"));
-    expect![[r#"404 <div class="line" data-cursor><span class="muted">no such page</span></div>"#]]
-        .assert_eq(&shown("/change?id=bottom&extra=1"));
-    expect![[r#"404 <div class="line" data-cursor><span class="muted">no such page</span></div>"#]]
-        .assert_eq(&shown("/files?change=bottom&view=sideways"));
-    expect![[r#"500 <div class="line" data-cursor><span class="muted">The ref partially named &quot;refs/heads/missing&quot; could not be found</span></div>"#]].assert_eq(&shown("/change?id=missing"));
+    expect![[r#"404 <p class="empty">no such page</p>"#]].assert_eq(&shown("/nowhere"));
+    expect![[r#"404 <p class="empty">no such page</p>"#]].assert_eq(&shown("/change?id=bottom&extra=1"));
+    expect![[r#"404 <p class="empty">no such page</p>"#]].assert_eq(&shown("/files?change=bottom&view=sideways"));
+    expect![[r#"500 <p class="empty">The ref partially named &quot;refs/heads/missing&quot; could not be found</p>"#]]
+        .assert_eq(&shown("/change?id=missing"));
     assert_eq!(app.respond(&request(Method::POST, "/").body(String::new()).unwrap()).status(), 405);
     // What the server's device has checked out is nothing to those it answers.
-    expect![[r#"500 <div class="line" data-cursor><span class="muted">home has no workspaces here</span></div>"#]]
-        .assert_eq(&shown("/home?section=workspaces"));
-    expect![[r#"500 <div class="line" data-cursor><span class="muted">workspaces are not shown here</span></div>"#]]
+    expect![[r#"500 <p class="empty">home has no workspaces here</p>"#]].assert_eq(&shown("/home?section=workspaces"));
+    expect![[r#"500 <p class="empty">workspaces are not shown here</p>"#]]
         .assert_eq(&shown("/files?change=bottom&view=workspace"));
 }
 
@@ -225,9 +229,10 @@ fn pages_mark_what_keys_act_on() {
         assert_eq!(response.status(), 200, "{body}");
         let mut marks = Vec::new();
         for line in body.lines() {
-            marks.extend(line.strip_prefix("<link rel=\"up\" ").map(str::to_owned));
+            marks.extend(line.strip_prefix("<a class=\"up\" rel=\"up\" ").map(str::to_owned));
             if line.contains("data-cursor") {
-                marks.push(format!("cursor: {}", line.split_once('>').unwrap().0));
+                let (before, _) = line.split_once(" data-cursor").unwrap();
+                marks.push(format!("cursor: {}", &before[before.rfind('<').unwrap()..]));
             }
             for (_, rest) in line.match_indices("data-key=\"").map(|(at, _)| line.split_at(at)) {
                 marks.push(rest.split_once('>').unwrap().0.to_owned());
@@ -237,30 +242,28 @@ fn pages_mark_what_keys_act_on() {
     };
     expect![""].assert_eq(&marked("/"));
     expect![[r#"
-        href="/">
-        cursor: <div class="line" data-cursor
-        data-key="!t" href="/edit?change=bottom&amp;field=title#editing" title="Edit" aria-label="Edit"
+        href="/">‹ Home</a>
+        cursor: <h1 data-row
+        data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit title" aria-label="Edit title"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review"
-        data-key="!o" placeholder="add an owner" size="24" required
         data-key="!e"
+        data-key="!d" href="/edit?change=bottom&amp;field=description" title="Edit description" aria-label="Edit description"
         data-key="!v"
-        data-key="!p" placeholder="add a parent" size="24" required list="parent-suggestions"
-        data-key="!d" href="/edit?change=bottom&amp;field=description#editing" title="Edit" aria-label="Edit""#]]
+        data-key="!oa" placeholder="email" size="24" required
+        data-key="!pa" placeholder="change" size="24" required list="parent-suggestions""#]]
     .assert_eq(&marked("/change?id=bottom"));
     expect![[r#"
-        href="/change?id=bottom">
+        href="/change?id=bottom">‹ bottom</a>
         data-key="d" href="/files?change=bottom&amp;view=diff"
-        data-key="r" href="/files?change=bottom&amp;view=review"
-        cursor: <div class="line" data-cursor
-        data-key="!m"
-        data-key="!m""#]]
+        data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
+        cursor: <div class="row file" data-row"#]]
     .assert_eq(&marked("/files?change=bottom&view=review"));
     expect![[r#"
-        href="/files?change=bottom&amp;view=review">
+        href="/files?change=bottom&amp;view=review">‹ bottom</a>
         data-key="d" href="/files?change=bottom&amp;view=diff"
-        data-key="r" href="/files?change=bottom&amp;view=review"
-        cursor: <summary class="line" data-cursor
+        data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
+        cursor: <summary class="row file" data-row
         data-key="!m""#]]
     .assert_eq(&marked("/diff?change=bottom&view=review&path=greeting.txt"));
 }
@@ -312,9 +315,8 @@ fn every_view_parses_back_from_its_url() {
     "#]]
     .assert_eq(&urls);
     let renamed = ChangedFile::Renamed { from: path("old.rs"), path: path("new.rs") };
-    let target = Target::Diff { view: DiffView::Review, change, land: None, files: vec![renamed] };
     expect!["/diff?change=team%2Fa%26b%3Dc%2Bd&view=review&path=old.rs&path=new.rs"]
-        .assert_eq(&View::of(&target).unwrap().href());
+        .assert_eq(&View::diff((&change).into(), DiffView::Review, [&renamed]).href());
 }
 
 /// A change lists what landed in it, each leading to itself as it landed: read there, with
@@ -329,51 +331,74 @@ fn landed_change_is_read_as_it_landed() {
     fixture.cabaret.set_title(&id("behind"), Some("Since renamed".into())).unwrap();
     let app = app(&fixture);
     // The land's commit is made when the test runs.
-    let page =
-        |url: &str| page(&app, &url.replace("COMMIT", &commit.to_string())).replace(&commit.to_string(), "COMMIT");
+    let page = |url: &str| {
+        page(&app, &url.replace("COMMIT", &commit.to_string()))
+            .replace(&commit.to_string(), "COMMIT")
+            .replace(&commit.to_string()[..12], "SHORT")
+    };
 
     let listed = page("/change?id=bottom");
     expect![[r#"
-        <div class="line"><span class="label">Landed:</span></div>
-        <div class="line"><a href="/change?id=behind&amp;land=COMMIT"><span class="change-id">behind</span></a></div>
+        <section class="landed">
+        <h2>Landed</h2>
+        <ul class="stacks">
+        <li><div class="row" data-row><a class="title" href="/change?id=behind&amp;land=COMMIT">behind</a></div></li>
+        </ul>
+        </section>
     "#]]
-    .assert_eq(&listed[listed.find("<div class=\"line\"><span class=\"label\">Landed:").unwrap()..]);
+    .assert_eq(&listed[listed.find("<section class=\"landed\">").unwrap()..]);
     expect![[r#"
-        <div class="line" data-cursor><span class="heading">behind</span><span class="muted"> · as landed</span></div>
-        <nav class="tabs"><a class="showing" aria-current="page" href="/change?id=behind&amp;land=COMMIT">overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">[d] diff 1</a><a class="muted" data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">[r] review 0</a></nav>
-        <div class="line"></div>
-        <div class="line"><span class="label">Id:</span> <a class="change-id" href="/change?id=behind">behind</a></div>
-        <div class="line"><span class="label">Landed in:</span> <a class="change-id" href="/change?id=bottom">bottom</a></div>
-        <div class="line"><span class="label">Landed at:</span> <span class="revision">COMMIT</span></div>
-        <div class="line"><span class="label">Owners:</span> alice@example.com, bob@example.com</div>
-        <div class="line"><span class="label">Endorsed by:</span> alice@example.com</div>
-        <div class="line"><span class="label">Tip:</span> <span class="revision">a4337aac924efcf1282d4cd29906cf31f029d746</span></div>
-        <div class="line"><span class="label">Bases:</span> <span class="revision">6c7c3bfcbf6562b70911cba025cac8f993a37616</span></div>
-        <div class="line"></div>
-        <div class="line"><span class="muted">(no description)</span></div>
+        <a class="up" rel="up" href="/change?id=behind">‹ behind</a>
+        <header class="heading">
+        <h1>behind</h1>
+        <p><a class="id" href="/change?id=behind">behind</a><span class="badge">as landed</span></p>
+        </header>
+        <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT" aria-current="page">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">Review <span class="count none">0</span></a></nav>
+        <div class="columns">
+        <article class="description" data-row>
+        <h2>Description</h2>
+        <p class="empty">no description</p>
+        </article>
+        <dl class="facts">
+        <div class="fact" data-row><dt>Landed in</dt><dd><span class="chip"><a class="id" href="/change?id=bottom">bottom</a></span></dd></div>
+        <div class="fact" data-row><dt>Landed at</dt><dd><code title="COMMIT">SHORT</code></dd></div>
+        <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com</span><span class="chip">bob@example.com</span></dd></div>
+        <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="chip">alice@example.com</span></dd></div>
+        <div class="fact" data-row><dt>Tip</dt><dd><code title="a4337aac924efcf1282d4cd29906cf31f029d746">a4337aac924e</code></dd></div>
+        <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
+        </dl>
+        </div>
     "#]].assert_eq(&page("/change?id=behind&land=COMMIT"));
     expect![[r#"
-        <div class="line"><span class="heading">behind</span><span class="muted"> · changed files · as landed</span></div>
-        <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">overview</a><a class="showing" aria-current="page" data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">[d] diff 1</a><a class="muted" data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">[r] review 0</a></nav>
-        <div class="line"></div>
-        <div class="line" data-cursor><a href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">○ <span class="added">behind.txt</span><span class="added"> +1</span></a></div>
+        <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ behind as landed</a>
+        <header class="heading">
+        <h1>behind</h1>
+        <p><a class="id" href="/change?id=behind">behind</a><span class="badge">as landed</span></p>
+        </header>
+        <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff" aria-current="page">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">Review <span class="count none">0</span></a></nav>
+        <ul class="files">
+        <li><div class="row file" data-row data-cursor><span class="kind added" title="added">A</span><a class="title" href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">behind.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
+        </ul>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=diff"));
     expect![[r#"
-        <div class="line" data-cursor><span class="heading">behind</span><span class="muted"> · unreviewed files · as landed</span></div>
-        <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">[d] diff 1</a><a class="showing" aria-current="page" data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">[r] review 0</a></nav>
-        <div class="line"></div>
-        <div class="line"><span class="muted">no unreviewed files</span></div>
+        <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ behind as landed</a>
+        <header class="heading">
+        <h1>behind</h1>
+        <p><a class="id" href="/change?id=behind">behind</a><span class="badge">as landed</span></p>
+        </header>
+        <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review" aria-current="page">Review <span class="count none">0</span></a></nav>
+        <p class="empty">no unreviewed files</p>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=review"));
     expect![[r#"
-        <div class="line"><span class="heading">behind</span><span class="muted"> · changed lines · as landed</span></div>
-        <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">overview</a><a class="showing" aria-current="page" data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">[d] diff 1</a><a class="muted" data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">[r] review 0</a></nav>
-        <div class="line"></div>
-        <details open>
-        <summary class="line" data-cursor><a href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt"><span class="added">behind.txt</span><span class="added"> +1</span></a></summary>
-        <details open>
-        <summary class="line"><span class="muted">@@ -1,0 +1,1 @@</span></summary>
-        <div class="line"><span class="added">+behind</span></div>
-        </details>
+        <a class="up" rel="up" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">‹ behind as landed</a>
+        <header class="heading">
+        <h1>behind</h1>
+        <p><a class="id" href="/change?id=behind">behind</a><span class="badge">as landed</span></p>
+        </header>
+        <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff" aria-current="page">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review">Review <span class="count none">0</span></a></nav>
+        <details class="diff" open>
+        <summary class="row file" data-row data-cursor><span class="kind added" title="added">A</span><a class="title" href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">behind.txt</a><span class="counts"><span class="added">+1</span></span></summary>
+        <pre class="hunk" data-row><b>@@ -1,0 +1,1 @@</b><ins>+behind</ins></pre>
         </details>
     "#]].assert_eq(&page("/diff?change=behind&land=COMMIT&view=diff"));
 }

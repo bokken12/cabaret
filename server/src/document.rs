@@ -1,6 +1,6 @@
 //! The document every page the server answers with sits in.
 
-use cabaret_html::{markup::escape, view::View};
+use cabaret_html::markup::escape;
 use cabaret_lib::{Identity, ago};
 
 use crate::sync::Status;
@@ -17,19 +17,10 @@ fn warning(Status { synced, failing }: &Status) -> String {
 }
 
 /// A whole document holding `body`, which is HTML already. Its head names the `viewer` it is for,
-/// if there is one yet, followed by HTML of what they can do about being them, and the view
-/// stepping out of it leads `up` to.
-pub fn document(
-    title: &str,
-    viewer: Option<(&Identity, &str)>,
-    up: Option<&View>,
-    syncing: &Status,
-    body: &str,
-) -> String {
-    let up = up.map_or_default(|up| format!("<link rel=\"up\" href=\"{}\">\n", escape(&up.href())));
-    let viewer = viewer.map_or_default(|(viewer, controls)| {
-        format!(" <span class=\"muted\">{}</span>{controls}", escape(viewer.as_ref()))
-    });
+/// if there is one yet, followed by HTML of what they can do about being them.
+pub fn document(title: &str, viewer: Option<(&Identity, &str)>, syncing: &Status, body: &str) -> String {
+    let viewer =
+        viewer.map_or_default(|(viewer, controls)| format!("<span>{}</span>{controls}", escape(viewer.as_ref())));
     format!(
         "<!DOCTYPE html>
 <html lang=\"en\">
@@ -39,9 +30,9 @@ pub fn document(
 <title>{title} · Cabaret</title>
 <link rel=\"stylesheet\" href=\"/style.css\">
 <script src=\"/keys.js\" defer></script>
-{up}</head>
+</head>
 <body>
-<header><a href=\"/\">Cabaret</a>{viewer}</header>
+<header class=\"frame\"><a href=\"/\">Cabaret</a>{viewer}</header>
 {body}{warning}</body>
 </html>
 ",

@@ -1,5 +1,5 @@
 use std::{
-    cell::RefCell,
+    cell::{OnceCell, RefCell},
     collections::{BTreeMap, BTreeSet},
     fmt,
 };
@@ -35,6 +35,9 @@ pub use workspace::{Status, Workspace};
 /// Work for after a transaction's refs are written; see [`Transaction::defer`].
 type Deferred = Box<dyn for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<()>>;
 
+/// A bound on the objects a transaction keeps, as it reads the same commits and trees many times over.
+const OBJECT_CACHE_BYTES: usize = 64 * 1024 * 1024;
+
 // TODO-someday(joel): impl !Send + !Sync for TransactionContext
 // TODO-someday(joel): rename `TransactionContext` -> `Transaction`?
 // TODO(joel): each ref is read when first asked for, so another transaction's write to several
@@ -42,6 +45,8 @@ type Deferred = Box<dyn for<'txn> FnOnce(&'txn Transaction<'txn>) -> Result<()>>
 /// One transaction's view of the repository, holding its changes' locks
 pub struct Transaction<'txn> {
     pub repo: Repository,
+    /// Opened when first asked for, `None` where the repository has none.
+    commit_graph: OnceCell<Option<gix::commitgraph::Graph>>,
     actor: &'txn Actor,
     changes: FrozenBTreeMap<ChangeId, Box<Change<'txn>>>,
     logs: FrozenBTreeMap<ChangeId, Box<Logged>>,
@@ -62,13 +67,15 @@ impl fmt::Debug for Transaction<'_> {
 
 impl<'txn> Transaction<'txn> {
     pub fn new(
-        repo: Repository,
+        mut repo: Repository,
         actor: &'txn Actor,
         locks: Vec<Marker>,
         allowed_safeguards: &'txn BTreeSet<SafeguardKind>,
     ) -> Self {
+        repo.object_cache_size_if_unset(OBJECT_CACHE_BYTES);
         Self {
             repo,
+            commit_graph: OnceCell::new(),
             actor,
             changes: FrozenBTreeMap::new(),
             logs: FrozenBTreeMap::new(),
@@ -281,8 +288,15 @@ impl<'txn> Transaction<'txn> {
 
     /// `None` when `one` and `two` share no history.
     pub fn merge_base(&self, one: RevisionId, two: RevisionId) -> Result<Option<RevisionId>> {
-        // TODO(joel): use `merge_base_with_graph`
-        Ok(self.repo.merge_base(one, two)?.map(|id| RevisionId(id.detach())))
+        let commit_graph = match self.commit_graph.get() {
+            Some(opened) => opened,
+            None => {
+                let opened = self.repo.commit_graph_if_enabled()?;
+                self.commit_graph.get_or_init(|| opened)
+            }
+        };
+        let mut graph = self.repo.revision_graph(commit_graph.as_ref());
+        Ok(self.repo.merge_base_with_graph(one, two, &mut graph)?.map(|id| RevisionId(id.detach())))
     }
 
     pub fn is_predecessor(&self, predecessor: RevisionId, successor: RevisionId) -> Result<bool> {

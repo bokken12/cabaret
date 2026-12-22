@@ -1,7 +1,7 @@
 //! What the web UI shows, and the URL of each: a URL is parsed into a [`View`] and a view links
 //! by its [`View::href`], so the two cannot drift apart.
 
-use cabaret_lib::{ChangeId, ChangedFile, DiffView, HomeSection, RepoPath, RevisionId, Route, Target};
+use cabaret_lib::{ChangeAt, ChangeId, ChangeIdRef, ChangedFile, DiffView, HomeSection, RepoPath, RevisionId, Route};
 use form_urlencoded::Serializer;
 
 const SECTIONS: [(HomeSection, &str); 3] =
@@ -28,15 +28,6 @@ pub enum Field {
 const FIELDS: [(Field, &str); 2] = [(Field::Title, "title"), (Field::Description, "description")];
 
 impl Field {
-    /// The field `target` shows, and of which change.
-    pub fn of(target: &Target) -> Option<(&ChangeId, Self)> {
-        match target {
-            Target::Title { change } => Some((change, Self::Title)),
-            Target::Description { change } => Some((change, Self::Description)),
-            _ => None,
-        }
-    }
-
     /// As forms and URLs name it.
     pub fn name(self) -> &'static str { named(&FIELDS, self) }
 }
@@ -60,6 +51,36 @@ pub enum View {
 }
 
 impl View {
+    /// `change` as it now is.
+    pub fn show(change: &ChangeIdRef) -> Self { Self::Page(Route::Show { change: change.to_owned(), land: None }) }
+
+    /// The files `at`'s `view` diffs.
+    pub fn files(at: ChangeAt<'_>, view: DiffView) -> Self {
+        Self::Page(Route::Files { view, change: at.change.to_owned(), land: at.land })
+    }
+
+    /// The diffs of `files`, as `at`'s `view` has them.
+    pub fn diff<'a>(at: ChangeAt<'_>, view: DiffView, files: impl IntoIterator<Item = &'a ChangedFile>) -> Self {
+        // Both ends of a rename, which is only seen as one with its source in view.
+        let paths = files.into_iter().flat_map(ChangedFile::paths).cloned().collect();
+        Self::Diff { change: at.change.to_owned(), land: at.land, view, paths }
+    }
+
+    /// The page this shows, or shows opened to edit; none for diffs, which are no page of the core's.
+    pub fn route(&self) -> Option<Route> {
+        match self {
+            Self::Page(route) => Some(route.clone()),
+            Self::Edit { change, .. } => Some(Route::Show { change: change.clone(), land: None }),
+            Self::Diff { .. } => None,
+        }
+    }
+
+    /// The view an [`Self::href`] leads to.
+    pub fn from_href(href: &str) -> Option<Self> {
+        let (path, query) = href.split_once('?').unwrap_or((href, ""));
+        Self::parse(path, query)
+    }
+
     /// The view `path` and `query` name, if any. A change is named in the query, since its id
     /// may hold slashes.
     pub fn parse(path: &str, query: &str) -> Option<Self> {
@@ -140,33 +161,6 @@ impl View {
             }
         };
         format!("{path}?{}", query.finish())
-    }
-
-    /// The view `target` leads to; `None` for one that leads nowhere on the web.
-    pub fn of(target: &Target) -> Option<Self> {
-        Some(match target {
-            Target::Change { change, land, .. } => Self::Page(Route::Show { change: change.clone(), land: *land }),
-            Target::Home { section } => Self::Page(Route::Home { section: *section }),
-            Target::Files { view, change, land } => {
-                Self::Page(Route::Files { view: *view, change: change.clone(), land: *land })
-            }
-            Target::Diff { view, change, land, files } => Self::Diff {
-                change: change.clone(),
-                land: *land,
-                view: *view,
-                // Both ends of a rename, which is only seen as one with its source in view.
-                paths: files.iter().flat_map(ChangedFile::paths).cloned().collect(),
-            },
-            // Changed where they are shown, by controls of their own.
-            Target::Title { .. }
-            | Target::Description { .. }
-            | Target::Owners { .. }
-            | Target::Bases { .. }
-            | Target::Endorsers { .. }
-            | Target::Status { .. }
-            | Target::Reviewing { .. }
-            | Target::Parents { .. } => return None,
-        })
     }
 
     /// The key that opens it from the pages it is linked from, as other frontends bind it.

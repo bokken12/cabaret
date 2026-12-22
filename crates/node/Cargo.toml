@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 # the whole workspace, no test could link.
 [features]
 napi = [
+  "dep:cabaret-html",
   "dep:cabaret-lib",
   "dep:gix",
   "dep:libc",
@@ -24,6 +25,7 @@ napi = [
 ]
 
 [dependencies]
+cabaret-html = { workspace = true, optional = true }
 cabaret-lib = { workspace = true, optional = true }
 gix = { workspace = true, optional = true }
 libc = { workspace = true, optional = true }

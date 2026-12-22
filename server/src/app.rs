@@ -5,10 +5,11 @@ use std::{sync::Arc, time::Duration};
 use cabaret_html::{
     KEYS, STYLE,
     action::{self, Submission},
+    command::Host,
     markup, render,
     view::View,
 };
-use cabaret_lib::{Actor, Cabaret, Error, Identity, Result, Text, safeguard::SafeguardKind};
+use cabaret_lib::{Actor, Cabaret, Error, Identity, Result, safeguard::SafeguardKind};
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
     header::{CONTENT_TYPE, COOKIE, HOST, LOCATION, ORIGIN, SET_COOKIE},
@@ -118,8 +119,8 @@ impl App {
             _ => {}
         }
         let stranger = |status: StatusCode, text: &str| {
-            let body = markup::page(&Text::message(text), &|_| String::new(), &|_| None);
-            response(status, HTML, document::document(status.as_str(), None, None, &self.schedule.status(), &body))
+            let body = markup::message(text);
+            response(status, HTML, document::document(status.as_str(), None, &self.schedule.status(), &body))
         };
         let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
         match (self.auth.visitor(host, cookies(request)), request.method(), path) {
@@ -163,8 +164,7 @@ impl App {
             Err("that sign-in did not start in this browser; open Cabaret again to start one")?
         };
         let session = sessions.sign_in(param("code").ok_or("GitHub sent back no code")?)?;
-        let (path, query) = back.split_once('?').unwrap_or((back, ""));
-        let back = View::parse(path, query).map_or_else(|| "/".to_owned(), |view| view.href());
+        let back = View::from_href(back).map_or_else(|| "/".to_owned(), |view| view.href());
         Ok(with_cookie(with_cookie(redirect(&back), &session), &auth::set_cookie(&signing_in, "", Duration::ZERO)))
     }
 }
@@ -221,17 +221,10 @@ impl Visit<'_> {
                 with_cookie(redirect(&back.href()), &leave_notice(&done))
             }
             Err(Error::Refused(refused)) => {
-                let mut page = Text::message("Refused:");
-                page.lines.extend(refused.iter().map(|safeguard| cabaret_lib::Line::plain(format!("  {safeguard}"))));
                 let allow = allow.iter().copied().chain(refused.iter().map(SafeguardKind::from)).collect();
                 let again = Submission { action: action.clone(), allow, back: back.clone() };
-                let body = format!(
-                    "{}<section class=\"actions\">{}<a href=\"{}\">Cancel</a></section>\n",
-                    markup::page(&page, &|_| String::new(), &|_| None),
-                    markup::button(&again, "Proceed anyway", None),
-                    markup::escape(&back.href()),
-                );
-                let body = self.document("Refused", Some(back), &body).unwrap_or(body);
+                let body = markup::refused(&refused.iter().map(ToString::to_string).collect::<Vec<_>>(), &again);
+                let body = self.document("Refused", &body).unwrap_or(body);
                 response(StatusCode::CONFLICT, HTML, body)
             }
             Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
@@ -241,25 +234,25 @@ impl Visit<'_> {
     /// The document of `view`, under `notice` of what led to it.
     fn view(&self, view: &View, notice: Option<&str>) -> Result<String> {
         let mut body = notice.map_or_default(markup::notice);
-        body.push_str(&render::body(&self.cabaret, view)?);
-        self.document(&view.title(), view.up().as_ref(), &body)
+        body.push_str(&render::page(&self.cabaret, view, Host::Browser)?);
+        self.document(&view.title(), &body)
     }
 
     fn viewer(&self) -> Result<Identity> { self.cabaret.identity() }
 
-    fn document(&self, title: &str, up: Option<&View>, body: &str) -> Result<String> {
+    fn document(&self, title: &str, body: &str) -> Result<String> {
         let viewer = self.viewer()?;
         let sign_out = match self.signs_out {
             true => format!(" <form method=\"post\" action=\"{SIGN_OUT}\"><button>Sign out</button></form>"),
             false => String::new(),
         };
-        Ok(document::document(title, Some((&viewer, &sign_out)), up, &self.schedule.status(), body))
+        Ok(document::document(title, Some((&viewer, &sign_out)), &self.schedule.status(), body))
     }
 
     /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
     fn message(&self, status: StatusCode, text: &str) -> Response<String> {
-        let body = markup::page(&Text::message(text), &|_| String::new(), &|_| None);
-        let body = self.document(status.as_str(), None, &body).unwrap_or(body);
+        let body = markup::message(text);
+        let body = self.document(status.as_str(), &body).unwrap_or(body);
         response(status, HTML, body)
     }
 }
