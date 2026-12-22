@@ -1,0 +1,1 @@
+Reading a change as a land left it handled log commits after the land in a branch of its own, which did what the loop below it already does action by action. Only the description needs to know that the land is past, so that is what now checks.
