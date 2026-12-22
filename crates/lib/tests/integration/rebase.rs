@@ -80,6 +80,57 @@ fn conflicts_committed_with_markers() {
 }
 
 #[test]
+fn driver_named_by_the_repository_merges() {
+    let mut fixture = Fixture::new();
+    let merged = ("merged.txt", "hello\n");
+    fixture.root(
+        "main",
+        &[
+            (".gitattributes", "merged.txt merge=both\nundefined.txt merge=nobodys\n"),
+            merged,
+            ("undefined.txt", "hello\n"),
+        ],
+    );
+    fixture.append_config("[merge \"both\"]\n\tdriver = cat %B >> %A\n");
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("merged.txt", "hi\n"), ("undefined.txt", "hi\n")]);
+    fixture.commit("main", &[("merged.txt", "hey\n"), ("undefined.txt", "hey\n")]);
+    fixture.checkout("child");
+    fixture.mark_all("child");
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {"undefined.txt"}, remaining: {} }"#]]
+        .assert_eq(&rebase(&fixture, "child", None));
+    expect![[r#"
+        hi
+        hey
+    "#]]
+    .assert_eq(&fixture.text(fixture.tip("child"), "merged.txt").unwrap());
+    // The base review is against was merged alike.
+    expect!["[]"].assert_eq(&format!("{:?}", fixture.cabaret.review_files(&id("child"), &[]).unwrap()));
+}
+
+#[test]
+fn git_config_does_not_alter_merges() {
+    let mut fixture = Fixture::new();
+    fixture.root("main", &[("attributed.txt", "hello\n"), ("greeting.txt", "hello\n")]);
+    let attributes = fixture.outside("attributes", "attributed.txt merge=mine\n");
+    fixture.append_config(&format!(
+        "[core]\n\tattributesFile = {attributes}\n[merge]\n\tdefault = mine\n\tconflictStyle = merge\n\
+         [merge \"mine\"]\n\tdriver = echo mine > %A\n"
+    ));
+    fixture.create("child", "main", &alice());
+    fixture.commit("child", &[("attributed.txt", "hi\n"), ("greeting.txt", "hi\n")]);
+    fixture.commit("main", &[("attributed.txt", "hey\n"), ("greeting.txt", "hey\n")]);
+    fixture.checkout("child");
+    rebase(&fixture, "child", None);
+    expect![[r#"
+        clean
+        attributed.txt "<<<<<<< child\nhi\n||||||| base\nhello\n=======\nhey\n>>>>>>> main\n"
+        greeting.txt "<<<<<<< child\nhi\n||||||| base\nhello\n=======\nhey\n>>>>>>> main\n"
+    "#]]
+    .assert_eq(&fixture.worktree());
+}
+
+#[test]
 fn conflict_keeps_lines_common_to_both_sides_within_markers() {
     let fixture = Fixture::new();
     fixture.root("main", &[("file.txt", "one\ntwo\nthree\n")]);

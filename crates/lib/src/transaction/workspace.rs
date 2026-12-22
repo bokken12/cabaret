@@ -226,8 +226,7 @@ impl<'txn> Workspace<'txn> {
     /// stay only on disk.
     pub fn fast_forward(&self, from: RevisionId, change_id: &ChangeIdRef, tip: RevisionId) -> Result<()> {
         let repo = self.repo()?;
-        let (disk, mut merge) = merge_local_changes(&repo, from, change_id, tip)?;
-        let merged = repo.find_tree(merge.tree.write()?.detach())?;
+        let (disk, merged) = merge_local_changes(&repo, from, change_id, tip)?;
         let (written, _) = self.write_paths(&repo, &disk, &merged)?;
         write_index(&repo, &repo.find_commit(tip)?.tree()?, &written)?;
         self.update_submodules(&written)
@@ -472,14 +471,16 @@ fn merge_local_changes<'repo>(
     from: RevisionId,
     change_id: &ChangeIdRef,
     tip: RevisionId,
-) -> Result<(Tree<'repo>, gix::merge::tree::Outcome<'repo>)> {
+) -> Result<(Tree<'repo>, Tree<'repo>)> {
     let from = repo.find_commit(from)?.tree_id()?;
     let to = repo.find_commit(tip)?.tree_id()?;
     let disk = repo.find_tree(disk_tree(repo, &[])?.0.0)?;
     let labels =
         Labels { ancestor: Some("base".into()), current: Some("local".into()), other: Some(change_id.as_bstr()) };
-    let merge = repo.merge_trees(from, disk.id, to, labels, tree::merge_options(repo)?)?;
-    Ok((disk, merge))
+    let merging = tree::merge_repo(repo)?;
+    let mut merge = merging.merge_trees(from, disk.id, to, labels, tree::merge_options(&merging)?)?;
+    let merged = repo.find_tree(merge.tree.write()?.detach())?;
+    Ok((disk, merged))
 }
 
 /// The repository as seen from `workspace`: its HEAD, index, and working directory.

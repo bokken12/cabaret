@@ -308,6 +308,21 @@ impl Fixture {
         config[start..end].to_owned()
     }
 
+    /// Append `config` to the repository's local config file, reopening the `Cabaret` to read it.
+    pub fn append_config(&mut self, config: &str) {
+        let path = self.repo.common_dir().join("config");
+        let existing = fs::read_to_string(&path).unwrap();
+        fs::write(path, existing + config).unwrap();
+        self.cabaret = open_cabaret(self.repo.git_dir());
+    }
+
+    /// Write `content` to `name` beside the repository, returning its path.
+    pub fn outside(&self, name: &str, content: &str) -> String {
+        let path = self.root.join(name);
+        fs::write(&path, content).unwrap();
+        path.display().to_string()
+    }
+
     pub fn write(&self, path: &str, content: &str) {
         fs::write(self.repo.workdir().unwrap().join(path), content).unwrap();
     }
