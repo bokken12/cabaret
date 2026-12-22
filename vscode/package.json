@@ -79,6 +79,10 @@
         "title": "Cabaret: Workspace Diff"
       },
       {
+        "command": "cabaret.showCrs",
+        "title": "Cabaret: Show CRs"
+      },
+      {
         "command": "cabaret.commitAll",
         "title": "Cabaret: Commit All"
       },
@@ -481,6 +485,11 @@
             "SPC a f s": {
               "name": "Show change",
               "command": "cabaret.showChange"
+            },
+            "SPC a f c": "+CRs",
+            "SPC a f c r": {
+              "name": "Those asking you",
+              "command": "cabaret.showCrs"
             }
           }
         }

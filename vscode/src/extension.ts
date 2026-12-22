@@ -16,6 +16,7 @@ import {
   widenReviewing,
 } from "./actions.js";
 import { commitAll, commitSelected, discardSelected } from "./commits.js";
+import { CrProblems } from "./crs.js";
 import { DESCRIPTION_SCHEME, DescriptionProvider, editDescription, editTitle } from "./descriptions.js";
 import { BLOB_SCHEME, BlobProvider } from "./fileDiffs.js";
 import { mark, step, stepIn, stepOut, switchView } from "./navigate.js";
@@ -42,11 +43,13 @@ export function activate(context: vscode.ExtensionContext) {
   const text = new TextPages(rendering);
   const html = new WebPages(context.extensionUri, rendering);
   const pages: Pages = new PreferredPages({ html, text });
+  const problems = new CrProblems();
   for (const document of vscode.workspace.textDocuments) {
     void inPageLanguage(document);
   }
   context.subscriptions.push(
     text,
+    problems,
     html.register(),
     new vscode.Disposable(() => watching?.dispose()),
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, text),
@@ -68,10 +71,14 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.onDidChangeWindowState(({ focused }) => {
       if (focused) {
         void reporting(() => pages.refreshOpen());
+        void problems.refresh();
       }
     }),
     // Saving a file changes what the workspace page shows, saving a description the show page.
-    vscode.workspace.onDidSaveTextDocument(() => reporting(() => pages.refreshOpen())),
+    vscode.workspace.onDidSaveTextDocument(() => {
+      void reporting(() => pages.refreshOpen());
+      void problems.refresh();
+    }),
     vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
       if (textEditor.document.uri.scheme === SCHEME) {
         text.rememberSelection(textEditor);
@@ -98,6 +105,7 @@ export function activate(context: vscode.ExtensionContext) {
     command("cabaret.diff", (cabaret) => switchView(cabaret, pages, "diff")),
     command("cabaret.review", (cabaret) => switchView(cabaret, pages, "review")),
     onChange("cabaret.workspaceDiff", pages, (_, change) => pages.open({ kind: "Files", view: "workspace", change })),
+    command("cabaret.showCrs", () => problems.show()),
     onChange("cabaret.editTitle", pages, (cabaret, change) => editTitle(cabaret, pages, change)),
     onChange("cabaret.editDescription", pages, (_, change) => editDescription(change)),
     command("cabaret.stepIn", (cabaret) => stepIn(context, cabaret, pages)),
@@ -138,5 +146,6 @@ export function activate(context: vscode.ExtensionContext) {
     void vscode.commands.executeCommand("leaderkey.refreshConfigs").then(undefined, () => undefined);
   }
   void reporting(() => text.revive());
+  problems.start();
   void reporting(() => takeHandoff(context, pages));
 }

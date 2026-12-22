@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, ops::Range};
 
 use gix::{
     bstr::ByteSlice,
@@ -14,6 +14,7 @@ use crate::{
 
 /// How soon a `CR` asks to be done, as what follows the word says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "lowercase"))]
 pub enum CrKind {
     /// A bare `CR`: within the change that adds it.
     Now,
@@ -41,17 +42,22 @@ const BULLETS: [&[u8]; 4] = [b"*", b"-", b";", b"%"];
 
 const WORDS: [(&[u8], bool); 2] = [(b"CR", false), (b"XCR", true)];
 
-/// How soon the first `CR` or `XCR` in `line` asks, who signed it and whom it asks, if any
-/// does.
-fn parse(line: &[u8]) -> Option<(CrKind, Option<Identity>, Asked)> {
+/// What a word asks, and the bytes of its line it takes up with its suffix and names.
+struct Parsed {
+    marker: Range<usize>,
+    kind: CrKind,
+    author: Option<Identity>,
+    asked: Asked,
+}
+
+/// What the first `CR` or `XCR` in `line` that asks anything asks, if any does.
+fn parse(line: &[u8]) -> Option<Parsed> {
     WORDS
         .into_iter()
         .flat_map(|(word, done)| {
-            line.find_iter(word)
-                .filter_map(move |start| Some((start, parse_word(&line[..start], &line[start + word.len()..], done)?)))
+            line.find_iter(word).filter_map(move |start| parse_word(line, start..start + word.len(), done))
         })
-        .min_by_key(|(start, _)| *start)
-        .map(|(_, cr)| cr)
+        .min_by_key(|parsed| parsed.marker.start)
 }
 
 /// Whether what comes `before` a word on its line lets it ask anything, given whether the word is
@@ -62,12 +68,13 @@ fn opens(before: &[u8], marked: bool) -> bool {
     OPENERS.iter().any(|open| opener.ends_with(open)) || (marked && (before.is_empty() || BULLETS.contains(&opener)))
 }
 
-/// What the word between `before` and `rest` asks, if it stands as a word of its own where one may
-/// ask. An `XCR` asks only signed: there is otherwise no one to confirm it.
-fn parse_word(before: &[u8], rest: &[u8], done: bool) -> Option<(CrKind, Option<Identity>, Asked)> {
+/// What the `word` of `line` asks, if it stands as a word of its own where one may ask. An `XCR` asks only signed:
+/// there is otherwise no one to confirm it.
+fn parse_word(line: &[u8], word: Range<usize>, done: bool) -> Option<Parsed> {
     const SUFFIXES: [(&[u8], CrKind); 3] =
         [(b"-someday", CrKind::Someday), (b"-soon", CrKind::Soon), (b"", CrKind::Now)];
     let in_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+    let (before, rest) = (&line[..word.start], &line[word.end..]);
     let (rest, kind) = SUFFIXES.into_iter().find_map(|(suffix, kind)| {
         let rest = rest.strip_prefix(suffix)?;
         (!rest.first().is_some_and(|byte| in_word(byte) || *byte == b'-')).then_some((rest, kind))
@@ -76,6 +83,7 @@ fn parse_word(before: &[u8], rest: &[u8], done: bool) -> Option<(CrKind, Option<
         return None;
     }
     let names = rest.strip_prefix(b"(").and_then(|rest| rest.split_once_str(")")?.0.to_str().ok());
+    let end = line.len() - rest.len() + names.map_or(0, |names| names.len() + "()".len());
     let (author, addressee) = match names.and_then(|names| names.split_once(" for ")) {
         Some((author, addressee)) => (Some(author), Some(addressee)),
         None => (names, None),
@@ -86,7 +94,7 @@ fn parse_word(before: &[u8], rest: &[u8], done: bool) -> Option<(CrKind, Option<
         false => identity(addressee).map_or(Asked::Owners, Asked::Identity),
         true => Asked::Identity(author.clone()?),
     };
-    Some((kind, author, asked))
+    Some(Parsed { marker: word.start..end, kind, author, asked })
 }
 
 /// A line of a file asking, with a `CR`, for something to be done, or with an `XCR` for what
@@ -96,6 +104,9 @@ pub struct Cr {
     pub path: RepoPath,
     /// Counted from one.
     pub line: u32,
+    /// Where on the line the word is, with its suffix and names, counted from zero in the UTF-16
+    /// code units editors count in.
+    pub marker: Range<u32>,
     pub kind: CrKind,
     /// Who signed it, if anyone.
     pub author: Option<Identity>,
@@ -139,9 +150,12 @@ impl Cr {
         let diff = line_diff(&input);
         let read = |side: &[Token], index: u32| {
             let line = input.interner[side[index as usize]];
-            let (kind, author, asked) = parse(line)?;
+            let Parsed { marker, kind, author, asked } = parse(line)?;
+            let column =
+                |byte: usize| line[..byte].to_str_lossy().encode_utf16().count().try_into().expect("a line fits");
+            let marker = column(marker.start)..column(marker.end);
             let text = line.trim().to_str_lossy().into_owned();
-            Some(Self { path: path.clone(), line: index + 1, kind, author, asked, text })
+            Some(Self { path: path.clone(), line: index + 1, marker, kind, author, asked, text })
         };
         let removed = diff.hunks().flat_map(|hunk| hunk.before);
         let added = diff.hunks().flat_map(|hunk| hunk.after);
