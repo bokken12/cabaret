@@ -1,2 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"0fe450f84fb70cf1696d82ec36557dacaf7febb5"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/parents.rs","revision":"0fe450f84fb70cf1696d82ec36557dacaf7febb5"}
+{"action":"add-owner","owner":"me@joel.place"}
