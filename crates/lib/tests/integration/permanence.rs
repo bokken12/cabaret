@@ -36,7 +36,7 @@ fn change_on_root_needs_no_allowing() {
 #[test]
 fn impermanent_parent_refuses_unless_allowed() {
     let fixture = stacked();
-    expect!["refused: parents not permanent: feature"].assert_eq(&set_permanent(
+    expect!["refused: parents not permanent: “feature”"].assert_eq(&set_permanent(
         &fixture,
         "child",
         true,

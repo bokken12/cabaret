@@ -108,7 +108,7 @@ fn change_whose_parent_has_no_branch_is_written() {
     fixture.cabaret.set_title(&id("child"), Some("Titled".into()), &BTreeSet::new()).unwrap();
     // Refused for what the parent is rather than failing to read it.
     let error = fixture.cabaret.set_permanent(&id("child"), true, &BTreeSet::new()).unwrap_err();
-    assert!(format!("{error:?}").contains("parents not permanent: parent"), "{error:?}");
+    assert!(format!("{error:?}").contains("parents not permanent: “parent”"), "{error:?}");
 }
 
 #[test]
