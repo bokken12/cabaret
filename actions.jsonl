@@ -1,1 +1,13 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/mergiraf.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/tree.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/workspace.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mergiraf.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mod.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/reviewing.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/lib.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/merge_driver.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/src/shared_config.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/types/tests/unit/shared_config.rs","revision":"852963f0107b1edccee66163657a933122aab079"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"852963f0107b1edccee66163657a933122aab079"}
