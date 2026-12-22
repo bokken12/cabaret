@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/types/src/safeguard.rs","revision":"6193a57e2329f8365ff3832c78b9a5933e71a5bb"}
+{"action":"land","revision":"6193a57e2329f8365ff3832c78b9a5933e71a5bb","bases":["523a99fe62bcb9e3502cf01f604bcad314699a9a"],"commit":"9675f95d0d5440413aa1f50184667e87ed1b2113"}
+{"action":"archive","tip":"6193a57e2329f8365ff3832c78b9a5933e71a5bb"}
