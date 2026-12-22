@@ -1,0 +1,5 @@
+Two devices that import one forge event before either has the other's log can write different commits for it: they may be on different log formats, or one may have failed to fetch an approved commit. The fold applied both, so when someone had changed a title in Cabaret knowing of the first, the second copy set it back.
+
+The fold now counts only the first commit it meets for each event. Forge events are ordered by time and then hash, however they were joined, so every device drops the same one.
+
+Nothing stored changes. What a log means changes only where it holds an event twice, and Cabarets from before this will disagree with later ones about such a log. Where the two copies differ in content, which counts is down to their hashes: an approval recorded without the files it reviewed can still win.
