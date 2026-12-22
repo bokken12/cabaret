@@ -951,7 +951,6 @@ impl Cabaret {
             false => None,
         };
         self.store.query(|txn| {
-            let trunk = txn.default_branch()?;
             let mut changes = BTreeMap::new();
             for id in txn.changes()? {
                 changes.insert(id.clone(), txn.change(&id)?);
@@ -1012,9 +1011,9 @@ impl Cabaret {
             Ok(Home {
                 viewer: viewer.clone(),
                 last_sync,
-                inbox: home_graph(&changes, &landed, inbox, &blocked, &trunk),
-                outbox: home_graph(&changes, &landed, outbox, &blocked, &trunk),
-                workspaces: checked_out.map(|checked_out| home_graph(&changes, &landed, checked_out, &blocked, &trunk)),
+                inbox: home_graph(&changes, &landed, inbox, &blocked),
+                outbox: home_graph(&changes, &landed, outbox, &blocked),
+                workspaces: checked_out.map(|checked_out| home_graph(&changes, &landed, checked_out, &blocked)),
             })
         })
     }
@@ -1469,17 +1468,13 @@ fn project_directory(repo: &gix::Repository) -> Result<PathBuf> {
 
 /// `selected`, each with what its section says of it, and their ancestors within `changes`; those
 /// that a land since moved on from left are read from `landed`. An archived change hangs off what
-/// it landed into. Trunk is drawn only when selected: as mere context it would root every stack,
-/// saying nothing. Those in `blocked` are drawn as such.
+/// it landed into. Those in `blocked` are drawn as such.
 fn home_graph<'txn>(
     changes: &BTreeMap<ChangeId, &Change<'txn>>,
     landed: &BTreeMap<HomeKey, Change<'txn>>,
     mut selected: BTreeMap<HomeKey, HomeDetail>,
     blocked: &BTreeSet<ChangeId>,
-    trunk: &ChangeId,
 ) -> HomeGraph {
-    let trunk_drawn = selected.contains_key(&HomeKey::from(trunk.clone()));
-    let drawn = |id: &ChangeId| changes.contains_key(id) && (id != trunk || trunk_drawn);
     let mut nodes = BTreeMap::new();
     let mut frontier: VecDeque<HomeKey> = selected.keys().cloned().collect();
     while let Some(key) = frontier.pop_front() {
@@ -1488,7 +1483,7 @@ fn home_graph<'txn>(
         }
         let change = landed.get(&key).unwrap_or_else(|| changes[&key.change]);
         let parents: BTreeSet<HomeKey> =
-            change.parents.iter().filter(|id| drawn(id)).cloned().map(HomeKey::from).collect();
+            change.parents.iter().filter(|id| changes.contains_key(*id)).cloned().map(HomeKey::from).collect();
         frontier.extend(parents.iter().cloned());
         let node = HomeNode {
             title: change.title.clone(),

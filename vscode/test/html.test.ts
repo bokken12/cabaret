@@ -44,7 +44,7 @@ suite("html pages", () => {
   test("a page's cursor leads to the change it is on", async () => {
     await openPage("cabaret:/home/outbox");
     assert.equal(screen(), "  > page Home\n");
-    assert.equal(await stepIn(), "cabaret.stepIn\n  > page feature\n");
+    assert.equal(await stepIn(), "cabaret.stepIn\n  > page main\n");
     assert.equal(await transcript(["cabaret.stepOut"]), "cabaret.stepOut\n  > page Home\n");
   });
 

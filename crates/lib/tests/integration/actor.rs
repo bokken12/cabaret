@@ -66,8 +66,9 @@ fn each_actor_sees_their_own_pages() {
          │ inbox 2 │ outbox 2 │ workspaces 1 │
         ─┴─────────┘          └──────────────┴─
 
-        ○   alices  add code
-        ○   shared  endorsement by alice@example.com, carol@example.com
+        ◌   main
+        ├─○   alices  add code
+        ╰─○   shared  endorsement by alice@example.com, carol@example.com
     "#]]
     .assert_eq(&owned(&fixture.cabaret));
     expect![[r#"
@@ -75,8 +76,9 @@ fn each_actor_sees_their_own_pages() {
          │ inbox 2 │ outbox 2 │ workspaces 1 │
         ─┴─────────┘          └──────────────┴─
 
-        ○   carols  add code
-        ○   shared  review by carol@example.com
+        ◌   main
+        ├─○   carols  add code
+        ╰─○   shared  review by carol@example.com
     "#]]
     .assert_eq(&owned(&as_carol));
 

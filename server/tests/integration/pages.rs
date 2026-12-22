@@ -94,10 +94,14 @@ fn home_links_each_change() {
     expect![[r#"
         <nav class="tabs"><a href="/">Inbox <span class="count">3</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count">3</span></a></nav>
         <ul class="stacks">
+        <li><details open><summary class="row context" data-row><a class="title" href="/change?id=main">main</a></summary>
+        <ul class="stack">
         <li><details open><summary class="row" data-row><a class="title" href="/change?id=bottom">bottom</a><span class="detail"><span class="step">review by alice@example.com, bob@example.com</span></span></summary>
         <ul class="stack">
         <li><div class="row" data-row><a class="title" href="/change?id=behind">behind</a><span class="detail"><span class="step">rebase onto <a href="/change?id=bottom">bottom</a></span></span></div></li>
         <li><div class="row" data-row><a class="title" href="/change?id=top">top</a><span class="detail"><span class="step">add code</span></span></div></li>
+        </ul>
+        </details></li>
         </ul>
         </details></li>
         </ul>

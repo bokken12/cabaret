@@ -366,7 +366,8 @@ fn follow_review_reaches_whoever_first_syncs_after_the_branch_is_gone() {
         |cabaret: &Cabaret| cabaret.home_text(&bob()).unwrap().to_string().split("\n\n").next().unwrap().to_owned();
     expect![[r#"
         Inbox
-        ○   child  1 file"#]]
+        ◌   main
+        ╰─○   child  1 file"#]]
     .assert_eq(&inbox(&clone.cabaret));
     clone.mark_all("child");
     expect![[r#"
