@@ -121,12 +121,20 @@ fn edit_made_before_seeing_forge_change_loses_to_it() {
 #[test]
 fn changes_of_others_or_archived_are_left_alone() {
     let fixture = child();
+    fixture.commit("child", &[("greeting.txt", "hi\n")]);
     fixture.request_review("child");
     fixture.create("theirs", "main", &bob());
+    fixture.commit("theirs", &[("greeting.txt", "hey\n")]);
     fixture
         .cabaret
         .set_reviewing(&id("theirs"), cabaret_lib::Reviewing::Owners, &BTreeSet::from(["non-owner".parse().unwrap()]))
         .unwrap();
+    check(
+        &fixture,
+        &expect![[
+            r#"[ForgeExport { change: "child", exists: false, title: "child", parent: "main", description: None }]"#
+        ]],
+    );
     fixture.archive("child");
     check(&fixture, &expect!["[]"]);
 }

@@ -4,7 +4,7 @@ use std::{
 };
 
 use cabaret_config::Hints;
-use cabaret_page::{CheckedOut, DiffView, Fold, Line, NextStep, Segment, Standing, TabCounts, Tag, Target, Text};
+use cabaret_page::{CheckedOut, DiffView, Fold, Line, NextStep, Segment, Standing, TabCounts, Target, Text};
 use cabaret_types::{
     ChangeAt, ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, Land, Lands, LineCounts, Reviewing,
     RevisionId,
@@ -205,12 +205,12 @@ fn show_page_status_is_archived_else_permanent_else_open() {
     let status = |archived: bool, permanent: bool| {
         let change = ChangeSnapshot { archived, permanent, ..snapshot(None, None, &[], &[]) };
         let page = Text::show(&"trunk".parse::<ChangeId>().unwrap(), &change, &Standing { ..standing() }, Hints::Shown);
-        page.to_string().lines().nth(5).unwrap().to_owned()
+        page.to_string().lines().find(|line| line.starts_with("Status:")).unwrap().to_owned()
     };
-    expect!["Endorsed by: (none)"].assert_eq(&status(false, false));
-    expect!["Endorsed by: (none)"].assert_eq(&status(false, true));
-    expect!["Endorsed by: (none)"].assert_eq(&status(true, false));
-    expect!["Endorsed by: (none)"].assert_eq(&status(true, true));
+    expect!["Status: open"].assert_eq(&status(false, false));
+    expect!["Status: permanent"].assert_eq(&status(false, true));
+    expect!["Status: archived"].assert_eq(&status(true, false));
+    expect!["Status: archived"].assert_eq(&status(true, true));
 }
 
 #[test]
@@ -599,12 +599,11 @@ fn hidden_next_step_hint_keeps_the_action_and_parent_link() {
         },
         Hints::Hidden,
     );
-    let line = page.lines.last().unwrap();
-    assert!(line.segments.iter().all(|segment| segment.tag != Some(Tag::Shortcut)));
+    let line = page.lines.iter().find(|line| line.segments.first().is_some_and(|label| label.text == "Next step:"));
     expect![[r#"
-        [Muted|(no description)] => description:parser
+        [Accent|Next step:] [Accent|rebase onto] [ChangeId>change:main|main]
     "#]]
-    .assert_eq(&markup(&Text { lines: vec![line.clone()], ..Text::default() }));
+    .assert_eq(&markup(&Text { lines: vec![line.unwrap().clone()], ..Text::default() }));
 }
 
 #[test]

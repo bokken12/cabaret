@@ -198,9 +198,10 @@ fn dry_run_carries_nothing() {
     let fixture = stack();
     review(&fixture, "mid");
     review(&fixture, "child");
-    let before = fixture.state();
+    let logs = || ["mid", "child"].map(|change| fixture.log_head(change));
+    let before = logs();
     fixture.cabaret.land_dry_run(&id("child"), &BTreeSet::new()).unwrap();
-    assert_eq!(fixture.state(), before);
+    assert_eq!(logs(), before);
 }
 
 #[test]

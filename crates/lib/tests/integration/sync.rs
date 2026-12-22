@@ -33,7 +33,10 @@ fn home_says_when_this_device_last_synced() {
 
 #[test]
 fn checks_out_branch_new_workspace_was_waiting_for() {
-    let (_origin, clone) = synced();
+    let origin = Fixture::bare();
+    origin.root("main", &[("greeting.txt", "hello\n")]);
+    let clone = Fixture::with_origin(&origin);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     expect![[r#"
         clean
         greeting.txt "hello\n"
