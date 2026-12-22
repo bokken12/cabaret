@@ -327,6 +327,13 @@ impl<'txn> Change<'txn> {
     /// Whether the change lands into nothing, as a trunk does.
     pub fn is_root(&self) -> bool { self.parents.is_empty() }
 
+    pub fn check_open(&self) -> Result<()> {
+        if self.archived {
+            Err(format!("{} is archived", self.id))?;
+        }
+        Ok(())
+    }
+
     /// The one parent the change lands into.
     pub fn landing_parent(&self) -> Result<&ChangeId> {
         let change_id = &self.id;
