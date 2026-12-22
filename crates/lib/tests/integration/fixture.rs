@@ -386,6 +386,17 @@ impl Fixture {
         format!("{} <{}>", author.name, author.email)
     }
 
+    /// The refs that keep origin's branches and logs as last fetched.
+    pub fn tracked(&self) -> String {
+        let mut out = String::new();
+        for prefix in ["refs/remotes/origin/", "refs/cabaret/remotes/origin/"] {
+            for reference in self.repo.references().unwrap().prefixed(prefix).unwrap() {
+                writeln!(out, "{}", reference.unwrap().name().as_bstr()).unwrap();
+            }
+        }
+        out
+    }
+
     /// Whether anything has been logged about `change`.
     pub fn has_log(&self, change: &str) -> bool {
         self.repo.try_find_reference(&id(change).log_ref()).unwrap().is_some()
