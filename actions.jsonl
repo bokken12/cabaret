@@ -1,0 +1,4 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"c3b587c6744ab6cfa58cd9839e6433b633f71f41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/review.rs","revision":"c3b587c6744ab6cfa58cd9839e6433b633f71f41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"c3b587c6744ab6cfa58cd9839e6433b633f71f41"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/rebase.rs","revision":"c3b587c6744ab6cfa58cd9839e6433b633f71f41"}
