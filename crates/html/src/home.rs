@@ -3,7 +3,7 @@
 use cabaret_lib::{Home, HomeDetail, HomeSection, HomeStatus, HomeTree, NextStep, Result, Route, WorkspaceState, name};
 
 use crate::{
-    command::Host,
+    command::{self, Context, Host},
     markup::{Tab, change_link, escape, tabs},
     view::View,
 };
@@ -34,7 +34,7 @@ pub fn page(home: &Home, section: HomeSection, host: Host) -> Result<String> {
 fn stacks(trees: &[HomeTree<'_>], class: &str, host: Host) -> String {
     let mut out = format!("<ul class=\"{class}\">\n");
     for tree in trees {
-        let (row, menu) = (row(tree), menu(host));
+        let (row, menu) = (row(tree), command::context(host, Context::Change));
         out.push_str(&match tree.children.is_empty() {
             true => format!("<li><div class=\"row{}\" data-row{menu}>{row}</div></li>\n", state(tree)),
             false => format!(
@@ -45,18 +45,6 @@ fn stacks(trees: &[HomeTree<'_>], class: &str, host: Host) -> String {
         });
     }
     out + "</ul>\n"
-}
-
-/// What tells an editor to offer a change's commands where its row is right-clicked, which moves the
-/// cursor they act on there.
-fn menu(host: Host) -> &'static str {
-    match host {
-        Host::Browser => "",
-        Host::Editor => {
-            " data-vscode-context=\"{&quot;webviewSection&quot;:&quot;change&quot;,\
-             &quot;preventDefaultContextMenuItems&quot;:true}\""
-        }
-    }
 }
 
 /// How a row is set apart from the changes the section is about.

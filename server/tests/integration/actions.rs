@@ -83,21 +83,18 @@ fn left_to_review(fixture: &Fixture) -> Vec<String> {
 }
 
 #[test]
-fn marking_a_file_from_the_review_list_returns_to_what_is_left() {
+fn files_are_marked_from_their_diffs_alone() {
     let fixture = feature();
     let app = app(&fixture);
-    let files = get(&app, "/files?change=feature&view=review").into_body();
-    expect![[r#"action=mark&change=feature&tip=TIP&path=one.txt&back=%2Ffiles%3Fchange%3Dfeature%26view%3Dreview"#]]
-        .assert_eq(&form(&files, "Mark reviewed", &[]).replace(&fixture.tip("feature").to_string(), "TIP"));
-    expect!["303 /files?change=feature&view=review"].assert_eq(&submit(
-        &app,
+    let shown = get(&app, "/diff?change=feature&view=review&path=one.txt").into_body();
+    expect!["action=mark&change=feature&tip=TIP&path=one.txt&back=%2Fdiff%3Fchange%3Dfeature%26view%3Dreview%26path%3Dsrc%252Ftwo.txt"].assert_eq(&form(&shown, "Mark reviewed", &[]).replace(&fixture.tip("feature").to_string(), "TIP"));
+    for url in [
         "/files?change=feature&view=review",
-        "Mark reviewed",
-        &[],
-    ));
-    assert_eq!(left_to_review(&fixture), ["src/two.txt"]);
-    // The other views only read, so offer nothing to mark.
-    assert!(!get(&app, "/files?change=feature&view=diff").body().contains("<form"));
+        "/files?change=feature&view=diff",
+        "/diff?change=feature&view=diff&path=one.txt",
+    ] {
+        assert!(!get(&app, url).body().contains("<form"), "{url}");
+    }
 }
 
 #[test]
@@ -450,7 +447,8 @@ fn a_change_ready_to_land_offers_to() {
 fn the_page_after_an_action_says_what_it_did() {
     let fixture = feature();
     let app = app(&fixture);
-    let done = post(&app, &form(get(&app, "/files?change=feature&view=review").body(), "Mark reviewed", &[]));
+    let done =
+        post(&app, &form(get(&app, "/diff?change=feature&view=review&path=one.txt").body(), "Mark reviewed", &[]));
     let left = done.headers()[SET_COOKIE].to_str().unwrap().split_once(';').unwrap().0.to_owned();
     expect!["cabaret_notice=marked+one.txt+of+feature+reviewed"].assert_eq(&left);
     let back = app.respond(&request(Method::GET, location(&done)).header(COOKIE, &left).body(String::new()).unwrap());
