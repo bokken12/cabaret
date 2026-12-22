@@ -308,6 +308,45 @@ fn leaves_archived_branches() {
     assert_eq!(origin.tip("child"), left);
 }
 
+#[test]
+fn forgets_what_origin_no_longer_has() {
+    let (origin, clone) = synced();
+    origin.branch("plain", "main");
+    clone.cabaret.sync().unwrap();
+    expect![[r#"
+        refs/remotes/origin/child
+        refs/remotes/origin/main
+        refs/remotes/origin/plain
+        refs/cabaret/remotes/origin/changes/child
+    "#]]
+    .assert_eq(&clone.tracked());
+
+    origin.delete_branch("plain");
+    // What was a branch is now what another is named under.
+    origin.branch("plain/deeper", "main");
+    clone.cabaret.sync().unwrap();
+    expect![[r#"
+        refs/remotes/origin/child
+        refs/remotes/origin/main
+        refs/remotes/origin/plain/deeper
+        refs/cabaret/remotes/origin/changes/child
+    "#]]
+    .assert_eq(&clone.tracked());
+}
+
+#[test]
+fn branch_deleted_on_origin_comes_back_only_once_committed_to() {
+    let (origin, clone) = synced();
+    origin.delete_branch("child");
+    for _ in 0..2 {
+        assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+        assert_eq!(origin.branch_tip("child"), None);
+    }
+    let revived = clone.commit("child", &[("child.txt", "child\n")]);
+    clone.cabaret.sync().unwrap();
+    assert_eq!(origin.branch_tip("child"), Some(revived));
+}
+
 /// As when a forge deletes the branch it merged, before bob first fetches.
 #[test]
 fn follow_review_reaches_whoever_first_syncs_after_the_branch_is_gone() {

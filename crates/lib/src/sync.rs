@@ -12,7 +12,12 @@ use cabaret_types::{
     log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
-use gix::{bstr::ByteSlice, protocol::handshake::Ref, refs::FullName, remote::Direction};
+use gix::{
+    bstr::{BStr, ByteSlice},
+    protocol::handshake::Ref,
+    refs::FullName,
+    remote::{Direction, fetch::RefMap},
+};
 
 use crate::{
     cabaret::{Cabaret, land_message},
@@ -118,8 +123,8 @@ impl Cabaret {
     pub fn has_origin(&self) -> bool { self.store.repo.to_thread_local().remote_names().contains(b"origin".as_bstr()) }
 
     /// Exchange logs and branches with origin, so that both end up having seen every write either
-    /// has: fetch origin's, merge each of its logs into the local one, import what its forge
-    /// changes have seen happen (see [`Self::import_forge`]), bring each synced branch level with
+    /// has: fetch origin's, forgetting what it no longer has, merge each of its logs into the local one, import what
+    /// its forge changes have seen happen (see [`Self::import_forge`]), bring each synced branch level with
     /// origin's, push every local log and each synced branch origin is behind on, then tell the
     /// forge what your changes say that it does not (see [`Self::export_forge`]) and whether
     /// each forge change's review lets it land (see [`Self::post_review_checks`]), and record
@@ -139,10 +144,11 @@ impl Cabaret {
         // Only asked for, so that origin advertises which branch it holds as HEAD.
         let head = gix::refspec::parse("HEAD".into(), gix::refspec::parse::Operation::Fetch)?.to_owned();
         let options = gix::remote::ref_map::Options { extra_refspecs: vec![head], ..Default::default() };
-        let fetched = remote
-            .connect(Direction::Fetch)?
-            .prepare_fetch(gix::progress::Discard, options)?
-            .receive(gix::progress::Discard, &gix::interrupt::IS_INTERRUPTED)?;
+        let connection = remote.connect(Direction::Fetch)?;
+        let fetch = connection.prepare_fetch(gix::progress::Discard, options)?;
+        // Before receiving, as a branch once named `a` is in the way of one now named `a/b`.
+        prune_origin(&repo, fetch.ref_map())?;
+        let fetched = fetch.receive(gix::progress::Discard, &gix::interrupt::IS_INTERRUPTED)?;
 
         for change_id in changes_under(&repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
             self.store.merge_origin_log(&change_id)?;
@@ -584,6 +590,33 @@ fn origin_branches(repo: &gix::Repository) -> Result<BTreeMap<FullName, Revision
         }
     }
     Ok(branches)
+}
+
+/// Forget what was last fetched of the logs and branches origin no longer has, going by
+/// `ref_map`, what it has now. A branch that is also here is kept as it was: it is what tells one
+/// deleted on origin, which is not to be pushed back unless committed to since, from one origin
+/// never had.
+fn prune_origin(repo: &gix::Repository, ref_map: &RefMap) -> Result<()> {
+    let held: BTreeSet<&BStr> =
+        ref_map.mappings.iter().filter_map(|mapping| mapping.local.as_ref()).map(|local| local.as_bstr()).collect();
+    let mut gone = Vec::new();
+    for tracking in origin_branches(repo)?.into_keys() {
+        let branch = tracking.as_bstr().strip_prefix(b"refs/remotes/origin/").expect("listed by this prefix");
+        let here = repo.try_find_reference(&branch.to_str()?.parse::<ChangeId>()?.branch_ref())?.is_some();
+        if !here && !held.contains(tracking.as_bstr()) {
+            gone.push(tracking);
+        }
+    }
+    for change_id in changes_under(repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)? {
+        let tracking = change_id.origin_log_ref();
+        if !held.contains(tracking.as_bstr()) {
+            gone.push(tracking);
+        }
+    }
+    for tracking in gone {
+        repo.find_reference(&tracking)?.delete()?;
+    }
+    Ok(())
 }
 
 /// The branches a `git push --porcelain` was refused, each with origin's reason, such as a
