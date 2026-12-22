@@ -2,8 +2,7 @@
 //! by its [`View::href`], so the two cannot drift apart.
 
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangedFile, DiffView, Error, HomeSection, RepoPath, Result, RevisionId,
-    Route, name,
+    Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangedFile, DiffView, HomeSection, RepoPath, Result, RevisionId, Route,
 };
 use form_urlencoded::Serializer;
 
@@ -195,14 +194,13 @@ impl View {
 
     /// What the browser's tab says of it.
     pub fn title(&self, cabaret: &Cabaret) -> Result<String> {
-        let named = |change| Ok::<_, Error>(name(change, cabaret.title(change)?.as_deref()));
         Ok(match self {
             Self::Page(Route::Home { .. }) => "Home".to_owned(),
             Self::Page(Route::Show { change, land: Some(_) } | Route::Files { change, land: Some(_), .. })
-            | Self::Diff { change, land: Some(_), .. } => format!("{} as landed", named(change)?),
+            | Self::Diff { change, land: Some(_), .. } => format!("{} as landed", cabaret.name(change)?),
             Self::Page(Route::Show { change, land: None } | Route::Files { change, land: None, .. })
             | Self::Edit { change, .. }
-            | Self::Diff { change, land: None, .. } => named(change)?,
+            | Self::Diff { change, land: None, .. } => cabaret.name(change)?,
         })
     }
 }
