@@ -1,7 +1,7 @@
 //! Workspaces: which working directories exist and which change each holds, and adding,
 //! switching, and removing them.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fs};
 
 use cabaret_lib::{Error, WorkspaceId, safeguard::SafeguardKind};
 use expect_test::expect;
@@ -332,8 +332,10 @@ fn workspace_at_chosen_path_is_not_dedicated() {
 #[test]
 fn detached_workspace_is_not_dedicated() {
     let fixture = two_changes();
-    fixture.detach("one");
-    assert!(!dedicated(&fixture, &WorkspaceId::Main));
+    let two = fixture.add_workspace("two");
+    assert!(dedicated(&fixture, &linked("main-two")));
+    fs::write(two.git_dir().join("HEAD"), format!("{}\n", fixture.tip("two"))).unwrap();
+    assert!(!dedicated(&fixture, &linked("main-two")));
 }
 
 #[test]

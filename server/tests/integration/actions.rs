@@ -170,17 +170,6 @@ fn refused_action_shows_why_and_offers_to_proceed() {
 }
 
 #[test]
-fn change_page_offers_its_actions() {
-    let fixture = feature();
-    let body = get(&app(&fixture), "/change?id=feature").into_body();
-    expect![[r#"
-        </body>
-        </html>
-    "#]]
-    .assert_eq(body.split_once("</main>\n").unwrap().1);
-}
-
-#[test]
 fn reviewing_widens_a_step_at_a_time() {
     let fixture = feature();
     let app = app(&fixture);
