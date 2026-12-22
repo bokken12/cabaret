@@ -118,6 +118,11 @@ export type Location = { kind: "file"; path: RepoPath; line: number };
 
 export type Destination = Route | Location;
 
+/** Go to the line numbered `line`, from one, of the file `change` has at `path`, in its workspace. */
+export async function followLine({ change, path, line }: Target & { kind: "Line" }): Promise<void> {
+  await vscode.commands.executeCommand("cabaret.openLine", change, { kind: "file", path, line: line - 1 });
+}
+
 export async function openFile({ path, line }: Location): Promise<void> {
   const position = new vscode.Position(line, 0);
   await vscode.window.showTextDocument(vscode.Uri.joinPath(workspaceFolder(), path), {

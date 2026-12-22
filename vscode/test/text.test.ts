@@ -365,6 +365,25 @@ cabaret.stepOut
     rmSync(uri.fsPath);
   });
 
+  test("a CR on a change's page leads to its line", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    assert.ok(folder, "no workspace folder");
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, stdio: "ignore" });
+    writeFileSync(join(folder, "src/crs.txt"), "first\n// CR: second\n");
+    git("add", "src/crs.txt");
+    git("commit", "--message=crs");
+    try {
+      await vscode.commands.executeCommand("cabaret.openPage", "cabaret:/show/feature");
+      cursorTo("CR: second");
+      await vscode.commands.executeCommand("cabaret.stepIn");
+      const editor = vscode.window.activeTextEditor;
+      assert.equal(editor?.document.uri.fsPath, join(folder, "src/crs.txt"));
+      assert.equal(editor.selection.active.line, 1);
+    } finally {
+      git("reset", "--hard", "HEAD~1");
+    }
+  });
+
   test("saving an unchanged description succeeds", async () => {
     const description = vscode.Uri.from({ scheme: "cabaret-description", path: "/feature.md" });
     const save = (text: string) => vscode.workspace.fs.writeFile(description, Buffer.from(text));

@@ -13,7 +13,7 @@ import * as vscode from "vscode";
 import { editDescription, editTitle } from "./descriptions.js";
 import { openFileDiffs, replacingActive } from "./fileDiffs.js";
 import { type ActivePage, type Pages } from "./pages.js";
-import { openPageUri, pageKind, parseRoute, routeUri, SCHEME, targetRoute } from "./routes.js";
+import { followLine, openPageUri, pageKind, parseRoute, routeUri, SCHEME, targetRoute } from "./routes.js";
 import { errorMessage, openCabaret } from "./session.js";
 
 // TODO-someday(joel): ensure unicode glyph appearance is okay on linux and windows.
@@ -414,6 +414,9 @@ class TextPage implements ActivePage {
     switch (target?.kind) {
       case "Diff":
         await openFileDiffs(cabaret, target.view, target, target.files);
+        break;
+      case "Line":
+        await followLine(target);
         break;
       case "Title":
         await editTitle(cabaret, this.pages, target.change);

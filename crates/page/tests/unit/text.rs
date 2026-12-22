@@ -6,8 +6,8 @@ use std::{
 use cabaret_config::Hints;
 use cabaret_page::{CheckedOut, DiffView, Fold, Line, NextStep, Segment, Standing, TabCounts, Target, Text};
 use cabaret_types::{
-    ChangeAt, ChangeId, ChangeSnapshot, ChangedFile, FileVersion, Hunks, Identity, Land, Lands, LineCounts, Reviewing,
-    RevisionId,
+    ChangeAt, ChangeId, ChangeSnapshot, ChangedFile, Cr, FileVersion, Hunks, Identity, Land, Lands, LineCounts,
+    Reviewing, RevisionId,
 };
 use expect_test::expect;
 use gix::objs::tree::EntryKind;
@@ -47,6 +47,7 @@ fn standing() -> Standing {
         next_step: None,
         behind: BTreeSet::new(),
         left_landed: Vec::new(),
+        crs: Vec::new(),
     }
 }
 
@@ -66,6 +67,7 @@ fn describe(target: &Target) -> String {
         Target::Diff { view, change, land, files } => {
             format!("{}:{change}{}:{}", format!("{view:?}").to_lowercase(), at(land), paths(files))
         }
+        Target::Line { change, path, line } => format!("line:{change}:{path}:{line}"),
         Target::Title { change } => format!("title:{change}"),
         Target::Description { change } => format!("description:{change}"),
         Target::Owners { change } => format!("owners:{change}"),
@@ -591,6 +593,33 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
         [Accent|Next step:] [Accent|land into] [ChangeId>change:lexer|lexer]
     "#]]
     .assert_eq(&out);
+}
+
+#[test]
+fn crs_stand_out_when_they_ask_the_viewer() {
+    let path = "src/lib.rs".parse().unwrap();
+    let page = Text::show(
+        &"parser".parse::<ChangeId>().unwrap(),
+        &snapshot(None, None, &["alice@example.com"], &["main"]),
+        &Standing {
+            crs: Cr::all(
+                &path,
+                b"// CR: asks owners\n\n// CR(alice@example.com for bob@example.com): asks bob\n// CR-soon: later\n",
+            ),
+            ..standing()
+        },
+        Hints::Hidden,
+    );
+    let start = page.lines.iter().position(|line| line.segments.iter().any(|label| label.text == "CRs:")).unwrap();
+    expect![[r#"
+        [Label|CRs:]
+        src/lib.rs:1:[Accent| // CR: asks owners] => line:parser:src/lib.rs:1
+        src/lib.rs:3: // CR(alice@example.com for bob@example.com): asks bob => line:parser:src/lib.rs:3
+        src/lib.rs:4:[Muted| // CR-soon: later] => line:parser:src/lib.rs:4
+
+        [Muted|(no description)] => description:parser
+    "#]]
+    .assert_eq(&markup(&Text { lines: page.lines[start..].to_vec(), ..Text::default() }));
 }
 
 #[test]

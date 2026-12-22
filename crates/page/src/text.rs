@@ -5,8 +5,8 @@ use std::{fmt, path::Path};
 
 use cabaret_config::Hints;
 use cabaret_types::{
-    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Hunks, Identity, Lands, LineChange, LineCounts,
-    RevisionId,
+    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Hunks, Identity, Lands, LineChange,
+    LineCounts, RepoPath, RevisionId,
 };
 
 use crate::{
@@ -54,6 +54,8 @@ pub enum Target {
     Files { view: DiffView, change: ChangeId, land: Option<RevisionId> },
     /// Files of `change`, as its `view` diffs them, of the change as [`Self::Change`] has it.
     Diff { view: DiffView, change: ChangeId, land: Option<RevisionId>, files: Vec<ChangedFile> },
+    /// The line numbered `line`, from one, of the file `change` has at `path`.
+    Line { change: ChangeId, path: RepoPath, line: u32 },
     /// The title of `change`, for editing.
     Title { change: ChangeId },
     /// The description of `change`, for editing.
@@ -158,7 +160,7 @@ impl Text {
     /// there is one and it is the viewer's to take: reviewing for its reviewers, acting on the
     /// change itself for owners, and stepping up to parents for anyone.
     pub fn show(id: &ChangeIdRef, change: &ChangeSnapshot, standing: &Standing, hints: Hints) -> Self {
-        let Standing { viewer, workspace, next_step, behind, left_landed } = standing;
+        let Standing { viewer, workspace, next_step, behind, left_landed, crs } = standing;
         let next_step = next_step.as_ref();
         let heading = Line::default().push(Segment::tagged(name(id, change.title.as_deref()), Tag::Heading));
         let mut lines = vec![heading.leading_to(Target::Title { change: id.to_owned() }), Line::default()];
@@ -234,6 +236,23 @@ impl Text {
                     .push(Segment::tagged(format!("  {count}"), Tag::Muted))
                     .leading_to(target),
             );
+        }
+        if !crs.is_empty() {
+            lines.extend([Line::default(), Line::default().push(Segment::tagged("CRs:", Tag::Label))]);
+        }
+        for cr in crs {
+            let Cr { path, line, text, kind, .. } = cr;
+            let text = format!(" {text}");
+            let text = match kind {
+                CrKind::Now if cr.asks(viewer, &change.owners) => Segment::tagged(text, Tag::Accent),
+                CrKind::Now => Segment::plain(text),
+                CrKind::Soon | CrKind::Someday => Segment::tagged(text, Tag::Muted),
+            };
+            lines.push(Line::plain(format!("{path}:{line}:")).push(text).leading_to(Target::Line {
+                change: id.to_owned(),
+                path: path.clone(),
+                line: *line,
+            }));
         }
         lines.push(Line::default());
         let description = || Target::Description { change: id.to_owned() };

@@ -123,6 +123,12 @@ pub enum Link {
         view: DiffView,
         paths: Vec<RepoPath>,
     },
+    /// To the line numbered `line`, from one, of the file `change` has at `path`.
+    Line {
+        change: ChangeId,
+        path: RepoPath,
+        line: u32,
+    },
 }
 
 fn view(href: &str) -> Result<View> { Ok(View::from_href(href).ok_or_else(|| format!("no page is at {href}"))?) }
@@ -132,8 +138,9 @@ pub fn parse_link(href: String) -> napi::Result<Link> {
     let view = view(&href)?;
     Ok(match (view.route(), view) {
         (_, View::Diff { change, land, view, paths }) => Link::Diff { change, land, view, paths },
+        (_, View::Line { change, path, line }) => Link::Line { change, path, line },
         (Some(route), View::Page(_) | View::Edit { .. }) => Link::Page { route },
-        (None, View::Page(_) | View::Edit { .. }) => unreachable!("only diffs show no page"),
+        (None, View::Page(_) | View::Edit { .. }) => unreachable!("only diffs and lines show no page"),
     })
 }
 

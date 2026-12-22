@@ -1,3 +1,4 @@
+import { type ChangeId } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import {
@@ -24,13 +25,13 @@ import { mark, step, stepIn, stepOut, switchView } from "./navigate.js";
 import { updatePageContext } from "./pageContext.js";
 import { onChange, parentForNewChange } from "./pickChange.js";
 import { syncPeriodically, watchRepository } from "./repository.js";
-import { HOME, parseRoute, SCHEME } from "./routes.js";
+import { HOME, type Location, parseRoute, SCHEME } from "./routes.js";
 import { action, plannedSequence, sequencedAction } from "./sequence.js";
 import { type Pages, PreferredPages } from "./pages.js";
 import { command, openCabaret, reporting } from "./session.js";
 import { inPageLanguage, TextPages } from "./textPages.js";
 import { WebPages } from "./webPages.js";
-import { gotoWorkspace, takeHandoff } from "./workspaces.js";
+import { gotoWorkspace, openInWorkspace, takeHandoff } from "./workspaces.js";
 
 export function activate(context: vscode.ExtensionContext) {
   let watching: vscode.Disposable | undefined;
@@ -102,6 +103,9 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.tabGroups.onDidChangeTabs(() => updatePageContext(pages)),
     vscode.commands.registerCommand("cabaret.openPage", (uri: string) =>
       reporting(() => pages.open(parseRoute(vscode.Uri.parse(uri)))),
+    ),
+    vscode.commands.registerCommand("cabaret.openLine", (change: ChangeId, location: Location) =>
+      reporting(() => openInWorkspace(context, openCabaret(), change, location)),
     ),
     command("cabaret.home", () => pages.open(HOME)),
     onChange("cabaret.showChange", pages, (_, change) => pages.open({ kind: "Show", change })),

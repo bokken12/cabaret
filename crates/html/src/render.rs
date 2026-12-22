@@ -1,6 +1,6 @@
 //! What each view shows and offers to do there, as HTML.
 
-use cabaret_lib::{Cabaret, Hints, Page, Pathspec, Result, Route};
+use cabaret_lib::{Cabaret, DiffView, Hints, Page, Pathspec, Result, Route};
 
 use crate::{
     change,
@@ -19,6 +19,9 @@ pub fn page(cabaret: &Cabaret, view: &View, host: Host) -> Result<String> {
         View::Diff { change, land, view, paths } => {
             let pathspecs: Vec<_> = paths.iter().map(Pathspec::literal).collect();
             (cabaret.diff_page(cabaret_lib::ChangeAt { change, land: *land }, *view, &pathspecs)?, None)
+        }
+        View::Line { change, path, line: _ } => {
+            (cabaret.diff_page(change, DiffView::Diff, &[Pathspec::literal(path)])?, None)
         }
     };
     let body = match &page {

@@ -50,6 +50,13 @@ pub enum View {
         view: DiffView,
         paths: Vec<RepoPath>,
     },
+    /// The line numbered `line`, from one, of the file `change` has at `path`: editors open the
+    /// file there, and a page has its diff.
+    Line {
+        change: ChangeId,
+        path: RepoPath,
+        line: u32,
+    },
 }
 
 impl View {
@@ -68,12 +75,12 @@ impl View {
         Self::Diff { change: at.change.to_owned(), land: at.land, view, paths }
     }
 
-    /// The page this shows, or shows opened to edit; none for diffs, which are no page of the core's.
+    /// The page this shows, or shows opened to edit; none for diffs and lines, which are no page of the core's.
     pub fn route(&self) -> Option<Route> {
         match self {
             Self::Page(route) => Some(route.clone()),
             Self::Edit { change, .. } => Some(Route::Show { change: change.clone(), land: None }),
-            Self::Diff { .. } => None,
+            Self::Diff { .. } | Self::Line { .. } => None,
         }
     }
 
@@ -119,6 +126,11 @@ impl View {
                 view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
                 paths: take("path").iter().map(|path| path.parse().ok()).collect::<Option<_>>()?,
             },
+            "/line" => Self::Line {
+                change: one(take("change"))?.parse().ok()?,
+                path: one(take("path"))?.parse().ok()?,
+                line: one(take("line"))?.parse().ok()?,
+            },
             _ => return None,
         };
         params.is_empty().then_some(view)
@@ -161,6 +173,13 @@ impl View {
                 }
                 "/diff"
             }
+            Self::Line { change, path, line } => {
+                query
+                    .append_pair("change", &change.to_string())
+                    .append_pair("path", path.as_ref())
+                    .append_pair("line", &line.to_string());
+                "/line"
+            }
         };
         format!("{path}?{}", query.finish())
     }
@@ -173,18 +192,20 @@ impl View {
             Self::Page(Route::Files { view: DiffView::Workspace, .. }) => Some("w"),
             Self::Edit { field: Field::Title, .. } => Some("!t"),
             Self::Edit { field: Field::Description, .. } => Some("!d"),
-            Self::Page(Route::Home { .. } | Route::Show { .. }) | Self::Diff { .. } => None,
+            Self::Page(Route::Home { .. } | Route::Show { .. }) | Self::Diff { .. } | Self::Line { .. } => None,
         }
     }
 
     /// The view stepping out of this one leads to: from lines to their files, from files to
-    /// their change, from a change as it landed to as it now is, and from that to home.
+    /// their change, as from a line, from a change as it landed to as it now is, and from that to home.
     pub fn up(&self) -> Option<Self> {
         let show = |change: &ChangeId, land| Self::Page(Route::Show { change: change.clone(), land });
         match self {
             Self::Page(Route::Home { .. }) => None,
             Self::Page(Route::Show { land: None, .. }) => Some(Self::Page(Route::Home { section: HomeSection::Inbox })),
-            Self::Page(Route::Show { change, land: Some(_) }) | Self::Edit { change, .. } => Some(show(change, None)),
+            Self::Page(Route::Show { change, land: Some(_) })
+            | Self::Edit { change, .. }
+            | Self::Line { change, .. } => Some(show(change, None)),
             Self::Page(Route::Files { change, land, .. }) => Some(show(change, *land)),
             Self::Diff { change, land, view, .. } => {
                 Some(Self::Page(Route::Files { view: *view, change: change.clone(), land: *land }))
@@ -200,6 +221,7 @@ impl View {
             | Self::Diff { change, land: Some(_), .. } => format!("{} as landed", cabaret.name(change)?),
             Self::Page(Route::Show { change, land: None } | Route::Files { change, land: None, .. })
             | Self::Edit { change, .. }
+            | Self::Line { change, .. }
             | Self::Diff { change, land: None, .. } => cabaret.name(change)?,
         })
     }
