@@ -250,12 +250,10 @@ impl<'txn> Transaction<'txn> {
     /// Every change with a log of its own here, so none that only origin's archive has.
     pub fn logs(&self) -> Result<Vec<ChangeId>> { changes_under(&self.repo, ChangeIdRef::LOG_REF_PREFIX) }
 
-    /// Fail unless `change_id` has a branch, as a workspace needs to hold it.
-    pub fn check_branch(&self, change_id: &ChangeIdRef) -> Result<()> {
-        if self.branch(change_id)?.is_none() {
-            Err(format!("{change_id} has no branch to check out"))?;
-        }
-        Ok(())
+    /// Where a workspace holding `change_id` is: at its branch, which for an archived change may have
+    /// left [`Self::tip`]. An error without one.
+    pub fn checkout_tip(&self, change_id: &ChangeIdRef) -> Result<RevisionId> {
+        Ok(self.branch(change_id)?.ok_or_else(|| format!("{change_id} has no branch to check out"))?)
     }
 
     /// The time before which nothing having happened to an archived change makes it a quiet one, as

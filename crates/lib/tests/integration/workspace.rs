@@ -90,6 +90,30 @@ fn add_at_path_names_workspace_after_it() {
     assert_eq!(fixture.cabaret.workspace_at(&path).unwrap(), linked("elsewhere"));
 }
 
+/// Git may leave a landed change's branch further on within its parent.
+#[test]
+fn archived_change_is_checked_out_as_its_branch_has_it() {
+    let fixture = two_changes();
+    fixture.archive("two");
+    fixture.commit("main", &[("later.txt", "later\n")]);
+    fixture.move_branch("two", fixture.tip("main"));
+    let added = fixture.add_workspace("two");
+    expect![[r#"
+        clean
+        later.txt "later\n"
+        main.txt "main\n"
+    "#]]
+    .assert_eq(&worktree(&added));
+    remove(&fixture, "main-two", &BTreeSet::new());
+    switch(&fixture, "two", &BTreeSet::new());
+    expect![[r#"
+        clean
+        later.txt "later\n"
+        main.txt "main\n"
+    "#]]
+    .assert_eq(&fixture.worktree());
+}
+
 #[test]
 fn add_refuses_change_already_checked_out() {
     let fixture = two_changes();

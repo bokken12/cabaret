@@ -114,7 +114,7 @@ impl<'txn> Workspace<'txn> {
         fs::write(admin.join("gitdir"), format!("{}\n", path.join(".git").display()))?;
         fs::write(admin.join("HEAD"), format!("ref: {}\n", change_id.branch_ref().as_bstr()))?;
         fs::write(path.join(".git"), format!("gitdir: {}\n", admin.display()))?;
-        Self::load(txn, WorkspaceIdRef::Linked(id.as_bstr()))?.populate(txn.tip(change_id)?)
+        Self::load(txn, WorkspaceIdRef::Linked(id.as_bstr()))?.populate(txn.checkout_tip(change_id)?)
     }
 
     /// Fill the working directory, which holds no checked-out files, with `tip`'s.
@@ -148,7 +148,7 @@ impl<'txn> Workspace<'txn> {
         self.discard_tracked()?;
         let repo = self.repo()?;
         let from = repo.head_commit()?.tree()?;
-        let written = self.write_files(&repo, &from, &repo.find_commit(self.txn.tip(to)?)?.tree()?)?;
+        let written = self.write_files(&repo, &from, &repo.find_commit(self.txn.checkout_tip(to)?)?.tree()?)?;
         repo.edit_reference(RefEdit {
             change: RefChange::Update {
                 log: LogChange {
