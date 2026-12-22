@@ -1,0 +1,1 @@
+Landing or archiving a change and then deleting its workspace are two actions, so each gets its own notification. The first is shown before the deletion is attempted, so it is still reported should the deletion fail.
