@@ -1,0 +1,5 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"42ed7ce4ae4fb3463881418d48693d65013ef7cb"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"42ed7ce4ae4fb3463881418d48693d65013ef7cb"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"42ed7ce4ae4fb3463881418d48693d65013ef7cb"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/next_step.rs","revision":"42ed7ce4ae4fb3463881418d48693d65013ef7cb"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"42ed7ce4ae4fb3463881418d48693d65013ef7cb"}
