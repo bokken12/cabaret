@@ -12,7 +12,7 @@ pub use cabaret_forge::github::{CommitStatus, StatusState};
 pub use cabaret_page::{
     ChangeBody, ChangePage, CheckedOut, DiffView, FileEntry, FileTree, Fold, Home, HomeDetail, HomeGraph, HomeKey,
     HomeLand, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, LeftLanded, Line, NextStep, Overview, Page, Route,
-    Segment, Standing, Tab, TabCounts, Tabs, Tag, Target, Text, WorkspaceState, ago, name, origin,
+    Segment, Standing, Tab, TabCounts, Tabs, Tag, Target, Text, Urgency, WorkspaceState, ago, name, origin,
 };
 pub use cabaret_types::{
     Actor, Asked, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, CrKind, Error,
