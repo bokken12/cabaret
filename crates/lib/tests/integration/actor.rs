@@ -123,15 +123,14 @@ fn a_viewer_sees_the_pages_of_whom_they_view_as_and_writes_nothing() {
         ("create", shown(viewer.create(&id("created"), "", &nebts![id("main")], &alice(), &none))),
         ("sync", shown(viewer.sync().map(drop))),
     ];
-    let attempts: String = attempts.iter().map(|(name, outcome)| format!("{name}: {outcome}\n")).collect();
+    let attempts = attempts.map(|(name, outcome)| format!("{name}: {outcome}")).join("\n");
     expect![[r#"
         mark: error: nothing can be changed while viewing as github:dana
         endorse: error: nothing can be changed while viewing as github:dana
         commit: error: nothing can be changed while viewing as github:dana
         discard: error: nothing can be changed while viewing as github:dana
         create: error: nothing can be changed while viewing as github:dana
-        sync: error: nothing can be changed while viewing as github:dana
-    "#]]
+        sync: error: nothing can be changed while viewing as github:dana"#]]
     .assert_eq(&attempts);
     assert_eq!(fixture.refs(), before);
 }
