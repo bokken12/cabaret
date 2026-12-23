@@ -1,2 +1,1 @@
-{"action":"endorse","endorser":"me+claude@joel.place"}
-{"action":"set-reviewing","reviewing":"owners"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/keybindings.md","revision":"f1fb4ef7330942823b153741fee7016d2a8d66ba"}
