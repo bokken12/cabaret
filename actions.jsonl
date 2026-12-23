@@ -1,13 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/command.rs","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/home.rs","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/owners.rs","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/node/src/lib.rs","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/package.json","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/descriptions.ts","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/extension.ts","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/perspective.ts","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/session.ts","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/textPages.ts","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/webPages.ts","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/test/text.test.ts","revision":"8177cc507b8f1c2f8cc6d496e445a269dc57fe6b"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
