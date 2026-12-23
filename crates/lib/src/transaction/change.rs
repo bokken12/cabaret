@@ -687,31 +687,11 @@ impl<'txn> Change<'txn> {
         Ok(text?.parse::<SharedConfig>().map_err(|error| format!("{CONFIG_FILE}: {error:?}"))?)
     }
 
-<<<<<<< creative-refutable-r4ynn40g
-    /// The files whose tip holds conflict markers, as a conflicting [`Self::merge`] commits them
-    /// until resolved, among those written by the revisions exclusive to this change: any
-    /// conflict older than those came from a parent, and is that parent's to resolve. A root's are
-    /// those origin lacks, as sync pushes no conflicts in one, or with no origin its latest alone.
-    pub fn conflicted_files(&self) -> Result<BTreeSet<RepoPath>> {
-||||||| base
-    /// The files whose tip holds conflict markers, as a conflicting [`Self::merge`] commits them
-    /// until resolved, among those written by the revisions exclusive to this change: any
-    /// conflict older than those came from a parent, and is that parent's to resolve. A root is
-    /// never conflicted, since landing refuses conflicts.
-    pub fn conflicted_files(&self) -> Result<BTreeSet<RepoPath>> {
-        if self.is_root() {
-            return Ok(BTreeSet::new());
-        }
-=======
     /// The conflict markers its tip holds, as a conflicting [`Self::merge`] commits them until
     /// resolved, among the files written by the revisions exclusive to this change: any
-    /// conflict older than those came from a parent, and is that parent's to resolve. A root is
-    /// never conflicted, since landing refuses conflicts.
+    /// conflict older than those came from a parent, and is that parent's to resolve. A root's are
+    /// those origin lacks, as sync pushes no conflicts in one, or with no origin its latest alone.
     pub fn conflicts(&self) -> Result<BTreeSet<ConflictMarker>> {
-        if self.is_root() {
-            return Ok(BTreeSet::new());
-        }
->>>>>>> main
         let txn = self.txn;
         let mut hidden = Vec::new();
         for parent in &self.parents {
