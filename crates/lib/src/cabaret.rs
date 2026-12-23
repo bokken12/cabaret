@@ -79,8 +79,7 @@ impl Cabaret {
         Ok(Self { store: Store::open(dir)?, audience: Audience::default() })
     }
 
-    /// The same repository acting as `actor`, who its writes are then attributed to and authored
-    /// by, and whom its pages are rendered for.
+    /// The same repository acting as `actor`.
     pub fn acting_as(&self, actor: Actor) -> Self {
         let Store { repo, locks, virtual_merges, .. } = &self.store;
         let store =

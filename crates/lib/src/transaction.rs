@@ -328,7 +328,7 @@ impl<'txn> Transaction<'txn> {
     pub fn identity(&self) -> Result<Identity> {
         Ok(match self.actor {
             Actor::Committer => Identity(self.committer()?.email.to_string()),
-            Actor::Authenticated(identity) => identity.clone(),
+            Actor::Authenticated(identity) | Actor::Viewer(identity) => identity.clone(),
         })
     }
 
@@ -340,7 +340,10 @@ impl<'txn> Transaction<'txn> {
     pub fn commit(&self, tree: TreeId, parents: Vec<RevisionId>, message: impl Into<BString>) -> Result<RevisionId> {
         let signature = match self.actor {
             Actor::Committer => self.committer()?.to_owned()?,
-            Actor::Authenticated(identity) => signature(identity, gix::date::Time::now_local_or_utc()),
+            // A viewer's only commits are what a workspace's files are diffed through, which no ref names.
+            Actor::Authenticated(identity) | Actor::Viewer(identity) => {
+                signature(identity, gix::date::Time::now_local_or_utc())
+            }
         };
         write_commit(&self.repo, signature, tree, parents, message)
     }
