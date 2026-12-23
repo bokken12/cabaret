@@ -24,7 +24,10 @@ pub fn page(cabaret: &Cabaret, home: &Home, section: HomeSection, host: Host) ->
         Host::Browser => String::new(),
         Host::Editor => {
             let create = command::button(command::CREATE_CHANGE, "Create change");
-            format!("<header class=\"heading\">\n<h1>Home</h1>\n<div class=\"actions\">{create}</div>\n</header>\n")
+            let view_as = command::button(command::VIEW_AS, "View as…");
+            format!(
+                "<header class=\"heading\">\n<h1>Home</h1>\n<div class=\"actions\">{create}{view_as}</div>\n</header>\n"
+            )
         }
     };
     out.push_str(&tabs(&strip));
