@@ -22,7 +22,9 @@ Cabaret must work on large monorepos, and so scanning the entire codebase for co
 
 To do this, Cabaret searches for conflicts through only the files which have been edited in a given change since a common ancestor with any of its parents (effectively since its bases). Users are not permitted to rebase onto parents which currently have conflicts, so any conflicts which exist must have occurred since then.
 
-The one exception here is the trunk branch which has no parents, but the trunk is never considered conflicted, since landing is not allowed to introduce conflicts. Similar mechanisms can be used to find TODOs introduced in a change.
+The one exception here is the trunk branch, which has no parents. Landing is not allowed to introduce conflicts there, but syncing can, when the trunk has gained commits both locally and on origin. Cabaret never pushes a conflicted trunk, so any conflicts must be in files edited since origin's version of it, and it searches those. With no origin to compare against, only the latest commit is searched.
+
+Similar mechanisms can be used to find TODOs introduced in a change.
 
 ## Uniformity
 
