@@ -155,6 +155,19 @@ impl Cabaret {
         })
     }
 
+    /// Everyone who owns, endorsed or reviewed a change.
+    pub fn people(&self) -> Result<BTreeSet<Identity>> {
+        self.store.query(|txn| {
+            let mut people = BTreeSet::new();
+            for change in txn.changes()? {
+                let change = txn.change(&change)?;
+                let reviewers = change.review.keys().chain(change.reviewed_whole.keys());
+                people.extend(change.owners.iter().chain(&change.endorsers).chain(reviewers).cloned());
+            }
+            Ok(people)
+        })
+    }
+
     /// The change checked out where this instance was opened, if it was in a workspace with one.
     pub fn current_change(&self) -> Result<Option<ChangeId>> { self.store.query(|txn| txn.current_change()) }
 

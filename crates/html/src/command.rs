@@ -29,6 +29,7 @@ pub const REBASE: Command = command("cabaret.rebase", "!r");
 pub const MARK: Command = command("cabaret.mark", "!m");
 /// Off trunk, wherever the cursor is.
 pub const CREATE_CHANGE: Command = command("cabaret.createChange", "!n");
+pub const VIEW_AS: Command = command("cabaret.viewAs", "@");
 pub const CREATE_CHILD: Command = command("cabaret.createChild", "!c");
 pub const CREATE_PARENT: Command = command("cabaret.createParent", "!pc");
 pub const CREATE_WORKSPACE: Command = command("cabaret.createWorkspace", "!wc");
@@ -41,8 +42,9 @@ pub const DISCARD_SELECTED: Command = command("cabaret.discardSelected", "!-c");
 /// Pressed by enter too, which leads where the cursor is unless files are selected.
 pub const OPEN_DIFFS: Command = command("cabaret.stepIn", "enter");
 
-const ANYWHERE: [(&str, Command); 4] = [
+const ANYWHERE: [(&str, Command); 5] = [
     ("Refresh", command("cabaret.refresh", "R")),
+    ("View as someone else", VIEW_AS),
     ("Close", command("workbench.action.closeActiveEditor", "q")),
     ("Go to a parent", command("cabaret.stepUp", "^")),
     ("Go to a child", command("cabaret.stepDown", "$")),
@@ -151,6 +153,7 @@ mod tests {
         key.split(' ')
             .map(|stroke| match stroke {
                 "shift+1" => "!".to_owned(),
+                "shift+2" => "@".to_owned(),
                 "shift+4" => "$".to_owned(),
                 "shift+6" => "^".to_owned(),
                 _ => stroke.strip_prefix("shift+").map_or_else(|| stroke.to_owned(), str::to_uppercase),

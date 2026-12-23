@@ -12,9 +12,9 @@ use std::{
 
 use cabaret_html::{action::Submission, command::Host, markup, render, view::View};
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, DiffView, Error, Identity,
-    Landing, PageFormat, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Roles, Route, SyncInterval, Text,
-    ViewDiff, WorkspaceId, safeguard::SafeguardKind,
+    Actor, Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, DiffView, Error,
+    Identity, Landing, PageFormat, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Roles, Route,
+    SyncInterval, Text, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
@@ -211,6 +211,17 @@ impl CabaretJs {
     #[napi(constructor)]
     pub fn new(dir: String) -> napi::Result<Self> { Ok(Self { cabaret: Arc::new(Cabaret::open(&dir)?) }) }
 
+    /// The same repository as `viewer` sees it, which refuses to change anything.
+    #[napi]
+    pub fn viewed_by(&self, viewer: String) -> napi::Result<Self> {
+        let viewer = viewer.parse::<Identity>()?;
+        Ok(Self { cabaret: Arc::new(self.cabaret.acting_as(Actor::Viewer(viewer))) })
+    }
+
+    /// Everyone who owns, endorsed or reviewed a change.
+    #[napi]
+    pub async fn people(&self) -> napi::Result<BTreeSet<Identity>> { self.blocking(Cabaret::people).await }
+
     #[napi]
     pub async fn changes(&self) -> napi::Result<Vec<ChangeId>> {
         Ok(self.blocking(Cabaret::changes).await?.into_iter().collect())
@@ -270,7 +281,7 @@ impl CabaretJs {
         .await
     }
 
-    /// Git's user.email, as which this acts.
+    /// Git's user.email, as which this acts, or whoever it views as.
     #[napi]
     pub async fn identity(&self) -> napi::Result<Identity> { self.blocking(Cabaret::identity).await }
 
@@ -287,7 +298,7 @@ impl CabaretJs {
         self.blocking(move |cabaret| cabaret.children(&change)).await
     }
 
-    /// The page `route` names drawn as text, as git's user.email sees it.
+    /// The page `route` names drawn as text, as this instance's identity sees it.
     #[napi]
     pub async fn page(&self, route: Route) -> napi::Result<Text> {
         self.blocking(move |cabaret| cabaret.page_text(&route)).await
@@ -299,8 +310,8 @@ impl CabaretJs {
         Ok(self.cabaret.config::<PageFormat>()?.unwrap_or_default().to_string())
     }
 
-    /// The page `link` leads to as HTML, as git's user.email sees it. A failure is shown in its
-    /// place.
+    /// The page `link` leads to as HTML, as this instance's identity sees it. A failure is shown in
+    /// its place.
     #[napi]
     pub async fn html_page(&self, link: String) -> napi::Result<HtmlPage> {
         self.blocking(move |cabaret| {

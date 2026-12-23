@@ -55,3 +55,14 @@ fn leaving_no_owners_refuses_unless_allowed() {
     expect!["done"].assert_eq(&shown(fixture.cabaret.set_owners(&id("change"), &[].into(), &allow)));
     expect![""].assert_eq(&owners(&fixture));
 }
+
+#[test]
+fn people_include_reviewers_who_no_longer_own_anything() {
+    let fixture = co_owned();
+    fixture.commit("change", &[("change.txt", "change\n")]);
+    fixture.mark_all("change");
+    fixture.cabaret.remove_owner(&id("change"), &alice(), &BTreeSet::new()).unwrap();
+    expect!["bob@example.com"].assert_eq(&owners(&fixture));
+    let people: Vec<String> = fixture.cabaret.people().unwrap().iter().map(Identity::to_string).collect();
+    expect!["alice@example.com bob@example.com"].assert_eq(&people.join(" "));
+}
