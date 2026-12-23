@@ -1,0 +1,1 @@
+An actor may be a viewer: pages are rendered as they see them, and every write is refused. Showing someone else's pages can then never record a mark or an endorsement as theirs.
