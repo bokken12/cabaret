@@ -45,6 +45,17 @@ pub enum Urgency {
     Asked,
 }
 
+impl Urgency {
+    /// What to say of it beside a change, where the change's status leaves it unsaid.
+    pub fn note(self) -> Option<&'static str> {
+        match self {
+            Self::CatchUp => Some("not blocking"),
+            Self::Sole => Some("only you"),
+            Self::Chore | Self::Shared | Self::Broken | Self::Asked => None,
+        }
+    }
+}
+
 impl From<HomeStatus> for HomeDetail {
     fn from(status: HomeStatus) -> Self { Self { status: Some(status), crs: 0, urgency: None } }
 }
@@ -372,15 +383,17 @@ fn label(id: &ChangeId, title: Option<&str>) -> String {
 }
 
 impl HomeDetail {
-    /// Its status, then its `CR`s where it has any.
+    /// Its status, then its `CR`s where it has any, then how urgent it is where that needs saying.
     fn segments(&self) -> Vec<Segment> {
         let mut segments = self.status.as_ref().map_or_else(Vec::new, HomeStatus::segments);
-        if self.crs > 0 {
+        let noun = if self.crs == 1 { "CR" } else { "CRs" };
+        let crs = (self.crs > 0).then(|| format!("{} {noun}", self.crs));
+        let note = self.urgency.and_then(Urgency::note).map(str::to_owned);
+        for said in crs.into_iter().chain(note) {
             if !segments.is_empty() {
                 segments.push(Segment::tagged(" · ", Tag::Muted));
             }
-            let noun = if self.crs == 1 { "CR" } else { "CRs" };
-            segments.push(Segment::tagged(format!("{} {noun}", self.crs), Tag::Muted));
+            segments.push(Segment::tagged(said, Tag::Muted));
         }
         segments
     }

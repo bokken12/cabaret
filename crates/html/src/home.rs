@@ -1,7 +1,8 @@
 //! The home page: each section's changes, nested as they are stacked.
 
 use cabaret_lib::{
-    Cabaret, Home, HomeDetail, HomeSection, HomeStatus, HomeTree, NextStep, Result, Route, WorkspaceState, name,
+    Cabaret, Home, HomeDetail, HomeSection, HomeStatus, HomeTree, NextStep, Result, Route, Urgency, WorkspaceState,
+    name,
 };
 
 use crate::{
@@ -92,7 +93,7 @@ fn row(cabaret: &Cabaret, tree: &HomeTree<'_>) -> Result<String> {
     Ok(out)
 }
 
-fn details(cabaret: &Cabaret, HomeDetail { status, crs, urgency: _ }: &HomeDetail) -> Result<String> {
+fn details(cabaret: &Cabaret, HomeDetail { status, crs, urgency }: &HomeDetail) -> Result<String> {
     let count = |count: usize, noun: &str| format!("{count} {noun}{}", if count == 1 { "" } else { "s" });
     let mut out = match status {
         Some(HomeStatus::Review { files }) => {
@@ -113,6 +114,9 @@ fn details(cabaret: &Cabaret, HomeDetail { status, crs, urgency: _ }: &HomeDetai
     };
     if *crs > 0 {
         out.push_str(&format!("<span class=\"badge\">{}</span>", count(*crs, "CR")));
+    }
+    if let Some(note) = urgency.and_then(Urgency::note) {
+        out.push_str(&format!("<span class=\"badge\">{note}</span>"));
     }
     Ok(out)
 }

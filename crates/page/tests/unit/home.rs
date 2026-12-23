@@ -279,14 +279,14 @@ fn stacks_order_by_the_most_urgent_change_in_them() {
     }
     expect![[r#"
         ◌   main
-        ├─○   b-stack
+        ├─○   b-stack      not blocking
         │ ├─○   b-stack-b
         │ ╰─○   b-stack-a
         ├┬○   d-right
         ├┼○   c-left
-        │╰┴─○   e-join
+        │╰┴─○   e-join     only you
         ╰─○   a-chore
-        ○   b-lone
+        ○   b-lone         not blocking
         ○   a-lone
     "#]]
     .assert_eq(&Text::graph(&graph).unwrap().to_string());

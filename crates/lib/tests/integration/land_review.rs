@@ -239,7 +239,7 @@ fn change_landed_before_opening_to_all_still_asks_its_followers() {
     expect![[r#"
         Inbox
         ◌   main
-        ╰─○   child  1 file
+        ╰─○   child  1 file · not blocking
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
 }
@@ -259,7 +259,7 @@ fn follow_review_stays_due_after_land_until_done() {
     expect![[r#"
         Inbox
         ◌   main
-        ╰─○   child  1 file
+        ╰─○   child  1 file · not blocking
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
     expect![[r#"
@@ -287,7 +287,7 @@ fn change_archived_without_landing_awaits_no_review() {
         Inbox
         ◌   main
         ╰─○   mid      request review
-          ╰─○   child  1 file
+          ╰─○   child  1 file · only you
     "#]]
     .assert_eq(&awaiting(&fixture, &alice()));
     fixture.archive("child");

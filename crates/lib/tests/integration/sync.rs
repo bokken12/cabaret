@@ -367,7 +367,7 @@ fn follow_review_reaches_whoever_first_syncs_after_the_branch_is_gone() {
     expect![[r#"
         Inbox
         ◌   main
-        ╰─○   child  1 file"#]]
+        ╰─○   child  1 file · not blocking"#]]
     .assert_eq(&inbox(&clone.cabaret));
     clone.mark_all("child");
     expect![[r#"

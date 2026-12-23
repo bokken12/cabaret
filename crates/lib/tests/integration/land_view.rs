@@ -566,9 +566,9 @@ fn landed_versions_with_review_left_stay_listed_until_each_is_reviewed() {
     expect![[r#"
         Inbox
         ◌   main
-        ├─○   Third batch               1 file
-        ├─○   First batch · as landed   2 files
-        ╰─○   Second batch · as landed  1 file
+        ├─○   Third batch               1 file · not blocking
+        ├─○   First batch · as landed   2 files · not blocking
+        ╰─○   Second batch · as landed  1 file · not blocking
         ---
         Next step: rebase onto main
         Left to review: First batch · as landed  2 files
@@ -592,7 +592,7 @@ fn landed_versions_with_review_left_stay_listed_until_each_is_reviewed() {
     expect![[r#"
         Inbox
         ◌   main
-        ╰─○   First batch · as landed  2 files
+        ╰─○   First batch · as landed  2 files · not blocking
         ---
         Next step: rebase onto main
         Left to review: First batch · as landed  2 files
@@ -610,7 +610,7 @@ fn a_landed_change_is_listed_once_until_it_is_reopened() {
     expect![[r#"
         Inbox
         ◌   main
-        ╰─○   child  1 file
+        ╰─○   child  1 file · not blocking
         ---
         Next step: (none)
     "#]]
@@ -619,7 +619,7 @@ fn a_landed_change_is_listed_once_until_it_is_reopened() {
     expect![[r#"
         Inbox
         ◌   main
-        ╰─○   child · as landed  1 file
+        ╰─○   child · as landed  1 file · not blocking
         ---
         Next step: add code
         Left to review: child · as landed  1 file
@@ -643,15 +643,15 @@ fn review_left_on_a_land_leaves_home_once_it_goes_quiet() {
     expect![[r#"
         Inbox
         ◌   main
-        ╰─○   child · as landed  1 file"#]]
+        ╰─○   child · as landed  1 file · not blocking"#]]
     .assert_eq(&inbox());
 
     mark(&fixture, &bob(), Some(commit), "one.txt");
     expect![[r#"
         Inbox
         ◌   main
-        ├─○   child · as landed  1 file
-        ╰─○   child · as landed  1 file"#]]
+        ├─○   child · as landed  1 file · not blocking
+        ╰─○   child · as landed  1 file · not blocking"#]]
     .assert_eq(&inbox());
 
     fixture.commit("main", &[(".cabaret/config.toml", "minimum-owners = 1\nquiet-days = 0\n")]);

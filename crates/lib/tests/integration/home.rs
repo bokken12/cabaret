@@ -238,7 +238,7 @@ fn owned_changes_with_unmarked_files_await_review() {
         Inbox
         ◌   main
         ├─◌   infra
-        │ ╰─○   feature  1 file
+        │ ╰─○   feature  1 file · only you
         ╰─○   empty      add code
 
         Outbox
@@ -256,7 +256,7 @@ fn owned_changes_with_unmarked_files_await_review() {
         Inbox
         ◌   main
         ├─◌   infra
-        │ ╰─○   feature  endorse
+        │ ╰─○   feature  endorse · only you
         ╰─○   empty      add code
 
         Outbox
@@ -293,7 +293,7 @@ fn owned_changes_with_unmarked_files_await_review() {
         Inbox
         ◌   main
         ├─◌   infra
-        │ ╰─○   feature  1 file
+        │ ╰─○   feature  1 file · only you
         ╰─○   empty      add code
 
         Outbox
@@ -436,7 +436,7 @@ fn changes_await_review_only_once_up_for_it() {
     expect![[r#"
         Inbox
         ◌   main
-        ├─○   everyone  1 file
+        ├─○   everyone  1 file · only you
         ╰─○   draft     request review
 
         Outbox
@@ -465,7 +465,7 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     expect![[r#"
         Inbox
         ◌   main
-        ╰─○   feature  endorse
+        ╰─○   feature  endorse · only you
 
         Outbox
         ◌   main
@@ -494,7 +494,7 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     expect![[r#"
         Inbox
         ◌   main
-        ╰─○   feature  1 file
+        ╰─○   feature  1 file · only you
 
         Outbox
         ◌   main
@@ -559,10 +559,10 @@ block = "carol@example.com"
         ◌   main
         ├─○   asked         1 file · 1 CR
         ├─○   conflicted    resolve conflicts in greeting.txt
-        ├─○   sole          1 file
+        ├─○   sole          1 file · only you
         ├─○   shared        1 file
         ├─○   note-to-self  fix CRs
-        ╰─○   follow        1 file
+        ╰─○   follow        1 file · not blocking
     "#]]
     .assert_eq(&Text::home_section(&home, HomeSection::Inbox).unwrap().to_string());
 }

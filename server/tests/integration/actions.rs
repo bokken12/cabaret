@@ -515,7 +515,7 @@ fn a_landed_version_is_reviewed_from_where_it_is_listed() {
         page.split_inclusive('\n').filter(|line| line.contains("land=COMMIT")).collect()
     };
     expect![[r#"
-        <li><div class="row archived" data-row><a class="title" href="/change?id=feature&amp;land=COMMIT">feature</a><span class="badge">as landed</span><span class="detail"><span class="badge">review 2 files</span></span></div></li>
+        <li><div class="row archived" data-row><a class="title" href="/change?id=feature&amp;land=COMMIT">feature</a><span class="badge">as landed</span><span class="detail"><span class="badge">review 2 files</span><span class="badge">not blocking</span></span></div></li>
     "#]].assert_eq(&listed("/"));
     expect![[r#"
         <li><div class="row" data-row><a class="title" href="/change?id=feature&amp;land=COMMIT">feature</a><span class="detail"><span class="badge">review 2 files</span></span></div></li>
