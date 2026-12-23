@@ -14,7 +14,7 @@ use cabaret_types::{
 };
 use gix::{
     ObjectId, Repository,
-    bstr::ByteSlice,
+    bstr::{BString, ByteSlice},
     merge::blob::builtin_driver::text::{Conflict, Labels},
     refs::transaction::RefEdit,
 };
@@ -772,6 +772,10 @@ impl<'txn> Change<'txn> {
     /// Merge `other`, which conflicts label `label`, into this change as part of `operation`,
     /// which names the commit: `None` when it already contains `other`, else the files left
     /// conflicted. A change with nothing of its own fast-forwards instead.
+    ///
+    /// The commit is an [`automatic_commit`] as late as the later side, so that the same merge made
+    /// twice is one commit. Were it two, work on top of each would merge from a base made up from
+    /// their parents, whose conflicts match neither side's. Its message goes by ids, as titles change.
     pub fn merge(
         &mut self,
         label: &ChangeIdRef,
@@ -780,7 +784,11 @@ impl<'txn> Change<'txn> {
     ) -> Result<Option<BTreeSet<RepoPath>>> {
         let (txn, message) = (self.txn, format!("{operation}: merge {label} into {}", self.id));
         let (mut merged, other) = (self.labeled(), LabeledRevision { label: label.to_owned(), revision: other });
-        let conflicts = merge(txn, &mut merged, &other, |tree, parents| txn.commit(tree, parents, message))?;
+        let time = |revision: RevisionId| -> Result<_> { Ok(txn.repo.find_commit(revision.0)?.time()?.seconds) };
+        let seconds = time(self.tip)?.max(time(other.revision)?);
+        let conflicts = merge(txn, &mut merged, &other, |tree, parents| {
+            automatic_commit(&txn.repo, tree, parents, seconds, message)
+        })?;
         self.tip = merged.revision;
         Ok(conflicts)
     }
@@ -855,13 +863,24 @@ fn merge_commit(
     Ok(merged.conflicts)
 }
 
-/// A commit no branch holds, written from its `tree` and `parents` alone so that the same merge is the same revision
-/// whenever and by whoever it is made.
+/// A commit no branch holds, whose every byte is the same whichever device writes it.
 fn virtual_commit(repo: &gix::Repository, tree: TreeId, parents: Vec<RevisionId>) -> Result<RevisionId> {
+    automatic_commit(repo, tree, parents, 0, "virtual merge\n")
+}
+
+/// A commit by Cabaret itself, written from the arguments alone so that the same merge is the same
+/// revision whenever and by whoever it is made.
+fn automatic_commit(
+    repo: &gix::Repository,
+    tree: TreeId,
+    parents: Vec<RevisionId>,
+    seconds: gix::date::SecondsSinceUnixEpoch,
+    message: impl Into<BString>,
+) -> Result<RevisionId> {
     let signature = gix::actor::Signature {
         name: "cabaret".into(),
         email: "cabaret".into(),
-        time: gix::date::Time { seconds: 0, offset: 0 },
+        time: gix::date::Time { seconds, offset: 0 },
     };
-    write_commit(repo, signature, tree, parents, "virtual merge\n")
+    write_commit(repo, signature, tree, parents, message)
 }
