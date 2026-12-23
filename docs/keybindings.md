@@ -10,6 +10,10 @@ Users to whom this keyboard-centric mindset appeals are likely to already use vi
 
 We hope to have a simple and intuitive set of keybindings. This means the chords should ideally map fairly onto the words we think of for their commands, and we should avoid overlap where multiple bindings mean the same thing in different contexts. We reserve short chords for common operations, and attempt to distinguish mutating actions with the `!` prefix.
 
+## Perspective
+
+`@` picks someone whose perspective to see pages from, e.g. to look through their inbox. It lasts from page to page until you pick yourself again. Nothing can be changed in the meantime, so that no review or endorsement is recorded under the wrong name.
+
 ## Complete Dual
 
 It should be possible to use all of the features of Cabaret entirely via keybindings or entirely without them. No functionality should be locked behind one mode of use or the other.
