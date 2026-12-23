@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"docs/agent/log-evolution.md","revision":"3033b3c190505652790651ad2c7b4338790a1f36"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
