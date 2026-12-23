@@ -554,8 +554,6 @@ impl Cabaret {
             if rewritten {
                 change.tip = origin;
             } else {
-                // TODO-someday(joel): two repositories merging the same pair write different commits,
-                // and so merge once more; a commit written from its parents alone would be the same.
                 let theirs: ChangeId = format!("origin/{change_id}").parse()?;
                 change.merge(&theirs, origin, "sync")?;
             }

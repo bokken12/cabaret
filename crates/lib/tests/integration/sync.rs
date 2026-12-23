@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, thread};
 
-use cabaret_lib::Cabaret;
+use cabaret_lib::{Cabaret, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, carol, id, open_cabaret};
@@ -215,6 +215,39 @@ fn merges_conflicting_branches_with_markers() {
         >>>>>>> origin/child
     "#]]
     .assert_eq(&clone.text(clone.tip("child"), "child.txt").unwrap());
+}
+
+/// Each resolves one of the conflicts the rebase left, so neither's work is in the other's way.
+#[test]
+fn resolutions_of_one_rebase_made_twice_merge() {
+    let origin = Fixture::bare();
+    origin.root("main", &[("poem.txt", "red\nroses\nviolets\nblue\n")]);
+    origin.create("child", "main", &alice());
+    origin.commit("main", &[("poem.txt", "pink\nroses\nviolets\nindigo\n")]);
+    origin.commit("child", &[("poem.txt", "white\nroses\nviolets\nmauve\n")]);
+    let clone = Fixture::with_origin(&origin);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    let resolve = |fixture: &Fixture, conflict: usize, resolution: &str| {
+        let allow = BTreeSet::from([SafeguardKind::NonOwner]);
+        assert!(!fixture.cabaret.rebase(&id("child"), None, &allow).unwrap().conflicts.is_empty());
+        let rebased = fixture.tip("child");
+        let text = fixture.text(rebased, "poem.txt").unwrap();
+        let (start, _) = text.match_indices("<<<<<<< ").nth(conflict).unwrap();
+        let end = start + text[start..].find(">>>>>>> main\n").unwrap() + ">>>>>>> main\n".len();
+        fixture.commit("child", &[("poem.txt", &format!("{}{resolution}\n{}", &text[..start], &text[end..]))]);
+        rebased
+    };
+    let theirs = resolve(&origin, 0, "scarlet");
+    let ours = resolve(&clone, 1, "navy");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    expect![[r#"
+        scarlet
+        roses
+        violets
+        navy
+    "#]]
+    .assert_eq(&clone.text(clone.tip("child"), "poem.txt").unwrap());
+    assert_eq!(ours, theirs);
 }
 
 #[test]
