@@ -1,0 +1,1 @@
+In VS Code, `@` (or "View as…" on the home page, or "Cabaret: View As") picks whose perspective pages are shown from. It lasts across pages until changed back, the status bar says whose it is, and nothing can be changed meanwhile.
