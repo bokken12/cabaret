@@ -114,7 +114,8 @@ fn driver_runs_once_for_a_merge_that_review_makes_again() {
     rebase(&fixture, "child", None);
     fs::write(&runs, "").unwrap();
     for _ in 0..3 {
-        expect!["[]"].assert_eq(&format!("{:?}", fixture.cabaret.review_files(&id("child"), &[]).unwrap()));
+        expect!["[]"]
+            .assert_eq(&format!("{:?}", fixture.cabaret.view_files(&id("child"), DiffView::Review, &[]).unwrap()));
     }
     expect![["ran\n"]].assert_eq(&fs::read_to_string(&runs).unwrap());
 }
