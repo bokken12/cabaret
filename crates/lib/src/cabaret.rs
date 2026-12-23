@@ -1055,7 +1055,9 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
                     LeftLanded { land: Land { change: change_id.to_owned(), commit, title }, files }
                 })
                 .collect();
-            Some(Standing { workspace, next_step, behind: behind(txn, change_id)?, viewer, left_landed, crs })
+            let conflicts = if change.archived { BTreeSet::new() } else { current.conflicts()? };
+            let behind = behind(txn, change_id)?;
+            Some(Standing { workspace, next_step, behind, viewer, left_landed, conflicts, crs })
         }
     };
     Ok(Overview { change, now, lands: viewed(txn, at)?.lands()? })

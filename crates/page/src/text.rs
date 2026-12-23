@@ -5,8 +5,8 @@ use std::{collections::BTreeSet, fmt, path::Path};
 
 use cabaret_config::Hints;
 use cabaret_types::{
-    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Hunks, Identity, Lands, LineChange,
-    LineCounts, RepoPath, Result, RevisionId,
+    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, CrKind, Hunks, Identity, Lands,
+    LineChange, LineCounts, RepoPath, Result, RevisionId,
 };
 
 use crate::{
@@ -150,7 +150,7 @@ impl Text {
     /// there is one and it is the viewer's to take: reviewing for its reviewers, acting on the
     /// change itself for owners, and stepping up to parents for anyone.
     pub fn show(id: &ChangeIdRef, change: &ChangeSnapshot, standing: &Standing, hints: Hints) -> Self {
-        let Standing { viewer, workspace, next_step, behind, left_landed, crs } = standing;
+        let Standing { viewer, workspace, next_step, behind, left_landed, conflicts, crs } = standing;
         let next_step = next_step.as_ref();
         let heading = Line::default().push(Segment::tagged(name(id, change.title.as_deref()), Tag::Heading));
         let mut lines = vec![heading.leading_to(Target::Title { change: id.to_owned() }), Line::default()];
@@ -213,6 +213,13 @@ impl Text {
             Some(text) => lines.extend(text.lines().map(|line| Line::plain(line).leading_to(description()))),
             None => lines
                 .push(Line::default().push(Segment::tagged("(no description)", Tag::Muted)).leading_to(description())),
+        }
+        if !conflicts.is_empty() {
+            lines.extend([Line::default(), Line::default().push(Segment::tagged("Conflicts:", Tag::Label))]);
+        }
+        for ConflictMarker { path, line } in conflicts {
+            let target = Target::Line { change: id.to_owned(), path: path.clone(), line: *line };
+            lines.push(Line::plain(format!("{path}:{line}")).leading_to(target));
         }
         if !crs.is_empty() {
             lines.extend([Line::default(), Line::default().push(Segment::tagged("CRs:", Tag::Label))]);
