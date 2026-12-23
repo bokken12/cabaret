@@ -689,19 +689,22 @@ impl<'txn> Change<'txn> {
 
     /// The files whose tip holds conflict markers, as a conflicting [`Self::merge`] commits them
     /// until resolved, among those written by the revisions exclusive to this change: any
-    /// conflict older than those came from a parent, and is that parent's to resolve. A root is
-    /// never conflicted, since landing refuses conflicts.
+    /// conflict older than those came from a parent, and is that parent's to resolve. A root's are
+    /// those origin lacks, as sync pushes no conflicts in one, or with no origin its latest alone.
     pub fn conflicted_files(&self) -> Result<BTreeSet<RepoPath>> {
-        if self.is_root() {
-            return Ok(BTreeSet::new());
-        }
         let txn = self.txn;
-        let mut parent_tips = Vec::new();
+        let mut hidden = Vec::new();
         for parent in &self.parents {
-            parent_tips.push(txn.tip(parent)?.0);
+            hidden.push(txn.tip(parent)?.0);
+        }
+        if self.is_root() {
+            match txn.pointed(&self.id.origin_branch_ref())? {
+                Some(origin) => hidden.push(origin.0),
+                None => hidden.extend(txn.repo.find_commit(self.tip.0)?.parent_ids().map(|parent| parent.detach())),
+            }
         }
         let mut written = BTreeSet::new();
-        for info in txn.repo.rev_walk([self.tip.0]).with_hidden(parent_tips).all()? {
+        for info in txn.repo.rev_walk([self.tip.0]).with_hidden(hidden).all()? {
             written.extend(self.written_files(RevisionId(info?.id))?);
         }
 

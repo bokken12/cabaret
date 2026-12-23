@@ -206,7 +206,7 @@ fn rebase_comes_after_own_tasks_and_before_waiting_on_others() {
 }
 
 #[test]
-fn trunk_is_never_conflicted() {
+fn trunk_with_no_origin_is_searched_in_its_latest_commit_alone() {
     let fixture = Fixture::new();
     fixture.root("main", &[("markers.txt", "<<<<<<< not a conflict\n")]);
     fixture.create("child", "main", &alice());

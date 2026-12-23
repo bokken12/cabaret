@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, thread};
 
-use cabaret_lib::Cabaret;
+use cabaret_lib::{Cabaret, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, carol, id, open_cabaret};
@@ -217,20 +217,67 @@ fn merges_conflicting_branches_with_markers() {
     .assert_eq(&clone.text(clone.tip("child"), "child.txt").unwrap());
 }
 
-/// Markers in a root would never be found, as it is not searched for them.
-#[test]
-fn leaves_root_that_conflicts_with_origins() {
+/// As [`synced`], with `main` checked out and both sides having changed its `greeting.txt` and
+/// `other.txt`, then synced into conflict.
+fn conflicted_root() -> (Fixture, Fixture) {
     let (origin, clone) = synced();
-    clone.checkout("child");
-    origin.commit("main", &[("greeting.txt", "alice\n")]);
+    origin.commit("main", &[("greeting.txt", "alice\n"), ("other.txt", "alice\n")]);
+    clone.commit("main", &[("greeting.txt", "bob\n"), ("other.txt", "bob\n")]);
+    clone.checkout("main");
     let theirs = origin.tip("main");
-    let ours = clone.commit("main", &[("greeting.txt", "bob\n")]);
-    let kept = clone.cabaret.sync().unwrap();
-    expect![[
-        r#"Synced { apart: {"main": "conflicts with origin in greeting.txt; merge them with git"}, squashed: {} }"#
-    ]]
-    .assert_eq(&format!("{kept:?}"));
-    assert_eq!(clone.tip("main"), ours);
+    expect![[r#"Synced { apart: {"main": "not pushed until its conflicts are resolved: greeting.txt, other.txt"}, squashed: {} }"#]].assert_eq(&format!("{:?}", clone.cabaret.sync().unwrap()));
+    assert_eq!(origin.tip("main"), theirs);
+    (origin, clone)
+}
+
+#[test]
+fn root_is_pushed_once_all_its_conflicts_are_resolved() {
+    let (origin, clone) = conflicted_root();
+    let theirs = origin.tip("main");
+    let step = || {
+        let shown = clone.cabaret.show_text(&id("main")).unwrap().to_string();
+        shown.lines().find(|line| line.starts_with("Next step")).map(str::to_owned)
+    };
+    expect![[r#"Some("Next step: resolve conflicts in greeting.txt, other.txt")"#]].assert_eq(&format!("{:?}", step()));
+
+    // Neither resolving some nor committing something else hides the rest.
+    clone.commit("main", &[("greeting.txt", "both\n")]);
+    clone.commit("main", &[("unrelated.txt", "unrelated\n")]);
+    clone.checkout("main");
+    expect![[r#"Synced { apart: {"main": "not pushed until its conflicts are resolved: other.txt"}, squashed: {} }"#]]
+        .assert_eq(&format!("{:?}", clone.cabaret.sync().unwrap()));
+    assert_eq!(origin.tip("main"), theirs);
+
+    clone.commit("main", &[("other.txt", "both\n")]);
+    clone.checkout("main");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(origin.tip("main"), clone.tip("main"));
+    expect![[r#"Some("Next step: (none)")"#]].assert_eq(&format!("{:?}", step()));
+}
+
+#[test]
+fn only_what_resolves_conflicted_root_lands_in_it() {
+    let (_origin, clone) = conflicted_root();
+    let allow = BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::Unendorsed, SafeguardKind::FewOwners]);
+    clone.create("unrelated", "main", &bob());
+    clone.commit("unrelated", &[("unrelated.txt", "unrelated\n")]);
+    let refused = clone.cabaret.land(&id("unrelated"), &allow).unwrap_err();
+    expect!["main has conflicts that unrelated does not resolve; resolve them first"]
+        .assert_eq(&format!("{refused:?}"));
+
+    clone.create("resolution", "main", &bob());
+    clone.commit("resolution", &[("greeting.txt", "both\n"), ("other.txt", "both\n")]);
+    clone.cabaret.land(&id("resolution"), &allow).unwrap();
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+}
+
+#[test]
+fn conflicted_root_still_takes_origins_commits() {
+    let (origin, clone) = conflicted_root();
+    origin.commit("main", &[("later.txt", "later\n")]);
+    let theirs = origin.tip("main");
+    assert!(clone.cabaret.sync().unwrap().apart.contains_key(&id("main")));
+    expect![[r#"Some("later\n")"#]].assert_eq(&format!("{:?}", clone.text(clone.tip("main"), "later.txt")));
     assert_eq!(origin.tip("main"), theirs);
 }
 

@@ -512,8 +512,13 @@ impl Cabaret {
             let before = parent.tip;
             let landed = parent.land(child, land_message(child))?;
             let conflicts: BTreeSet<RepoPath> = child.conflicted_files()?.into_iter().chain(landed).collect();
-            if !conflicts.is_empty() && parent.is_root() {
-                Err(format!("{change_id} would land conflicts in {parent_id}, a root; rebase and resolve first"))?;
+            if parent.is_root() {
+                if !conflicts.is_empty() {
+                    Err(format!("{change_id} would land conflicts in {parent_id}, a root; rebase and resolve first"))?;
+                }
+                if !parent.conflicted_files()?.is_empty() {
+                    Err(format!("{parent_id} has conflicts that {change_id} does not resolve; resolve them first"))?;
+                }
             }
 
             txn.check_owner(change_id)?;
@@ -1227,7 +1232,11 @@ fn next_step<'txn>(
     if change.archived {
         return Ok(None);
     }
-    let Some(parents) = NEBTreeSet::try_from_set(change.parents.clone()) else { return Ok(None) };
+    let Some(parents) = NEBTreeSet::try_from_set(change.parents.clone()) else {
+        return Ok(
+            NEBTreeSet::try_from_set(change.conflicted_files()?).map(|files| NextStep::ResolveConflicts { files })
+        );
+    };
 
     // The queue lands or drops it whatever else has happened since it was queued.
     if let (Some(Queue::Queued), [into]) = (&change.queue, parents.iter().collect::<Vec<_>>().as_slice()) {

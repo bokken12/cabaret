@@ -208,7 +208,12 @@ impl Cabaret {
         let mut apart = BTreeMap::new();
         for change_id in synced {
             match self.sync_branch(&change_id, seen.get(&change_id.origin_branch_ref()).copied()) {
-                Ok(true) => refspecs.push(format!("{0}:{0}", change_id.branch_ref())),
+                Ok(true) => match self.root_conflicts(&change_id)? {
+                    None => refspecs.push(format!("{0}:{0}", change_id.branch_ref())),
+                    Some(files) => {
+                        apart.insert(change_id, format!("not pushed until its conflicts are resolved: {files}"));
+                    }
+                },
                 Ok(false) => {}
                 Err(error) => {
                     apart.insert(change_id, format!("{error:?}"));
@@ -507,13 +512,26 @@ impl Cabaret {
         self.store.import_forge_events(change_id, events)
     }
 
+    /// The files `change_id` holds conflicts in if it is a root, which is then kept from origin: everyone builds on it,
+    /// and origin's is what its conflicts are told from.
+    fn root_conflicts(&self, change_id: &ChangeIdRef) -> Result<Option<String>> {
+        self.store.query(|txn| {
+            let change = txn.change(change_id)?;
+            if !change.is_root() {
+                return Ok(None);
+            }
+            let files: Vec<_> = change.conflicted_files()?.iter().map(ToString::to_string).collect();
+            Ok((!files.is_empty()).then(|| files.join(", ")))
+        })
+    }
+
     /// Bring `change_id`'s branch level with origin's as last fetched, returning whether origin's
     /// is then behind and so wants pushing. A branch origin is ahead of fast-forwards. One that
     /// both have committed to takes origin's by a merge, committed with any conflicts as a rebase
-    /// commits them, or failing over them in a root, which is never searched for conflicts. One whose history origin
-    /// rewrote follows it when origin's branch as `seen` before the fetch held everything the local one does, so
-    /// that nothing is left behind, and otherwise fails: that was done with git, and is fixed with git. It also
-    /// fails, moving nothing, rather than move a workspace with uncommitted changes, which is left behind
+    /// commits them. One whose history origin rewrote follows it when origin's branch as `seen`
+    /// before the fetch held everything the local one does, so that nothing is left behind, and
+    /// otherwise fails: that was done with git, and is fixed with git. It also fails, moving
+    /// nothing, rather than move a workspace with uncommitted changes, which is left behind
     /// origin until they are committed.
     // TODO-someday(joel): a fetch by another tool between the rewrite and this sync leaves `seen`
     // already rewritten, and the branch is merged with what origin dropped; telling needs a
@@ -557,11 +575,7 @@ impl Cabaret {
                 // TODO-someday(joel): two repositories merging the same pair write different commits,
                 // and so merge once more; a commit written from its parents alone would be the same.
                 let theirs: ChangeId = format!("origin/{change_id}").parse()?;
-                let conflicts = change.merge(&theirs, origin, "sync")?.unwrap_or_default();
-                if change.is_root() && !conflicts.is_empty() {
-                    let files = conflicts.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-                    Err(format!("conflicts with origin in {files}; merge them with git"))?;
-                }
+                change.merge(&theirs, origin, "sync")?;
             }
             change.follow()?;
             Ok(!rewritten && !behind)
