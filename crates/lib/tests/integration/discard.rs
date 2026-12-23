@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::Pathspec;
+use cabaret_lib::{DiffView, Pathspec};
 use expect_test::expect;
 
 use super::{
@@ -14,7 +14,9 @@ use super::{
 fn discard(fixture: &Fixture, change: &str, pathspecs: &[&str]) -> String {
     let pathspecs: Vec<Pathspec> = pathspecs.iter().map(|spec| spec.parse().unwrap()).collect();
     match fixture.cabaret.discard(&id(change), &pathspecs) {
-        Ok(()) => format!("uncommitted {:?}", fixture.cabaret.workspace_files(&id(change), &[]).unwrap()),
+        Ok(()) => {
+            format!("uncommitted {:?}", fixture.cabaret.view_files(&id(change), DiffView::Workspace, &[]).unwrap())
+        }
         Err(error) => format!("error: {error:?}"),
     }
 }

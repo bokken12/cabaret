@@ -2,7 +2,7 @@
 //! tip then had it, whatever was marked before.
 
 use cabaret_lib::{
-    Identity, RevisionId, Scope,
+    DiffView, Identity, RevisionId, Scope,
     log::{ForgeEvent, LogAction},
 };
 use expect_test::expect;
@@ -34,7 +34,7 @@ fn mark_all(fixture: &Fixture, time: i64, revision: RevisionId) {
 
 /// The files of `child` bob has left to review.
 fn left(fixture: &Fixture) -> String {
-    let files = fixture.cabaret.review_files(&id("child"), &[]).unwrap();
+    let files = fixture.cabaret.view_files(&id("child"), DiffView::Review, &[]).unwrap();
     format!("{:?}", files.iter().map(|file| file.path().to_string()).collect::<Vec<_>>())
 }
 
