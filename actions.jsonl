@@ -1,1 +1,4 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"2e48ff8632c5f9b1e45259839b9188ee2d6a9126"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"2e48ff8632c5f9b1e45259839b9188ee2d6a9126"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"2e48ff8632c5f9b1e45259839b9188ee2d6a9126"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"2e48ff8632c5f9b1e45259839b9188ee2d6a9126"}
