@@ -67,6 +67,35 @@ fn quiet_change_keeps_no_ref_of_its_own() {
 }
 
 #[test]
+fn archive_takes_in_logs_time_after_time() {
+    let (origin, [lander, other]) = shared(AT_ONCE);
+    origin.create("later", "main", &alice());
+    land(&lander, "child");
+    sync(&lander);
+    sync(&lander);
+    origin.archive("later");
+    sync(&lander);
+    sync(&other);
+    for change in ["child", "later"] {
+        assert!(!origin.has_log(change) && other.snapshot(change).archived, "{change}");
+    }
+}
+
+#[test]
+fn archive_in_format_unknown_here_is_refused() {
+    let (origin, [clone]) = shared(AT_ONCE);
+    let refusal = |format| {
+        origin.move_archive(origin.formatted_commit(format, &[], 0));
+        format!("{:?}", clone.cabaret.sync().unwrap_err())
+    };
+    expect![[r#"
+        origin's archive is in format v2, which takes a newer Cabaret than this one to read
+        origin's archive has no format
+    "#]]
+    .assert_eq(&format!("{}\n{}\n", refusal(Some("v2")), refusal(None)));
+}
+
+#[test]
 fn log_stays_until_its_change_is_quiet() {
     let (origin, [clone]) = shared("minimum-owners = 1\n");
     land(&clone, "child");
