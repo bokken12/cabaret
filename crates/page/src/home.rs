@@ -3,6 +3,7 @@
 //! per change and x-position for depth in the stack.
 
 use std::{
+    cmp::Reverse,
     collections::{BTreeMap, BTreeSet},
     num::NonZeroUsize,
     path::PathBuf,
@@ -23,10 +24,29 @@ pub struct HomeDetail {
     /// The `CR`s it adds that bring it to the section: in the inbox those asking the viewer, unless
     /// the status is to fix them; in the outbox those the viewer wrote for others to act on.
     pub crs: usize,
+    /// How soon the viewer should act on it, in the inbox alone.
+    pub urgency: Option<Urgency>,
+}
+
+/// How soon a change in the inbox wants the viewer, least first: by how much it holds others up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Urgency {
+    /// Review no land waits for.
+    CatchUp,
+    /// The viewer's own to move along.
+    Chore,
+    /// A land waits for the viewer's review or endorsement, among others'.
+    Shared,
+    /// A land waits for the review or endorsement of the viewer alone.
+    Sole,
+    /// The viewer's to mend before others can build on it or review it; see [`NextStep::blocked`].
+    Broken,
+    /// Someone else's `CR` asks the viewer.
+    Asked,
 }
 
 impl From<HomeStatus> for HomeDetail {
-    fn from(status: HomeStatus) -> Self { Self { status: Some(status), crs: 0 } }
+    fn from(status: HomeStatus) -> Self { Self { status: Some(status), crs: 0, urgency: None } }
 }
 
 pub enum HomeStatus {
@@ -97,7 +117,8 @@ pub struct HomeTree<'a> {
 }
 
 impl HomeGraph {
-    /// Every change once, each under the deepest of its parents, siblings and roots by id.
+    /// Every change once, each under the deepest of its parents, siblings and roots as
+    /// `ranked` has them.
     pub fn forest(&self) -> Result<Vec<HomeTree<'_>>> {
         fn tree<'a>(
             graph: &'a HomeGraph,
@@ -122,9 +143,9 @@ impl HomeGraph {
         let depths = depths(self)?;
         let mut children: BTreeMap<&HomeKey, Vec<&HomeKey>> = BTreeMap::new();
         let mut roots = Vec::new();
-        for (id, node) in &self.nodes {
+        for id in ranked(self, &depths) {
             // The first by id of those equally deep.
-            match node.parents.iter().rev().max_by_key(|parent| depths[parent]) {
+            match self.nodes[id].parents.iter().rev().max_by_key(|parent| depths[parent]) {
                 Some(parent) => children.entry(parent).or_default().push(id),
                 None => roots.push(id),
             }
@@ -293,7 +314,7 @@ impl Text {
     pub fn graph(graph: &HomeGraph) -> Result<Self> {
         let depths = depths(graph)?;
         let mut rows = Vec::new();
-        for component in components(graph) {
+        for component in components(graph, &ranked(graph, &depths)) {
             rows.extend(draw(graph, &component, &depths)?);
         }
 
@@ -475,8 +496,28 @@ fn depths(graph: &HomeGraph) -> Result<BTreeMap<&HomeKey, usize>> {
     Ok(memo.into_iter().map(|(id, depth)| (id, depth.expect("every visit completed"))).collect())
 }
 
-/// Changes grouped by connectivity over parent edges, ordered by smallest id.
-fn components(graph: &HomeGraph) -> Vec<Vec<&HomeKey>> {
+/// Every change, those whose stack holds the most urgent first, then by id. A stack goes by the most
+/// urgent change in it, so that one is not lost below less urgent ancestors.
+fn ranked<'a>(graph: &'a HomeGraph, depths: &BTreeMap<&'a HomeKey, usize>) -> Vec<&'a HomeKey> {
+    let mut urgency: BTreeMap<&HomeKey, Option<Urgency>> =
+        graph.nodes.iter().map(|(id, node)| (id, node.detail.as_ref().and_then(|detail| detail.urgency))).collect();
+    let mut ids: Vec<&HomeKey> = graph.nodes.keys().collect();
+    // Children come before their parents, so each is settled before it is passed down.
+    ids.sort_by_key(|id| Reverse(depths[id]));
+    for &id in &ids {
+        let above = urgency[id];
+        for parent in &graph.nodes[id].parents {
+            let below = urgency.get_mut(parent).expect("graphs are closed under parents");
+            *below = above.max(*below);
+        }
+    }
+    ids.sort_by_key(|&id| (Reverse(urgency[id]), id));
+    ids
+}
+
+/// Changes grouped by connectivity over parent edges, the groups and the changes in each in the
+/// order of `ranked`.
+fn components<'a>(graph: &'a HomeGraph, ranked: &[&'a HomeKey]) -> Vec<Vec<&'a HomeKey>> {
     let mut neighbors: BTreeMap<&HomeKey, Vec<&HomeKey>> = BTreeMap::new();
     for (id, node) in &graph.nodes {
         neighbors.entry(id).or_default();
@@ -488,28 +529,27 @@ fn components(graph: &HomeGraph) -> Vec<Vec<&HomeKey>> {
 
     let mut all = Vec::new();
     let mut seen = BTreeSet::new();
-    for start in graph.nodes.keys() {
+    for &start in ranked {
         if !seen.insert(start) {
             continue;
         }
-        let mut component = vec![start];
+        let mut component = BTreeSet::from([start]);
         let mut frontier = vec![start];
         while let Some(id) = frontier.pop() {
             for &next in &neighbors[id] {
                 if seen.insert(next) {
-                    component.push(next);
+                    component.insert(next);
                     frontier.push(next);
                 }
             }
         }
-        component.sort();
-        all.push(component);
+        all.push(ranked.iter().copied().filter(|id| component.contains(id)).collect());
     }
     all
 }
 
 /// Parents-before-children order, following each stack depth-first so linear runs stay
-/// contiguous. Siblings order by id.
+/// contiguous. Siblings and roots keep the order of `component`.
 fn order_rows<'a>(graph: &'a HomeGraph, component: &[&'a HomeKey]) -> Vec<&'a HomeKey> {
     let mut children: BTreeMap<&HomeKey, Vec<&HomeKey>> = BTreeMap::new();
     let mut pending: BTreeMap<&HomeKey, usize> = BTreeMap::new();
@@ -522,8 +562,7 @@ fn order_rows<'a>(graph: &'a HomeGraph, component: &[&'a HomeKey]) -> Vec<&'a Ho
     }
 
     let mut rows = Vec::new();
-    let mut stack: Vec<&HomeKey> =
-        pending.iter().filter(|&(_, &parents)| parents == 0).map(|(&id, _)| id).rev().collect();
+    let mut stack: Vec<&HomeKey> = component.iter().copied().filter(|id| pending[id] == 0).rev().collect();
     while let Some(id) = stack.pop() {
         rows.push(id);
         let mut ready = Vec::new();

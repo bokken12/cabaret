@@ -11,7 +11,7 @@ use std::{
 use cabaret_config::{Hints, SyncedAt};
 use cabaret_page::{
     ChangeBody, ChangePage, CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeKey, HomeLand, HomeNode, HomeStatus,
-    LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts, Text, WorkspaceState, name,
+    LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts, Text, Urgency, WorkspaceState, name,
 };
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Error, FileDiff, FileVersion,
@@ -949,18 +949,20 @@ impl Cabaret {
                     (None, None) => (asking > 0).then_some(HomeStatus::FixCrs),
                 };
                 if let Some(status) = status {
+                    let urgency = Some(urgency(change, viewer, &status, &crs)?);
                     let crs = if matches!(status, HomeStatus::FixCrs) { 0 } else { asking };
-                    inbox.insert(id.clone().into(), HomeDetail { status: Some(status), crs });
+                    inbox.insert(id.clone().into(), HomeDetail { status: Some(status), crs, urgency });
                 }
                 for (land, version, files) in landed_left(txn, change, viewer, fresh)? {
                     let key = HomeKey { change: id.clone(), land: Some(land) };
                     landed.insert(key.clone(), version);
-                    inbox.insert(key, HomeStatus::Review { files }.into());
+                    let status = Some(HomeStatus::Review { files });
+                    inbox.insert(key, HomeDetail { status, crs: 0, urgency: Some(Urgency::CatchUp) });
                 }
                 let awaited = crs.iter().filter(|cr| cr.awaited_by(viewer, &change.owners)).count();
                 if pending || awaited > 0 {
                     let status = step.map(|next_step| HomeStatus::Owned { next_step });
-                    outbox.insert(id.clone().into(), HomeDetail { status, crs: awaited });
+                    outbox.insert(id.clone().into(), HomeDetail { status, crs: awaited, urgency: None });
                 }
             }
             let checked_out = match self.audience {
@@ -1288,6 +1290,31 @@ fn next_step<'txn>(
                 .expect("some parent is on no other"),
         },
     }))
+}
+
+/// How soon `viewer` should act on `change`, which adds `crs` and is in their inbox for `status`.
+fn urgency(change: &Change<'_>, viewer: &Identity, status: &HomeStatus, crs: &[Cr]) -> Result<Urgency> {
+    // One they left themselves keeps nobody waiting.
+    let own = |cr: &Cr| cr.author.as_ref().is_some_and(|author| author.contains(viewer));
+    if crs.iter().any(|cr| cr.asks(viewer, &change.owners) && !own(cr)) {
+        return Ok(Urgency::Asked);
+    }
+    match status {
+        HomeStatus::Owned { next_step } if next_step.blocked() => return Ok(Urgency::Broken),
+        HomeStatus::Owned { .. } | HomeStatus::FixCrs => return Ok(Urgency::Chore),
+        HomeStatus::Workspace { .. } => unreachable!("workspaces have a section of their own"),
+        HomeStatus::Review { .. } | HomeStatus::Endorse => {}
+    }
+    if change.archived {
+        return Ok(Urgency::CatchUp);
+    }
+    let mut awaited = change.unreviewed()?;
+    awaited.extend(change.unendorsed());
+    if !awaited.contains(viewer) {
+        return Ok(Urgency::CatchUp);
+    }
+    awaited.extend(crs.iter().flat_map(|cr| cr.asked_of(&change.owners)).cloned());
+    Ok(if awaited.len() == 1 { Urgency::Sole } else { Urgency::Shared })
 }
 
 /// The parents of `change_id` that have moved on since it last took them in, none once archived.
