@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Identity, Pathspec, Reviewing, Scope, Tag, safeguard::SafeguardKind};
+use cabaret_lib::{DiffView, Identity, Pathspec, Reviewing, Scope, Tag, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, carol, id, landed_into, outcome};
@@ -28,7 +28,7 @@ fn act_as(fixture: &mut Fixture, identity: &Identity) { fixture.cabaret.set_conf
 /// The files of `child` that `reviewer` has left to review.
 fn left(fixture: &mut Fixture, reviewer: &Identity) -> String {
     act_as(fixture, reviewer);
-    let files = fixture.cabaret.review_files(&id("child"), &[]).unwrap();
+    let files = fixture.cabaret.view_files(&id("child"), DiffView::Review, &[]).unwrap();
     act_as(fixture, &alice());
     format!("{:?}", files.iter().map(|file| file.path().to_string()).collect::<Vec<_>>())
 }
@@ -169,7 +169,7 @@ fn obligations_are_read_from_tip_of_change() {
         &[(".cabaret/obligations.toml", "[[rule]]\nfiles = [\"src/**\"]\nblock = \"bob@example.com\"\n")],
     );
     fixture.mark_all("child");
-    expect![[r#"[".cabaret/obligations.toml", "src/main.rs"]"#]].assert_eq(&left(&mut fixture, &bob()));
+    expect![[r#"["src/main.rs", ".cabaret/obligations.toml"]"#]].assert_eq(&left(&mut fixture, &bob()));
     expect!["refused: files left to review by: bob@example.com"].assert_eq(&land(&fixture));
 }
 

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use cabaret_lib::DiffView;
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, id};
@@ -22,7 +23,7 @@ fn bumped() -> Fixture {
 #[test]
 fn bump_reads_as_a_modified_file() {
     let fixture = bumped();
-    let files = fixture.cabaret.review_files(&id("change"), &[]).unwrap();
+    let files = fixture.cabaret.view_files(&id("change"), DiffView::Review, &[]).unwrap();
     expect![[r#"[Modified { path: "lib" }]"#]].assert_eq(&format!("{files:?}"));
     let text = |change| fixture.text(fixture.tip(change), "lib").unwrap();
     expect![[r"
@@ -48,5 +49,6 @@ fn conflicting_bumps_keep_the_changes_own() {
 fn bump_is_marked_reviewed() {
     let fixture = bumped();
     fixture.mark_all("change");
-    expect!["[]"].assert_eq(&format!("{:?}", fixture.cabaret.review_files(&id("change"), &[]).unwrap()));
+    expect!["[]"]
+        .assert_eq(&format!("{:?}", fixture.cabaret.view_files(&id("change"), DiffView::Review, &[]).unwrap()));
 }

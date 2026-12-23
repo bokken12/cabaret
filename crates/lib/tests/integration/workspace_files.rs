@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::Pathspec;
+use cabaret_lib::{DiffView, Pathspec};
 use expect_test::expect;
 
 use super::{
@@ -13,7 +13,7 @@ use super::{
 
 fn workspace_files(fixture: &Fixture, change: &str, pathspecs: &[&str]) -> String {
     let pathspecs: Vec<Pathspec> = pathspecs.iter().map(|spec| spec.parse().unwrap()).collect();
-    match fixture.cabaret.workspace_files(&id(change), &pathspecs) {
+    match fixture.cabaret.view_files(&id(change), DiffView::Workspace, &pathspecs) {
         Ok(files) => format!("{files:?}"),
         Err(error) => format!("error: {error:?}"),
     }

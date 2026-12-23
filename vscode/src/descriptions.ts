@@ -2,7 +2,7 @@ import { type Cabaret, type ChangeId, type SafeguardKind } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import { type Pages } from "./pages.js";
-import { despite, openCabaret } from "./session.js";
+import { despite, viewedCabaret } from "./session.js";
 
 export const DESCRIPTION_SCHEME = "cabaret-description";
 
@@ -36,14 +36,14 @@ export class DescriptionProvider implements vscode.FileSystemProvider {
   }
 
   async readFile(uri: vscode.Uri): Promise<Uint8Array> {
-    const { description } = await openCabaret().change(descriptionChange(uri));
+    const { description } = await viewedCabaret().change(descriptionChange(uri));
     return Buffer.from(description ?? "");
   }
 
   async writeFile(uri: vscode.Uri, content: Uint8Array): Promise<void> {
     const change = descriptionChange(uri);
     const text = Buffer.from(content).toString();
-    await openCabaret().setDescription(change, text.trim() === "" ? undefined : text);
+    await viewedCabaret().setDescription(change, text.trim() === "" ? undefined : text);
   }
 
   readDirectory(): never {

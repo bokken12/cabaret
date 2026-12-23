@@ -23,12 +23,13 @@ import { DESCRIPTION_SCHEME, DescriptionProvider, editDescription, editTitle } f
 import { BLOB_SCHEME, BlobProvider } from "./fileDiffs.js";
 import { mark, step, stepIn, stepOut, switchView } from "./navigate.js";
 import { updatePageContext } from "./pageContext.js";
+import { registerPerspective } from "./perspective.js";
 import { onChange, parentForNewChange } from "./pickChange.js";
 import { syncPeriodically, watchRepository } from "./repository.js";
 import { HOME, type Location, parseRoute, SCHEME } from "./routes.js";
 import { action, plannedSequence, sequencedAction } from "./sequence.js";
 import { type Pages, PreferredPages } from "./pages.js";
-import { command, openCabaret, reporting } from "./session.js";
+import { command, reporting, viewedCabaret } from "./session.js";
 import { inPageLanguage, TextPages } from "./textPages.js";
 import { WebPages } from "./webPages.js";
 import { gotoWorkspace, openInWorkspace, takeHandoff } from "./workspaces.js";
@@ -105,8 +106,9 @@ export function activate(context: vscode.ExtensionContext) {
       reporting(() => pages.open(parseRoute(vscode.Uri.parse(uri)))),
     ),
     vscode.commands.registerCommand("cabaret.openLine", (change: ChangeId, location: Location) =>
-      reporting(() => openInWorkspace(context, openCabaret(), change, location)),
+      reporting(() => openInWorkspace(context, viewedCabaret(), change, location)),
     ),
+    registerPerspective(pages),
     command("cabaret.home", () => pages.open(HOME)),
     onChange("cabaret.showChange", pages, (_, change) => pages.open({ kind: "Show", change })),
     command("cabaret.diff", (cabaret) => switchView(cabaret, pages, "diff")),
@@ -120,7 +122,7 @@ export function activate(context: vscode.ExtensionContext) {
     command("cabaret.refresh", () => pages.refreshOpen()),
     vscode.commands.registerCommand("cabaret.mark", (clicked?: unknown) =>
       // A page's context menu passes what was clicked too, but its cursor is already there.
-      reporting(() => mark(openCabaret(), pages, clicked instanceof vscode.Uri ? clicked : undefined)),
+      reporting(() => mark(viewedCabaret(), pages, clicked instanceof vscode.Uri ? clicked : undefined)),
     ),
     command("cabaret.stepUp", (cabaret) => step(cabaret, pages, "up")),
     command("cabaret.stepDown", (cabaret) => step(cabaret, pages, "down")),

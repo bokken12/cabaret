@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, fs};
 
-use cabaret_lib::safeguard::SafeguardKind;
+use cabaret_lib::{DiffView, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, id, outcome, worktree};
@@ -98,7 +98,7 @@ fn driver_named_by_the_repository_merges() {
     "#]]
     .assert_eq(&fixture.text(fixture.tip("child"), "merged.txt").unwrap());
     // The base review is against was merged alike.
-    expect!["[]"].assert_eq(&format!("{:?}", fixture.cabaret.review_files(&id("child"), &[]).unwrap()));
+    expect!["[]"].assert_eq(&format!("{:?}", fixture.cabaret.view_files(&id("child"), DiffView::Review, &[]).unwrap()));
 }
 
 #[test]
@@ -114,7 +114,8 @@ fn driver_runs_once_for_a_merge_that_review_makes_again() {
     rebase(&fixture, "child", None);
     fs::write(&runs, "").unwrap();
     for _ in 0..3 {
-        expect!["[]"].assert_eq(&format!("{:?}", fixture.cabaret.review_files(&id("child"), &[]).unwrap()));
+        expect!["[]"]
+            .assert_eq(&format!("{:?}", fixture.cabaret.view_files(&id("child"), DiffView::Review, &[]).unwrap()));
     }
     expect![["ran\n"]].assert_eq(&fs::read_to_string(&runs).unwrap());
 }

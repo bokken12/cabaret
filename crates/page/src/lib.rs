@@ -5,7 +5,7 @@ mod text;
 
 pub use file_tree::{FileEntry, FileTree, origin};
 pub use home::{
-    Home, HomeDetail, HomeGraph, HomeKey, HomeLand, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync,
+    Home, HomeDetail, HomeGraph, HomeKey, HomeLand, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, Urgency,
     WorkspaceState, ago,
 };
 pub use page::{

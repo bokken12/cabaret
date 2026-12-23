@@ -99,6 +99,10 @@
         "title": "Cabaret: Refresh"
       },
       {
+        "command": "cabaret.viewAs",
+        "title": "Cabaret: View As"
+      },
+      {
         "command": "cabaret.mark",
         "title": "Cabaret: Mark Reviewed",
         "icon": "$(check)"
@@ -346,6 +350,11 @@
       {
         "command": "cabaret.stepDown",
         "key": "shift+4",
+        "when": "editorTextFocus && cabaret.page && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
+      },
+      {
+        "command": "cabaret.viewAs",
+        "key": "shift+2",
         "when": "editorTextFocus && cabaret.page && !editorHasSelection && (!vim.active || vim.mode == 'Normal')"
       },
       {

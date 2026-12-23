@@ -17,8 +17,9 @@ use std::{
 };
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, Error, ForgeChangeId, Identity, Landing, Pathspec, Result,
-    Reviewing, RevisionId, TreeId,
+    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, DiffView, Error, ForgeChangeId, Identity, Landing, Pathspec, Result,
+    Reviewing,
+    RevisionId, TreeId,
     log::{self, EventPlace, ForgeEvent, Format, LogAction},
     safeguard::SafeguardKind,
 };
@@ -247,7 +248,7 @@ impl Fixture {
 
     /// Mark every file the fixture's identity has left to review in `change` reviewed at its tip.
     pub fn mark_all(&self, change: &str) {
-        let files = self.cabaret.review_files(&id(change), &[]).unwrap();
+        let files = self.cabaret.view_files(&id(change), DiffView::Review, &[]).unwrap();
         let pathspecs: Vec<Pathspec> = files.iter().map(|file| Pathspec::literal(file.path())).collect();
         self.cabaret.mark(&id(change), &pathspecs, None).unwrap();
     }
@@ -457,13 +458,22 @@ impl Fixture {
             filename: filename.into(),
             oid,
         };
-        let tree = |entry| self.repo.write_object(&gix::objs::Tree { entries: vec![entry] }).unwrap().detach();
-        let shard = tree(entry(EntryKind::Commit, change.replace('/', ":"), head));
-        let root = tree(entry(EntryKind::Tree, format!("{:02x}", hash.first_byte()), shard));
+        let tree = |entries| self.repo.write_object(&gix::objs::Tree { entries }).unwrap().detach();
+        let shard = tree(vec![entry(EntryKind::Commit, change.replace('/', ":"), head)]);
+        let format = self.repo.write_blob("v1").unwrap().detach();
+        let root = tree(vec![
+            entry(EntryKind::Tree, format!("{:02x}", hash.first_byte()), shard),
+            entry(EntryKind::Blob, "format".into(), format),
+        ]);
         let archive = self.commit_tree(TreeId(root), &[RevisionId(head)]);
-        self.repo.reference("refs/cabaret/archive", archive.0, PreviousValue::Any, "test").unwrap();
+        self.move_archive(archive);
         self.repo.find_reference(&id(change).log_ref()).unwrap().delete().unwrap();
         self.delete_branch(change);
+    }
+
+    /// Point this repository's archive, as an origin, at `revision`.
+    pub fn move_archive(&self, revision: RevisionId) {
+        self.repo.reference("refs/cabaret/archive", revision.0, PreviousValue::Any, "test").unwrap();
     }
 
     /// Whether anything has been logged about `change`.
@@ -654,7 +664,7 @@ impl Fixture {
             Err(error) => writeln!(out, "  base {error:?}").unwrap(),
             Ok(base) => {
                 writeln!(out, "  base {}", self.ancestor_at(change, base)).unwrap();
-                let files = self.cabaret.changed_files(&id(change), &[]).unwrap();
+                let files = self.cabaret.view_files(&id(change), DiffView::Diff, &[]).unwrap();
                 let diff = match files.is_empty() {
                     true => "(empty)".into(),
                     false => words(files.iter().map(file).collect()),

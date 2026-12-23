@@ -42,6 +42,7 @@ This follows OCaml stable types as used at Jane Street: `Stable.V1`, `Stable.V2`
 - **Stored lines under test.** The types test holds every action of every format as the text logs hold it, with a snapshot of what each is read as. Those lines are only ever added, never edited. A refactor that would change what is stored fails there.
 - **Unknown fields are refused.** Every stored type denies unknown fields, so text that does not match its format fails to parse instead of losing data.
 - **Unknown formats are refused by name**, with the message that tells the user to get a newer Cabaret.
+- **The archive names its own format**, in a `format` file at the root of its tree, and is refused the same way. It holds log heads as they are, so a new log format is no new archive format; only a new layout of the tree is.
 
 ## Alternatives Considered
 

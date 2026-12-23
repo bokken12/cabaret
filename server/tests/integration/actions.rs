@@ -79,7 +79,13 @@ fn feature() -> Fixture {
 }
 
 fn left_to_review(fixture: &Fixture) -> Vec<String> {
-    fixture.cabaret.review_files(&id("feature"), &[]).unwrap().iter().map(|file| file.path().to_string()).collect()
+    fixture
+        .cabaret
+        .view_files(&id("feature"), DiffView::Review, &[])
+        .unwrap()
+        .iter()
+        .map(|file| file.path().to_string())
+        .collect()
 }
 
 #[test]

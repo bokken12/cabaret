@@ -16,7 +16,7 @@ import * as vscode from "vscode";
 import { openFileDiffs, replacingActive } from "./fileDiffs.js";
 import { type ActivePage, type Pages } from "./pages.js";
 import { followLine, HOME, pageKind } from "./routes.js";
-import { despite, openCabaret, reporting } from "./session.js";
+import { despite, viewedCabaret, reporting } from "./session.js";
 
 const VIEW_TYPE = "cabaret.page";
 
@@ -106,7 +106,7 @@ class WebPage implements ActivePage {
   async go(link: string): Promise<void> {
     const parsed = parseLink(link);
     if (parsed.kind === "Diff" || parsed.kind === "Folder") {
-      const cabaret = openCabaret();
+      const cabaret = viewedCabaret();
       const files = await cabaret.viewFiles(parsed.change, parsed.view, parsed.land);
       const named = files.filter((file) => names(parsed, file));
       await openFileDiffs(cabaret, parsed.view, parsed, named);
@@ -127,7 +127,7 @@ class WebPage implements ActivePage {
     const render = ++this.renders;
     const { link } = this;
     this.rendering();
-    const { title, html } = await openCabaret().htmlPage(link);
+    const { title, html } = await viewedCabaret().htmlPage(link);
     if (render !== this.renders) {
       return;
     }
@@ -163,7 +163,7 @@ class WebPage implements ActivePage {
   }
 
   private async submit(label: string, body: string): Promise<void> {
-    const acted = await despite(label, "Proceed Anyway", (allow) => openCabaret().act(body, allow));
+    const acted = await despite(label, "Proceed Anyway", (allow) => viewedCabaret().act(body, allow));
     if (acted !== undefined) {
       vscode.window.showInformationMessage(`Cabaret: ${acted.done.report}`);
       await this.go(acted.done.back);
@@ -207,7 +207,7 @@ class WebPage implements ActivePage {
     }
     const rows = this.selecting || this.cursor === undefined ? this.selected : [this.cursor];
     const links = rows.map(parseLink);
-    const files = (await openCabaret().viewFiles(route.change, route.view, route.land)).filter((file) =>
+    const files = (await viewedCabaret().viewFiles(route.change, route.view, route.land)).filter((file) =>
       links.some((link) => names(link, file)),
     );
     if (files.length === 0) {

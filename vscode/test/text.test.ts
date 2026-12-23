@@ -2,6 +2,7 @@ import * as assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { type PlacedCr } from "@cabaret/node";
 import * as vscode from "vscode";
 
@@ -382,6 +383,42 @@ cabaret.stepOut
     } finally {
       git("reset", "--hard", "HEAD~1");
     }
+  });
+
+  test("viewing as someone else shows their pages and writes nothing", async () => {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    assert.ok(folder, "no workspace folder");
+    const log = () => execFileSync("git", ["rev-parse", "refs/cabaret/changes/feature"], { cwd: folder }).toString();
+    const page = () => vscode.window.activeTextEditor?.document.getText();
+    await vscode.commands.executeCommand("cabaret.home");
+    const yours = page();
+    const before = log();
+    await vscode.commands.executeCommand("cabaret.viewAs", "bob@example.com");
+    try {
+      assert.equal(
+        page(),
+        ` ╭─────────┬──────────┬──────────────╮
+ │ inbox 0 │ outbox 0 │ workspaces 1 │
+─┘         └──────────┴──────────────┴─
+
+nothing waiting on bob@example.com
+`,
+      );
+      await vscode.commands.executeCommand("cabaret.openPage", "cabaret:/show/feature");
+      await vscode.commands.executeCommand("cabaret.toggleEndorsed");
+      assert.equal(log(), before);
+    } finally {
+      // You come first in the picker, which takes a while to show.
+      let picked = false;
+      const picking = vscode.commands.executeCommand("cabaret.viewAs").then(() => (picked = true));
+      while (!picked) {
+        await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+        await setTimeout(20);
+      }
+      await picking;
+    }
+    await vscode.commands.executeCommand("cabaret.home");
+    assert.equal(page(), yours);
   });
 
   test("saving an unchanged description succeeds", async () => {

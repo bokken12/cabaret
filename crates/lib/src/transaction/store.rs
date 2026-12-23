@@ -89,6 +89,14 @@ impl From<ThreadSafeRepository> for Store {
 impl Store {
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> { Ok(ThreadSafeRepository::discover(dir)?.into()) }
 
+    /// Every write takes a lock first, so refusing a viewer theirs keeps anything from being written as them.
+    fn check_writes(&self) -> Result<()> {
+        match &self.actor {
+            Actor::Committer | Actor::Authenticated(_) => Ok(()),
+            Actor::Viewer(viewer) => Err(format!("nothing can be changed while viewing as {viewer}"))?,
+        }
+    }
+
     /// Take the lock of each of `ids`, in a fixed order to avoid deadlock. A change's lock covers
     /// both its log and its branch.
     fn lock<'a>(&self, ids: impl IntoIterator<Item = &'a ChangeIdRef>) -> Result<Vec<Marker>> {
@@ -97,6 +105,9 @@ impl Store {
             if !unique.insert(id) {
                 Err("cannot declare the same change twice")?;
             }
+        }
+        if !unique.is_empty() {
+            self.check_writes()?;
         }
         let dir = self.locks.join("change");
         let mut locks = Vec::with_capacity(unique.len());
@@ -116,6 +127,7 @@ impl Store {
     /// Wait for a turn to sync, which lasts until the file is dropped. The system holds this lock, so
     /// it goes with its process, however long a sync takes or however it ends.
     pub fn lock_sync(&self) -> Result<File> {
+        self.check_writes()?;
         fs::create_dir_all(&self.locks)?;
         let file = File::create(self.locks.join("sync"))?;
         file.lock()?;
