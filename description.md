@@ -1,0 +1,1 @@
+A change that puts a submodule in place of a directory deletes files whose paths are then below the submodule. Looking one up went into the submodule as a directory and failed, as its commit is not in this repository, and home failed with it for everyone who could see the change.
