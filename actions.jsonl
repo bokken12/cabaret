@@ -1,11 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/github.rs","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/timeline.graphql","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github.rs","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github_responses/closed_and_commented_on.json","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/archive.rs","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/archive.rs","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/quiet_logs.rs","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"60dadf6ac63626c7fcfe3f19b0ee8fb95ed2f2a2"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
