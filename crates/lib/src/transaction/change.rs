@@ -10,7 +10,7 @@ use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, FileDiff, ForgeChangeId, Identity, Land, Lands,
     Pathspec, RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
     log::{LogAction, render},
-    safeguard::Safeguard,
+    safeguard::{MAX_TITLE, Safeguard},
 };
 use gix::{
     ObjectId, Repository,
@@ -487,6 +487,24 @@ impl<'txn> Change<'txn> {
         self.described = true;
     }
 
+    /// Set the title to one someone gives, `None` clearing it. One a forge gives is taken as it is.
+    pub fn set_title(&mut self, title: Option<String>) -> Result<()> {
+        if let Some(title) = &title {
+            if title.trim().is_empty() {
+                Err("a title cannot be blank")?;
+            }
+            if title.contains(['\n', '\r']) {
+                Err("a title is one line")?;
+            }
+            let length = title.chars().count();
+            if length > MAX_TITLE {
+                self.txn.check(Safeguard::LongTitle { length });
+            }
+        }
+        self.record(LogAction::SetTitle { title });
+        Ok(())
+    }
+
     /// Set the owners, against safeguards on dropping others than you and on leaving none.
     pub fn set_owners(&mut self, owners: &BTreeSet<Identity>) -> Result<()> {
         if self.owners == *owners {
@@ -806,6 +824,28 @@ impl<'txn> Change<'txn> {
         let conflicts = merge_commit(txn, &mut landed, &other.labeled(), commit)?;
         self.tip = landed.revision;
         Ok(conflicts)
+    }
+
+    /// Commit the undoing of what `reverted` brings over its base, returning the files left
+    /// conflicted: a merge of this change with that base, as though both were made from its tip.
+    pub fn revert(&mut self, reverted: &Change<'_>) -> Result<BTreeSet<RepoPath>> {
+        let txn = self.txn;
+        let before = format!("before {}", reverted.id);
+        let labels = Labels {
+            ancestor: Some(reverted.id.as_bstr()),
+            current: Some(self.id.as_bstr()),
+            other: Some(before.as_str().into()),
+        };
+        let ours = txn.repo.find_commit(self.tip.0)?.tree()?;
+        let theirs = txn.repo.find_commit(reverted.base()?.0)?.tree()?;
+        let base = txn.repo.find_commit(reverted.tip.0)?.tree_id()?.detach();
+        let merged = merge::trees(&txn.repo, base, &ours, &theirs, labels)?;
+        if merged.tree == ours.id {
+            Err(format!("the parents hold nothing {} brought to revert", reverted.id))?;
+        }
+        let message = self.title.clone().unwrap_or_else(|| self.id.to_string());
+        self.tip = txn.commit(TreeId(merged.tree), vec![self.tip], message)?;
+        Ok(merged.conflicts)
     }
 }
 
