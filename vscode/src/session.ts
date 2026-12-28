@@ -1,4 +1,4 @@
-import { Cabaret, type ChangeId, type Refused, type SafeguardKind } from "@cabaret/node";
+import { Cabaret, type ChangeId, type Identity, type Refused, type SafeguardKind } from "@cabaret/node";
 import * as vscode from "vscode";
 
 /** The cabaret workspace this window is open on. */
@@ -10,14 +10,44 @@ export function workspaceFolder(): vscode.Uri {
   return folder;
 }
 
-let session: { dir: string; cabaret: Cabaret } | undefined;
+type Session = {
+  dir: string;
+  cabaret: Cabaret;
+  /** Whoever else pages are shown as, and the repository as they see it. */
+  viewing?: { viewer: Identity; cabaret: Cabaret };
+};
 
-export function openCabaret(): Cabaret {
+let session: Session | undefined;
+
+function openSession(): Session {
   const dir = workspaceFolder().fsPath;
   if (session?.dir !== dir) {
     session = { dir, cabaret: new Cabaret(dir) };
   }
-  return session.cabaret;
+  return session;
+}
+
+/** The repository as you, whoever pages are shown as: for what goes on behind them. */
+export function openCabaret(): Cabaret {
+  return openSession().cabaret;
+}
+
+/** The repository as whoever pages are shown as, which refuses every write when that is not you. */
+export function viewedCabaret(): Cabaret {
+  const { cabaret, viewing } = openSession();
+  return viewing?.cabaret ?? cabaret;
+}
+
+/** Whoever pages are shown as, when that is not you. */
+export function viewer(): Identity | undefined {
+  return session?.viewing?.viewer;
+}
+
+/** Show pages as `viewer`, who may be you. */
+export async function viewAs(viewer: Identity): Promise<void> {
+  const session = openSession();
+  const { cabaret } = session;
+  session.viewing = viewer === (await cabaret.identity()) ? undefined : { viewer, cabaret: cabaret.viewedBy(viewer) };
 }
 
 export function errorMessage(error: unknown): string {
@@ -33,7 +63,7 @@ export async function reporting(run: () => Promise<void>): Promise<void> {
 }
 
 export function command(name: string, run: (cabaret: Cabaret) => Promise<void>): vscode.Disposable {
-  return vscode.commands.registerCommand(name, () => reporting(() => run(openCabaret())));
+  return vscode.commands.registerCommand(name, () => reporting(() => run(viewedCabaret())));
 }
 
 export const words = (ids: Iterable<string>): string => [...ids].join(", ");

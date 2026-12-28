@@ -36,6 +36,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
         itemTypes: [
           RENAMED_TITLE_EVENT
           BASE_REF_CHANGED_EVENT
+          AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT
           REVIEW_REQUESTED_EVENT
           REVIEW_REQUEST_REMOVED_EVENT
           PULL_REQUEST_REVIEW
@@ -72,6 +73,15 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String, $editsAft
             }
             previousRefName
             currentRefName
+          }
+          ... on AutomaticBaseChangeSucceededEvent {
+            id
+            createdAt
+            actor {
+              login
+            }
+            oldBase
+            newBase
           }
           ... on ReviewRequestedEvent {
             id

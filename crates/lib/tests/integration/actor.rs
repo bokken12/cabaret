@@ -2,10 +2,11 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Actor, Cabaret, HomeSection, Identity, Pathspec, Route};
+use cabaret_lib::{Actor, Cabaret, DiffView, HomeSection, Identity, Pathspec, Route};
 use expect_test::expect;
+use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, alice, carol, id};
+use super::fixture::{Fixture, alice, carol, id, shown};
 
 fn dana() -> Identity { Identity("github:dana".into()) }
 
@@ -90,6 +91,46 @@ fn each_actor_sees_their_own_pages() {
         .assert_eq(&next_step(&fixture.cabaret));
     expect!["Next step: [r] review by carol@example.com"].assert_eq(&next_step(&as_carol));
 
-    let left = |cabaret: &Cabaret| cabaret.review_files(&id("shared"), &[]).unwrap().len();
+    let left = |cabaret: &Cabaret| cabaret.view_files(&id("shared"), DiffView::Review, &[]).unwrap().len();
     assert_eq!((left(&fixture.cabaret), left(&as_carol)), (0, 1));
+}
+
+#[test]
+fn a_viewer_sees_the_pages_of_whom_they_view_as_and_writes_nothing() {
+    let fixture = feature();
+    fixture.checkout("feature");
+    fixture.write("feature.txt", "edited\n");
+    let dana = fixture.cabaret.acting_as(Actor::Authenticated(dana()));
+    let viewer = fixture.cabaret.acting_as(Actor::Viewer(self::dana()));
+    let feature = id("feature");
+    let page = |cabaret: &Cabaret, route: &Route| cabaret.page_text(route).unwrap().to_string();
+    for route in [
+        Route::Home { section: HomeSection::Inbox },
+        Route::Show { change: feature.clone(), land: None },
+        Route::Files { view: DiffView::Review, change: feature.clone(), land: None },
+        Route::Files { view: DiffView::Workspace, change: feature.clone(), land: None },
+    ] {
+        assert_eq!(page(&viewer, &route), page(&dana, &route));
+    }
+
+    let before = fixture.refs();
+    let none = BTreeSet::new();
+    let attempts = [
+        ("mark", shown(viewer.mark(&feature, &[], None).map(drop))),
+        ("endorse", shown(viewer.endorse(&feature, &none))),
+        ("commit", shown(viewer.commit(&feature, &[], &none).map(drop))),
+        ("discard", shown(viewer.discard(&feature, &[]))),
+        ("create", shown(viewer.create(&id("created"), "", &nebts![id("main")], &alice(), &none))),
+        ("sync", shown(viewer.sync().map(drop))),
+    ];
+    let attempts = attempts.map(|(name, outcome)| format!("{name}: {outcome}")).join("\n");
+    expect![[r#"
+        mark: error: nothing can be changed while viewing as github:dana
+        endorse: error: nothing can be changed while viewing as github:dana
+        commit: error: nothing can be changed while viewing as github:dana
+        discard: error: nothing can be changed while viewing as github:dana
+        create: error: nothing can be changed while viewing as github:dana
+        sync: error: nothing can be changed while viewing as github:dana"#]]
+    .assert_eq(&attempts);
+    assert_eq!(fixture.refs(), before);
 }

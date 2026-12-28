@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_forge::github::{PullRequest, Response, Updated};
 use cabaret_lib::{
-    ForgeChangeId, Identity,
+    DiffView, ForgeChangeId, Identity,
     log::{EventPlace, ForgeEvent, LogAction},
 };
 use expect_test::expect;
@@ -290,7 +290,7 @@ fn merge_on_forge_records_land_leaving_review_to_do() {
     let snapshot = fixture.snapshot("child");
     assert!(snapshot.archived);
     assert_eq!(snapshot.landed, Some(commit));
-    let left = fixture.cabaret.review_files(&id("child"), &[]).unwrap();
+    let left = fixture.cabaret.view_files(&id("child"), DiffView::Review, &[]).unwrap();
     expect![[r#"["child.txt"]"#]]
         .assert_eq(&format!("{:?}", left.iter().map(|file| file.path().to_string()).collect::<Vec<_>>()));
 }

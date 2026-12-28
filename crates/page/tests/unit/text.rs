@@ -47,6 +47,7 @@ fn standing() -> Standing {
         next_step: None,
         behind: BTreeSet::new(),
         left_landed: Vec::new(),
+        conflicts: BTreeSet::new(),
         crs: Vec::new(),
     }
 }

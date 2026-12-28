@@ -3,14 +3,14 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::Pathspec;
+use cabaret_lib::{DiffView, Pathspec};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, id};
 
 fn review_files(fixture: &Fixture, change: &str, pathspecs: &[&str]) -> String {
     let pathspecs: Vec<Pathspec> = pathspecs.iter().map(|spec| spec.parse().unwrap()).collect();
-    format!("{:?}", fixture.cabaret.review_files(&id(change), &pathspecs).unwrap())
+    format!("{:?}", fixture.cabaret.view_files(&id(change), DiffView::Review, &pathspecs).unwrap())
 }
 
 /// Mark `files` of `change` reviewed at its current tip, as the fixture's identity.

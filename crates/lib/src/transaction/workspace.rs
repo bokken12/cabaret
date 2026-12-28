@@ -110,6 +110,7 @@ impl<'txn> Workspace<'txn> {
         fs::create_dir_all(&worktrees)?;
         // No lock covers a workspace yet to be made, so making its record is what claims the id.
         fs::create_dir(&admin).map_err(|error| format!("workspace {id} already exists: {error}"))?;
+        txn.make_branch(change_id)?;
         fs::write(admin.join("commondir"), "../..\n")?;
         fs::write(admin.join("gitdir"), format!("{}\n", path.join(".git").display()))?;
         fs::write(admin.join("HEAD"), format!("ref: {}\n", change_id.branch_ref().as_bstr()))?;
@@ -145,6 +146,7 @@ impl<'txn> Workspace<'txn> {
         if let Some(holder) = self.txn.workspace_holding(to)? {
             Err(format!("{to} is already checked out in workspace {holder}"))?;
         }
+        self.txn.make_branch(to)?;
         self.discard_tracked()?;
         let repo = self.repo()?;
         let from = repo.head_commit()?.tree()?;
@@ -690,6 +692,17 @@ impl<'txn> Change<'txn> {
 }
 
 impl<'txn> Transaction<'txn> {
+    /// Whether git is partway through an operation in any workspace. A rebase leaves HEAD detached
+    /// until it is done, when it moves the branch it began on.
+    pub fn git_operating(&'txn self) -> Result<bool> {
+        for workspace in self.workspaces()? {
+            if self.workspace(workspace.to_ref())?.repo()?.state().is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// The workspace with `change_id` checked out, if any.
     pub fn workspace_holding(&'txn self, change_id: &ChangeIdRef) -> Result<Option<WorkspaceId>> {
         for workspace in self.workspaces()? {

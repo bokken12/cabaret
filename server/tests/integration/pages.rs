@@ -164,6 +164,26 @@ fn crs_lead_to_the_diff_adding_them() {
 }
 
 #[test]
+fn conflicts_lead_to_the_lines_opening_them() {
+    let fixture = stack();
+    fixture.create("clashing", "main", &alice());
+    fixture.commit("clashing", &[("clash.txt", "ours\n")]);
+    fixture.commit("main", &[("clash.txt", "theirs\n")]);
+    fixture.cabaret.rebase(&id("clashing"), None, &BTreeSet::new()).unwrap();
+    let app = app(&fixture);
+    let show = page(&app, "/change?id=clashing");
+    let start = show.find("<h2>Conflicts</h2>").unwrap();
+    assert!(show.find("<h2>Description").unwrap() < start);
+    expect![[r#"
+        <h2>Conflicts</h2>
+        <ul class="stacks">
+        <li><div class="row" data-row><a class="title" href="/line?change=clashing&amp;path=clash.txt&amp;line=1">clash.txt:1</a></div></li>
+        </ul>
+    "#]].assert_eq(&show[start..start + show[start..].find("</section>").unwrap()]);
+    assert!(page(&app, "/line?change=clashing&path=clash.txt&line=1").contains("&lt;&lt;&lt;&lt;"));
+}
+
+#[test]
 fn files_fold_under_their_folders() {
     expect![[r#"
         <a class="up" rel="up" href="/change?id=bottom">‹ bottom</a>

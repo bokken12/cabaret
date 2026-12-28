@@ -16,7 +16,7 @@ use gix::{
     bstr::{BString, ByteSlice},
     lock::Marker,
     objs::Commit,
-    refs::{FullName, TargetRef},
+    refs::{FullName, TargetRef, transaction::PreviousValue},
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
@@ -146,6 +146,20 @@ impl<'txn> Transaction<'txn> {
         self.pointed(&change_id.branch_ref())
     }
 
+    /// Where `change_id`'s branch on origin pointed when last fetched; `None` without one there.
+    pub fn origin_branch(&self, change_id: &ChangeIdRef) -> Result<Option<RevisionId>> {
+        self.pointed(&change_id.origin_branch_ref())
+    }
+
+    /// [`Self::branch`], or without one [`Self::origin_branch`]: a branch is only here while it has
+    /// something origin's does not, or a workspace holds it.
+    pub fn branch_or_origin(&self, change_id: &ChangeIdRef) -> Result<Option<RevisionId>> {
+        Ok(match self.branch(change_id)? {
+            Some(branch) => Some(branch),
+            None => self.origin_branch(change_id)?,
+        })
+    }
+
     /// The commit the ref `name` points at, if there is one.
     pub fn pointed(&self, name: &FullName) -> Result<Option<RevisionId>> {
         let Some(reference) = self.repo.try_find_reference(name)? else { return Ok(None) };
@@ -153,7 +167,7 @@ impl<'txn> Transaction<'txn> {
     }
 
     /// Where archiving left `change_id`, whatever has become of its branch, or for an open change
-    /// where its branch pointed when first asked for.
+    /// where its branch pointed when first asked for: origin's, for one with no branch here.
     pub fn tip(&'txn self, change_id: &ChangeIdRef) -> Result<RevisionId> {
         if let Some(&tip) = self.tips.borrow().get(change_id) {
             return Ok(tip);
@@ -161,7 +175,7 @@ impl<'txn> Transaction<'txn> {
         let logged = self.logged(change_id)?;
         let tip = match logged.archive_tip.filter(|_| logged.archived) {
             Some(tip) => tip,
-            None => self.branch(change_id)?.ok_or_else(|| format!("{change_id} has no branch"))?,
+            None => self.branch_or_origin(change_id)?.ok_or_else(|| format!("{change_id} has no branch"))?,
         };
         self.tips.borrow_mut().insert(change_id.to_owned(), tip);
         Ok(tip)
@@ -175,7 +189,7 @@ impl<'txn> Transaction<'txn> {
         }
         let mut logged = Logged::load(&self.repo, change_id)?;
         if logged.archived
-            && let Some(branch) = self.branch(change_id)?
+            && let Some(branch) = self.branch_or_origin(change_id)?
         {
             logged.archived = !self.pushed_past(&logged, branch)?;
         }
@@ -199,7 +213,7 @@ impl<'txn> Transaction<'txn> {
     /// left it.
     pub fn reopened_on_origin(&'txn self, change_id: &ChangeIdRef) -> Result<bool> {
         let logged = self.logged(change_id)?;
-        match self.pointed(&change_id.origin_branch_ref())? {
+        match self.origin_branch(change_id)? {
             Some(branch) if logged.archived => self.pushed_past(logged, branch),
             _ => Ok(false),
         }
@@ -215,10 +229,8 @@ impl<'txn> Transaction<'txn> {
             return Ok(false);
         }
         for parent in logged.archived_into() {
-            for name in [parent.branch_ref(), parent.origin_branch_ref()] {
-                if let Some(parent) = self.pointed(&name)?
-                    && self.is_predecessor(branch, parent)?
-                {
+            for parent in [self.branch(&parent)?, self.origin_branch(&parent)?].into_iter().flatten() {
+                if self.is_predecessor(branch, parent)? {
                     return Ok(false);
                 }
             }
@@ -236,6 +248,7 @@ impl<'txn> Transaction<'txn> {
 
     /// Every local branch is a change, whether or not anything has been logged about it, and so is
     /// every archived change whose log says where it was left, which no longer needs its branch.
+    /// So too, with a branch on origin alone, is an open change with a log, and a parent of one.
     /// One whose log is only in origin's archive is left out, still to be read by its id.
     pub fn changes(&'txn self) -> Result<BTreeSet<ChangeId>> {
         let mut changes = BTreeSet::new();
@@ -244,8 +257,16 @@ impl<'txn> Transaction<'txn> {
         }
         for change_id in self.logs()? {
             let logged = self.logged(&change_id)?;
-            if logged.archived && logged.archive_tip.is_some() {
-                changes.insert(change_id);
+            if logged.archived {
+                if logged.archive_tip.is_some() {
+                    changes.insert(change_id);
+                }
+                continue;
+            }
+            for id in logged.parents.iter().chain([&change_id]) {
+                if !changes.contains(id) && self.origin_branch(id)?.is_some() {
+                    changes.insert(id.clone());
+                }
             }
         }
         Ok(changes)
@@ -254,10 +275,19 @@ impl<'txn> Transaction<'txn> {
     /// Every change with a log of its own here, so none that only origin's archive has.
     pub fn logs(&self) -> Result<Vec<ChangeId>> { changes_under(&self.repo, ChangeIdRef::LOG_REF_PREFIX) }
 
-    /// Fail unless `change_id` has a branch, as a workspace needs to hold it.
+    /// Fail unless `change_id` has a branch, here or on origin, for a workspace to hold.
     pub fn check_branch(&self, change_id: &ChangeIdRef) -> Result<()> {
-        if self.branch(change_id)?.is_none() {
+        if self.branch_or_origin(change_id)?.is_none() {
             Err(format!("{change_id} has no branch to check out"))?;
+        }
+        Ok(())
+    }
+
+    /// Give `change_id` a branch here if it has none, as a workspace needs to hold it.
+    pub fn make_branch(&'txn self, change_id: &ChangeIdRef) -> Result<()> {
+        if self.branch(change_id)?.is_none() {
+            let tip = self.tip(change_id)?;
+            self.repo.reference(change_id.branch_ref(), tip.0, PreviousValue::MustNotExist, "cabaret: check out")?;
         }
         Ok(())
     }
@@ -266,7 +296,7 @@ impl<'txn> Transaction<'txn> {
     /// the config of the trunk has it.
     pub fn quiet_since(&'txn self) -> Result<TimestampS> {
         let trunk = self.default_branch()?;
-        let config = match self.branch(&trunk)? {
+        let config = match self.branch_or_origin(&trunk)? {
             Some(_) => self.change(&trunk)?.config()?,
             None => SharedConfig::default(),
         };
@@ -328,7 +358,7 @@ impl<'txn> Transaction<'txn> {
     pub fn identity(&self) -> Result<Identity> {
         Ok(match self.actor {
             Actor::Committer => Identity(self.committer()?.email.to_string()),
-            Actor::Authenticated(identity) => identity.clone(),
+            Actor::Authenticated(identity) | Actor::Viewer(identity) => identity.clone(),
         })
     }
 
@@ -340,7 +370,10 @@ impl<'txn> Transaction<'txn> {
     pub fn commit(&self, tree: TreeId, parents: Vec<RevisionId>, message: impl Into<BString>) -> Result<RevisionId> {
         let signature = match self.actor {
             Actor::Committer => self.committer()?.to_owned()?,
-            Actor::Authenticated(identity) => signature(identity, gix::date::Time::now_local_or_utc()),
+            // A viewer's only commits are what a workspace's files are diffed through, which no ref names.
+            Actor::Authenticated(identity) | Actor::Viewer(identity) => {
+                signature(identity, gix::date::Time::now_local_or_utc())
+            }
         };
         write_commit(&self.repo, signature, tree, parents, message)
     }
@@ -356,7 +389,7 @@ impl<'txn> Transaction<'txn> {
     /// git shows for it in diffs, since its commit is not in this repository.
     pub fn blob(&self, revision: RevisionId, path: &RepoPath) -> Result<Option<FileVersion>> {
         let tree = self.repo.find_commit(revision.0)?.tree()?;
-        let Some(entry) = tree.lookup_entry_by_path(path.as_ref())? else { return Ok(None) };
+        let Some(entry) = tree::entry(&tree, path.as_bstr())? else { return Ok(None) };
         let data = match entry.mode().is_commit() {
             true => format!("Subproject commit {}\n", entry.id()).into(),
             false => entry.object()?.try_into_blob()?.take_data().into(),

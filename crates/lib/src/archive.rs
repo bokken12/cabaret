@@ -120,7 +120,7 @@ fn quiet_logs<'txn>(txn: &'txn Transaction<'txn>) -> Result<Vec<Move>> {
             Some(_) => continue,
             None => (txn.pointed(&change.origin_log_ref())?.expect("listed as origin's").0, head),
         };
-        let branch = txn.pointed(&change.origin_branch_ref())?;
+        let branch = txn.origin_branch(&change)?;
         moves.push(Move { change, on_origin, head, branch });
         if moves.len() == MOVED_AT_ONCE {
             break;
@@ -138,7 +138,7 @@ fn with_tip<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef, head: O
     if logged.archive_tip.is_some() {
         return Ok(Some(head));
     }
-    let tip = match (txn.branch(change_id)?, txn.pointed(&change_id.origin_branch_ref())?) {
+    let tip = match (txn.branch(change_id)?, txn.origin_branch(change_id)?) {
         (Some(here), Some(there)) if txn.is_predecessor(there, here)? => here,
         (Some(here), Some(there)) if txn.is_predecessor(here, there)? => there,
         (Some(_), Some(_)) => return Ok(None),

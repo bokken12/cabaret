@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    Cabaret, ChangeBody, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, Cr, CrKind, DiffView, FileEntry,
-    FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NextStep, Overview, Result, Reviewing,
-    RevisionId, Route, Standing, name, origin,
+    Cabaret, ChangeBody, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, ConflictMarker, Cr, CrKind, DiffView,
+    FileEntry, FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NextStep, Overview, Result,
+    Reviewing, RevisionId, Route, Standing, name, origin,
 };
 use nonempty_collections::NEBTreeSet;
 
@@ -138,8 +138,8 @@ fn tabs(page: &ChangePage) -> String {
 
 fn submission(action: Action, back: View) -> Submission { Submission { action, allow: BTreeSet::new(), back } }
 
-/// What to do next, then the change's description beside the facts of it, then the `CR`s it adds,
-/// then what landed in it.
+/// What to do next, then the change's description beside the facts of it, then its conflicts and
+/// the `CR`s it adds, then what landed in it.
 fn overview(
     cabaret: &Cabaret,
     page: &ChangePage,
@@ -157,6 +157,7 @@ fn overview(
     let description = description(page, change, now.is_some(), editing);
     out.push_str(&now.as_ref().map_or_default(left_landed));
     out.push_str(&format!("<div class=\"columns\">\n{description}<dl class=\"facts\">\n{facts}</dl>\n</div>\n"));
+    out.push_str(&now.as_ref().map_or_default(|standing| conflicts(page, standing)));
     out.push_str(&now.as_ref().map_or_default(|standing| crs(page, change, standing)));
     out.push_str(&landed(lands));
     Ok(out)
@@ -411,6 +412,23 @@ fn left_landed(standing: &Standing) -> String {
              <span class=\"detail\"><span class=\"badge\">review {files} {noun}</span></span></div></li>\n",
             escape(&view.href()),
             escape(&land.title),
+        ));
+    }
+    out + "</ul>\n</section>\n"
+}
+
+/// The conflicts a change holds, each leading to the line opening it.
+fn conflicts(page: &ChangePage, Standing { conflicts, .. }: &Standing) -> String {
+    if conflicts.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("<section class=\"landed\">\n<h2>Conflicts</h2>\n<ul class=\"stacks\">\n");
+    for ConflictMarker { path, line } in conflicts {
+        let view = View::Line { change: page.id.clone(), path: path.clone(), line: *line };
+        out.push_str(&format!(
+            "<li><div class=\"row\" data-row><a class=\"title\" href=\"{}\">{}:{line}</a></div></li>\n",
+            escape(&view.href()),
+            escape(path.as_ref()),
         ));
     }
     out + "</ul>\n</section>\n"

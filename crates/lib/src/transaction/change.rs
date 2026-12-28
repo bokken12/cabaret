@@ -7,14 +7,14 @@ use std::{
 };
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, FileDiff, ForgeChangeId, Identity, Land, Lands, Pathspec,
-    RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, FileDiff, ForgeChangeId, Identity, Land, Lands,
+    Pathspec, RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
     log::{LogAction, render},
-    safeguard::Safeguard,
+    safeguard::{MAX_TITLE, Safeguard},
 };
 use gix::{
     ObjectId, Repository,
-    bstr::ByteSlice,
+    bstr::{BString, ByteSlice},
     merge::blob::builtin_driver::text::{Conflict, Labels},
     refs::transaction::RefEdit,
 };
@@ -487,6 +487,24 @@ impl<'txn> Change<'txn> {
         self.described = true;
     }
 
+    /// Set the title to one someone gives, `None` clearing it. One a forge gives is taken as it is.
+    pub fn set_title(&mut self, title: Option<String>) -> Result<()> {
+        if let Some(title) = &title {
+            if title.trim().is_empty() {
+                Err("a title cannot be blank")?;
+            }
+            if title.contains(['\n', '\r']) {
+                Err("a title is one line")?;
+            }
+            let length = title.chars().count();
+            if length > MAX_TITLE {
+                self.txn.check(Safeguard::LongTitle { length });
+            }
+        }
+        self.record(LogAction::SetTitle { title });
+        Ok(())
+    }
+
     /// Set the owners, against safeguards on dropping others than you and on leaving none.
     pub fn set_owners(&mut self, owners: &BTreeSet<Identity>) -> Result<()> {
         if self.owners == *owners {
@@ -687,11 +705,11 @@ impl<'txn> Change<'txn> {
         Ok(text?.parse::<SharedConfig>().map_err(|error| format!("{CONFIG_FILE}: {error:?}"))?)
     }
 
-    /// The files whose tip holds conflict markers, as a conflicting [`Self::merge`] commits them
-    /// until resolved, among those written by the revisions exclusive to this change: any
+    /// The conflict markers its tip holds, as a conflicting [`Self::merge`] commits them until
+    /// resolved, among the files written by the revisions exclusive to this change: any
     /// conflict older than those came from a parent, and is that parent's to resolve. A root is
     /// never conflicted, since landing refuses conflicts.
-    pub fn conflicted_files(&self) -> Result<BTreeSet<RepoPath>> {
+    pub fn conflicts(&self) -> Result<BTreeSet<ConflictMarker>> {
         if self.is_root() {
             return Ok(BTreeSet::new());
         }
@@ -706,19 +724,24 @@ impl<'txn> Change<'txn> {
         }
 
         let tip = txn.repo.find_commit(self.tip.0)?.tree()?;
-        let mut conflicted = BTreeSet::new();
+        let mut conflicts = BTreeSet::new();
         for path in written {
             // A deleted file holds nothing.
-            let Some(entry) = tip.lookup_entry_by_path(path.as_ref())? else { continue };
+            let Some(entry) = tree::entry(&tip, path.as_bstr())? else { continue };
             // Conflicting submodule commits leave no markers: a merge keeps its own side's.
             if entry.mode().is_commit() {
                 continue;
             }
-            if entry.object()?.data.lines().any(opens_conflict) {
-                conflicted.insert(path);
-            }
+            let object = entry.object()?;
+            let opening = (1..).zip(object.data.lines()).filter(|(_, line)| opens_conflict(line));
+            conflicts.extend(opening.map(|(line, _)| ConflictMarker { path: path.clone(), line }));
         }
-        Ok(conflicted)
+        Ok(conflicts)
+    }
+
+    /// The files [`Self::conflicts`] are in.
+    pub fn conflicted_files(&self) -> Result<BTreeSet<RepoPath>> {
+        Ok(self.conflicts()?.into_iter().map(|conflict| conflict.path).collect())
     }
 
     /// The files `revision` itself writes: those differing from every one of its parents, so a
@@ -767,6 +790,10 @@ impl<'txn> Change<'txn> {
     /// Merge `other`, which conflicts label `label`, into this change as part of `operation`,
     /// which names the commit: `None` when it already contains `other`, else the files left
     /// conflicted. A change with nothing of its own fast-forwards instead.
+    ///
+    /// The commit is an [`automatic_commit`] as late as the later side, so that the same merge made
+    /// twice is one commit. Were it two, work on top of each would merge from a base made up from
+    /// their parents, whose conflicts match neither side's. Its message goes by ids, as titles change.
     pub fn merge(
         &mut self,
         label: &ChangeIdRef,
@@ -775,7 +802,11 @@ impl<'txn> Change<'txn> {
     ) -> Result<Option<BTreeSet<RepoPath>>> {
         let (txn, message) = (self.txn, format!("{operation}: merge {label} into {}", self.id));
         let (mut merged, other) = (self.labeled(), LabeledRevision { label: label.to_owned(), revision: other });
-        let conflicts = merge(txn, &mut merged, &other, |tree, parents| txn.commit(tree, parents, message))?;
+        let time = |revision: RevisionId| -> Result<_> { Ok(txn.repo.find_commit(revision.0)?.time()?.seconds) };
+        let seconds = time(self.tip)?.max(time(other.revision)?);
+        let conflicts = merge(txn, &mut merged, &other, |tree, parents| {
+            automatic_commit(&txn.repo, tree, parents, seconds, message)
+        })?;
         self.tip = merged.revision;
         Ok(conflicts)
     }
@@ -793,6 +824,28 @@ impl<'txn> Change<'txn> {
         let conflicts = merge_commit(txn, &mut landed, &other.labeled(), commit)?;
         self.tip = landed.revision;
         Ok(conflicts)
+    }
+
+    /// Commit the undoing of what `reverted` brings over its base, returning the files left
+    /// conflicted: a merge of this change with that base, as though both were made from its tip.
+    pub fn revert(&mut self, reverted: &Change<'_>) -> Result<BTreeSet<RepoPath>> {
+        let txn = self.txn;
+        let before = format!("before {}", reverted.id);
+        let labels = Labels {
+            ancestor: Some(reverted.id.as_bstr()),
+            current: Some(self.id.as_bstr()),
+            other: Some(before.as_str().into()),
+        };
+        let ours = txn.repo.find_commit(self.tip.0)?.tree()?;
+        let theirs = txn.repo.find_commit(reverted.base()?.0)?.tree()?;
+        let base = txn.repo.find_commit(reverted.tip.0)?.tree_id()?.detach();
+        let merged = merge::trees(&txn.repo, base, &ours, &theirs, labels)?;
+        if merged.tree == ours.id {
+            Err(format!("the parents hold nothing {} brought to revert", reverted.id))?;
+        }
+        let message = self.title.clone().unwrap_or_else(|| self.id.to_string());
+        self.tip = txn.commit(TreeId(merged.tree), vec![self.tip], message)?;
+        Ok(merged.conflicts)
     }
 }
 
@@ -850,13 +903,24 @@ fn merge_commit(
     Ok(merged.conflicts)
 }
 
-/// A commit no branch holds, written from its `tree` and `parents` alone so that the same merge is the same revision
-/// whenever and by whoever it is made.
+/// A commit no branch holds, whose every byte is the same whichever device writes it.
 fn virtual_commit(repo: &gix::Repository, tree: TreeId, parents: Vec<RevisionId>) -> Result<RevisionId> {
+    automatic_commit(repo, tree, parents, 0, "virtual merge\n")
+}
+
+/// A commit by Cabaret itself, written from the arguments alone so that the same merge is the same
+/// revision whenever and by whoever it is made.
+fn automatic_commit(
+    repo: &gix::Repository,
+    tree: TreeId,
+    parents: Vec<RevisionId>,
+    seconds: gix::date::SecondsSinceUnixEpoch,
+    message: impl Into<BString>,
+) -> Result<RevisionId> {
     let signature = gix::actor::Signature {
         name: "cabaret".into(),
         email: "cabaret".into(),
-        time: gix::date::Time { seconds: 0, offset: 0 },
+        time: gix::date::Time { seconds, offset: 0 },
     };
-    write_commit(repo, signature, tree, parents, "virtual merge\n")
+    write_commit(repo, signature, tree, parents, message)
 }

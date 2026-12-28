@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, fs};
 
-use cabaret_lib::Tag;
+use cabaret_lib::{HomeSection, Identity, Scope, Tag, Text};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, id};
@@ -237,9 +237,9 @@ fn owned_changes_with_unmarked_files_await_review() {
     expect![[r#"
         Inbox
         ◌   main
-        ├─○   empty      add code
-        ╰─◌   infra
-          ╰─○   feature  1 file
+        ├─◌   infra
+        │ ╰─○   feature  1 file
+        ╰─○   empty      add code
 
         Outbox
         ◌   main
@@ -255,9 +255,9 @@ fn owned_changes_with_unmarked_files_await_review() {
     expect![[r#"
         Inbox
         ◌   main
-        ├─○   empty      add code
-        ╰─◌   infra
-          ╰─○   feature  endorse
+        ├─◌   infra
+        │ ╰─○   feature  endorse
+        ╰─○   empty      add code
 
         Outbox
         ◌   main
@@ -292,9 +292,9 @@ fn owned_changes_with_unmarked_files_await_review() {
     expect![[r#"
         Inbox
         ◌   main
-        ├─○   empty      add code
-        ╰─◌   infra
-          ╰─○   feature  1 file
+        ├─◌   infra
+        │ ╰─○   feature  1 file
+        ╰─○   empty      add code
 
         Outbox
         ◌   main
@@ -436,8 +436,8 @@ fn changes_await_review_only_once_up_for_it() {
     expect![[r#"
         Inbox
         ◌   main
-        ├─○   draft     request review
-        ╰─○   everyone  1 file
+        ├─○   everyone  1 file
+        ╰─○   draft     request review
 
         Outbox
         ◌   main
@@ -504,4 +504,65 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
         ○   main  main uncommitted
     "#]]
     .assert_eq(&home(&fixture));
+}
+
+/// The more a change waiting on the viewer holds others up, the higher it comes.
+#[test]
+fn the_inbox_orders_changes_by_how_much_they_hold_others_up() {
+    let act_as = |fixture: &mut Fixture, identity: &Identity| {
+        fixture.cabaret.set_config(Scope::Local, identity).unwrap();
+    };
+    let mut fixture = Fixture::new();
+    let obligations = r#"
+[[rule]]
+files = ["follow.txt"]
+follow = "alice@example.com"
+
+[[rule]]
+files = ["shared.txt", "sole.txt", "asked.txt"]
+block = "alice@example.com"
+
+[[rule]]
+files = ["shared.txt"]
+block = "carol@example.com"
+"#;
+    fixture.solo_root("main", &[(".cabaret/obligations.toml", obligations), ("greeting.txt", "hello\n")]);
+
+    act_as(&mut fixture, &bob());
+    for (change, content) in [
+        ("follow", "follow\n"),
+        ("shared", "shared\n"),
+        ("sole", "sole\n"),
+        ("asked", "CR(bob@example.com for alice@example.com): why?\n"),
+    ] {
+        fixture.create(change, "main", &bob());
+        fixture.commit(change, &[(&format!("{change}.txt"), content)]);
+        fixture.mark_all(change);
+        fixture.endorse(change);
+        fixture.review_by_all(change);
+    }
+
+    act_as(&mut fixture, &alice());
+    fixture.create("note-to-self", "main", &alice());
+    fixture.commit("note-to-self", &[("note.txt", "CR(alice@example.com): finish\n")]);
+    fixture.create("conflicted", "main", &alice());
+    fixture.commit("conflicted", &[("greeting.txt", "hi\n")]);
+    fixture.commit("main", &[("greeting.txt", "hey\n")]);
+    fixture.cabaret.rebase(&id("conflicted"), None, &BTreeSet::new()).unwrap();
+
+    let home = fixture.cabaret.home(&alice()).unwrap();
+    expect![[r#"
+         ╭─────────┬──────────┬──────────────╮
+         │ inbox 6 │ outbox 2 │ workspaces 1 │
+        ─┘         └──────────┴──────────────┴─
+
+        ◌   main
+        ├─○   asked         1 file · 1 CR
+        ├─○   conflicted    resolve conflicts in greeting.txt
+        ├─○   sole          1 file
+        ├─○   shared        1 file
+        ├─○   note-to-self  fix CRs
+        ╰─○   follow        1 file
+    "#]]
+    .assert_eq(&Text::home_section(&home, HomeSection::Inbox).unwrap().to_string());
 }

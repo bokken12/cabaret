@@ -28,7 +28,7 @@ use gix::{
     },
 };
 
-use super::tree::diff3;
+use super::tree::{diff3, entry};
 
 /// The tree a merge made, and the files it left conflicted.
 pub struct Merged {
@@ -157,7 +157,7 @@ fn attributes(repo: &Repository, ours: &Tree<'_>, theirs: &Tree<'_>) -> Result<S
             path.push(b'/');
         }
         path.extend_from_slice(b".gitattributes");
-        if let Some(entry) = theirs.lookup_entry_by_path(gix::path::from_bstr(path.as_bstr())?)?
+        if let Some(entry) = entry(theirs, path.as_bstr())?
             && entry.mode().is_blob()
         {
             files.push((path, entry.object_id()));

@@ -2,7 +2,7 @@ use std::{fmt::Write as _, num::NonZeroUsize, time::Duration};
 
 use cabaret_page::{
     Home, HomeDetail, HomeGraph, HomeKey, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, NextStep, Target,
-    Text, WorkspaceState,
+    Text, Urgency, WorkspaceState,
 };
 use cabaret_types::{ChangeId, Identity};
 use expect_test::{Expect, expect};
@@ -18,7 +18,7 @@ fn graph(nodes: &[(&str, bool, &str)]) -> HomeGraph {
         .map(|(id, selected, parents)| {
             let node = HomeNode {
                 title: None,
-                detail: selected.then_some(HomeDetail { status: None, crs: 0 }),
+                detail: selected.then_some(HomeDetail { status: None, crs: 0, urgency: None }),
                 archived: false,
                 blocked: false,
                 parents: parents.split_whitespace().filter(|parent| ids.contains(parent)).map(key).collect(),
@@ -247,6 +247,60 @@ fn a_forest_nests_each_change_once_under_its_deepest_parent() {
               deep +c +main
             even +c
           c
+    "#]]
+    .assert_eq(&nested(&graph.forest().unwrap(), 0));
+}
+
+/// Siblings, roots and separate stacks each go by the most urgent change stacked on them, then by
+/// id, however urgent they are themselves; a change still follows all of its parents.
+#[test]
+fn stacks_order_by_the_most_urgent_change_in_them() {
+    let mut graph = graph(&[
+        ("a-lone", true, ""),
+        ("b-lone", true, ""),
+        ("main", false, ""),
+        ("a-chore", true, "main"),
+        ("b-stack", true, "main"),
+        ("b-stack-a", true, "b-stack"),
+        ("b-stack-b", true, "b-stack"),
+        ("c-left", true, "main"),
+        ("d-right", true, "main"),
+        ("e-join", true, "c-left d-right"),
+    ]);
+    for (id, urgency) in [
+        ("b-lone", Urgency::CatchUp),
+        ("a-chore", Urgency::Chore),
+        ("b-stack", Urgency::CatchUp),
+        ("b-stack-b", Urgency::Asked),
+        ("d-right", Urgency::Broken),
+        ("e-join", Urgency::Sole),
+    ] {
+        detailed(&mut graph, id, HomeDetail { status: None, crs: 0, urgency: Some(urgency) });
+    }
+    expect![[r#"
+        ◌   main
+        ├─○   b-stack
+        │ ├─○   b-stack-b
+        │ ╰─○   b-stack-a
+        ├┬○   d-right
+        ├┼○   c-left
+        │╰┴─○   e-join
+        ╰─○   a-chore
+        ○   b-lone
+        ○   a-lone
+    "#]]
+    .assert_eq(&Text::graph(&graph).unwrap().to_string());
+    expect![[r#"
+        main
+          b-stack
+            b-stack-b
+            b-stack-a
+          d-right
+          c-left
+            e-join +d-right
+          a-chore
+        b-lone
+        a-lone
     "#]]
     .assert_eq(&nested(&graph.forest().unwrap(), 0));
 }
@@ -710,9 +764,9 @@ fn blocked_change_keeps_its_tag_on_next_step() {
 fn crs_follow_the_status_or_stand_alone() {
     let mut graph = graph(&[("both", true, ""), ("alone", true, ""), ("several", true, "")]);
     let files = NonZeroUsize::new(2).unwrap();
-    detailed(&mut graph, "both", HomeDetail { status: Some(HomeStatus::Review { files }), crs: 1 });
-    detailed(&mut graph, "alone", HomeDetail { status: None, crs: 1 });
-    detailed(&mut graph, "several", HomeDetail { status: None, crs: 3 });
+    detailed(&mut graph, "both", HomeDetail { status: Some(HomeStatus::Review { files }), crs: 1, urgency: None });
+    detailed(&mut graph, "alone", HomeDetail { status: None, crs: 1, urgency: None });
+    detailed(&mut graph, "several", HomeDetail { status: None, crs: 3, urgency: None });
     expect![[r#"
         ○   [ChangeId|alone]    [Muted|1 CR] => change:alone
         ○   [ChangeId|both]     [Muted|2 files][Muted| · ][Muted|1 CR] => change:both

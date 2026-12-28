@@ -1,10 +1,12 @@
 //! Syncing: exchanging logs with origin both ways, merging writes that did not see each other,
 //! and bringing the branches of origin's default branch and of open changes level either way.
 
-use std::{collections::BTreeSet, thread};
+use std::{collections::BTreeSet, fs, process::Command, thread};
 
-use cabaret_lib::Cabaret;
+use cabaret_lib::{Cabaret, safeguard::SafeguardKind};
+use cabaret_types::WorkspaceId;
 use expect_test::expect;
+use nonempty_collections::NEBTreeSet;
 
 use super::fixture::{Fixture, alice, bob, carol, id, open_cabaret};
 
@@ -166,6 +168,181 @@ fn fast_forwards_branches_behind_origin() {
     assert_eq!(clone.tip("child"), origin.tip("child"));
 }
 
+/// A bare origin holding bob's `child` on `trunk`, a branch nobody has made a change of, as a
+/// forge import leaves a pull request's base, and a repository on it that has synced once, as bob.
+fn synced_on_trunk() -> (Fixture, Fixture) {
+    let origin = Fixture::bare();
+    origin.root("main", &[]);
+    origin.branch("trunk", "main");
+    origin.create("child", "trunk", &bob());
+    let clone = Fixture::with_origin(&origin);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    (origin, clone)
+}
+
+#[test]
+fn parent_without_branch_here_is_read_from_origin() {
+    let (origin, clone) = synced_on_trunk();
+    expect![[r#"
+        Inbox
+        ◌   trunk
+        ╰─○   child  add code
+
+        Outbox
+        ◌   trunk
+        ╰─○   child  add code
+
+        Workspaces
+        ○   main  main
+
+        synced with origin just now
+    "#]]
+    .assert_eq(&clone.cabaret.home_text(&bob()).unwrap().to_string());
+    origin.commit("trunk", &[("trunk.txt", "trunk\n")]);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    clone.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    assert_eq!(clone.tip("child"), origin.tip("trunk"));
+    assert_eq!(clone.branch_tip("trunk"), None);
+    expect![[r#"
+        child
+          parents trunk
+          owners bob@example.com
+          title child
+          base trunk
+          diff (empty)
+    "#]]
+    .assert_eq(&clone.describe("child"));
+}
+
+#[test]
+fn landing_into_parent_without_branch_here_makes_one() {
+    let (origin, clone) = synced_on_trunk();
+    clone.commit("child", &[("child.txt", "child\n")]);
+    clone.mark_all("child");
+    clone.endorse("child");
+    clone.cabaret.land(&id("child"), &BTreeSet::from([SafeguardKind::FewOwners])).unwrap();
+    assert!(clone.branch_tip("trunk").is_some());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(origin.branch_tip("trunk"), clone.branch_tip("trunk"));
+}
+
+#[test]
+fn checking_out_change_without_branch_here_makes_one() {
+    let (origin, clone) = synced_on_trunk();
+    clone.checkout("main");
+    clone.cabaret.workspace_switch(WorkspaceId::Main.to_ref(), &id("trunk"), &BTreeSet::new()).unwrap();
+    assert_eq!(clone.branch_tip("trunk"), origin.branch_tip("trunk"));
+    clone.cabaret.workspace_add(&id("child"), None).unwrap();
+    assert_eq!(clone.branch_tip("child"), origin.branch_tip("child"));
+    expect![[r#"
+        Inbox
+        ◌   trunk
+        ╰─○   child  add code
+
+        Outbox
+        ◌   trunk
+        ╰─○   child  add code
+
+        Workspaces
+        ○   trunk    main
+        ╰─○   child  main-child
+
+        synced with origin just now
+    "#]]
+    .assert_eq(&clone.cabaret.home_text(&bob()).unwrap().to_string());
+}
+
+#[test]
+fn branch_goes_once_origin_has_all_of_it() {
+    let (origin, clone) = synced();
+    assert_eq!(clone.branch_tip("child"), None);
+    let ours = clone.commit("child", &[("child.txt", "child\n")]);
+    // The first pushes it, and the second fetches that origin has it.
+    for _ in 0..2 {
+        clone.cabaret.sync().unwrap();
+    }
+    assert_eq!((clone.branch_tip("child"), clone.tip("child")), (None, ours));
+    assert_eq!(origin.tip("child"), ours);
+    // One no change was made of goes too, and one origin never had stays.
+    origin.branch("plain", "main");
+    clone.branch("plain", "main");
+    clone.branch("ours", "main");
+    clone.cabaret.sync().unwrap();
+    assert_eq!(clone.branch_tip("plain"), None);
+    assert!(clone.branch_tip("ours").is_some());
+}
+
+/// It may be all that is left of the branch.
+#[test]
+fn branch_origin_deleted_stays() {
+    let (origin, clone) = synced();
+    origin.branch("plain", "main");
+    let left = origin.commit("plain", &[("plain.txt", "plain\n")]);
+    clone.cabaret.sync().unwrap();
+    clone.move_branch("plain", left);
+    origin.delete_branch("plain");
+    for _ in 0..2 {
+        clone.cabaret.sync().unwrap();
+        assert_eq!(clone.branch_tip("plain"), Some(left));
+    }
+}
+
+#[test]
+fn branch_a_workspace_holds_stays() {
+    let (origin, clone) = synced();
+    clone.checkout("child");
+    clone.cabaret.sync().unwrap();
+    assert_eq!(clone.branch_tip("child"), origin.branch_tip("child"));
+}
+
+/// As a rebase does, which detaches HEAD and at its end moves the branch it began on.
+#[test]
+fn no_branch_goes_while_git_is_partway_through_an_operation() {
+    let (_origin, clone) = synced();
+    clone.checkout("child");
+    clone.detach("child");
+    let rebase = clone.path("main").join(".git/rebase-merge");
+    fs::create_dir(&rebase).unwrap();
+    clone.cabaret.sync().unwrap();
+    assert!(clone.branch_tip("child").is_some());
+    fs::remove_dir(&rebase).unwrap();
+    clone.cabaret.sync().unwrap();
+    assert_eq!(clone.branch_tip("child"), None);
+}
+
+#[test]
+fn follows_rewrite_another_tool_fetched_first() {
+    let (origin, clone) = rewritten();
+    let theirs = origin.tip("child");
+    let git = |args: &[&str]| {
+        let git = Command::new("git").arg("-C").arg(clone.path("main")).args(args).status().unwrap();
+        assert!(git.success());
+    };
+    git(&["fetch", "--quiet", "origin", "+refs/heads/*:refs/remotes/origin/*"]);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(clone.tip("child"), theirs);
+    assert_eq!(origin.tip("child"), theirs);
+}
+
+/// Closing it is for someone to do, so it is not to disappear by itself.
+#[test]
+fn open_change_whose_branch_origin_deleted_is_still_listed() {
+    let (origin, clone) = synced();
+    let left = clone.tip("child");
+    origin.delete_branch("child");
+    clone.cabaret.sync().unwrap();
+    assert!(clone.cabaret.changes().unwrap().contains(&id("child")));
+    assert_eq!(clone.tip("child"), left);
+}
+
+#[test]
+fn change_is_not_created_over_branch_on_origin() {
+    let (_origin, clone) = synced();
+    let parents = NEBTreeSet::new(id("main"));
+    let error = clone.cabaret.create(&id("child"), "Mine", &parents, &bob(), &BTreeSet::new()).unwrap_err();
+    expect!["child already exists on origin"].assert_eq(&format!("{error:?}"));
+}
+
 #[test]
 fn pushes_branches_ahead_of_origin() {
     let (origin, clone) = synced();
@@ -215,6 +392,39 @@ fn merges_conflicting_branches_with_markers() {
         >>>>>>> origin/child
     "#]]
     .assert_eq(&clone.text(clone.tip("child"), "child.txt").unwrap());
+}
+
+/// Each resolves one of the conflicts the rebase left, so neither's work is in the other's way.
+#[test]
+fn resolutions_of_one_rebase_made_twice_merge() {
+    let origin = Fixture::bare();
+    origin.root("main", &[("poem.txt", "red\nroses\nviolets\nblue\n")]);
+    origin.create("child", "main", &alice());
+    origin.commit("main", &[("poem.txt", "pink\nroses\nviolets\nindigo\n")]);
+    origin.commit("child", &[("poem.txt", "white\nroses\nviolets\nmauve\n")]);
+    let clone = Fixture::with_origin(&origin);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    let resolve = |fixture: &Fixture, conflict: usize, resolution: &str| {
+        let allow = BTreeSet::from([SafeguardKind::NonOwner]);
+        assert!(!fixture.cabaret.rebase(&id("child"), None, &allow).unwrap().conflicts.is_empty());
+        let rebased = fixture.tip("child");
+        let text = fixture.text(rebased, "poem.txt").unwrap();
+        let (start, _) = text.match_indices("<<<<<<< ").nth(conflict).unwrap();
+        let end = start + text[start..].find(">>>>>>> main\n").unwrap() + ">>>>>>> main\n".len();
+        fixture.commit("child", &[("poem.txt", &format!("{}{resolution}\n{}", &text[..start], &text[end..]))]);
+        rebased
+    };
+    let theirs = resolve(&origin, 0, "scarlet");
+    let ours = resolve(&clone, 1, "navy");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    expect![[r#"
+        scarlet
+        roses
+        violets
+        navy
+    "#]]
+    .assert_eq(&clone.text(clone.tip("child"), "poem.txt").unwrap());
+    assert_eq!(ours, theirs);
 }
 
 #[test]

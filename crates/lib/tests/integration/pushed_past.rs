@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_lib::Actor;
+use cabaret_lib::{Actor, DiffView};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, id};
@@ -36,7 +36,7 @@ fn land(fixture: &Fixture) { fixture.cabaret.land(&id("child"), &BTreeSet::new()
 fn child(fixture: &Fixture) -> String {
     let status = if fixture.snapshot("child").archived { "archived" } else { "open" };
     let mut out = status.to_owned();
-    for file in fixture.cabaret.changed_files(&id("child"), &[]).unwrap() {
+    for file in fixture.cabaret.view_files(&id("child"), DiffView::Diff, &[]).unwrap() {
         write!(out, " {}", file.path()).unwrap();
     }
     out
@@ -51,7 +51,7 @@ fn commit_pushed_while_another_lands_leaves_the_change_open_for_it() {
     sync(&lander);
     sync(&committer);
     for fixture in [&origin, &lander, &committer] {
-        assert_eq!(fixture.branch_tip("child"), Some(late));
+        assert_eq!(fixture.tip("child"), late);
         expect!["open late.txt"].assert_eq(&child(fixture));
     }
 
@@ -75,7 +75,7 @@ fn commit_pushed_after_a_land_reaches_whoever_had_the_branch_from_before() {
     let late = lander.commit("child", &[("late.txt", "late\n")]);
     sync(&lander);
     sync(&behind);
-    assert_eq!(behind.branch_tip("child"), Some(late));
+    assert_eq!(behind.tip("child"), late);
     expect!["open late.txt"].assert_eq(&child(&behind));
 }
 

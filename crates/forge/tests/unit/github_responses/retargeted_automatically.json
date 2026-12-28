@@ -1,0 +1,66 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "id": "PR_retargeted",
+        "number": 9,
+        "createdAt": "2026-07-23T14:31:45Z",
+        "title": "Retargeted",
+        "isDraft": false,
+        "baseRefName": "main",
+        "headRefName": "retargeted",
+        "headRefOid": "6dc8ebf9b0aff9b95b048d45174ee7407c22c8e8",
+        "isCrossRepository": false,
+        "author": {
+          "login": "carol"
+        },
+        "body": "",
+        "includesCreatedEdit": false,
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": []
+        },
+        "timelineItems": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29yOnYyOpPPAAABn4-tgwgBqzI4MzkxNzE5Mjg5"
+          },
+          "nodes": [
+            {
+              "__typename": "AutomaticBaseChangeSucceededEvent",
+              "id": "ABCSE_1",
+              "createdAt": "2026-07-23T14:32:06Z",
+              "actor": {
+                "login": "bob"
+              },
+              "oldBase": "bottom",
+              "newBase": "middle"
+            },
+            {
+              "__typename": "BaseRefChangedEvent",
+              "id": "BRCE_1",
+              "createdAt": "2026-07-23T14:36:38Z",
+              "actor": {
+                "login": "carol"
+              },
+              "previousRefName": "middle",
+              "currentRefName": "other"
+            },
+            {
+              "__typename": "AutomaticBaseChangeSucceededEvent",
+              "id": "ABCSE_2",
+              "createdAt": "2026-07-23T15:52:21Z",
+              "actor": {
+                "login": "bob"
+              },
+              "oldBase": "other",
+              "newBase": "main"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -6,18 +6,18 @@ mod sync;
 mod transaction;
 mod workspace;
 
-pub use cabaret::{Audience, Cabaret, Rebase};
+pub use cabaret::{Audience, Cabaret, Place, Rebase};
 pub use cabaret_config::{ForgeCheck, ForgeSyncing, Hints, PageFormat, Scope, Setting, SyncInterval};
 pub use cabaret_forge::github::{CommitStatus, StatusState};
 pub use cabaret_page::{
     ChangeBody, ChangePage, CheckedOut, DiffView, FileEntry, FileTree, Fold, Home, HomeDetail, HomeGraph, HomeKey,
     HomeLand, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, LeftLanded, Line, NextStep, Overview, Page, Route,
-    Segment, Standing, Tab, TabCounts, Tabs, Tag, Target, Text, WorkspaceState, ago, name, origin,
+    Segment, Standing, Tab, TabCounts, Tabs, Tag, Target, Text, Urgency, WorkspaceState, ago, name, origin,
 };
 pub use cabaret_types::{
-    Actor, Asked, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Error, FileDiff,
-    FileVersion, ForgeChangeId, Hunk, Hunks, Identity, Land, Landing, Lands, LineChange, LineCounts, Pathspec,
-    RepoPath, Result, Reviewing, RevisionId, Roles, TreeId, ViewDiff, WorkspaceId, WorkspaceIdRef, is_binary,
+    Actor, Asked, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, CrKind, Error,
+    FileDiff, FileVersion, ForgeChangeId, Hunk, Hunks, Identity, Land, Landing, Lands, LineChange, LineCounts,
+    Pathspec, RepoPath, Result, Reviewing, RevisionId, Roles, TreeId, ViewDiff, WorkspaceId, WorkspaceIdRef, is_binary,
     line_diff, log, safeguard,
 };
 pub use gix;

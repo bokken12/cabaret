@@ -89,6 +89,14 @@ impl From<ThreadSafeRepository> for Store {
 impl Store {
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> { Ok(ThreadSafeRepository::discover(dir)?.into()) }
 
+    /// Every write takes a lock first, so refusing a viewer theirs keeps anything from being written as them.
+    fn check_writes(&self) -> Result<()> {
+        match &self.actor {
+            Actor::Committer | Actor::Authenticated(_) => Ok(()),
+            Actor::Viewer(viewer) => Err(format!("nothing can be changed while viewing as {viewer}"))?,
+        }
+    }
+
     /// Take the lock of each of `ids`, in a fixed order to avoid deadlock. A change's lock covers
     /// both its log and its branch.
     fn lock<'a>(&self, ids: impl IntoIterator<Item = &'a ChangeIdRef>) -> Result<Vec<Marker>> {
@@ -97,6 +105,9 @@ impl Store {
             if !unique.insert(id) {
                 Err("cannot declare the same change twice")?;
             }
+        }
+        if !unique.is_empty() {
+            self.check_writes()?;
         }
         let dir = self.locks.join("change");
         let mut locks = Vec::with_capacity(unique.len());
@@ -116,6 +127,7 @@ impl Store {
     /// Wait for a turn to sync, which lasts until the file is dropped. The system holds this lock, so
     /// it goes with its process, however long a sync takes or however it ends.
     pub fn lock_sync(&self) -> Result<File> {
+        self.check_writes()?;
         fs::create_dir_all(&self.locks)?;
         let file = File::create(self.locks.join("sync"))?;
         file.lock()?;
@@ -156,8 +168,13 @@ impl Store {
             let (expected, message) = match op {
                 ChangeOp::Insert { .. } => (PreviousValue::MustNotExist, "cabaret: create"),
                 _ if change.tip == before.tip => continue,
-                ChangeOp::Update(_) | ChangeOp::Branch(_) => {
-                    (PreviousValue::MustExistAndMatch(Target::Object(before.tip.0)), "cabaret: update")
+                ChangeOp::Update(id) | ChangeOp::Branch(id) => {
+                    let expected = match txn.branch(id)? {
+                        Some(_) => PreviousValue::MustExistAndMatch(Target::Object(before.tip.0)),
+                        // Read from origin's until now, when it first has something origin lacks.
+                        None => PreviousValue::MustNotExist,
+                    };
+                    (expected, "cabaret: update")
                 }
                 ChangeOp::Log { id, .. } => panic!("{id} was declared for its log, so its branch cannot move"),
             };
@@ -249,6 +266,16 @@ impl Store {
     /// Bring `id`'s log level with origin's archive; see [`log::merge_archived`].
     pub fn merge_archived_log(&self, id: &ChangeIdRef) -> Result<()> {
         self.edit_log(id, |txn| log::merge_archived(txn, id))
+    }
+
+    /// Delete the branch of `id` here if origin's has all of it and no workspace holds it, so that
+    /// it is not left behind to be merged with whatever origin's becomes.
+    pub fn drop_level_branch(&self, id: &ChangeIdRef) -> Result<()> {
+        self.edit_log(id, |txn| {
+            let (Some(here), Some(there)) = (txn.branch(id)?, txn.origin_branch(id)?) else { return Ok(None) };
+            let kept = !txn.is_predecessor(here, there)? || txn.workspace_holding(id)?.is_some();
+            Ok((!kept).then(|| log::delete(id.branch_ref(), here.0)))
+        })
     }
 
     /// Delete the branch of `id`, whose log only origin's archive has, unless a workspace holds it

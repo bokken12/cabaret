@@ -5,8 +5,8 @@ use std::{collections::BTreeSet, fmt, num::NonZeroUsize, path::PathBuf};
 
 use cabaret_config::Hints;
 use cabaret_types::{
-    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, Hunks, Identity, Land, Lands, LineCounts,
-    RepoPath, Result, RevisionId,
+    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, Hunks, Identity, Land, Lands,
+    LineCounts, RepoPath, Result, RevisionId,
 };
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
@@ -65,6 +65,8 @@ pub struct Standing {
     /// The lands since moved on from that the viewer has yet to finish reviewing, in the order
     /// they were made.
     pub left_landed: Vec<LeftLanded>,
+    /// Those its tip holds, for its owners to resolve.
+    pub conflicts: BTreeSet<ConflictMarker>,
     /// Those of every kind its tip adds, whoever they ask, in file then line order.
     pub crs: Vec<Cr>,
 }

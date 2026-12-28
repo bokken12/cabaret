@@ -29,6 +29,7 @@ mod permanence;
 mod pushed_past;
 mod quiet_logs;
 mod rebase;
+mod revert;
 mod review;
 mod review_check;
 mod review_files;

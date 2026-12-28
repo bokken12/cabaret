@@ -158,6 +158,14 @@ pub enum TimelineItem {
         previous_ref_name: String,
         current_ref_name: String,
     },
+    /// GitHub moving the pull request to another base because its own was merged and deleted.
+    AutomaticBaseChangeSucceededEvent {
+        id: String,
+        created_at: String,
+        actor: Option<Actor>,
+        old_base: String,
+        new_base: String,
+    },
     ReviewRequestedEvent {
         id: String,
         created_at: String,
@@ -380,7 +388,8 @@ impl PullRequest {
             _ => None,
         });
         let base = items.iter().find_map(|item| match item {
-            TimelineItem::BaseRefChangedEvent { previous_ref_name, .. } => Some(previous_ref_name),
+            TimelineItem::BaseRefChangedEvent { previous_ref_name: previous, .. }
+            | TimelineItem::AutomaticBaseChangeSucceededEvent { old_base: previous, .. } => Some(previous),
             _ => None,
         });
         let draft = items.iter().find_map(|item| match item {
@@ -479,13 +488,26 @@ impl TimelineItem {
             Self::RenamedTitleEvent { id, created_at, actor, current_title, .. } => {
                 (id, created_at, actor, vec![LogAction::SetTitle { title: Some(current_title.clone()) }])
             }
-            Self::BaseRefChangedEvent { id, created_at, actor, previous_ref_name, current_ref_name } => (
+            Self::BaseRefChangedEvent {
+                id,
+                created_at,
+                actor,
+                previous_ref_name: previous,
+                current_ref_name: current,
+            }
+            | Self::AutomaticBaseChangeSucceededEvent {
+                id,
+                created_at,
+                actor,
+                old_base: previous,
+                new_base: current,
+            } => (
                 id,
                 created_at,
                 actor,
                 vec![
-                    LogAction::RemoveParent { parent: previous_ref_name.parse()? },
-                    LogAction::AddParent { parent: current_ref_name.parse()? },
+                    LogAction::RemoveParent { parent: previous.parse()? },
+                    LogAction::AddParent { parent: current.parse()? },
                 ],
             ),
             Self::ReviewRequestedEvent {

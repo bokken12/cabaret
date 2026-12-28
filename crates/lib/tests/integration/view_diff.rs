@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_lib::{DiffView, FileDiff, Pathspec, RepoPath, RevisionId, Route};
+use cabaret_lib::{DiffView, FileDiff, Hints, Pathspec, RepoPath, RevisionId, Route};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
@@ -248,7 +248,7 @@ fn diff_page_shows_the_lines_of_the_files_asked_for() {
     fixture.commit("change", &[("other.txt", "another\n")]);
     let page = |view, pathspecs: &[&str]| {
         let pathspecs: Vec<Pathspec> = pathspecs.iter().map(|spec| spec.parse().unwrap()).collect();
-        fixture.cabaret.diff_text(&id("change"), view, &pathspecs).unwrap().to_string()
+        fixture.cabaret.diff_page(&id("change"), view, &pathspecs).unwrap().text(Hints::default()).unwrap().to_string()
     };
     expect![[r#"
         change · changed lines

@@ -14,7 +14,7 @@ import { editDescription, editTitle } from "./descriptions.js";
 import { openFileDiffs, replacingActive } from "./fileDiffs.js";
 import { type ActivePage, type Pages } from "./pages.js";
 import { followLine, openPageUri, pageKind, parseRoute, routeUri, SCHEME, targetRoute } from "./routes.js";
-import { errorMessage, openCabaret } from "./session.js";
+import { errorMessage, viewedCabaret } from "./session.js";
 
 // CR-someday: delete text pages from the editor, which shows HTML ones unless told otherwise.
 
@@ -159,7 +159,7 @@ export class TextPages
   private async render(uri: vscode.Uri): Promise<Text> {
     const route = parseRoute(uri);
     this.rendering();
-    return openCabaret().page(route);
+    return viewedCabaret().page(route);
   }
 
   /** `run` an update of the page at `uri` once its earlier updates are done. */
