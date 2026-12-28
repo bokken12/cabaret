@@ -447,7 +447,7 @@ impl Cabaret {
         // one that cannot be had is taken for gone, its review being of what the change no longer is.
         let repo = self.store.repo.to_thread_local();
         let lost =
-            pull_request.approved().into_iter().filter(|commit| fetch_revision(&repo, *commit).is_err()).collect();
+            pull_request.recorded().into_iter().filter(|commit| fetch_revision(&repo, *commit).is_err()).collect();
         self.store.import_forge_events(&change_id, &pull_request.events(merge_base, &lost)?)?;
         let Some(merge) = pull_request.merge()?.filter(|merge| Some(merge.commit) != before) else { return Ok(false) };
         if landed(self)? != Some(merge.commit) {

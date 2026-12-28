@@ -85,7 +85,10 @@ A change keeps its id and its log at `refs/cabaret/changes/<id>` after it is arc
 
 Refs should not accumulate for ever: every fetch lists them all. Archiving moves nothing, as review of a landed change is common. Once an archived change is quiet its log moves into `refs/cabaret/archive`, and its branch is deleted.
 
-- Quiet is `quiet-days` in `.cabaret/config.toml` (30 unless set) with nothing written to the log. No open change may be on it, and its branch may hold nothing that archiving did not know of.
+- Quiet is archived for `quiet-days` in `.cabaret/config.toml` (30 unless set) with nothing happening: nothing written to the log, the branch just where archiving left it, and nothing imported from its pull requests. No open change may be on it.
+- A branch that has moved at all is kept, even one moved to what its parent holds, as someone is using it. So is one whose log does not say where archiving left it.
+- What happens on a pull request counts by being imported, so only the import reads the forge. A comment on a closed one is an event without actions, and a closing says where it left the branch, which GitHub keeps however much is pushed since.
+- The archive's commit has each branch it deletes as a parent beside the log, and its message names both, so `git log refs/cabaret/archive` is enough to bring either back.
 - One ref for all, whose commits take each log's head as a parent and whose tree finds that head by change id. One ref per period would need a search across them.
 - Whichever device syncs does it, so there is no role to configure. One atomic push updates the archive and deletes the refs, each only if origin still has it as last seen, so the loser of a race changes nothing.
 - Only origin's archive counts. A device never writes its own ahead of the push, so there are never two to merge.

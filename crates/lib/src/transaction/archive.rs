@@ -1,9 +1,9 @@
 //! Origin's archive: one ref holding the logs of changes long archived, so that each need not
 //! keep a ref of its own there, which every fetch would list. Its commits are written on one
-//! another and on the head of every log they take in, which keeps those logs, and all that reading
-//! them takes, for as long as the archive is. A commit's tree finds a change's log head by its id.
+//! another and on the head of every log and branch they take in, which keeps those, and all that
+//! reading them takes, for as long as the archive is. A commit's tree finds a change's log head by its id.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt::Write};
 
 use cabaret_types::{ChangeId, ChangeIdRef, Result, RevisionId, TreeId};
 use gix::{
@@ -53,9 +53,13 @@ pub(crate) fn head(repo: &Repository, id: &ChangeIdRef) -> Result<Option<ObjectI
     Ok(tree.lookup_entry(path(id)?)?.map(|entry| entry.object_id()))
 }
 
-/// A commit of the archive as last fetched with each of `heads` taken in, in place of whatever
-/// earlier head of that log it held.
-pub(crate) fn take_in(txn: &Transaction<'_>, heads: &BTreeMap<ChangeId, ObjectId>) -> Result<RevisionId> {
+/// A commit of the archive as last fetched with each of `taken` taken in: the head of a change's
+/// log, in place of whatever earlier one it held, and its branch if it has one. Both are parents,
+/// named by the message, so that whatever is deleted can be found again with git alone.
+pub(crate) fn take_in(
+    txn: &Transaction<'_>,
+    taken: &BTreeMap<ChangeId, (ObjectId, Option<RevisionId>)>,
+) -> Result<RevisionId> {
     let repo = &txn.repo;
     let latest = latest(repo)?;
     let mut root = match latest {
@@ -63,9 +67,19 @@ pub(crate) fn take_in(txn: &Transaction<'_>, heads: &BTreeMap<ChangeId, ObjectId
         None => BTreeMap::from([(FORMAT_FILE.to_owned(), (EntryKind::Blob.into(), repo.write_blob(FORMAT)?.detach()))]),
     };
     let mut spread: BTreeMap<String, Entries> = BTreeMap::new();
-    for (id, head) in heads {
+    let mut parents = Vec::from_iter(latest);
+    let mut message = "archive\n\n".to_owned();
+    for (id, (head, branch)) in taken {
         let [directory, name] = path(id)?;
         spread.entry(directory).or_default().insert(name, (EntryKind::Commit.into(), *head));
+        for (name, at) in [(id.log_ref(), RevisionId(*head))].into_iter().chain(branch.map(|at| (id.branch_ref(), at)))
+        {
+            writeln!(message, "{at} {}", name.as_bstr())?;
+            // Changes can share a branch's commit, and git takes a parent only once.
+            if !parents.contains(&at) {
+                parents.push(at);
+            }
+        }
     }
     for (directory, heads) in spread {
         let mut held = match root.get(&directory) {
@@ -76,8 +90,7 @@ pub(crate) fn take_in(txn: &Transaction<'_>, heads: &BTreeMap<ChangeId, ObjectId
         root.insert(directory, (EntryKind::Tree.into(), write(repo, held)?));
     }
     let tree = TreeId(write(repo, root)?);
-    let parents = latest.into_iter().chain(heads.values().copied().map(RevisionId)).collect();
-    txn.commit(tree, parents, "archive\n")
+    txn.commit(tree, parents, message)
 }
 
 /// What a tree holds, by name.

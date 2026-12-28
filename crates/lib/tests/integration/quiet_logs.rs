@@ -3,7 +3,10 @@
 
 use std::{collections::BTreeSet, thread};
 
-use cabaret_lib::{Actor, Identity, log::LogAction};
+use cabaret_lib::{
+    Actor, ForgeChangeId, Identity,
+    log::{EventPlace, ForgeEvent, LogAction},
+};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, choices, id};
@@ -201,18 +204,56 @@ fn losing_a_race_with_a_write_moves_nothing() {
     assert!(!origin.has_log("child"));
 }
 
-/// As logs of the first format have it, and a pull request closed unmerged.
+/// Nothing would then tell later commits from what was archived.
 #[test]
-fn archive_that_does_not_say_what_it_left_is_made_to() {
-    let (origin, [clone, other]) = shared(AT_ONCE);
-    let tip = clone.tip("child");
+fn archive_that_does_not_say_what_it_left_stays() {
+    let (origin, [clone]) = shared(AT_ONCE);
     let archived = clone.log_commit(&[clone.log_head("child")], 1000, &[LogAction::Archive { tip: None }]);
     clone.move_log("child", archived);
     sync(&clone);
-    assert_eq!(origin.branch_tip("child"), None);
-    sync(&other);
-    assert_eq!(other.branch_tip("child"), None);
-    assert_eq!(other.tip("child"), tip);
+    sync(&clone);
+    assert!(origin.has_log("child") && origin.branch_tip("child").is_some());
+}
+
+/// `child` was archived long ago, and only in one of two repositories commented on since.
+#[test]
+fn event_without_actions_keeps_the_log_from_being_quiet() {
+    let place = EventPlace { forge_change: ForgeChangeId(1), nth: 0 };
+    let comment = ForgeEvent { id: "IC_1".parse().unwrap(), place, author: alice(), time: 2000, actions: Vec::new() };
+    for events in [vec![], vec![comment]] {
+        let (origin, [clone]) = shared("minimum-owners = 1\n");
+        let tip = clone.tip("child");
+        let archive = [LogAction::Archive { tip: Some(tip) }];
+        clone.move_log("child", clone.log_commit(&[clone.log_head("child"), tip], 1000, &archive));
+        clone.cabaret.import_forge_events(&id("child"), &events).unwrap();
+        sync(&clone);
+        assert_eq!(origin.has_log("child"), !events.is_empty());
+    }
+}
+
+#[test]
+fn branch_moved_to_what_landed_it_stays() {
+    let (origin, [clone]) = shared("minimum-owners = 1\n");
+    land(&clone, "child");
+    sync(&clone);
+    let main = origin.tip("main");
+    origin.move_branch("child", main);
+    clone.commit("main", &[(".cabaret/config.toml", AT_ONCE)]);
+    sync(&clone);
+    assert!(clone.snapshot("child").archived && origin.has_log("child"));
+    assert_eq!(origin.branch_tip("child"), Some(main));
+}
+
+/// So that git alone can bring back all that was deleted.
+#[test]
+fn archive_is_written_on_the_logs_and_branches_it_takes_in() {
+    let (origin, [clone]) = shared(AT_ONCE);
+    land(&clone, "child");
+    let (log, branch) = (clone.log_head("child"), clone.tip("child"));
+    sync(&clone);
+    let (parents, message) = origin.archive_commit();
+    assert_eq!(parents, [log, branch]);
+    assert_eq!(message, format!("archive\n\n{log} refs/cabaret/changes/child\n{branch} refs/heads/child\n"));
 }
 
 #[test]

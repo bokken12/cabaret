@@ -471,6 +471,13 @@ impl Fixture {
         self.delete_branch(change);
     }
 
+    /// The parents and message of the latest commit of this repository's archive, as an origin.
+    pub fn archive_commit(&self) -> (Vec<RevisionId>, String) {
+        let commit = self.repo.find_reference("refs/cabaret/archive").unwrap().peel_to_commit().unwrap();
+        let parents = commit.parent_ids().map(|parent| RevisionId(parent.detach())).collect();
+        (parents, commit.message_raw_sloppy().to_string())
+    }
+
     /// Point this repository's archive, as an origin, at `revision`.
     pub fn move_archive(&self, revision: RevisionId) {
         self.repo.reference("refs/cabaret/archive", revision.0, PreviousValue::Any, "test").unwrap();
