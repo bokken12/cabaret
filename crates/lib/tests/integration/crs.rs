@@ -1,9 +1,10 @@
 //! The `CR`s a change adds or has, found by searching its diff or its files.
 
-use std::{collections::BTreeSet, fmt::Write};
+use std::{collections::BTreeSet, fmt::Write, fs, path::Path};
 
-use cabaret_lib::{Asked, Cr, Identity};
+use cabaret_lib::{Asked, Cr, Identity, safeguard::SafeguardKind};
 use expect_test::expect;
+use nonempty_collections::nebts;
 
 use super::{
     fixture::{Fixture, alice, bob, carol, id},
@@ -40,6 +41,53 @@ fn added_only_on_added_lines() {
             ("new.rs", "fn g() {}\n// CR(alice): in a new file\n"),
         ],
     ));
+}
+
+#[test]
+fn found_once_until_the_base_or_tip_moves() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("parent", "main", &alice());
+    fixture.commit("parent", &[("parent.rs", "// CR: of the parent\n")]);
+    fixture.create("change", "parent", &alice());
+    fixture.commit("change", &[("file.rs", "// CR: first\n")]);
+    let added = || render(fixture.cabaret.added_crs(&id("change")).unwrap());
+    let first = added();
+    expect![[r#"
+        file.rs:1: Now asking owners: // CR: first
+    "#]]
+    .assert_eq(&first);
+
+    let [kept] = &fs::read_dir(Path::new(&fixture.repo_dir()).join("cabaret/crs-v1"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("one change was searched")
+    };
+    let text = fs::read_to_string(kept).unwrap();
+    fs::write(kept, text.replace("first", "kept")).unwrap();
+    expect![[r#"
+        file.rs:1: Now asking owners: // CR: kept
+    "#]]
+    .assert_eq(&added());
+    fs::write(kept, &text[..text.len() / 2]).unwrap();
+    assert_eq!(added(), first);
+
+    fixture
+        .cabaret
+        .set_parents(&id("change"), &nebts![id("main")], &BTreeSet::from([SafeguardKind::BaseMoves]))
+        .unwrap();
+    expect![[r#"
+        file.rs:1: Now asking owners: // CR: first
+        parent.rs:1: Now asking owners: // CR: of the parent
+    "#]]
+    .assert_eq(&added());
+    fixture.commit("change", &[("file.rs", "f();\n")]);
+    expect![[r#"
+        parent.rs:1: Now asking owners: // CR: of the parent
+    "#]]
+    .assert_eq(&added());
 }
 
 #[test]

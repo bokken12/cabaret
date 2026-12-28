@@ -1,6 +1,7 @@
 mod archive;
 mod cabaret;
 mod config;
+mod crs;
 mod review;
 mod sync;
 mod transaction;

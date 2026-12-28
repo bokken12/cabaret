@@ -20,10 +20,11 @@ jiff.workspace = true
 napi = { workspace = true, optional = true }
 napi-derive = { workspace = true, optional = true }
 nonempty-collections.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 expect-test.workspace = true
-serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]
