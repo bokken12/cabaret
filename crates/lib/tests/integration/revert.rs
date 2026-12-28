@@ -2,18 +2,22 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::safeguard::SafeguardKind;
+use cabaret_lib::{Place, safeguard::SafeguardKind};
 use expect_test::expect;
+use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, alice, id, landed_into, outcome, short_id};
+use super::fixture::{Fixture, alice, id, landed_into, outcome, short, short_id};
 
 fn land(fixture: &Fixture, change: &str) {
     let allow = BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::Unendorsed, SafeguardKind::ParentUnreviewed]);
     landed_into(fixture.cabaret.land(&id(change), &allow).unwrap());
 }
 
-fn revert(fixture: &Fixture, revert: &str, change: &str) -> String {
-    outcome(fixture.cabaret.revert(&id(revert), &id(change), &alice(), &short_id()), |conflicts| {
+fn revert(fixture: &Fixture, revert: &str, change: &str) -> String { revert_at(fixture, revert, None, change, None) }
+
+fn revert_at(fixture: &Fixture, revert: &str, title: Option<&str>, change: &str, place: Option<Place<'_>>) -> String {
+    let reverted = fixture.cabaret.create_revert(&id(revert), title, &id(change), place, &alice(), &short_id());
+    outcome(reverted, |conflicts| {
         let files: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
         format!("conflicts [{}]", files.join(" "))
     })
@@ -181,6 +185,81 @@ fn change_archived_unlanded_is_refused() {
 }
 
 #[test]
+fn goes_on_the_parents_given() {
+    let fixture = landed();
+    fixture.create("feature", "main", &alice());
+    fixture.commit("feature", &[("feature.txt", "feature\n")]);
+    fixture.create("other", "main", &alice());
+    fixture.commit("other", &[("other.txt", "other\n")]);
+    let parents = nebts![id("feature"), id("other")];
+    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "child", Some(Place::On(&parents))));
+    expect![[r#"
+        feature
+    "#]]
+    .assert_eq(&fixture.text(fixture.tip("undo"), "feature.txt").unwrap());
+    expect![[r#"
+        other
+    "#]]
+    .assert_eq(&fixture.text(fixture.tip("undo"), "other.txt").unwrap());
+    let base = short(fixture.cabaret.base(&id("undo")).unwrap());
+    expect![[r#"
+        undo
+          parents feature other
+          owners alice@example.com
+          title Revert "child"
+          description Undoes child, landed as <landed>.
+
+          base <merge>
+          diff -added.txt ~edited.txt +removed.txt
+    "#]]
+    .assert_eq(&describe(&fixture, "undo", "child").replace(&base, "<merge>"));
+}
+
+#[test]
+fn goes_below_the_child_given() {
+    let fixture = landed();
+    fixture.create("feature", "main", &alice());
+    fixture.commit("feature", &[("feature.txt", "feature\n")]);
+    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "child", Some(Place::Below(&id("feature")))));
+    expect![[r#"
+        undo
+          parents main
+          owners alice@example.com
+          title Revert "child"
+          description Undoes child, landed as <landed>.
+
+          base main
+          diff -added.txt ~edited.txt +removed.txt
+    "#]]
+    .assert_eq(&describe(&fixture, "undo", "child"));
+    expect![[r#"{"undo"}"#]].assert_eq(&format!("{:?}", fixture.snapshot("feature").parents));
+}
+
+#[test]
+fn parent_without_the_work_is_refused() {
+    let fixture = Fixture::new();
+    fixture.solo_root("main", &[]);
+    fixture.create("open", "main", &alice());
+    fixture.commit("open", &[("open.txt", "open\n")]);
+    let parents = nebts![id("main")];
+    expect!["error: the parents hold nothing open brought to revert"].assert_eq(&revert_at(
+        &fixture,
+        "undo",
+        None,
+        "open",
+        Some(Place::On(&parents)),
+    ));
+}
+
+#[test]
+fn title_given_is_checked_as_any_is() {
+    let fixture = landed();
+    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", Some("Drop child"), "child", None));
+    expect!["Drop child"].assert_eq(&fixture.snapshot("undo").title.unwrap());
+    expect!["error: a title cannot be blank"].assert_eq(&revert_at(&fixture, "blank", Some(" "), "child", None));
+}
+
+#[test]
 fn title_is_not_held_to_the_length_of_one_given() {
     let fixture = Fixture::new();
     fixture.solo_root("main", &[]);
@@ -195,10 +274,10 @@ fn title_is_not_held_to_the_length_of_one_given() {
 fn nothing_to_undo_is_refused() {
     let fixture = landed();
     fixture.create("open", "main", &alice());
-    expect!["error: nothing open brought is left to revert"].assert_eq(&revert(&fixture, "undo", "open"));
+    expect!["error: the parents hold nothing open brought to revert"].assert_eq(&revert(&fixture, "undo", "open"));
     revert(&fixture, "undo", "child");
     expect!["error: undo already exists"].assert_eq(&revert(&fixture, "undo", "child"));
     land(&fixture, "undo");
-    expect!["error: nothing child brought is left to revert"].assert_eq(&revert(&fixture, "again", "child"));
+    expect!["error: the parents hold nothing child brought to revert"].assert_eq(&revert(&fixture, "again", "child"));
     assert_eq!(fixture.branch_tip("again"), None);
 }

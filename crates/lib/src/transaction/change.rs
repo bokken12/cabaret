@@ -814,7 +814,7 @@ impl<'txn> Change<'txn> {
         let base = txn.repo.find_commit(reverted.tip.0)?.tree_id()?.detach();
         let merged = merge::trees(&txn.repo, base, &ours, &theirs, labels)?;
         if merged.tree == ours.id {
-            Err(format!("nothing {} brought is left to revert", reverted.id))?;
+            Err(format!("the parents hold nothing {} brought to revert", reverted.id))?;
         }
         let message = self.title.clone().unwrap_or_else(|| self.id.to_string());
         self.tip = txn.commit(TreeId(merged.tree), vec![self.tip], message)?;

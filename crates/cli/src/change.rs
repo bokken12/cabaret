@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, io::Write};
 
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, ChangeIdRef, Cr, CrKind, DiffView, Identity, Pathspec, Result, Reviewing, RevisionId,
-    name, safeguard::SafeguardKind,
+    Cabaret, ChangeAt, ChangeId, ChangeIdRef, Cr, CrKind, DiffView, Identity, Pathspec, Place, Result, Reviewing,
+    RevisionId, name, safeguard::SafeguardKind,
 };
 use clap::{Subcommand, ValueHint};
 use nonempty_collections::{IntoNonEmptyIterator, NEBTreeSet, NEVec, NonEmptyIterator};
@@ -85,9 +85,12 @@ pub enum ChangeCommand {
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
-    /// Create a change, on the one checked out here unless told where.
+    /// Create a change, on the one checked out here unless told where. With `--revert`, it starts
+    /// out undoing another.
     Create {
-        title: String,
+        /// Required but for a revert, which is otherwise titled for what it reverts.
+        #[arg(required_unless_present = "revert")]
+        title: Option<String>,
         /// The change's id, which names its branch, for when one is called for; generated otherwise.
         #[arg(long)]
         id: Option<ChangeId>,
@@ -95,6 +98,11 @@ pub enum ChangeCommand {
         parent: Vec<ChangeId>,
         #[arg(long, add = change_completer(), conflicts_with = "parent")]
         child: Option<ChangeId>,
+        /// Undo what this change last landed, or all it has if it never landed. Unless told where, the
+        /// new change goes on whatever has that work: what it landed into, or the unlanded change
+        /// itself. Conflicts with other work there are left for you to resolve.
+        #[arg(long, value_name = "CHANGE", add = change_completer())]
+        revert: Option<ChangeId>,
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
@@ -188,18 +196,6 @@ pub enum ChangeCommand {
         change: Option<ChangeId>,
         #[arg(add = change_completer())]
         onto: Option<ChangeId>,
-        #[arg(long, hide = true, value_parser = safeguard_kind())]
-        allow: Vec<SafeguardKind>,
-    },
-    /// Create a change undoing what the last land of this one brought, on what it landed into, or
-    /// undoing one that never landed, as a child of it. Where later work is in the way, the conflicts
-    /// are left for you to resolve.
-    Revert {
-        #[arg(long, add = change_completer())]
-        change: Option<ChangeId>,
-        /// The new change's id, which names its branch; generated otherwise.
-        #[arg(long)]
-        id: Option<ChangeId>,
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
@@ -309,26 +305,19 @@ impl ChangeCommand {
                 cabaret.commit(&change, &pathspecs, &BTreeSet::from_iter(allow))?;
                 println!("committed to {change}");
             }
-            ChangeCommand::Create { title, id, parent, child, allow } => {
+            ChangeCommand::Create { title, id, parent, child, revert, allow } => {
                 let id = id.unwrap_or_else(ChangeId::generate);
-                let owner = &cabaret.identity()?;
                 let allow = &BTreeSet::from_iter(allow);
-                match (child, NEVec::try_from_vec(parent)) {
+                let parents = NEVec::try_from_vec(parent).map(|parents| parents.into_nonempty_iter().collect());
+                let place = match (&child, &parents) {
                     (Some(_), Some(_)) => unreachable!("clap rejects --parent with --child"),
-                    (Some(child), None) => {
-                        cabaret.create_parent(&id, &title, &child, owner, allow)?;
-                        println!("created {id} as parent of {child}");
-                    }
-                    (None, Some(parents)) => {
-                        cabaret.create(&id, &title, &parents.into_nonempty_iter().collect(), owner, allow)?;
-                        // TODO(joel): informative message
-                        println!("created {id}");
-                    }
-                    (None, None) => {
-                        let parent = cabaret.current_change()?.ok_or("no change is checked out here; pass --parent")?;
-                        cabaret.create(&id, &title, &NEBTreeSet::new(parent.clone()), owner, allow)?;
-                        println!("created {id} with parent {parent}");
-                    }
+                    (Some(child), None) => Some(Place::Below(child)),
+                    (None, Some(parents)) => Some(Place::On(parents)),
+                    (None, None) => None,
+                };
+                match revert {
+                    Some(reverted) => create_revert(cabaret, &id, title.as_deref(), &reverted, place, allow)?,
+                    None => create(cabaret, &id, &title.expect("clap requires a title"), place, allow)?,
                 }
             }
             ChangeCommand::Describe { change, description } => {
@@ -397,16 +386,6 @@ impl ChangeCommand {
             ChangeCommand::Rebase { change, onto, allow } => {
                 rebase(cabaret, &or_current(change)?, onto.as_deref(), &BTreeSet::from_iter(allow))?;
             }
-            ChangeCommand::Revert { change, id, allow } => {
-                let change = or_current(change)?;
-                let id = id.unwrap_or_else(ChangeId::generate);
-                let conflicts = cabaret.revert(&id, &change, &cabaret.identity()?, &BTreeSet::from_iter(allow))?;
-                println!("created {id} reverting {change}");
-                if !conflicts.is_empty() {
-                    let files: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
-                    println!("conflicts in {}", files.join(", "));
-                }
-            }
             ChangeCommand::Reviewing { change, reviewing, allow } => {
                 let change = or_current(change)?;
                 cabaret.set_reviewing(&change, reviewing, &BTreeSet::from_iter(allow))?;
@@ -431,6 +410,51 @@ impl ChangeCommand {
 
         Ok(())
     }
+}
+
+fn create(
+    cabaret: &Cabaret,
+    id: &ChangeId,
+    title: &str,
+    place: Option<Place<'_>>,
+    allow: &BTreeSet<SafeguardKind>,
+) -> Result<()> {
+    let owner = &cabaret.identity()?;
+    match place {
+        Some(Place::Below(child)) => {
+            cabaret.create_parent(id, title, child, owner, allow)?;
+            println!("created {id} as parent of {child}");
+        }
+        Some(Place::On(parents)) => {
+            cabaret.create(id, title, parents, owner, allow)?;
+            // TODO(joel): informative message
+            println!("created {id}");
+        }
+        None => {
+            let parent = cabaret.current_change()?.ok_or("no change is checked out here; pass --parent")?;
+            cabaret.create(id, title, &NEBTreeSet::new(parent.clone()), owner, allow)?;
+            println!("created {id} with parent {parent}");
+        }
+    }
+    Ok(())
+}
+
+fn create_revert(
+    cabaret: &Cabaret,
+    id: &ChangeId,
+    title: Option<&str>,
+    reverted: &ChangeIdRef,
+    place: Option<Place<'_>>,
+    allow: &BTreeSet<SafeguardKind>,
+) -> Result<()> {
+    let words = |ids: Vec<String>| ids.join(", ");
+    let conflicts = cabaret.create_revert(id, title, reverted, place, &cabaret.identity()?, allow)?;
+    let parents = words(cabaret.snapshot(id)?.parents.iter().map(ToString::to_string).collect());
+    println!("created {id} on {parents}, reverting {reverted}");
+    if !conflicts.is_empty() {
+        println!("conflicts in {}", words(conflicts.iter().map(ToString::to_string).collect()));
+    }
+    Ok(())
 }
 
 /// The files `at`'s `view` touches, or with pathspecs the diffs of those matching: reading

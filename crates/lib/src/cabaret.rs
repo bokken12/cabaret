@@ -35,6 +35,14 @@ const GITFILE: &str = "gitdir: ./.bare\n";
 /// they mention, so that a huge change lists quickly.
 const COUNTED_FILES: usize = 100;
 
+/// Where among the others a new change goes.
+#[derive(Clone, Copy, Debug)]
+pub enum Place<'a> {
+    On(&'a NEBTreeSet<ChangeId>),
+    /// Between this change and its parents.
+    Below(&'a ChangeIdRef),
+}
+
 /// What [`Cabaret::rebase`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
@@ -340,8 +348,7 @@ impl Cabaret {
         self.store.query(|txn| Ok(Cr::all(path, text.as_bytes(), &viewed(txn, at)?.roles()?)))
     }
 
-    /// Create `change_id`, titled `title`, on `parent_ids`. Safeguards not in `allow` refuse, before
-    /// anything is merged.
+    /// Create `change_id`, titled `title`, on `parent_ids`.
     pub fn create(
         &self,
         change_id: &ChangeIdRef,
@@ -350,53 +357,7 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        let tip = self.store.query(|txn| txn.tip(parent_ids.nonempty_iter().next().0))?;
-        let insert = ChangeOp::Insert { id: change_id, tip };
-        self.store.transact(allow, &[insert], |txn, [change]| {
-            check_title(txn, title)?;
-            start(change, title.to_owned(), parent_ids, owner)
-        })
-    }
-
-    /// Create `revert_id`, which undoes what the latest land of `change_id` brought, on whatever has
-    /// that work now: what it landed into, or what that has itself landed into since. One that never
-    /// landed is undone as it stands, by a child of it. Later work in the way conflicts, which is
-    /// committed with markers as a rebase's is; the files so left are returned.
-    pub fn revert(
-        &self,
-        revert_id: &ChangeIdRef,
-        change_id: &ChangeIdRef,
-        owner: &Identity,
-        allow: &BTreeSet<SafeguardKind>,
-    ) -> Result<BTreeSet<RepoPath>> {
-        let (land, parent_ids, tip) = self.store.query(|txn| {
-            let land = txn.logged(change_id)?.landed().map(|landed| landed.commit);
-            let reverted = viewed(txn, ChangeAt { change: change_id, land })?;
-            let parent_ids = match land {
-                Some(_) => NEBTreeSet::try_from_set(txn.open_successors(&reverted.parents)?)
-                    .ok_or_else(|| format!("nothing open has the work of {change_id}"))?,
-                None => {
-                    reverted.check_open()?;
-                    nebts![change_id.to_owned()]
-                }
-            };
-            let tip = txn.tip(parent_ids.nonempty_iter().next().0)?;
-            Ok((land, parent_ids, tip))
-        })?;
-        let insert = ChangeOp::Insert { id: revert_id, tip };
-        self.store.transact(allow, &[insert], |txn, [change]| {
-            let reverted = viewed(txn, ChangeAt { change: change_id, land })?;
-            let (reverted, when) = match land {
-                Some(land) => (reverted.into_owned(), format!("landed as {land}")),
-                // It may have been committed to since the revert's tip was taken from it.
-                None => (reverted.at(tip), format!("as of {tip}")),
-            };
-            // Not held to a title's length, which whoever titled the change had no reason to leave room in.
-            let title = format!("Revert \"{}\"", name(change_id, reverted.title.as_deref()));
-            start(change, title, &parent_ids, owner)?;
-            change.describe(Some(format!("Undoes {change_id}, {when}.\n")));
-            change.revert(&reverted)
-        })
+        self.create_at(change_id, Place::On(parent_ids), owner, allow, |change| set_given_title(change, title))
     }
 
     /// Create `change_id`, titled `title`, between `child_id` and its parents.
@@ -408,28 +369,89 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        let parents = self.store.query(|txn| Ok(txn.change(child_id)?.parents.clone()))?;
-        let mut to_merge = parents.iter();
-        let first = to_merge.next().ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
+        self.create_at(change_id, Place::Below(child_id), owner, allow, |change| set_given_title(change, title))
+    }
 
-        let tip = self.store.query(|txn| txn.tip(first))?;
+    /// Create `change_id` undoing what `reverted_id` brought: its latest land, or for one that never
+    /// landed, itself as it stands. It is titled for what it reverts without a `title`, and without
+    /// a `place` goes on whatever has the work: what it landed into, or what that has itself landed
+    /// into since, or the unlanded change itself. Other work in the way conflicts, which is
+    /// committed with markers as a rebase's is; the files so left are returned.
+    pub fn create_revert(
+        &self,
+        change_id: &ChangeIdRef,
+        title: Option<&str>,
+        reverted_id: &ChangeIdRef,
+        place: Option<Place<'_>>,
+        owner: &Identity,
+        allow: &BTreeSet<SafeguardKind>,
+    ) -> Result<BTreeSet<RepoPath>> {
+        let (land, tip) = self.store.query(|txn| {
+            let land = txn.logged(reverted_id)?.landed().map(|landed| landed.commit);
+            Ok((land, viewed(txn, ChangeAt { change: reverted_id, land })?.tip))
+        })?;
+        let default;
+        let place = match place {
+            Some(place) => place,
+            None => {
+                default = self.store.query(|txn| holders(txn, reverted_id, land))?;
+                Place::On(&default)
+            }
+        };
+        self.create_at(change_id, place, owner, allow, |change| {
+            // At the tip read above, as an unlanded one may have been committed to since.
+            let reverted = viewed(change.txn(), ChangeAt { change: reverted_id, land })?.at(tip);
+            match title {
+                Some(title) => set_given_title(change, title)?,
+                // Not held to a title's length, which whoever titled the other had no reason to leave room in.
+                None => {
+                    let title = format!("Revert \"{}\"", name(reverted_id, reverted.title.as_deref()));
+                    change.record(LogAction::SetTitle { title: Some(title) });
+                }
+            }
+            let when = land.map_or_else(|| format!("as of {tip}"), |land| format!("landed as {land}"));
+            change.describe(Some(format!("Undoes {reverted_id}, {when}.\n")));
+            change.revert(&reverted)
+        })
+    }
+
+    /// Create `change_id` at `place`, where `fill` gives it its title and contents.
+    fn create_at<T>(
+        &self,
+        change_id: &ChangeIdRef,
+        place: Place<'_>,
+        owner: &Identity,
+        allow: &BTreeSet<SafeguardKind>,
+        fill: impl FnOnce(&mut Change<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let child_id = match place {
+            Place::On(parent_ids) => {
+                let tip = self.store.query(|txn| txn.tip(parent_ids.nonempty_iter().next().0))?;
+                let insert = ChangeOp::Insert { id: change_id, tip };
+                return self.store.transact(allow, &[insert], |_, [change]| {
+                    let filled = start(change, parent_ids, owner, fill)?;
+                    change.check_parents_fixed()?;
+                    Ok(filled)
+                });
+            }
+            Place::Below(child_id) => child_id,
+        };
+        let (parent_ids, tip) = self.store.query(|txn| {
+            let parent_ids = NEBTreeSet::try_from_set(txn.change(child_id)?.parents.clone())
+                .ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
+            let tip = txn.tip(parent_ids.nonempty_iter().next().0)?;
+            Ok((parent_ids, tip))
+        })?;
         let ops = [ChangeOp::Insert { id: change_id, tip }, ChangeOp::Update(child_id)];
-        self.store.transact(allow, &ops, |txn, [change, child]| {
-            check_id(txn, change_id)?;
-            check_title(txn, title)?;
-            if child.parents != parents {
+        self.store.transact(allow, &ops, |_, [change, child]| {
+            if child.parents != *parent_ids.as_ref() {
                 Err(format!(
                     "{change_id} was not created: another command changed the parents of {child_id} at the same time; try again"
                 ))?;
             }
-            for parent_id in to_merge {
-                change.merge(parent_id, txn.tip(parent_id)?, "create")?;
-            }
-            change.record(LogAction::SetTitle { title: Some(title.to_owned()) });
-            change.set_parents(&parents);
-            change.record(LogAction::AddOwner { owner: owner.clone() });
+            let filled = start(change, &parent_ids, owner, fill)?;
             child.set_parents(&BTreeSet::from([change_id.to_owned()]));
-            Ok(())
+            Ok(filled)
         })
     }
 
@@ -1071,20 +1093,48 @@ fn check_id<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Resu
     Ok(())
 }
 
-/// Set up `change`, just inserted at the tip of the first of `parent_ids`, as a new change on them all.
-fn start(change: &mut Change<'_>, title: String, parent_ids: &NEBTreeSet<ChangeId>, owner: &Identity) -> Result<()> {
+/// Set up `change`, just inserted at the tip of the first of `parent_ids`, as a new change on them
+/// all, given its title and contents by `fill`.
+fn start<T>(
+    change: &mut Change<'_>,
+    parent_ids: &NEBTreeSet<ChangeId>,
+    owner: &Identity,
+    fill: impl FnOnce(&mut Change<'_>) -> Result<T>,
+) -> Result<T> {
     let txn = change.txn();
     check_id(txn, change.id())?;
     let (_, rest) = parent_ids.nonempty_iter().next();
     for parent_id in rest {
         change.merge(parent_id, txn.tip(parent_id)?, "create")?;
     }
-    change.record(LogAction::SetTitle { title: Some(title) });
+    let filled = fill(change)?;
     for parent in parent_ids {
         change.record(LogAction::AddParent { parent: parent.clone() });
     }
     change.record(LogAction::AddOwner { owner: owner.clone() });
-    change.check_parents_fixed()
+    Ok(filled)
+}
+
+fn set_given_title(change: &mut Change<'_>, title: &str) -> Result<()> {
+    check_title(change.txn(), title)?;
+    change.record(LogAction::SetTitle { title: Some(title.to_owned()) });
+    Ok(())
+}
+
+/// What has the work of `change_id` for a revert to go on: the change itself, or for the land that
+/// `land` made of it, whatever has what it landed into.
+fn holders<'txn>(
+    txn: &'txn Transaction<'txn>,
+    change_id: &ChangeIdRef,
+    land: Option<RevisionId>,
+) -> Result<NEBTreeSet<ChangeId>> {
+    let change = viewed(txn, ChangeAt { change: change_id, land })?;
+    if land.is_none() {
+        change.check_open()?;
+        return Ok(nebts![change_id.to_owned()]);
+    }
+    let holders = NEBTreeSet::try_from_set(txn.open_successors(&change.parents)?);
+    Ok(holders.ok_or_else(|| format!("nothing open has the work of {change_id}"))?)
 }
 
 /// Check a title someone gives; one a forge gives is taken as it is.

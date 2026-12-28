@@ -6,7 +6,7 @@ mod sync;
 mod transaction;
 mod workspace;
 
-pub use cabaret::{Audience, Cabaret, Rebase};
+pub use cabaret::{Audience, Cabaret, Place, Rebase};
 pub use cabaret_config::{ForgeCheck, ForgeSyncing, Hints, PageFormat, Scope, Setting, SyncInterval};
 pub use cabaret_forge::github::{CommitStatus, StatusState};
 pub use cabaret_page::{
