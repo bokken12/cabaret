@@ -169,14 +169,13 @@ Not needed for the first version, but needed before local clients spread:
 
 - **Performance.** Home took 5.8 seconds cold and 0.4 warm with 1,100 open changes. Fetching every log ref, scanning landed changes for review left (question 5), review diffs (question 26) and dead logs (question 18) all grow. The server measures each on the real data first.
 - **Partial clones.** Cabaret reads blobs it assumes are local. Missing blobs must be fetched in a batch before any read that walks trees.
-- **Parent branches.** Sync does not create a local branch for a change's parent, so a change based on a trunk the user has not checked out is broken on arrival.
 - **Workspaces.** A checkout per change costs minutes here (question 25). Reusing an idle workspace comes first, then copy-on-write clones.
 - **Landing.** A local client cannot merge; landing from one writes a request to the log for the server to carry out.
 
 ## Steps
 
 1. **Forge sync opt-in and concurrent import**, already written.
-2. **Correctness on this repository.** Local branches for parents, and an import that skips a failing pull request instead of failing the sync.
+2. **Correctness on this repository.** An import that skips a failing pull request instead of failing the sync.
 3. **Forge rules for review.** Forge authors owe no self-review, approvals mark files, human-requested reviewers become owners, server requests do not.
 4. **Landing rules computed when reading**, in place of `carry_review`; the minimum number of owners enforced at land; `alpha` and `qa` as permanent changes, which a forge merge or close no longer archives (`bugs.md`); and the baseline of long-lived branches.
 5. **Identity.** Review computed over people, and links between identities recorded from commits, sign-ins and no-reply addresses.

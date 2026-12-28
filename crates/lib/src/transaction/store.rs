@@ -168,8 +168,13 @@ impl Store {
             let (expected, message) = match op {
                 ChangeOp::Insert { .. } => (PreviousValue::MustNotExist, "cabaret: create"),
                 _ if change.tip == before.tip => continue,
-                ChangeOp::Update(_) | ChangeOp::Branch(_) => {
-                    (PreviousValue::MustExistAndMatch(Target::Object(before.tip.0)), "cabaret: update")
+                ChangeOp::Update(id) | ChangeOp::Branch(id) => {
+                    let expected = match txn.branch(id)? {
+                        Some(_) => PreviousValue::MustExistAndMatch(Target::Object(before.tip.0)),
+                        // Read from origin's until now, when it first has something origin lacks.
+                        None => PreviousValue::MustNotExist,
+                    };
+                    (expected, "cabaret: update")
                 }
                 ChangeOp::Log { id, .. } => panic!("{id} was declared for its log, so its branch cannot move"),
             };

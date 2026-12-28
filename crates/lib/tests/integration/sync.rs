@@ -166,6 +166,64 @@ fn fast_forwards_branches_behind_origin() {
     assert_eq!(clone.tip("child"), origin.tip("child"));
 }
 
+/// A bare origin holding bob's `child` on `trunk`, a branch nobody has made a change of, as a
+/// forge import leaves a pull request's base, and a repository on it that has synced once, as bob.
+fn synced_on_trunk() -> (Fixture, Fixture) {
+    let origin = Fixture::bare();
+    origin.root("main", &[]);
+    origin.branch("trunk", "main");
+    origin.create("child", "trunk", &bob());
+    let clone = Fixture::with_origin(&origin);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    (origin, clone)
+}
+
+#[test]
+fn parent_without_branch_here_is_read_from_origin() {
+    let (origin, clone) = synced_on_trunk();
+    expect![[r#"
+        Inbox
+        ◌   trunk
+        ╰─○   child  add code
+
+        Outbox
+        ◌   trunk
+        ╰─○   child  add code
+
+        Workspaces
+        ○   main  main
+
+        synced with origin just now
+    "#]]
+    .assert_eq(&clone.cabaret.home_text(&bob()).unwrap().to_string());
+    origin.commit("trunk", &[("trunk.txt", "trunk\n")]);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    clone.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    assert_eq!(clone.tip("child"), origin.tip("trunk"));
+    assert_eq!(clone.branch_tip("trunk"), None);
+    expect![[r#"
+        child
+          parents trunk
+          owners bob@example.com
+          title child
+          base trunk
+          diff (empty)
+    "#]]
+    .assert_eq(&clone.describe("child"));
+}
+
+#[test]
+fn landing_into_parent_without_branch_here_makes_one() {
+    let (origin, clone) = synced_on_trunk();
+    clone.commit("child", &[("child.txt", "child\n")]);
+    clone.mark_all("child");
+    clone.endorse("child");
+    clone.cabaret.land(&id("child"), &BTreeSet::from([SafeguardKind::FewOwners])).unwrap();
+    assert!(clone.branch_tip("trunk").is_some());
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(origin.branch_tip("trunk"), clone.branch_tip("trunk"));
+}
+
 #[test]
 fn pushes_branches_ahead_of_origin() {
     let (origin, clone) = synced();
