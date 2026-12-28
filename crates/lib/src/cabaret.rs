@@ -15,7 +15,8 @@ use cabaret_page::{
 };
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Error, FileDiff, FileVersion,
-    Hunks, Identity, Land, Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
+    Hunks, Identity, Land, Landing, LineCounts, NamedChange, Pathspec, RepoPath, Result, Reviewing, RevisionId,
+    ViewDiff,
     log::LogAction,
     reading_order,
     safeguard::{MIN_CHOSEN_ID, Safeguard, SafeguardKind},
@@ -139,12 +140,12 @@ impl Cabaret {
     pub fn changes(&self) -> Result<BTreeSet<ChangeId>> { self.store.query(|txn| txn.changes()) }
 
     /// The changes not archived.
-    pub fn open_changes(&self) -> Result<Vec<ChangeId>> {
+    pub fn open_changes(&self) -> Result<Vec<NamedChange>> {
         self.store.query(|txn| {
             let mut open = Vec::new();
             for change in txn.changes()? {
                 if !txn.change(&change)?.archived {
-                    open.push(change);
+                    open.push(txn.named(&change)?);
                 }
             }
             Ok(open)

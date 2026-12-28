@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use cabaret_lib::{
     Cabaret, ChangeBody, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, ConflictMarker, Cr, CrKind, DiffView,
-    FileEntry, FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NextStep, Overview, Result,
-    Reviewing, RevisionId, Route, Standing, name, origin,
+    FileEntry, FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NamedChange, NextStep, Overview,
+    Result, Reviewing, RevisionId, Route, Standing, name, origin,
 };
 use nonempty_collections::NEBTreeSet;
 
@@ -75,7 +75,7 @@ fn heading(page: &ChangePage, editing: Option<Field>, host: Host) -> String {
     let heading = match (overview, land, editing) {
         (true, None, Some(Field::Title)) => {
             let set = Action::SetTitle { change: id.clone(), title: title.clone() };
-            markup::editor(&submission(set, View::show(id)), Field::Title.name(), Entry::Line)
+            markup::editor(&submission(set, View::show(id)), Field::Title, Entry::Line, "Save")
         }
         (true, None, _) => {
             let edit = markup::edit(&View::Edit { change: id.clone(), field: Field::Title }, Field::Title);
@@ -151,7 +151,7 @@ fn overview(
     let next = now.as_ref().map(|standing| next(cabaret, page, change, standing, host));
     let mut out = next.transpose()?.unwrap_or_default();
     let facts = match now {
-        Some(standing) => facts(cabaret, page, change, standing, host)?,
+        Some(standing) => facts(cabaret, page, change, standing, editing, host)?,
         None => facts_as_landed(cabaret, change)?,
     };
     let description = description(page, change, now.is_some(), editing);
@@ -229,7 +229,7 @@ fn description(page: &ChangePage, change: &ChangeSnapshot, editable: bool, editi
     let id = &page.id;
     if editable && editing == Some(Field::Description) {
         let set = Action::SetDescription { change: id.clone(), description: change.description.clone() };
-        let editor = markup::editor(&submission(set, View::show(id)), Field::Description.name(), Entry::Text);
+        let editor = markup::editor(&submission(set, View::show(id)), Field::Description, Entry::Text, "Save");
         return format!("<article class=\"description\">\n{editor}</article>\n");
     }
     let edit = match editable {
@@ -266,6 +266,7 @@ fn facts(
     page: &ChangePage,
     change: &ChangeSnapshot,
     standing: &Standing,
+    editing: Option<Field>,
     host: Host,
 ) -> Result<String> {
     let Standing { viewer, workspace, behind, .. } = standing;
@@ -324,21 +325,21 @@ fn facts(
             Some((&remove, &format!("Remove {}", cabaret.called(parent)?))),
         ));
     }
-    parents.push_str(&match host {
-        // Its picker reads the changes there are only once asked, which the page would on every render.
-        Host::Editor => command::button(command::ADD_PARENT, "Add parent"),
-        Host::Browser => {
+    parents.push_str(&match (host, editing) {
+        (Host::Editor, _) => command::button(command::ADD_PARENT, "Add parent"),
+        (Host::Browser, Some(Field::Parent)) => {
             // Those a cycle rules out are left for the core to refuse, with its reason.
             let open = cabaret.open_changes()?.into_iter();
-            let candidates = open
-                .filter(|candidate| *candidate != page.id && !change.parents.contains(candidate))
-                .map(|candidate| Ok(Choice { value: candidate.to_string(), label: cabaret.name(&candidate)? }))
-                .collect::<Result<Vec<_>>>()?;
+            let candidates: Vec<_> = open
+                .filter(|candidate| candidate.id != page.id && !change.parents.contains(&candidate.id))
+                .map(|NamedChange { id, title }| Choice { value: id.to_string(), label: name(&id, title.as_deref()) })
+                .collect();
             // The form asks which; the change stands in until it is filled in.
             let add = submission(Action::AddParent { change: id(), parent: id() });
             let asked = Entry::Chosen { prompt: "change", choices: &candidates };
-            markup::asking(&add, "parent", asked, "Add parent", "!pa")
+            markup::editor(&add, Field::Parent, asked, "Add parent")
         }
+        (Host::Browser, _) => markup::add(&View::Edit { change: id(), field: Field::Parent }, "Add parent"),
     });
 
     let mut bases = revisions(&change.bases);

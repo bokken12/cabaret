@@ -265,14 +265,14 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
           <input name="owner" data-key="!oa" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
         <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a href="/change?id=bottom">bottom</a>
-          <button title="Remove “bottom”" aria-label="Remove “bottom”">×</button></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary>
-          <select name="parent" data-key="!pa" required><option value="" selected disabled>change</option><option value="behind">behind</option><option value="main">main</option></select><button>Add parent</button></details></dd></div>
+          <button title="Remove “bottom”" aria-label="Remove “bottom”">×</button></span><a class="add" data-key="!pa" href="/edit?change=top&amp;field=parent" title="Add parent" aria-label="Add parent">+</a></dd></div>
         <div class="fact" data-row><dt>Tip</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
         <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code> <span class="badge blocked">behind “bottom”</span></dd></div>
     "#]].assert_eq(&controls(&app, change));
     // What a press comes to, pressed again past any safeguard that refuses it.
     let done = |label: &str, typed: &[(&str, &str)]| {
-        let mut response = post(&app, &form(get(&app, change).body(), label, typed));
+        let from = if label == "Add parent" { "/edit?change=top&field=parent" } else { change };
+        let mut response = post(&app, &form(get(&app, from).body(), label, typed));
         let refused = response.status() == 409;
         if refused {
             response = post(&app, &form(response.body(), "Proceed anyway", &[]));
@@ -303,8 +303,7 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
           <input name="owner" data-key="!oa" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
         <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a href="/change?id=behind">behind</a>
-          <button title="Remove “behind”" aria-label="Remove “behind”">×</button></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary>
-          <select name="parent" data-key="!pa" required><option value="" selected disabled>change</option><option value="bottom">bottom</option><option value="main">main</option></select><button>Add parent</button></details></dd></div>
+          <button title="Remove “behind”" aria-label="Remove “behind”">×</button></span><a class="add" data-key="!pa" href="/edit?change=top&amp;field=parent" title="Add parent" aria-label="Add parent">+</a></dd></div>
         <div class="fact" data-row><dt>Tip</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
         <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
     "#]].assert_eq(&controls(&app, change));
