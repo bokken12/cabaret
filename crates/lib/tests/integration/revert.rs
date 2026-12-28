@@ -15,7 +15,7 @@ fn land(fixture: &Fixture, change: &str) {
 
 /// Revert `change` on `main`.
 fn revert(fixture: &Fixture, revert: &str, change: &str) -> String {
-    revert_at(fixture, revert, None, change, Place::On(&nebts![id("main")]))
+    revert_at(fixture, revert, None, change, Place::ChildOf(&nebts![id("main")]))
 }
 
 fn revert_at(fixture: &Fixture, revert: &str, title: Option<&str>, change: &str, place: Place<'_>) -> String {
@@ -158,7 +158,7 @@ fn unlanded_change_is_undone_by_a_child() {
     fixture.create("open", "main", &alice());
     fixture.commit("open", &[("open.txt", "open\n"), ("shared.txt", "edited\n")]);
     fixture.commit("main", &[("later.txt", "later\n")]);
-    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "open", Place::On(&nebts![id("open")])));
+    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "open", Place::ChildOf(&nebts![id("open")])));
     let tip = fixture.tip("open").to_string();
     expect![[r#"
         undo
@@ -178,14 +178,14 @@ fn unlanded_change_is_undone_by_a_child() {
 }
 
 #[test]
-fn goes_on_the_parents_given() {
+fn is_a_child_of_the_parents_given() {
     let fixture = landed();
     fixture.create("feature", "main", &alice());
     fixture.commit("feature", &[("feature.txt", "feature\n")]);
     fixture.create("other", "main", &alice());
     fixture.commit("other", &[("other.txt", "other\n")]);
     let parents = nebts![id("feature"), id("other")];
-    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "child", Place::On(&parents)));
+    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "child", Place::ChildOf(&parents)));
     expect![[r#"
         feature
     "#]]
@@ -209,11 +209,11 @@ fn goes_on_the_parents_given() {
 }
 
 #[test]
-fn goes_below_the_child_given() {
+fn is_a_parent_of_the_child_given() {
     let fixture = landed();
     fixture.create("feature", "main", &alice());
     fixture.commit("feature", &[("feature.txt", "feature\n")]);
-    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "child", Place::Below(&id("feature"))));
+    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "child", Place::ParentOf(&id("feature"))));
     expect![[r#"
         undo
           parents main
@@ -240,7 +240,7 @@ fn parent_without_the_work_is_refused() {
         "undo",
         None,
         "open",
-        Place::On(&parents),
+        Place::ChildOf(&parents),
     ));
 }
 
@@ -252,7 +252,7 @@ fn title_given_is_checked_as_any_is() {
         "undo",
         Some("Drop child"),
         "child",
-        Place::On(&nebts![id("main")]),
+        Place::ChildOf(&nebts![id("main")]),
     ));
     expect!["Drop child"].assert_eq(&fixture.snapshot("undo").title.unwrap());
     expect!["error: a title cannot be blank"].assert_eq(&revert_at(
@@ -260,7 +260,7 @@ fn title_given_is_checked_as_any_is() {
         "blank",
         Some(" "),
         "child",
-        Place::On(&nebts![id("main")]),
+        Place::ChildOf(&nebts![id("main")]),
     ));
 }
 

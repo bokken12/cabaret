@@ -35,15 +35,16 @@ const GITFILE: &str = "gitdir: ./.bare\n";
 /// they mention, so that a huge change lists quickly.
 const COUNTED_FILES: usize = 100;
 
-// CR(joel for claude): to me this on/below naming feels a bit vague? I feel like some people imagine the change-dag
+// XCR(joel for claude): to me this on/below naming feels a bit vague? I feel like some people imagine the change-dag
 // going up while others imagine it going down. Maybe using the parent/child or ancestor/descendant terminology would be
 // clearer
-/// Where among the others a new change goes.
+// claude: renamed to `ChildOf` and `ParentOf`
+/// Where a new change goes, by what it is to those already there.
 #[derive(Clone, Copy, Debug)]
 pub enum Place<'a> {
-    On(&'a NEBTreeSet<ChangeId>),
-    /// Between this change and its parents.
-    Below(&'a ChangeIdRef),
+    ChildOf(&'a NEBTreeSet<ChangeId>),
+    /// Goes between this change and its present parents.
+    ParentOf(&'a ChangeIdRef),
 }
 
 /// What [`Cabaret::rebase`] did.
@@ -360,7 +361,7 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.create_at(change_id, Place::On(parent_ids), owner, allow, |change| {
+        self.create_at(change_id, Place::ChildOf(parent_ids), owner, allow, |change| {
             change.set_title(Some(title.to_owned()))
         })
     }
@@ -374,7 +375,7 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.create_at(change_id, Place::Below(child_id), owner, allow, |change| {
+        self.create_at(change_id, Place::ParentOf(child_id), owner, allow, |change| {
             change.set_title(Some(title.to_owned()))
         })
     }
@@ -423,7 +424,7 @@ impl Cabaret {
         fill: impl FnOnce(&mut Change<'_>) -> Result<T>,
     ) -> Result<T> {
         let child_id = match place {
-            Place::On(parent_ids) => {
+            Place::ChildOf(parent_ids) => {
                 let tip = self.store.query(|txn| txn.tip(parent_ids.nonempty_iter().next().0))?;
                 let insert = ChangeOp::Insert { id: change_id, tip };
                 return self.store.transact(allow, &[insert], |_, [change]| {
@@ -432,7 +433,7 @@ impl Cabaret {
                     Ok(filled)
                 });
             }
-            Place::Below(child_id) => child_id,
+            Place::ParentOf(child_id) => child_id,
         };
         let (parent_ids, tip) = self.store.query(|txn| {
             let parent_ids = NEBTreeSet::try_from_set(txn.change(child_id)?.parents.clone())

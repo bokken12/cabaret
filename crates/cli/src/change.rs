@@ -309,7 +309,7 @@ impl ChangeCommand {
                 let allow = &BTreeSet::from_iter(allow);
                 let parents;
                 let (place, placed) = match child {
-                    Some(ref child) => (Place::Below(child), format!("as parent of {child}")),
+                    Some(ref child) => (Place::ParentOf(child), format!("as parent of {child}")),
                     None => {
                         parents = match NEVec::try_from_vec(parent) {
                             Some(parents) => parents.into_nonempty_iter().collect(),
@@ -319,7 +319,7 @@ impl ChangeCommand {
                             }
                         };
                         let ids: Vec<String> = parents.iter().map(ToString::to_string).collect();
-                        (Place::On(&parents), format!("with parent {}", ids.join(", ")))
+                        (Place::ChildOf(&parents), format!("with parent {}", ids.join(", ")))
                     }
                 };
                 create(cabaret, &id, title.as_deref(), revert.as_deref(), place, &placed, allow)?;
@@ -438,8 +438,8 @@ fn create(
     }
     let title = title.expect("clap requires a title");
     match place {
-        Place::Below(child) => cabaret.create_parent(id, title, child, owner, allow)?,
-        Place::On(parents) => cabaret.create(id, title, parents, owner, allow)?,
+        Place::ParentOf(child) => cabaret.create_parent(id, title, child, owner, allow)?,
+        Place::ChildOf(parents) => cabaret.create(id, title, parents, owner, allow)?,
     }
     println!("created {id} {placed}");
     Ok(())
