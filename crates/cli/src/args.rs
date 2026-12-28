@@ -17,26 +17,44 @@ pub fn reviewing() -> impl TypedValueParser<Value = Reviewing> {
     PossibleValuesParser::new(Reviewing::VARIANTS).map(|name| name.parse().expect("only reviewing states are possible"))
 }
 
+/// `after..through`: every change after `after` up to `through`.
+#[derive(Debug, Clone)]
+pub struct Range {
+    pub after: ChangeId,
+    pub through: ChangeId,
+}
+
+impl FromStr for Range {
+    type Err = String;
+
+    /// No change's id holds `..`, as no git ref's name may.
+    fn from_str(spec: &str) -> std::result::Result<Self, String> {
+        let (after, through) = spec.split_once("..").ok_or("a range is two changes with '..' between")?;
+        Ok(Self { after: parse_change(after)?, through: parse_change(through)? })
+    }
+}
+
 /// What to rebase onto, and so which changes to rebase.
 #[derive(Debug, Clone)]
 pub enum Onto {
     /// One change, onto this parent of it.
     Parent(ChangeId),
-    /// `after..through`: every change after `after` up to `through`.
-    Range { after: ChangeId, through: ChangeId },
+    Range(Range),
 }
 
 impl FromStr for Onto {
     type Err = String;
 
-    /// No change's id holds `..`, as no git ref's name may.
     fn from_str(spec: &str) -> std::result::Result<Self, String> {
-        let change = |id: &str| id.parse::<ChangeId>().map_err(|error| format!("'{id}' is not a change: {error}"));
-        Ok(match spec.split_once("..") {
-            Some((after, through)) => Self::Range { after: change(after)?, through: change(through)? },
-            None => Self::Parent(change(spec)?),
-        })
+        match spec.contains("..") {
+            true => spec.parse().map(Self::Range),
+            false => parse_change(spec).map(Self::Parent),
+        }
     }
+}
+
+fn parse_change(id: &str) -> std::result::Result<ChangeId, String> {
+    id.parse().map_err(|error| format!("'{id}' is not a change: {error}"))
 }
 
 fn cabaret() -> Result<Cabaret> { Cabaret::open(std::env::current_dir()?) }

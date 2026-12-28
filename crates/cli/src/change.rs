@@ -1,14 +1,14 @@
 use std::{collections::BTreeSet, io::Write};
 
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, ChangeIdRef, Cr, CrKind, DiffView, Identity, Pathspec, Place, Result, Reviewing,
-    RevisionId, name, safeguard::SafeguardKind,
+    Cabaret, ChangeAt, ChangeId, ChangeIdRef, Cr, CrKind, DiffView, Identity, Landing, Pathspec, Place, Result,
+    Reviewing, RevisionId, name, safeguard::SafeguardKind,
 };
 use clap::{Subcommand, ValueHint};
 use nonempty_collections::{IntoNonEmptyIterator, NEBTreeSet, NEVec, NonEmptyIterator};
 
 use crate::{
-    args::{Onto, change_completer, parse_revision, reviewing, revision_completer, safeguard_kind},
+    args::{Onto, Range, change_completer, parse_revision, reviewing, revision_completer, safeguard_kind},
     diff::unified,
 };
 
@@ -146,9 +146,14 @@ pub enum ChangeCommand {
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
+    /// Merge a change into its parent, and archive it unless permanent.
     Land {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
+        /// Land each change of a stack after `A` up to `B` into `A`, parents first, stopping at the
+        /// first that cannot; running it again continues.
+        #[arg(value_name = "A..B", conflicts_with_all = ["change", "dry_run"], add = change_completer())]
+        range: Option<Range>,
         /// Say whether the change can land, and what refuses it if not, without landing it.
         #[arg(long)]
         dry_run: bool,
@@ -367,12 +372,15 @@ impl ChangeCommand {
             ChangeCommand::Endorse { change, undo, allow } => {
                 endorse(cabaret, &or_current(change)?, undo, &BTreeSet::from_iter(allow))?;
             }
-            ChangeCommand::Land { change, dry_run: true, allow } => {
+            ChangeCommand::Land { change, range: _, dry_run: true, allow } => {
                 let change = or_current(change)?;
                 let parent = cabaret.land_dry_run(&change, &BTreeSet::from_iter(allow))?;
                 println!("{change} can land into {parent}");
             }
-            ChangeCommand::Land { change, dry_run: false, allow } => {
+            ChangeCommand::Land { range: Some(range), change: _, dry_run: _, allow } => {
+                land_range(cabaret, &range, &BTreeSet::from_iter(allow))?;
+            }
+            ChangeCommand::Land { change, range: None, dry_run: false, allow } => {
                 let change = or_current(change)?;
                 println!("{}", cabaret.land(&change, &BTreeSet::from_iter(allow))?.report(&change));
             }
@@ -415,23 +423,10 @@ impl ChangeCommand {
                     Some(Onto::Parent(parent)) => {
                         rebase(cabaret, &or_current(change)?, Some(&parent), &allow)?;
                     }
-                    Some(Onto::Range { .. }) if change.is_some() => {
+                    Some(Onto::Range(_)) if change.is_some() => {
                         Err("a range names the changes to rebase; leave out --change")?;
                     }
-                    Some(Onto::Range { after, through }) => {
-                        let mut changes = cabaret.changes_between(&after, &through)?.into_iter();
-                        for change in changes.by_ref() {
-                            let rebased = rebase(cabaret, &change, None, &allow)
-                                .inspect_err(|_| eprintln!("cab: stopped at {change}"))?;
-                            if !rebased {
-                                break;
-                            }
-                        }
-                        let left: Vec<String> = changes.map(|change| change.to_string()).collect();
-                        if !left.is_empty() {
-                            println!("resolve them and rebase again to continue with {}", left.join(", "));
-                        }
-                    }
+                    Some(Onto::Range(range)) => rebase_range(cabaret, &range, &allow)?,
                 }
             }
             ChangeCommand::Reviewing { change, reviewing, allow } => {
@@ -525,6 +520,37 @@ fn crs(cabaret: &Cabaret, change: &ChangeIdRef, all: bool, soon: bool, someday: 
     Ok(())
 }
 
+/// `a, b, c`.
+fn joined(changes: impl IntoIterator<Item = ChangeId>) -> String {
+    changes.into_iter().map(|change| change.to_string()).collect::<Vec<_>>().join(", ")
+}
+
+/// Land each change of `range` into its `after`. Parents go first, as landing one puts its children
+/// on what it landed into, and so each lands there by a merge of its own.
+fn land_range(cabaret: &Cabaret, Range { after, through }: &Range, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
+    let land = |change: &ChangeId| {
+        let parents = cabaret.snapshot(change)?.parents;
+        // A parent that is permanent, or outside the range, is still there to be landed into.
+        if parents != BTreeSet::from([after.clone()]) {
+            Err(format!("{change} would not land into {after}: its parents are {}", joined(parents)))?;
+        }
+        cabaret.land(change, allow)
+    };
+    let mut changes = cabaret.changes_between(after, through)?.into_iter();
+    for change in changes.by_ref() {
+        let landing = land(&change).inspect_err(|_| eprintln!("cab: stopped at {change}"))?;
+        println!("{}", landing.report(&change));
+        if let Landing::Queued { .. } = landing {
+            break;
+        }
+    }
+    let left = joined(changes);
+    if !left.is_empty() {
+        println!("once it lands, sync and land again to continue with {left}");
+    }
+    Ok(())
+}
+
 /// Rebase and say what came of it, returning whether it was without conflicts.
 fn rebase(
     cabaret: &Cabaret,
@@ -546,4 +572,19 @@ fn rebase(
         println!("resolve them and rebase again to continue onto {remaining}");
     }
     Ok(rebase.conflicts.is_empty())
+}
+
+/// Rebase each change of `range`, parents first, until one conflicts.
+fn rebase_range(cabaret: &Cabaret, Range { after, through }: &Range, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
+    let mut changes = cabaret.changes_between(after, through)?.into_iter();
+    for change in changes.by_ref() {
+        if !rebase(cabaret, &change, None, allow).inspect_err(|_| eprintln!("cab: stopped at {change}"))? {
+            break;
+        }
+    }
+    let left = joined(changes);
+    if !left.is_empty() {
+        println!("resolve them and rebase again to continue with {left}");
+    }
+    Ok(())
 }
