@@ -18,7 +18,7 @@ use cabaret_types::{
     Hunks, Identity, Land, Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
     log::LogAction,
     reading_order,
-    safeguard::{MAX_TITLE, MIN_CHOSEN_ID, Safeguard, SafeguardKind},
+    safeguard::{MIN_CHOSEN_ID, Safeguard, SafeguardKind},
 };
 use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
@@ -360,7 +360,9 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.create_at(change_id, Place::On(parent_ids), owner, allow, |change| set_given_title(change, title))
+        self.create_at(change_id, Place::On(parent_ids), owner, allow, |change| {
+            change.set_title(Some(title.to_owned()))
+        })
     }
 
     /// Create `change_id`, titled `title`, between `child_id` and its parents.
@@ -372,7 +374,9 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.create_at(change_id, Place::Below(child_id), owner, allow, |change| set_given_title(change, title))
+        self.create_at(change_id, Place::Below(child_id), owner, allow, |change| {
+            change.set_title(Some(title.to_owned()))
+        })
     }
 
     /// Create `change_id` at `place` undoing what `reverted_id` brought: its latest land, or for one
@@ -396,7 +400,7 @@ impl Cabaret {
             // At the tip read above, as an unlanded one may have been committed to since.
             let reverted = viewed(change.txn(), ChangeAt { change: reverted_id, land })?.at(tip);
             match title {
-                Some(title) => set_given_title(change, title)?,
+                Some(title) => change.set_title(Some(title.to_owned()))?,
                 // Not held to a title's length, which whoever titled the other had no reason to leave room in.
                 None => {
                     let title = format!("Revert \"{}\"", name(reverted_id, reverted.title.as_deref()));
@@ -868,13 +872,7 @@ impl Cabaret {
         title: Option<String>,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.store.update(allow, change_id, |txn, change| {
-            if let Some(title) = &title {
-                check_title(txn, title)?;
-            }
-            change.record(LogAction::SetTitle { title });
-            Ok(())
-        })
+        self.store.update(allow, change_id, |_, change| change.set_title(title))
     }
 
     /// Set `change_id`'s description; `None` or an empty text clears it.
@@ -1107,27 +1105,6 @@ fn start<T>(
     }
     change.record(LogAction::AddOwner { owner: owner.clone() });
     Ok(filled)
-}
-
-fn set_given_title(change: &mut Change<'_>, title: &str) -> Result<()> {
-    check_title(change.txn(), title)?;
-    change.record(LogAction::SetTitle { title: Some(title.to_owned()) });
-    Ok(())
-}
-
-/// Check a title someone gives; one a forge gives is taken as it is.
-fn check_title(txn: &Transaction<'_>, title: &str) -> Result<()> {
-    if title.trim().is_empty() {
-        Err("a title cannot be blank")?;
-    }
-    if title.contains(['\n', '\r']) {
-        Err("a title is one line")?;
-    }
-    let length = title.chars().count();
-    if length > MAX_TITLE {
-        txn.check(Safeguard::LongTitle { length });
-    }
-    Ok(())
 }
 
 /// `at` as a whole, over the changes landed in it.

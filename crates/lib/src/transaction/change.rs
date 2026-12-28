@@ -10,7 +10,7 @@ use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, FileDiff, ForgeChangeId, Identity, Land, Lands,
     Pathspec, RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
     log::{LogAction, render},
-    safeguard::Safeguard,
+    safeguard::{MAX_TITLE, Safeguard},
 };
 use gix::{
     ObjectId, Repository,
@@ -485,6 +485,24 @@ impl<'txn> Change<'txn> {
     pub fn describe(&mut self, description: Option<String>) {
         self.logged.description = description;
         self.described = true;
+    }
+
+    /// Set the title to one someone gives, `None` clearing it. One a forge gives is taken as it is.
+    pub fn set_title(&mut self, title: Option<String>) -> Result<()> {
+        if let Some(title) = &title {
+            if title.trim().is_empty() {
+                Err("a title cannot be blank")?;
+            }
+            if title.contains(['\n', '\r']) {
+                Err("a title is one line")?;
+            }
+            let length = title.chars().count();
+            if length > MAX_TITLE {
+                self.txn.check(Safeguard::LongTitle { length });
+            }
+        }
+        self.record(LogAction::SetTitle { title });
+        Ok(())
     }
 
     /// Set the owners, against safeguards on dropping others than you and on leaving none.
