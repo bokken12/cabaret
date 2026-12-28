@@ -1,7 +1,9 @@
 use cabaret_types::{ChangedFile, Error, Pathspec, RepoPath, Result};
 use gix::{
     Repository, Tree,
+    bstr::{BStr, ByteSlice},
     merge::blob::builtin_driver::text::{Conflict, ConflictStyle},
+    object::tree::Entry,
 };
 
 /// The file-level changes from `from`, nothing for a root, to `to`, with renames detected and
@@ -52,9 +54,21 @@ pub fn diff3() -> Conflict {
     }
 }
 
+/// What `tree` has at `path`; `None` when nothing is there. What is below a submodule is nothing of
+/// this repository's, though gix's own lookup by path fails for want of the submodule's commit.
+pub(crate) fn entry<'repo>(tree: &Tree<'repo>, path: &BStr) -> Result<Option<Entry<'repo>>> {
+    let Some((directory, name)) = path.rsplit_once_str("/") else {
+        return Ok(tree.find_entry(path.as_bytes()).map(|entry| entry.to_owned()));
+    };
+    match entry(tree, directory.as_bstr())? {
+        Some(directory) if directory.mode().is_tree() => entry(&directory.object()?.into_tree(), name.as_bstr()),
+        _ => Ok(None),
+    }
+}
+
 /// The text of the file at `path` in `tree`, or why it is not text; `None` when nothing is there.
 pub(crate) fn text(tree: &Tree<'_>, path: &RepoPath) -> Result<Option<std::result::Result<String, Error>>> {
-    let Some(entry) = tree.lookup_entry_by_path(path.as_ref())? else { return Ok(None) };
+    let Some(entry) = entry(tree, path.as_bstr())? else { return Ok(None) };
     let data = entry.object()?.try_into_blob()?.take_data();
     Ok(Some(String::from_utf8(data).map_err(Error::from)))
 }
