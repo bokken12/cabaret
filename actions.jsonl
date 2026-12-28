@@ -1,3 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"ca4e42d5dfc0823d46938c6ca80c924cd24cc23f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_through_forge.rs","revision":"ca4e42d5dfc0823d46938c6ca80c924cd24cc23f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"ca4e42d5dfc0823d46938c6ca80c924cd24cc23f"}
+{"action":"archive","tip":"6f6d1afff8e1a6f8673260fad6c179f4a85012de"}
