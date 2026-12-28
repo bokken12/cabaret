@@ -289,7 +289,10 @@ pub enum ReviewState {
 
 // TODO-someday(joel): a login can be renamed, after which the same event imports as a different
 // commit; the account's numeric id never changes, but is not what people write.
-fn identity(actor: Option<&Actor>) -> Identity { Identity::github(actor.map_or("ghost", |actor| &actor.login)) }
+fn identity(actor: Option<&Actor>) -> Identity { account(actor.map_or("ghost", |actor| &actor.login)) }
+
+/// The identity of the GitHub account `login`.
+fn account(login: &str) -> Identity { Identity(format!("github:{login}")) }
 
 fn time(timestamp: &str) -> Result<TimestampS> { Ok(timestamp.parse::<jiff::Timestamp>()?.as_second()) }
 
@@ -386,8 +389,7 @@ impl PullRequest {
             _ => None,
         });
         let draft = draft.unwrap_or(self.is_draft);
-        let author =
-            self.author.as_ref().filter(|author| !author.is_bot()).map(|author| Identity::github(&author.login));
+        let author = self.author.as_ref().filter(|author| !author.is_bot()).map(|author| account(&author.login));
         // An earlier pull request from the branch may have been closed, archiving the change.
         let mut actions = vec![LogAction::Unarchive];
         if let Some(author) = &author {
@@ -491,17 +493,13 @@ impl TimelineItem {
                 created_at,
                 actor,
                 requested_reviewer: Some(Reviewer::User { login }),
-            } if !by_app(actor) => {
-                (id, created_at, actor, vec![LogAction::AddOwner { owner: Identity::github(login) }])
-            }
+            } if !by_app(actor) => (id, created_at, actor, vec![LogAction::AddOwner { owner: account(login) }]),
             Self::ReviewRequestRemovedEvent {
                 id,
                 created_at,
                 actor,
                 requested_reviewer: Some(Reviewer::User { login }),
-            } if !by_app(actor) => {
-                (id, created_at, actor, vec![LogAction::RemoveOwner { owner: Identity::github(login) }])
-            }
+            } if !by_app(actor) => (id, created_at, actor, vec![LogAction::RemoveOwner { owner: account(login) }]),
             Self::PullRequestReview { id, submitted_at: Some(submitted_at), author, state, commit } => {
                 let reviewer = identity(author.as_ref());
                 let mut actions = Vec::new();
@@ -1105,7 +1103,7 @@ impl OAuthApp {
         };
         let user: User =
             request(Some(&token), "application/vnd.github+json", "GET", &format!("{}/user", self.api), None)?;
-        Ok(Identity::github(&user.login))
+        Ok(account(&user.login))
     }
 }
 
