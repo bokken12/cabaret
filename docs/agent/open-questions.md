@@ -125,6 +125,7 @@ A repository moving to Cabaret keeps its `CODEOWNERS` while its obligations file
 - `@login` is the forge account `github:login`, spelled as GitHub spells it. Nothing links an account to an email, so an owner meets this by approving on GitHub, and marks made under their email do not count.
 - `@organisation/team` is the role named for the team, since only the forge knows a team's members. A role holds emails, so approvals on GitHub do not count towards it, and a team with no role file breaks the obligations of any change to a file it owns.
 - A line GitHub would skip breaks the obligations of every change, rather than leaving files unowned.
+- A code owner whom GitHub requests on a pull request still becomes an owner of its change, as anyone requested does, and so is to review every file of it. Import does not yet tell these requests from those made by hand.
 - Whoever owns a file before or after an edit to `CODEOWNERS` that changes its owners must review that edit.
 
 Obligations files still name emails and roles, never forge accounts.
