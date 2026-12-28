@@ -1,3 +1,3 @@
-`--revert <change>` starts a new change out undoing another: its latest land, or for one that never landed, all it has. It says only what the new change holds, so it goes with `--parent` and `--child` as any other does. Without either it goes on whatever has the work: what the other landed into, or what that has itself landed into since, or the unlanded change itself. It is titled for what it reverts unless given a title.
+`--revert <change>` starts a new change out undoing another: its latest land, or for one that never landed, all it has. It says only what the new change holds: where that goes is up to `--parent` and `--child`, or else the change checked out, as for any other. Parents that hold none of the work are refused. It is titled for what it reverts unless given a title.
 
 The revert is a three-way merge from the reverted tip, so other work stays, and conflicts with it are committed with markers as a rebase's are.
