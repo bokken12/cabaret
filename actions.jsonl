@@ -1,5 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction.rs","revision":"ecbc92cc6c566e17cae82bb5528381a2c9c76287"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"ecbc92cc6c566e17cae82bb5528381a2c9c76287"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/merge.rs","revision":"ecbc92cc6c566e17cae82bb5528381a2c9c76287"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/tree.rs","revision":"ecbc92cc6c566e17cae82bb5528381a2c9c76287"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/submodules.rs","revision":"ecbc92cc6c566e17cae82bb5528381a2c9c76287"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
