@@ -52,3 +52,54 @@ fn bump_is_marked_reviewed() {
     expect!["[]"]
         .assert_eq(&format!("{:?}", fixture.cabaret.view_files(&id("change"), DiffView::Review, &[]).unwrap()));
 }
+
+/// `change` putting a submodule in place of the directory `lib` that `main` has, files and all.
+fn replaced() -> Fixture {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("lib/lib.txt", "lib\n"), ("main.txt", "main\n")]);
+    fixture.create("change", "main", &alice());
+    fixture.bump("change", "lib", NEW);
+    fixture
+}
+
+#[test]
+fn submodule_replaces_a_directory() {
+    let fixture = replaced();
+    expect![[r#"
+        change
+          parents main
+          owners alice@example.com
+          title change
+          base main
+          diff +lib -lib/lib.txt
+    "#]]
+    .assert_eq(&fixture.describe("change"));
+    expect![[r#"
+        change
+
+        Id: change
+        Status: open
+        Owners: alice@example.com
+        Endorsed by: (none)
+        Reviewing: none
+        Parents: main
+        Tip: 9ecbdedadef331da7400678158b3ea0b89146679
+        Bases: 9d1f2ddac6e892f4e8583970bee4f177e6e67828
+        Workspace: (none)
+
+
+        Next step: [!v] request review
+
+        (no description)
+    "#]]
+    .assert_eq(&fixture.cabaret.show_text(&id("change")).unwrap().to_string());
+    assert_eq!(fixture.text(fixture.tip("change"), "lib/lib.txt"), None);
+}
+
+#[test]
+fn submodule_replacing_a_directory_is_rebased() {
+    let fixture = replaced();
+    fixture.commit("main", &[("main.txt", "grown\n")]);
+    let rebased = fixture.cabaret.rebase(&id("change"), None, &BTreeSet::new()).unwrap();
+    expect![[r#"Rebase { merged: {"main"}, conflicts: {}, remaining: {} }"#]].assert_eq(&format!("{rebased:?}"));
+}

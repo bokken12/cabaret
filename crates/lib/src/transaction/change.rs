@@ -727,7 +727,7 @@ impl<'txn> Change<'txn> {
         let mut conflicts = BTreeSet::new();
         for path in written {
             // A deleted file holds nothing.
-            let Some(entry) = tip.lookup_entry_by_path(path.as_ref())? else { continue };
+            let Some(entry) = tree::entry(&tip, path.as_bstr())? else { continue };
             // Conflicting submodule commits leave no markers: a merge keeps its own side's.
             if entry.mode().is_commit() {
                 continue;

@@ -374,7 +374,7 @@ impl<'txn> Transaction<'txn> {
     /// git shows for it in diffs, since its commit is not in this repository.
     pub fn blob(&self, revision: RevisionId, path: &RepoPath) -> Result<Option<FileVersion>> {
         let tree = self.repo.find_commit(revision.0)?.tree()?;
-        let Some(entry) = tree.lookup_entry_by_path(path.as_ref())? else { return Ok(None) };
+        let Some(entry) = tree::entry(&tree, path.as_bstr())? else { return Ok(None) };
         let data = match entry.mode().is_commit() {
             true => format!("Subproject commit {}\n", entry.id()).into(),
             false => entry.object()?.try_into_blob()?.take_data().into(),
