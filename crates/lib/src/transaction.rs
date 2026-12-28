@@ -153,7 +153,7 @@ impl<'txn> Transaction<'txn> {
     }
 
     /// Where archiving left `change_id`, whatever has become of its branch, or for an open change
-    /// where its branch pointed when first asked for.
+    /// where its branch pointed when first asked for: origin's, for one with no branch here.
     pub fn tip(&'txn self, change_id: &ChangeIdRef) -> Result<RevisionId> {
         if let Some(&tip) = self.tips.borrow().get(change_id) {
             return Ok(tip);
@@ -161,7 +161,12 @@ impl<'txn> Transaction<'txn> {
         let logged = self.logged(change_id)?;
         let tip = match logged.archive_tip.filter(|_| logged.archived) {
             Some(tip) => tip,
-            None => self.branch(change_id)?.ok_or_else(|| format!("{change_id} has no branch"))?,
+            None => match self.branch(change_id)? {
+                Some(tip) => tip,
+                None => {
+                    self.pointed(&change_id.origin_branch_ref())?.ok_or_else(|| format!("{change_id} has no branch"))?
+                }
+            },
         };
         self.tips.borrow_mut().insert(change_id.to_owned(), tip);
         Ok(tip)
@@ -236,6 +241,7 @@ impl<'txn> Transaction<'txn> {
 
     /// Every local branch is a change, whether or not anything has been logged about it, and so is
     /// every archived change whose log says where it was left, which no longer needs its branch.
+    /// So too, with a branch on origin alone, is an open change with a log, and a parent of one.
     /// One whose log is only in origin's archive is left out, still to be read by its id.
     pub fn changes(&'txn self) -> Result<BTreeSet<ChangeId>> {
         let mut changes = BTreeSet::new();
@@ -244,8 +250,16 @@ impl<'txn> Transaction<'txn> {
         }
         for change_id in self.logs()? {
             let logged = self.logged(&change_id)?;
-            if logged.archived && logged.archive_tip.is_some() {
-                changes.insert(change_id);
+            if logged.archived {
+                if logged.archive_tip.is_some() {
+                    changes.insert(change_id);
+                }
+                continue;
+            }
+            for id in logged.parents.iter().chain([&change_id]) {
+                if !changes.contains(id) && self.pointed(&id.origin_branch_ref())?.is_some() {
+                    changes.insert(id.clone());
+                }
             }
         }
         Ok(changes)

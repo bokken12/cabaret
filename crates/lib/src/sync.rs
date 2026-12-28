@@ -148,9 +148,8 @@ impl Cabaret {
     /// forge change's review lets it land (see [`Self::post_review_checks`]), move the logs of
     /// quiet changes to origin's archive (see [`Self::archive_quiet_logs`]), and record when it
     /// began as [`SyncedAt`].
-    /// The synced branches are origin's default branch, those of unarchived changes with a log, and
-    /// those origin has of such changes' unarchived parents, which need no log to be read against;
-    /// counting as such one whose branch on origin was pushed past where archiving left it;
+    /// The synced branches are origin's default branch and those of unarchived changes with a
+    /// log, counting as such one whose branch on origin was pushed past where archiving left it;
     /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
     /// apart from origin's, each with why, and the changes it found squashed.
     /// Syncs of a repository take turns, as one is refused the refs another moves while it fetches.
@@ -193,16 +192,9 @@ impl Cabaret {
         }
         self.store.query(|txn| {
             for change_id in txn.logs()? {
-                let logged = txn.logged(&change_id)?;
-                if logged.archived {
-                    continue;
+                if !txn.logged(&change_id)?.archived {
+                    synced.insert(change_id);
                 }
-                for parent in &logged.parents {
-                    if !txn.logged(parent)?.archived && txn.pointed(&parent.origin_branch_ref())?.is_some() {
-                        synced.insert(parent.clone());
-                    }
-                }
-                synced.insert(change_id);
             }
             for change_id in changes_under(&txn.repo, "refs/remotes/origin/")? {
                 if txn.reopened_on_origin(&change_id)? {

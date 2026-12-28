@@ -347,7 +347,10 @@ Decided: a `CR` in the code is the main comment, and forge comments are imported
 Decided: sync assumes a divergence is honest. Left open:
 
 - Sync recognises one rewrite, origin's tip no longer containing what was last fetched. It then follows origin when nothing local would be lost, which stays: a teammate's force push is not undone by a stale local copy. When the local branch has commits origin never had it refuses; whether that should merge instead is undecided.
-- A local branch is sometimes work in hand and sometimes a copy left from earlier that its holder has forgotten, and only the first should ever send anything up. One way to tell them apart is to keep no local branch that is level with origin and held by no workspace, so that a local branch exists only where there is unpushed work or a workspace. Every reader of a change's tip would then fall back to origin's ref, which is a wide change to the transaction layer, and branches would vanish from `git branch`. Following origin when nothing local would be lost already covers the forgotten copy, except when another tool fetched the rewrite first.
+- A local branch is sometimes work in hand and sometimes a copy left from earlier that its holder has forgotten, and only the first should ever send anything up. The direction agreed is that Cabaret draws no line between a branch here and on origin: a local branch is temporary, appearing when there is something origin does not have yet, as while offline, or a workspace to hold it, and going once it is level with origin, so that it is never in the way of a force push. Built so far: a change with no local branch has origin's tip and is listed as any other, and the first write to move that tip makes the branch. Left to do:
+    - Sync makes a local branch for every open change with a log. It should make none, and drop those level with origin that no workspace holds.
+    - Checking a change out in a workspace refuses one without a local branch, and should make it.
+    - Branches would vanish from `git branch`, for whoever uses git beside Cabaret.
 
 ## Cost
 
