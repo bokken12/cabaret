@@ -1,4 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/lib.rs","revision":"acf3033d6f66eafd598175c21ec5fe84eeabfbf2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"acf3033d6f66eafd598175c21ec5fe84eeabfbf2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"acf3033d6f66eafd598175c21ec5fe84eeabfbf2"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/monorepo-deployment.md","revision":"acf3033d6f66eafd598175c21ec5fe84eeabfbf2"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
