@@ -11,7 +11,7 @@ use gix::{
     objs::tree::{Entry, EntryKind, EntryMode},
 };
 
-use super::{Transaction, log::file};
+use super::{Transaction, log::file, peeled};
 
 /// Where origin keeps it.
 pub(crate) const REF: &str = "refs/cabaret/archive";
@@ -36,7 +36,7 @@ fn path(id: &ChangeIdRef) -> Result<[String; 2]> {
 /// The archive's latest commit as last fetched; `None` where origin has yet to have one.
 pub(crate) fn latest(repo: &Repository) -> Result<Option<RevisionId>> {
     let Some(archive) = repo.try_find_reference(ORIGIN_REF)? else { return Ok(None) };
-    let archive = archive.into_fully_peeled_id()?.detach();
+    let archive = peeled(repo, archive)?.0;
     match file(&repo.find_commit(archive)?.tree()?, FORMAT_FILE)?.as_deref() {
         Some(FORMAT) => Ok(Some(RevisionId(archive))),
         Some(format) => {

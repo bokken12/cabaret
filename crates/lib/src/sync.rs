@@ -22,7 +22,7 @@ use gix::{
 use crate::{
     cabaret::{Cabaret, land_message},
     review::carry_review,
-    transaction::{Change, ChangeOp, Status, archive, changes_under},
+    transaction::{Change, ChangeOp, Status, archive, changes_under, peeled},
 };
 
 /// Which forge change an export writes to.
@@ -253,6 +253,7 @@ impl Cabaret {
         self.post_review_checks()?;
         self.archive_quiet_logs()?;
         cabaret_config::set(&repo, Scope::Local, &started)?;
+        maintain(&repo)?;
         Ok(Synced { apart, squashed })
     }
 
@@ -540,7 +541,7 @@ impl Cabaret {
         let repo = self.store.repo.to_thread_local();
         let local = repo.try_find_reference(&change_id.branch_ref())?.is_some();
         let Some(origin) = repo.try_find_reference(&change_id.origin_branch_ref())? else { return Ok(local) };
-        let origin = RevisionId(origin.into_fully_peeled_id()?.detach());
+        let origin = peeled(&repo, origin)?;
         if !local {
             let insert = ChangeOp::Insert { id: change_id, tip: origin };
             self.store.transact(&BTreeSet::new(), &[insert], |_txn, [_change]| Ok(()))?;
@@ -627,6 +628,20 @@ fn github(repo: &gix::Repository) -> Result<Option<GitHub>> {
     GitHub::connect(owner, name)
 }
 
+/// Have git repack `repo` if it is due, which gix's fetches never do. It carries on in the
+/// background.
+fn maintain(repo: &gix::Repository) -> Result<()> {
+    let maintained = Command::new("git")
+        .arg("--git-dir")
+        .arg(repo.common_dir())
+        .args(["maintenance", "run", "--auto", "--quiet"])
+        .output()?;
+    if !maintained.status.success() {
+        Err(format!("synced, but git maintenance failed: {}", String::from_utf8_lossy(&maintained.stderr).trim_end()))?;
+    }
+    Ok(())
+}
+
 /// Have `revision` here, fetching it from origin unless a branch already brought it. The log of a
 /// change it landed keeps it from then on.
 fn fetch_revision(repo: &gix::Repository, revision: RevisionId) -> Result<()> {
@@ -637,7 +652,8 @@ fn fetch_revision(repo: &gix::Repository, revision: RevisionId) -> Result<()> {
     let fetched = Command::new("git")
         .arg("--git-dir")
         .arg(repo.common_dir())
-        .args(["fetch", "--quiet", "origin"])
+        // [`maintain`] waits for the whole sync instead.
+        .args(["fetch", "--quiet", "--no-auto-maintenance", "origin"])
         .arg(revision.to_string())
         .output()?;
     if !fetched.status.success() {

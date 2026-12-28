@@ -23,7 +23,7 @@ use gix::{
     },
 };
 
-use super::{Transaction, archive, signature, tree::diff3, write_commit};
+use super::{Transaction, archive, peeled, signature, tree::diff3, write_commit};
 
 const ACTIONS_FILE: &str = "actions.jsonl";
 /// Always present, empty for no description, so clearing it on one device while editing it on
@@ -179,7 +179,7 @@ pub(crate) fn write_tree(
 /// before the change's first write.
 pub(crate) fn head(repo: &Repository, id: &ChangeIdRef) -> Result<Option<ObjectId>> {
     Ok(match repo.try_find_reference(&id.log_ref())? {
-        Some(reference) => Some(reference.into_fully_peeled_id()?.detach()),
+        Some(reference) => Some(peeled(repo, reference)?.0),
         None => archive::head(repo, id)?,
     })
 }
@@ -227,7 +227,7 @@ fn holds(repo: &Repository, head: ObjectId, other: ObjectId) -> Result<bool> {
 pub(crate) fn merge_archived(txn: &Transaction<'_>, id: &ChangeIdRef) -> Result<Option<RefEdit>> {
     let repo = &txn.repo;
     let Some(own) = repo.try_find_reference(&id.log_ref())? else { return Ok(None) };
-    let own = own.into_fully_peeled_id()?.detach();
+    let own = peeled(repo, own)?.0;
     let Some(archived) = archive::head(repo, id)? else { return Ok(None) };
     if !holds(repo, archived, own)? {
         return merge(txn, id, archived);
@@ -249,7 +249,7 @@ pub(crate) fn delete(name: FullName, at: ObjectId) -> RefEdit {
 
 /// [`merge`] of origin's log for `id`, as last fetched.
 pub(crate) fn merge_origin(txn: &Transaction<'_>, id: &ChangeIdRef) -> Result<Option<RefEdit>> {
-    let other = txn.repo.find_reference(&id.origin_log_ref())?.peel_to_id()?.detach();
+    let other = peeled(&txn.repo, txn.repo.find_reference(&id.origin_log_ref())?)?.0;
     merge(txn, id, other)
 }
 
