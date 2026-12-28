@@ -419,33 +419,42 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
         fill: impl FnOnce(&mut Change<'_>) -> Result<T>,
     ) -> Result<T> {
-        let child_id = match place {
-            Place::ChildOf(parent_ids) => {
-                let tip = self.store.query(|txn| txn.tip(parent_ids.nonempty_iter().next().0))?;
-                let insert = ChangeOp::Insert { id: change_id, tip };
-                return self.store.transact(allow, &[insert], |_, [change]| {
-                    let filled = start(change, parent_ids, owner, fill)?;
-                    change.check_parents_fixed()?;
-                    Ok(filled)
-                });
-            }
-            Place::ParentOf(child_id) => child_id,
-        };
         let (parent_ids, tip) = self.store.query(|txn| {
-            let parent_ids = NEBTreeSet::try_from_set(txn.change(child_id)?.parents.clone())
-                .ok_or_else(|| format!("{child_id} has no base to create a parent from"))?;
+            let parent_ids = match place {
+                Place::ChildOf(parent_ids) => parent_ids.clone(),
+                Place::ParentOf(child_id) => NEBTreeSet::try_from_set(txn.change(child_id)?.parents.clone())
+                    .ok_or_else(|| format!("{child_id} has no base to create a parent from"))?,
+            };
             let tip = txn.tip(parent_ids.nonempty_iter().next().0)?;
             Ok((parent_ids, tip))
         })?;
-        let ops = [ChangeOp::Insert { id: change_id, tip }, ChangeOp::Update(child_id)];
-        self.store.transact(allow, &ops, |_, [change, child]| {
-            if child.parents != *parent_ids.as_ref() {
+        let mut ops = vec![ChangeOp::Insert { id: change_id, tip }];
+        if let Place::ParentOf(child_id) = place {
+            ops.push(ChangeOp::Update(child_id));
+        }
+        self.store.transact_(allow, &ops, |txn, changes| {
+            let (change, children) = changes.split_first_mut().expect("the new change is inserted");
+            let child = children.first_mut();
+            if let Some(child) = &child
+                && child.parents != *parent_ids.as_ref()
+            {
                 Err(format!(
-                    "{change_id} was not created: another command changed the parents of {child_id} at the same time; try again"
+                    "{change_id} was not created: another command changed the parents of {} at the same time; try again",
+                    child.id()
                 ))?;
             }
-            let filled = start(change, &parent_ids, owner, fill)?;
-            child.set_parents(&BTreeSet::from([change_id.to_owned()]));
+            check_id(txn, change_id)?;
+            let (_, rest) = parent_ids.nonempty_iter().next();
+            for parent_id in rest {
+                change.merge(parent_id, txn.tip(parent_id)?, "create")?;
+            }
+            let filled = fill(change)?;
+            change.set_parents(parent_ids.as_ref());
+            change.record(LogAction::AddOwner { owner: owner.clone() });
+            match child {
+                Some(child) => child.set_parents(&BTreeSet::from([change_id.to_owned()])),
+                None => change.check_parents_fixed()?,
+            }
             Ok(filled)
         })
     }
@@ -1080,28 +1089,6 @@ fn check_id<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Resu
         txn.check(Safeguard::ShortId { id: change_id.to_owned() });
     }
     Ok(())
-}
-
-/// Set up `change`, just inserted at the tip of the first of `parent_ids`, as a new change on them
-/// all, given its title and contents by `fill`.
-fn start<T>(
-    change: &mut Change<'_>,
-    parent_ids: &NEBTreeSet<ChangeId>,
-    owner: &Identity,
-    fill: impl FnOnce(&mut Change<'_>) -> Result<T>,
-) -> Result<T> {
-    let txn = change.txn();
-    check_id(txn, change.id())?;
-    let (_, rest) = parent_ids.nonempty_iter().next();
-    for parent_id in rest {
-        change.merge(parent_id, txn.tip(parent_id)?, "create")?;
-    }
-    let filled = fill(change)?;
-    for parent in parent_ids {
-        change.record(LogAction::AddParent { parent: parent.clone() });
-    }
-    change.record(LogAction::AddOwner { owner: owner.clone() });
-    Ok(filled)
 }
 
 /// `at` as a whole, over the changes landed in it.

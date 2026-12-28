@@ -304,8 +304,14 @@ impl ChangeCommand {
                 cabaret.commit(&change, &pathspecs, &BTreeSet::from_iter(allow))?;
                 println!("committed to {change}");
             }
+            // XCR(joel for claude): it feels like half of the implementation is here and half is inside `run`? I'd sort
+            // of prefer to either leave the entire implementation in `run` or move it all into one or more
+            // helpers.
+            //
+            // claude: all in `run` now
             ChangeCommand::Create { title, id, parent, child, revert, allow } => {
                 let id = id.unwrap_or_else(ChangeId::generate);
+                let owner = &cabaret.identity()?;
                 let allow = &BTreeSet::from_iter(allow);
                 let parents;
                 let (place, placed) = match child {
@@ -322,7 +328,21 @@ impl ChangeCommand {
                         (Place::ChildOf(&parents), format!("with parent {}", ids.join(", ")))
                     }
                 };
-                create(cabaret, &id, title.as_deref(), revert.as_deref(), place, &placed, allow)?;
+                if let Some(reverted) = revert {
+                    let conflicts = cabaret.create_revert(&id, title.as_deref(), &reverted, place, owner, allow)?;
+                    println!("created {id} {placed}, reverting {reverted}");
+                    if !conflicts.is_empty() {
+                        let files: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
+                        println!("conflicts in {}", files.join(", "));
+                    }
+                } else {
+                    let title = title.expect("clap requires a title");
+                    match place {
+                        Place::ChildOf(parents) => cabaret.create(&id, &title, parents, owner, allow)?,
+                        Place::ParentOf(child) => cabaret.create_parent(&id, &title, child, owner, allow)?,
+                    }
+                    println!("created {id} {placed}");
+                }
             }
             ChangeCommand::Describe { change, description } => {
                 let text = match description {
@@ -414,37 +434,6 @@ impl ChangeCommand {
 
         Ok(())
     }
-}
-
-// CR(joel for claude): it feels like half of the implementation is here and half is inside `run`? I'd sort of prefer to
-// either leave the entire implementation in `run` or move it all into one or more helpers.
-/// Create `id` at `place`, which `placed` says in words.
-fn create(
-    cabaret: &Cabaret,
-    id: &ChangeId,
-    title: Option<&str>,
-    revert: Option<&ChangeIdRef>,
-    place: Place<'_>,
-    placed: &str,
-    allow: &BTreeSet<SafeguardKind>,
-) -> Result<()> {
-    let owner = &cabaret.identity()?;
-    if let Some(reverted) = revert {
-        let conflicts = cabaret.create_revert(id, title, reverted, place, owner, allow)?;
-        println!("created {id} {placed}, reverting {reverted}");
-        if !conflicts.is_empty() {
-            let files: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
-            println!("conflicts in {}", files.join(", "));
-        }
-        return Ok(());
-    }
-    let title = title.expect("clap requires a title");
-    match place {
-        Place::ParentOf(child) => cabaret.create_parent(id, title, child, owner, allow)?,
-        Place::ChildOf(parents) => cabaret.create(id, title, parents, owner, allow)?,
-    }
-    println!("created {id} {placed}");
-    Ok(())
 }
 
 /// The files `at`'s `view` touches, or with pathspecs the diffs of those matching: reading
