@@ -577,6 +577,19 @@ impl CabaretJs {
     }
 
     #[napi]
+    pub async fn parents_first(&self, changes: BTreeSet<ChangeId>) -> napi::Result<Vec<ChangeId>> {
+        self.blocking(move |cabaret| cabaret.parents_first(changes)).await
+    }
+
+    #[napi]
+    pub async fn next_to_land(&self, changes: BTreeSet<ChangeId>) -> napi::Result<ChangeId> {
+        self.blocking(move |cabaret| {
+            cabaret.next_to_land(&NEBTreeSet::try_from_set(changes).ok_or("there are no changes to land")?)
+        })
+        .await
+    }
+
+    #[napi]
     pub async fn land(
         &self,
         change: ChangeId,

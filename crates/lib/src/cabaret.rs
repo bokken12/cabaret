@@ -214,20 +214,17 @@ impl Cabaret {
     /// turn: each after all of its parents. There being none is an error.
     pub fn changes_between(&self, after: &ChangeIdRef, through: &ChangeIdRef) -> Result<Vec<ChangeId>> {
         self.store.query(|txn| {
-            let mut between = Vec::new();
+            let mut between = BTreeSet::new();
             for id in txn.ancestors(through)? {
-                let ancestors = txn.ancestors(&id)?;
-                if *id != *after && ancestors.contains(after) {
-                    between.push((ancestors.len(), id));
+                if *id != *after && txn.ancestors(&id)?.contains(after) {
+                    between.insert(id);
                 }
             }
             if between.is_empty() {
                 Err(format!("{after} is not an ancestor of {through}"))?;
             }
-            // A change has every ancestor its parents have and more, so counting them orders it after.
-            between.sort();
             let mut open = Vec::new();
-            for (_, id) in between {
+            for id in parents_first(txn, between)? {
                 if !txn.change(&id)?.archived {
                     open.push(id);
                 }
@@ -237,6 +234,11 @@ impl Cabaret {
             }
             Ok(open)
         })
+    }
+
+    /// `changes`, each after all of its ancestors among them.
+    pub fn parents_first(&self, changes: BTreeSet<ChangeId>) -> Result<Vec<ChangeId>> {
+        self.store.query(|txn| parents_first(txn, changes))
     }
 
     /// Which of `changes` to land first to land them all: the deepest with one parent, so that a
@@ -1475,6 +1477,16 @@ fn catching_up(change: &Change<'_>) -> Result<Option<NextStep>> {
     Ok(NEBTreeSet::try_from_set(conflicted)
         .map(|parents| NextStep::ResolveParentConflicts { parents })
         .or_else(|| NEBTreeSet::try_from_set(stale).map(|parents| NextStep::Rebase { parents })))
+}
+
+/// `changes`, each after all of its ancestors among them.
+fn parents_first<'txn>(txn: &'txn Transaction<'txn>, changes: BTreeSet<ChangeId>) -> Result<Vec<ChangeId>> {
+    let mut ranked = BTreeSet::new();
+    for id in changes {
+        // A change has every ancestor its parents have and more, so counting them orders it after.
+        ranked.insert((txn.ancestors(&id)?.len(), id));
+    }
+    Ok(ranked.into_iter().map(|(_, id)| id).collect())
 }
 
 /// The open changes landing into `change_id`.

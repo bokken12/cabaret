@@ -267,6 +267,7 @@ export async function planLand(cabaret: Cabaret, changes: ChangeId[]): Promise<P
     return undefined;
   }
   return {
+    next: (left) => cabaret.nextToLand(left),
     step: async (change) => {
       const called = await cabaret.called(change);
       const landing = (allow: Set<SafeguardKind>) => cabaret.land(change, allow);
@@ -276,7 +277,8 @@ export async function planLand(cabaret: Cabaret, changes: ChangeId[]): Promise<P
       }
       const into = await cabaret.called(land.done.into);
       if (land.done.kind === "Queued") {
-        return { report: `queued ${called} to land into ${into}`, complete: true };
+        // Nothing on it can land until it has, and its workspace is still of use should it be dropped.
+        return { report: `queued ${called} to land into ${into}`, complete: false };
       }
       return cleanup.after(change, { report: `landed ${called} into ${into}`, complete: true });
     },
@@ -344,9 +346,8 @@ export async function widenReviewing(cabaret: Cabaret, change: ChangeId): Promis
 
 /**
  * Toggle whether each change is archived, asking first only where that leaves workspaces to
- * delete. Children are drawn below their parents, so unarchiving goes top down and archiving
- * bottom up, sparing the safeguards against archived parents and open children within the
- * selection.
+ * delete. The `changes` come parents first, so unarchiving goes in that order and archiving in
+ * reverse, sparing the safeguards against archived parents and open children within the selection.
  */
 export async function planToggleArchived(cabaret: Cabaret, changes: ChangeId[]): Promise<Plan | undefined> {
   const unarchiving: ChangeId[] = [];

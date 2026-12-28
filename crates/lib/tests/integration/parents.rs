@@ -4,7 +4,7 @@ use cabaret_lib::{ChangeId, safeguard::SafeguardKind};
 use expect_test::expect;
 use nonempty_collections::{NEBTreeSet, nebts};
 
-use super::fixture::{Fixture, alice, bob, id, short_id, shown};
+use super::fixture::{Fixture, alice, bob, id, scene, short_id, shown};
 
 fn add_parent(fixture: &Fixture, change: &str, parent: &str, allow: &BTreeSet<SafeguardKind>) -> String {
     shown(fixture.cabaret.add_parent(&id(change), &id(parent), allow))
@@ -553,4 +553,35 @@ fn base_on_two_parents_is_same_commit_everywhere() {
     fixture.cabaret.rebase(&id("join"), None, &BTreeSet::new()).unwrap();
     expect!["6b3291e0cd6d92944bb0a0755f2a6d71805990f9"]
         .assert_eq(&fixture.cabaret.base(&id("join")).unwrap().to_string());
+}
+
+#[test]
+fn joins_come_after_every_parent_and_land_once_left_with_one() {
+    let fixture = scene();
+    let changes = ["fork-join", "fork-right", "fork-left", "fork-base", "single"].map(id);
+    let order = fixture.cabaret.parents_first(changes.clone().into()).unwrap();
+    expect![[r#"["fork-base", "single", "fork-left", "fork-right", "fork-join"]"#]].assert_eq(&format!("{order:?}"));
+
+    let mut left = BTreeSet::from(changes);
+    let mut landed = Vec::new();
+    let allow = BTreeSet::from([
+        SafeguardKind::FewOwners,
+        SafeguardKind::NonOwner,
+        SafeguardKind::ParentUnreviewed,
+        SafeguardKind::Unendorsed,
+        SafeguardKind::Unreviewed,
+    ]);
+    while let Some(changes) = NEBTreeSet::try_from_set(left.clone()) {
+        let next = fixture.cabaret.next_to_land(&changes).unwrap();
+        let landing = fixture.cabaret.land(&next, &allow).unwrap();
+        landed.push(landing.report(&next));
+        left.remove(&next);
+    }
+    expect![[r#"
+        landed fork-right into fork-base
+        landed fork-left into fork-base
+        landed fork-join into fork-base
+        landed single into main
+        landed fork-base into main"#]]
+    .assert_eq(&landed.join("\n"));
 }
