@@ -10,6 +10,11 @@ use crate::Error;
 #[cfg_attr(feature = "napi", napi_derive::napi(transparent))]
 pub struct Identity(pub String);
 
+impl Identity {
+    /// The GitHub account `login`.
+    pub fn github(login: &str) -> Self { Self(format!("github:{login}")) }
+}
+
 impl From<String> for Identity {
     fn from(s: String) -> Self { Self(s) }
 }
