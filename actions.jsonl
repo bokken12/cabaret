@@ -1,0 +1,7 @@
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/lib.rs","revision":"a443998bd5cb612c2df3f72505ee5527169dab87"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"a443998bd5cb612c2df3f72505ee5527169dab87"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction.rs","revision":"a443998bd5cb612c2df3f72505ee5527169dab87"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/store.rs","revision":"a443998bd5cb612c2df3f72505ee5527169dab87"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"a443998bd5cb612c2df3f72505ee5527169dab87"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/monorepo-deployment.md","revision":"a443998bd5cb612c2df3f72505ee5527169dab87"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"a443998bd5cb612c2df3f72505ee5527169dab87"}
