@@ -1,12 +1,16 @@
 //! Review obligations: who the obligations files at a change's tip ask to review which of its
-//! files, and what that holds up.
+//! files, and what that holds up; `CODEOWNERS` too.
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{DiffView, Identity, Pathspec, Reviewing, Scope, Tag, safeguard::SafeguardKind};
+use cabaret_lib::{
+    DiffView, Identity, Pathspec, Reviewing, Scope, Tag,
+    log::{ForgeEvent, LogAction},
+    safeguard::SafeguardKind,
+};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, carol, id, landed_into, outcome};
+use super::fixture::{Fixture, PLACE, alice, bob, carol, id, landed_into, outcome};
 
 const STORAGE: (&str, &str) = (".cabaret/roles/storage", "bob@example.com\ncarol@example.com\n");
 
@@ -386,4 +390,103 @@ fn ceasing_to_inherit_asks_those_named_above() {
     );
     expect![[r#"["db/.cabaret/obligations.toml"]"#]].assert_eq(&left(&mut fixture, &bob()));
     expect!["[]"].assert_eq(&left(&mut fixture, &carol()));
+}
+
+fn github(login: &str) -> Identity { Identity::github(login) }
+
+/// `reviewer` approving `child` on GitHub as it now is.
+fn approve(fixture: &Fixture, reviewer: &Identity) {
+    let actions = vec![LogAction::MarkAll { reviewer: reviewer.clone(), revision: fixture.tip("child") }];
+    let event =
+        ForgeEvent { id: "review-1".parse().unwrap(), place: PLACE, author: reviewer.clone(), time: 10, actions };
+    fixture.cabaret.import_forge_events(&id("child"), &[event]).unwrap();
+}
+
+#[test]
+fn code_owner_holds_land_until_one_approves() {
+    let mut fixture = governed(&[("CODEOWNERS", "* @dave\n*.sql @bob @carol\n/docs/\n")]);
+    expect![[r#"["db/schema.sql"]"#]].assert_eq(&left(&mut fixture, &github("bob")));
+    expect![[r#"["src/main.rs"]"#]].assert_eq(&left(&mut fixture, &github("dave")));
+    approve(&fixture, &github("bob"));
+    expect!["refused: files left to review by: github:dave"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn code_owners_add_to_obligations_that_do_not_inherit() {
+    let fixture = governed(&[
+        ("CODEOWNERS", "*.sql @carol\n"),
+        (
+            "db/.cabaret/obligations.toml",
+            "inherit = false\n\n[[rule]]\nfiles = [\"*.sql\"]\nblock = \"bob@example.com\"\n",
+        ),
+    ]);
+    expect!["refused: files left to review by: bob@example.com, github:carol"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn only_first_code_owners_file_is_read() {
+    let fixture =
+        governed(&[("docs/CODEOWNERS", "* @dave\n"), ("CODEOWNERS", "* @carol\n"), (".github/CODEOWNERS", "* @bob\n")]);
+    expect!["refused: files left to review by: github:bob"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn code_owning_team_is_role_of_its_name() {
+    let mut fixture = governed(&[STORAGE, ("CODEOWNERS", "*.sql @acme/storage\n")]);
+    expect!["refused: files left to review by: bob@example.com, carol@example.com"].assert_eq(&land(&fixture));
+    mark(&mut fixture, &bob(), "db/schema.sql");
+    expect!["landed into main"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn unreadable_code_owners_break_change() {
+    for (code_owners, expected) in [
+        (
+            "*.sql @acme/storage\n",
+            expect![[r#"
+        Next step: fix obligations in CODEOWNERS
+
+        CODEOWNERS:
+        no role is named storage
+
+        (no description)
+    "#]],
+        ),
+        (
+            "*.sql carol\n",
+            expect![[r#"
+        Next step: fix obligations in CODEOWNERS
+
+        CODEOWNERS:
+        line 1: "carol" is neither an account, a team nor an email
+
+        (no description)
+    "#]],
+        ),
+    ] {
+        expected.assert_eq(&next_step_on(&governed(&[("CODEOWNERS", code_owners)])));
+    }
+}
+
+#[test]
+fn code_owners_edit_asks_owners_of_files_it_alters() {
+    let mut fixture = altering(
+        &[("CODEOWNERS", "* @alice\n/db/ @bob\n/docs/ @dave\n"), ("db/a.sql", ""), ("docs/a.md", ""), ("a.txt", "")],
+        &[("CODEOWNERS", "* @alice\n/db/ @bob\n/docs/ @dave\n*.sql @carol\n")],
+    );
+    expect!["[]"].assert_eq(&left(&mut fixture, &github("dave")));
+    expect!["refused: files left to review by: github:alice, github:bob, github:carol"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn code_owners_file_taking_over_asks_owners_it_replaces() {
+    let fixture = altering(&[("CODEOWNERS", "* @bob\n")], &[(".github/CODEOWNERS", "* @carol\n")]);
+    expect!["refused: files left to review by: github:bob, github:carol"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn role_of_code_owning_team_holds_land_for_member_it_drops() {
+    let mut fixture = altering(&[STORAGE, ("CODEOWNERS", "*.sql @acme/storage\n")], &[LEAVING_STORAGE]);
+    expect![[r#"[".cabaret/roles/storage"]"#]].assert_eq(&left(&mut fixture, &carol()));
+    expect!["refused: files left to review by: carol@example.com"].assert_eq(&land(&fixture));
 }

@@ -1,8 +1,10 @@
-//! Whom the obligations files of a change's tip ask to review it.
+//! Whom the obligations files of a change's tip, and its `CODEOWNERS`, ask to review it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cabaret_types::{Demand, Error, Identity, Obligations, Part, RepoPath, Result, Role, RoleName, Roles, Rule};
+use cabaret_types::{
+    CodeOwners, Demand, Error, Identity, Obligations, Part, RepoPath, Result, Role, RoleName, Roles, Rule,
+};
 
 use super::{Change, tree::text};
 
@@ -10,6 +12,8 @@ use super::{Change, tree::text};
 const OBLIGATIONS_FILE: &str = ".cabaret/obligations.toml";
 /// Holds a file per role, named for it, at the root alone.
 const ROLES_DIRECTORY: &str = ".cabaret/roles";
+/// Where GitHub looks for a `CODEOWNERS`, reading only the first there is.
+const CODE_OWNERS_FILES: [&str; 3] = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
 
 /// The files each person is still asked to review by obligations files, apart by whether a land
 /// waits for them.
@@ -17,7 +21,7 @@ const ROLES_DIRECTORY: &str = ".cabaret/roles";
 pub struct Asked {
     pub block: BTreeMap<Identity, BTreeSet<RepoPath>>,
     pub follow: BTreeMap<Identity, BTreeSet<RepoPath>>,
-    /// The obligations and role files that cannot be read, or ask what the roles cannot give,
+    /// The obligations, role and `CODEOWNERS` files that cannot be read, or ask what the roles cannot give,
     /// each with why; their rules ask nobody. A role that names another wrongly is laid to the
     /// roles directory.
     pub broken: BTreeMap<RepoPath, String>,
@@ -34,6 +38,7 @@ impl Change<'_> {
     /// changes against its base. A file is governed by the obligations file of its directory and
     /// of each directory above, up to one that does not inherit. Whoever the change alters the
     /// obligations of is asked besides to review the files that do so; see [`Self::altered`].
+    /// `CODEOWNERS` adds to all this, whatever inherits: a land waits for one of a file's owners.
     /// Whoever has nothing left to read of a file, by their marks, has reviewed it.
     // TODO-someday(joel): cache by tip, bases and marks; home asks this of every change up for
     // review by all.
@@ -69,13 +74,20 @@ impl Change<'_> {
                 }
             }
         }
+        let code_owners = code_owners(&tip, &mut asked.broken)?;
         let mut applying = Vec::new();
         for (path, directory) in &governed {
             for rule in obligations[directory].iter().flat_map(|obligations| &obligations.rules) {
                 if rule.applies_to(directory.as_ref(), path)? {
-                    applying.push((path, directory, rule));
+                    let file = obligations_file(directory.as_ref());
+                    applying.push((path, file, rule.block.as_ref(), rule.follow.as_ref()));
                 }
             }
+        }
+        let changed: BTreeSet<&RepoPath> = governed.iter().map(|(path, _)| path).collect();
+        if let Some((file, owners)) = &code_owners {
+            applying
+                .extend(changed.iter().filter_map(|path| Some((*path, file.clone(), Some(owners.of(path)?), None))));
         }
 
         if !(applying.is_empty() && governing.is_empty())
@@ -94,13 +106,13 @@ impl Change<'_> {
                     }
                 }
             }
-            for (path, directory, rule) in applying {
+            for (path, file, block, follow) in applying {
                 let reviewed: BTreeSet<Identity> = left
                     .iter()
                     .filter(|(_, left)| !left.contains(path))
                     .map(|(reviewer, _)| (*reviewer).clone())
                     .collect();
-                for (demand, level) in [(&rule.block, &mut asked.block), (&rule.follow, &mut asked.follow)] {
+                for (demand, level) in [(block, &mut asked.block), (follow, &mut asked.follow)] {
                     let Some(demand) = demand else { continue };
                     match demand.asked(&roles, &reviewed) {
                         Ok(people) => {
@@ -109,7 +121,7 @@ impl Change<'_> {
                             }
                         }
                         Err(error) => {
-                            asked.broken.insert(obligations_file(directory.as_ref()), format!("{error:?}"));
+                            asked.broken.insert(file.clone(), format!("{error:?}"));
                         }
                     }
                 }
@@ -119,7 +131,7 @@ impl Change<'_> {
     }
 
     /// Whom the change alters the obligations of, each with the files among `governing`, the
-    /// obligations and role files it changes, that do so; all of them, reviewed or not.
+    /// obligations, role and `CODEOWNERS` files it changes, that do so; all of them, reviewed or not.
     ///
     /// - A role file alters whoever is in different roles at the tip, as `roles` has them, than at the base. A land
     ///   waits for them when any obligations file of the tip or the base asks a role they gained or lost to block; they
@@ -129,6 +141,8 @@ impl Change<'_> {
     ///   to block, and they follow otherwise.
     /// - An obligations file that starts or stops inheriting alters besides whoever the files it inherits at the tip
     ///   name, likewise.
+    /// - A `CODEOWNERS` alters the owners, before and after, of every file whose owners it changes, and a land waits
+    ///   for them. Its rules override one another, so what one alters shows only in the files.
     ///
     /// A file that cannot be read, on either side, names nobody.
     fn altered(&self, tip: &gix::Tree<'_>, roles: &Roles, governing: &[RepoPath]) -> Result<Asked> {
@@ -142,14 +156,19 @@ impl Change<'_> {
             Ok::<_, Error>(text(tree, path)?.and_then(|text| text.ok()?.parse::<Obligations>().ok()))
         };
         let inherits = |obligations: &Option<Obligations>| obligations.as_ref().is_none_or(|read| read.inherit);
+        let (code_owners_files, governing): (Vec<_>, Vec<_>) =
+            governing.iter().partition(|file| CODE_OWNERS_FILES.contains(&file.as_ref()));
         let (role_files, obligations_files): (Vec<_>, Vec<_>) =
-            governing.iter().partition(|file| file.as_ref().starts_with(ROLES_DIRECTORY));
+            governing.into_iter().partition(|file| file.as_ref().starts_with(ROLES_DIRECTORY));
 
         let (before, after) = (base_roles.held(), roles.held());
         let mut used = RolesUsed::default();
         if !role_files.is_empty() {
-            used.read(&base)?;
-            used.read(tip)?;
+            for tree in [&base, tip] {
+                used.read(tree)?;
+                let owners = code_owners(tree, &mut BTreeMap::new())?;
+                used.block.extend(owners.iter().flat_map(|(_, owners)| owners.demands()).flat_map(roles_of));
+            }
         }
         let none = BTreeSet::new();
         for person in before.keys().chain(after.keys()) {
@@ -189,6 +208,25 @@ impl Change<'_> {
                 asked.entry(person.clone()).or_default().insert(file.clone());
             }
         }
+        if !code_owners_files.is_empty() {
+            let [before, after] = [&base, tip].map(|tree| code_owners(tree, &mut BTreeMap::new()));
+            let (before, after) = (before?, after?);
+            let mut entries = gix::traverse::tree::Recorder::default();
+            tip.traverse().depthfirst(&mut entries)?;
+            let mut people = BTreeSet::new();
+            for entry in entries.records.iter().filter(|entry| !entry.mode.is_tree()) {
+                let path = RepoPath::from_bytes(entry.filepath.as_ref())?;
+                let [before, after] =
+                    [&before, &after].map(|owners| owners.as_ref().and_then(|(_, owners)| owners.of(&path)));
+                if before != after {
+                    people.extend(before.into_iter().flat_map(|demand| askable(demand, &base_roles)));
+                    people.extend(after.into_iter().flat_map(|demand| askable(demand, roles)));
+                }
+            }
+            for person in people {
+                altered.block.entry(person).or_default().extend(code_owners_files.iter().copied().cloned());
+            }
+        }
         for (person, files) in &altered.block {
             if let Some(followed) = altered.follow.get_mut(person) {
                 followed.retain(|file| !files.contains(file));
@@ -199,12 +237,13 @@ impl Change<'_> {
     }
 }
 
-/// Whether `path` is an obligations file or a role file.
+/// Whether `path` is an obligations file, a role file or a `CODEOWNERS`.
 fn governs(path: &RepoPath) -> bool {
     let path: &str = path.as_ref();
     path == OBLIGATIONS_FILE
         || path.ends_with(&format!("/{OBLIGATIONS_FILE}"))
         || path.starts_with(&format!("{ROLES_DIRECTORY}/"))
+        || CODE_OWNERS_FILES.contains(&path)
 }
 
 /// The roles that obligations files ask for, apart by whether a land waits for them.
@@ -248,8 +287,7 @@ fn roles_of(demand: &Demand) -> impl Iterator<Item = RoleName> {
 /// its demands could ask. A demand the roles cannot meet names nobody.
 fn named<'a>(obligations: Option<&'a Obligations>, roles: &Roles) -> Vec<(Identity, bool, &'a Rule)> {
     let people = |demand: &Option<Demand>| -> BTreeSet<Identity> {
-        let asked = demand.as_ref().and_then(|demand| demand.asked(roles, &BTreeSet::new()).ok().flatten());
-        asked.into_iter().flatten().collect()
+        demand.iter().flat_map(|demand| askable(demand, roles)).collect()
     };
     let mut named = Vec::new();
     for rule in obligations.into_iter().flat_map(|obligations| &obligations.rules) {
@@ -258,6 +296,11 @@ fn named<'a>(obligations: Option<&'a Obligations>, roles: &Roles) -> Vec<(Identi
         named.extend(block.into_iter().map(|person| (person, true, rule)));
     }
     named
+}
+
+/// Those `demand` could ask, nobody when the roles cannot meet it.
+fn askable(demand: &Demand, roles: &Roles) -> impl Iterator<Item = Identity> {
+    demand.asked(roles, &BTreeSet::new()).ok().flatten().into_iter().flatten()
 }
 
 /// The directory holding `path`; `None` for the root.
@@ -272,6 +315,26 @@ fn obligations_file(directory: Option<&RepoPath>) -> RepoPath {
         None => OBLIGATIONS_FILE.to_owned(),
     };
     path.parse().expect("a path under a directory is a path")
+}
+
+/// The `CODEOWNERS` of `tree` that GitHub reads, and where it is; `None` when there is none or it
+/// cannot be read, with why added to `broken`.
+fn code_owners(
+    tree: &gix::Tree<'_>,
+    broken: &mut BTreeMap<RepoPath, String>,
+) -> Result<Option<(RepoPath, CodeOwners)>> {
+    for file in CODE_OWNERS_FILES {
+        let file: RepoPath = file.parse()?;
+        let Some(text) = text(tree, &file)? else { continue };
+        return Ok(match text.and_then(|text| Ok(text.parse::<CodeOwners>()?)) {
+            Ok(owners) => Some((file, owners)),
+            Err(error) => {
+                broken.insert(file, format!("{error:?}"));
+                None
+            }
+        });
+    }
+    Ok(None)
 }
 
 /// The roles `tree` declares; `None` when they cannot be read, with why added to `broken`.
