@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/types/tests/unit/mod.rs","revision":"6b9331eb1199c9aab4bc47f449833f0859fb1587"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
