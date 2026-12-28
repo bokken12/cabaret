@@ -1,0 +1,1 @@
+Your name at the head of every page, or `@`, leads to choosing whom to view as. A cookie remembers the choice until you stop, name yourself or sign out, and everything is read-only meanwhile, as in the editor.
