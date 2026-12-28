@@ -416,6 +416,8 @@ impl ChangeCommand {
     }
 }
 
+// CR(joel for claude): it feels like half of the implementation is here and half is inside `run`? I'd sort of prefer to
+// either leave the entire implementation in `run` or move it all into one or more helpers.
 /// Create `id` at `place`, which `placed` says in words.
 fn create(
     cabaret: &Cabaret,
