@@ -21,7 +21,7 @@ pub enum Auth {
 }
 
 /// How long a sign-in lasts.
-const LIFETIME: Duration = Duration::from_hours(7 * 24);
+pub const LIFETIME: Duration = Duration::from_hours(7 * 24);
 
 /// The cookie holding a signed-in browser's key.
 pub const SESSION: &str = "cabaret_session";

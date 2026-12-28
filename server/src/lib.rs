@@ -7,3 +7,4 @@ pub mod config;
 pub mod document;
 pub mod http;
 pub mod sync;
+pub mod viewing;

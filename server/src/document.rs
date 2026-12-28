@@ -1,7 +1,7 @@
 //! The document every page the server answers with sits in.
 
 use cabaret_html::markup::escape;
-use cabaret_lib::{Identity, ago};
+use cabaret_lib::ago;
 
 use crate::sync::Status;
 
@@ -16,11 +16,10 @@ fn warning(Status { synced, failing }: &Status) -> String {
     format!("<footer class=\"blocked\">sync failing: {} · {synced}</footer>\n", escape(why))
 }
 
-/// A whole document holding `body`, which is HTML already. Its head names the `viewer` it is for,
-/// if there is one yet, followed by HTML of what they can do about being them.
-pub fn document(title: &str, viewer: Option<(&Identity, &str)>, syncing: &Status, body: &str) -> String {
-    let viewer =
-        viewer.map_or_default(|(viewer, controls)| format!("<span>{}</span>{controls}", escape(viewer.as_ref())));
+/// A whole document holding `body`, which is HTML already, as is `viewer`: whom it is for, if anyone
+/// yet, and what they can do about being them.
+pub fn document(title: &str, viewer: Option<&str>, syncing: &Status, body: &str) -> String {
+    let viewer = viewer.unwrap_or_default();
     format!(
         "<!DOCTYPE html>
 <html lang=\"en\">
