@@ -1,3 +1,1 @@
-{"action":"set-title","title":"Sync keeps no local branch that origin has all of"}
-{"action":"add-parent","parent":"checkout-makes-branch"}
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"add-owner","owner":"me@joel.place"}
