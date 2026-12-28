@@ -93,6 +93,34 @@ fn renamed_and_retargeted() {
 }
 
 #[test]
+fn retargeted_automatically() {
+    check(
+        include_str!("github_responses/retargeted_automatically.json"),
+        &expect![[r#"
+        change retargeted
+        PR_retargeted at 1784817105 by github:carol
+          {"action":"unarchive"}
+          {"action":"add-owner","owner":"github:carol"}
+          {"action":"set-forge-author","author":"github:carol"}
+          {"action":"endorse","endorser":"github:carol"}
+          {"action":"set-title","title":"Retargeted"}
+          {"action":"add-parent","parent":"bottom"}
+          {"action":"set-reviewing","reviewing":"owners"}
+          {"action":"set-description","description":null}
+        ABCSE_1 at 1784817126 by github:bob
+          {"action":"remove-parent","parent":"bottom"}
+          {"action":"add-parent","parent":"middle"}
+        BRCE_1 at 1784817398 by github:carol
+          {"action":"remove-parent","parent":"middle"}
+          {"action":"add-parent","parent":"other"}
+        ABCSE_2 at 1784821941 by github:bob
+          {"action":"remove-parent","parent":"other"}
+          {"action":"add-parent","parent":"main"}
+    "#]],
+    );
+}
+
+#[test]
 fn drafted_dismissed_reopened() {
     check(
         include_str!("github_responses/drafted_dismissed_reopened.json"),
