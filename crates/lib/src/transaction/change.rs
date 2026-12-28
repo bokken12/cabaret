@@ -7,8 +7,8 @@ use std::{
 };
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, FileDiff, ForgeChangeId, Identity, Land, Lands,
-    Pathspec, RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
+    ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, FileDiff, ForgeChangeId, Identity, Land,
+    Lands, Pathspec, RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
     log::{LogAction, render},
     safeguard::{MAX_TITLE, Safeguard},
 };
@@ -274,9 +274,18 @@ pub struct LabeledRevision {
     revision: RevisionId,
 }
 
-/// The virtual merges made of one revision with another, which are the same each time but slow to
-/// make: a driver is a program run for each file.
-pub type VirtualMerges = Mutex<BTreeMap<[LabeledRevision; 2], RevisionId>>;
+/// What has been worked out from revisions alone, which never change, so that it is worked out once
+/// for as long as the repository is open.
+#[derive(Default)]
+pub struct Kept {
+    /// The virtual merges made of one revision with another: a merge driver is a program run for
+    /// each file.
+    merges: Mutex<BTreeMap<[LabeledRevision; 2], RevisionId>>,
+    /// The `CR`s added from a base to a tip.
+    pub(crate) crs: Mutex<BTreeMap<[RevisionId; 2], Vec<Cr>>>,
+    /// The files each revision [wrote](Change::written_files).
+    written: Mutex<BTreeMap<RevisionId, BTreeSet<RepoPath>>>,
+}
 
 impl<'txn> Change<'txn> {
     /// `id` as committed, which must have a tip; see [`Transaction::tip`].
@@ -645,18 +654,18 @@ impl<'txn> Change<'txn> {
     /// `start` with each of `bases` merged in as this change merges its parents, so that a
     /// conflict reads as it does in this change's own merges.
     fn merged(&self, start: RevisionId, bases: &NEVec<LabeledRevision>) -> Result<RevisionId> {
-        let Transaction { repo, virtual_merges, .. } = self.txn;
+        let Transaction { repo, kept, .. } = self.txn;
         let mut merged = LabeledRevision { label: self.id.clone(), revision: start };
         for base in bases {
             let key = [merged.clone(), base.clone()];
-            let kept = virtual_merges.lock().expect("no holder panics").get(&key).copied();
+            let known = kept.merges.lock().expect("no holder panics").get(&key).copied();
             // No ref holds one, so git may since have pruned it.
-            if let Some(kept) = kept.filter(|kept| repo.has_object(kept.0)) {
-                merged.revision = kept;
+            if let Some(known) = known.filter(|known| repo.has_object(known.0)) {
+                merged.revision = known;
                 continue;
             }
             merge(self.txn, &mut merged, base, |tree, parents| virtual_commit(repo, tree, parents))?;
-            virtual_merges.lock().expect("no holder panics").insert(key, merged.revision);
+            kept.merges.lock().expect("no holder panics").insert(key, merged.revision);
         }
         Ok(merged.revision)
     }
@@ -747,7 +756,10 @@ impl<'txn> Change<'txn> {
     /// The files `revision` itself writes: those differing from every one of its parents, so a
     /// merge counts only the files it did not take whole from one side, where its conflicts are.
     fn written_files(&self, revision: RevisionId) -> Result<BTreeSet<RepoPath>> {
-        let repo = &self.txn.repo;
+        let Transaction { repo, kept, .. } = self.txn;
+        if let Some(written) = kept.written.lock().expect("no holder panics").get(&revision) {
+            return Ok(written.clone());
+        }
         let commit = repo.find_commit(revision.0)?;
         let tree = commit.tree()?;
         let changed_since = |from: Option<&gix::Tree<'_>>| -> Result<BTreeSet<RepoPath>> {
@@ -760,6 +772,7 @@ impl<'txn> Change<'txn> {
             let changed = changed_since(Some(&repo.find_commit(parent)?.tree()?))?;
             written.retain(|path| changed.contains(path));
         }
+        kept.written.lock().expect("no holder panics").insert(revision, written.clone());
         Ok(written)
     }
 

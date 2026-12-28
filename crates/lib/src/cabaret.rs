@@ -4,7 +4,8 @@ use std::{
     fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
+    thread,
     time::Duration,
 };
 
@@ -89,9 +90,8 @@ impl Cabaret {
 
     /// The same repository acting as `actor`.
     pub fn acting_as(&self, actor: Actor) -> Self {
-        let Store { repo, locks, virtual_merges, .. } = &self.store;
-        let store =
-            Store { repo: repo.clone(), locks: locks.clone(), virtual_merges: Arc::clone(virtual_merges), actor };
+        let Store { repo, locks, kept, .. } = &self.store;
+        let store = Store { repo: repo.clone(), locks: locks.clone(), kept: Arc::clone(kept), actor };
         Self { store, audience: self.audience }
     }
 
@@ -307,13 +307,9 @@ impl Cabaret {
     }
 
     /// The `CR`s of every kind `change_id` adds, rather than moves, from its base to its tip, in
-    /// file then line order. They are searched for anew each time, so there is nothing kept to
-    /// fall out of date.
+    /// file then line order.
     pub fn added_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
-        self.store.query(|txn| {
-            let change = txn.change(change_id)?;
-            added_crs(change, diffs(change, &[])?)
-        })
+        self.store.query(|txn| committed_crs(txn.change(change_id)?))
     }
 
     /// The `CR`s of every kind that what is saved in the workspace holding `change_id` adds,
@@ -325,12 +321,11 @@ impl Cabaret {
             if change.archived {
                 return Ok(Vec::new());
             }
-            added_crs(change, change.saved_diffs(change.checked_out()?)?)
+            added_crs(change, &change.saved_diffs(change.checked_out()?)?)
         })
     }
 
-    /// The `CR`s of every kind anywhere in the files `change_id` has at its tip, searched for
-    /// anew as [`Self::added_crs`] are.
+    /// The `CR`s of every kind anywhere in the files `change_id` has at its tip.
     pub fn tree_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
         self.store.query(|txn| {
             let roles = txn.change(change_id)?.roles()?;
@@ -979,14 +974,14 @@ impl Cabaret {
             }),
             false => None,
         };
+        self.prepare_home(viewer)?;
         self.store.query(|txn| {
             let mut changes = BTreeMap::new();
             for id in txn.changes()? {
                 changes.insert(id.clone(), txn.change(&id)?);
             }
-            // TODO-someday(joel): a next step, the files left to review, the `CR`s added and a
-            // workspace's status are each worked out afresh for every change on every render; keep them by the refs
-            // they were read from.
+            // TODO-someday(joel): a next step, the files left to review and a workspace's status are each worked out
+            // afresh for every change on every render; keep them by the refs they were read from.
             let quiet = txn.quiet_since()?;
             let mut landed = BTreeMap::new();
             let mut inbox = BTreeMap::new();
@@ -996,7 +991,7 @@ impl Cabaret {
                 let owner = change.owners.contains(viewer);
                 let pending = owner && !change.archived;
                 // Those of a change no longer open went with it, or were dropped.
-                let mut crs = if change.archived { Vec::new() } else { added_crs(change, diffs(change, &[])?)? };
+                let mut crs = if change.archived { Vec::new() } else { committed_crs(change)? };
                 crs.retain(|cr| cr.kind == CrKind::Now);
                 let step = if pending { next_step(txn, id, viewer, &crs)? } else { None };
                 if step.as_ref().is_some_and(NextStep::blocked) {
@@ -1048,6 +1043,40 @@ impl Cabaret {
                 outbox: home_graph(&changes, &landed, outbox, &blocked),
                 workspaces: checked_out.map(|checked_out| home_graph(&changes, &landed, checked_out, &blocked)),
             })
+        })
+    }
+
+    /// Have [`Kept`](crate::transaction::Kept) what takes home longest: the `CR`s of every open change, which are found
+    /// by reading every file each changes, and the conflicts of those `viewer` owns. All cores
+    /// share the work, each in a transaction of its own as one is a single thread's.
+    fn prepare_home(&self, viewer: &Identity) -> Result<()> {
+        let open = self.store.query(|txn| {
+            let mut open = Vec::new();
+            for id in txn.changes()? {
+                if !txn.logged(&id)?.archived {
+                    open.push(id);
+                }
+            }
+            Ok(open)
+        })?;
+        let left = Mutex::new(open.into_iter());
+        let next = || left.lock().expect("no holder panics").next();
+        let search = || {
+            self.store.query(|txn| {
+                while let Some(id) = next() {
+                    let change = txn.change(&id)?;
+                    committed_crs(change)?;
+                    if change.owners.contains(viewer) {
+                        change.conflicts()?;
+                    }
+                }
+                Ok(())
+            })
+        };
+        let cores = thread::available_parallelism()?.get();
+        thread::scope(|scope| {
+            let searches: Vec<_> = (0..cores).map(|_| scope.spawn(search)).collect();
+            searches.into_iter().try_for_each(|search| search.join().expect("no search panics"))
         })
     }
 
@@ -1111,7 +1140,7 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
             let viewer = txn.identity()?;
             // Those of a change no longer open went with it, or were dropped.
             let current = txn.change(change_id)?;
-            let crs = if change.archived { Vec::new() } else { added_crs(current, diffs(current, &[])?)? };
+            let crs = if change.archived { Vec::new() } else { committed_crs(current)? };
             let next_step = next_step(txn, change_id, &viewer, &crs)?;
             let left_landed = landed_left(txn, txn.change(change_id)?, &viewer, |_| true)?
                 .into_iter()
@@ -1505,14 +1534,29 @@ fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<F
 
 /// The `CR`s of every kind `diffs`, of `change`, add, in file then line order. One on a line
 /// that is also removed, but for the whitespace around it, only moved, so is not added.
-pub(crate) fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
+fn added_crs(change: &Change<'_>, diffs: &[FileDiff]) -> Result<Vec<Cr>> {
+    let txn = change.txn();
     let roles = change.roles()?;
-    let (mut removed, mut added) = (Vec::new(), Vec::new());
+    let changed = |diff: &FileDiff| -> Result<(Vec<String>, Vec<Cr>)> {
+        let (before, after) = sides(txn, diff)?;
+        Ok(Cr::changed(diff.file.path(), before.as_ref(), after.as_ref(), &roles))
+    };
+    // Few files hold any, so the side that would is read alone first.
+    let mut added = Vec::new();
     for diff in diffs {
-        let (before, after) = sides(change.txn(), &diff)?;
-        let (file_removed, file_added) = Cr::changed(diff.file.path(), before.as_ref(), after.as_ref(), &roles);
-        removed.extend(file_removed);
-        added.extend(file_added);
+        let Some(after) = diff.after else { continue };
+        let path = diff.file.path();
+        let after = txn.blob(after, path)?.expect("a changed file is on the side it differs on");
+        if !Cr::all(path, &after.data, &roles).is_empty() {
+            added.extend(changed(diff)?.1);
+        }
+    }
+    if added.is_empty() {
+        return Ok(added);
+    }
+    let mut removed = Vec::new();
+    for diff in diffs {
+        removed.extend(changed(diff)?.0);
     }
     // Each removed line accounts for one added, so that a copy is still added.
     added.retain(|cr| match removed.iter().position(|text| *text == cr.text) {
@@ -1523,6 +1567,19 @@ pub(crate) fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec
         None => true,
     });
     Ok(added)
+}
+
+/// The `CR`s of every kind `change` adds from its base to its tip, kept by the two, which they
+/// depend on alone.
+pub(crate) fn committed_crs(change: &Change<'_>) -> Result<Vec<Cr>> {
+    let kept = &change.txn().kept.crs;
+    let key = [change.base()?, change.tip];
+    if let Some(crs) = kept.lock().expect("no holder panics").get(&key) {
+        return Ok(crs.clone());
+    }
+    let crs = added_crs(change, &diffs(change, &[])?)?;
+    kept.lock().expect("no holder panics").insert(key, crs.clone());
+    Ok(crs)
 }
 
 /// The files `change` changes from its base to its tip, restricted to `pathspecs` (all when

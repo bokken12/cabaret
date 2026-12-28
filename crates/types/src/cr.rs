@@ -144,7 +144,8 @@ impl Cr {
     /// Every one in the file at `path` holding `data`, naming people by `roles` or identity; a
     /// binary file has none.
     pub fn all(path: &RepoPath, data: &[u8], roles: &Roles) -> Vec<Self> {
-        if is_binary(data) {
+        // Most files hold neither word, which is much quicker to tell of a file whole.
+        if data.find(b"CR").is_none() || is_binary(data) {
             return Vec::new();
         }
         (1..).zip(data.lines()).filter_map(|(number, line)| Self::read(path, number, line, roles)).collect()

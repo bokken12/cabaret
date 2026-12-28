@@ -7,10 +7,7 @@ use cabaret_types::{
 };
 use nonempty_collections::NEBTreeSet;
 
-use crate::{
-    cabaret::{added_crs, diffs},
-    transaction::Change,
-};
+use crate::{cabaret::committed_crs, transaction::Change};
 
 impl Change<'_> {
     /// Who the change is up for review by. A landed one is past being held back from anyone, so
@@ -91,7 +88,7 @@ impl Change<'_> {
         if let Some(reviewers) = NEBTreeSet::try_from_set(self.unreviewed()?) {
             safeguards.push(Safeguard::Unreviewed { reviewers });
         }
-        let crs = added_crs(self, diffs(self, &[])?)?.into_iter().filter(|cr| cr.kind == CrKind::Now);
+        let crs = committed_crs(self)?.into_iter().filter(|cr| cr.kind == CrKind::Now);
         if let Some(files) = NEBTreeSet::try_from_set(crs.map(|cr| cr.path).collect()) {
             safeguards.push(Safeguard::UnfixedCrs { files });
         }
