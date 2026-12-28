@@ -1,6 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/change.rs","revision":"c8c9b52bd6843cf3c67b5c768fd38b9b925ed76e"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"c8c9b52bd6843cf3c67b5c768fd38b9b925ed76e"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction.rs","revision":"c8c9b52bd6843cf3c67b5c768fd38b9b925ed76e"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"c8c9b52bd6843cf3c67b5c768fd38b9b925ed76e"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mod.rs","revision":"c8c9b52bd6843cf3c67b5c768fd38b9b925ed76e"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/revert.rs","revision":"c8c9b52bd6843cf3c67b5c768fd38b9b925ed76e"}
+{"action":"set-title","title":"`cab change create --revert` undoes another change"}
