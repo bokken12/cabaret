@@ -191,6 +191,17 @@ pub enum ChangeCommand {
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
+    /// Create a change undoing what the last land of this one brought, on what it landed into. Where
+    /// later work is in the way, the conflicts are left for you to resolve.
+    Revert {
+        #[arg(long, add = change_completer())]
+        change: Option<ChangeId>,
+        /// The new change's id, which names its branch; generated otherwise.
+        #[arg(long)]
+        id: Option<ChangeId>,
+        #[arg(long, hide = true, value_parser = safeguard_kind())]
+        allow: Vec<SafeguardKind>,
+    },
     /// Set who the change is up for review by.
     Reviewing {
         #[arg(long, add = change_completer())]
@@ -384,6 +395,16 @@ impl ChangeCommand {
             ChangeCommand::Parents { change, command } => command.run(cabaret, &or_current(change)?)?,
             ChangeCommand::Rebase { change, onto, allow } => {
                 rebase(cabaret, &or_current(change)?, onto.as_deref(), &BTreeSet::from_iter(allow))?;
+            }
+            ChangeCommand::Revert { change, id, allow } => {
+                let change = or_current(change)?;
+                let id = id.unwrap_or_else(ChangeId::generate);
+                let conflicts = cabaret.revert(&id, &change, &cabaret.identity()?, &BTreeSet::from_iter(allow))?;
+                println!("created {id} reverting {change}");
+                if !conflicts.is_empty() {
+                    let files: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
+                    println!("conflicts in {}", files.join(", "));
+                }
             }
             ChangeCommand::Reviewing { change, reviewing, allow } => {
                 let change = or_current(change)?;

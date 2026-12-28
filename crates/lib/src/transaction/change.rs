@@ -432,16 +432,7 @@ impl<'txn> Change<'txn> {
             return Ok(self.parents.clone());
         }
 
-        let mut candidates = BTreeSet::new();
-        let mut frontier: Vec<_> = self.parents.iter().cloned().collect();
-        while let Some(candidate_id) = frontier.pop() {
-            let candidate = self.txn.logged(&candidate_id)?;
-            if candidate.archived {
-                frontier.extend(candidate.archived_into());
-            } else {
-                candidates.insert(candidate_id);
-            }
-        }
+        let candidates = self.txn.open_successors(&self.parents)?;
         let mut fixed = candidates.clone();
         for descendant in &candidates {
             for ancestor in &self.txn.ancestors(descendant)? & &candidates {
@@ -806,6 +797,28 @@ impl<'txn> Change<'txn> {
         let conflicts = merge_commit(txn, &mut landed, &other.labeled(), commit)?;
         self.tip = landed.revision;
         Ok(conflicts)
+    }
+
+    /// Commit the undoing of what `landed`, a change as a land left it, brought, returning the files
+    /// left conflicted: a merge from its tip of this change and the base it was measured against.
+    pub fn revert(&mut self, landed: &Change<'_>) -> Result<BTreeSet<RepoPath>> {
+        let txn = self.txn;
+        let before = format!("before {}", landed.id);
+        let labels = Labels {
+            ancestor: Some(landed.id.as_bstr()),
+            current: Some(self.id.as_bstr()),
+            other: Some(before.as_str().into()),
+        };
+        let ours = txn.repo.find_commit(self.tip.0)?.tree()?;
+        let theirs = txn.repo.find_commit(landed.base()?.0)?.tree()?;
+        let base = txn.repo.find_commit(landed.tip.0)?.tree_id()?.detach();
+        let merged = merge::trees(&txn.repo, base, &ours, &theirs, labels)?;
+        if merged.tree == ours.id {
+            Err(format!("nothing {} brought is left to revert", landed.id))?;
+        }
+        let message = self.title.clone().unwrap_or_else(|| self.id.to_string());
+        self.tip = txn.commit(TreeId(merged.tree), vec![self.tip], message)?;
+        Ok(merged.conflicts)
     }
 }
 

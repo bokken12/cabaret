@@ -285,6 +285,21 @@ impl<'txn> Transaction<'txn> {
         Ok(ancestors)
     }
 
+    /// `change_ids` with each archived one replaced by the open changes that have its work.
+    pub fn open_successors(&'txn self, change_ids: &BTreeSet<ChangeId>) -> Result<BTreeSet<ChangeId>> {
+        let mut open = BTreeSet::new();
+        let mut frontier: Vec<_> = change_ids.iter().cloned().collect();
+        while let Some(change_id) = frontier.pop() {
+            let logged = self.logged(&change_id)?;
+            if logged.archived {
+                frontier.extend(logged.archived_into());
+            } else {
+                open.insert(change_id);
+            }
+        }
+        Ok(open)
+    }
+
     /// `changes` without any that is an ancestor of another of them.
     pub fn maximal_changes(&'txn self, changes: &BTreeSet<ChangeId>) -> Result<BTreeSet<ChangeId>> {
         let mut maximal = changes.clone();
