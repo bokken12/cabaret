@@ -115,13 +115,13 @@ fn rebases_a_range_until_it_conflicts() {
         conflicts in b.txt
         resolve them and rebase again to continue with side, top
     "#]]
-    .assert_eq(&cab("change rebase main..top"));
+    .assert_eq(&cab("change rebase --change main..top"));
     expect![[r#"
         a is already up to date
         cab: stopped at b
         cab: conflicts in b.txt; pass --allow conflicted to override
     "#]]
-    .assert_eq(&cab("change rebase main..top"));
+    .assert_eq(&cab("change rebase --change main..top"));
 
     git("switch --quiet b");
     std::fs::write(dir.path().join("b.txt"), "resolved\n").unwrap();
@@ -132,7 +132,7 @@ fn rebases_a_range_until_it_conflicts() {
         rebased side onto a
         rebased top onto b, side
     "#]]
-    .assert_eq(&cab("change rebase main..top"));
+    .assert_eq(&cab("change rebase --change main..top"));
     expect![[r#"
         resolved
     "#]]
@@ -146,25 +146,25 @@ fn a_range_leaves_out_what_is_not_between_its_ends() {
     expect![[r#"
         side is already up to date
     "#]]
-    .assert_eq(&cab("change rebase a..side"));
+    .assert_eq(&cab("change rebase --change a..side"));
     cab("change archive --change a --allow open-children");
     expect![[r#"
         cab: stopped at side
         cab: its parents need fixing, to main; pass --allow unfixed-parents to override
     "#]]
-    .assert_eq(&cab("change rebase main..side"));
+    .assert_eq(&cab("change rebase --change main..side"));
     expect![[r#"
         cab: every change after main up to a is archived
     "#]]
-    .assert_eq(&cab("change rebase main..a"));
+    .assert_eq(&cab("change rebase --change main..a"));
 }
 
 #[test]
 fn refuses_what_is_not_a_range() {
     let dir = stack();
     let cab = |command: &str| run(&dir, env!("CARGO_BIN_EXE_cab"), command);
-    let refusals = ["b..side", "a..a", "a..", "a...b", "a..b..top", "a..b --change b"]
-        .map(|arguments| format!("{arguments}\n{}", cab(&format!("change rebase {arguments}"))));
+    let refusals = ["b..side", "a..a", "a..", "a...b", "a..b..top", "a..b a"]
+        .map(|arguments| format!("{arguments}\n{}", cab(&format!("change rebase --change {arguments}"))));
     expect![[r#"
         b..side
         cab: b is not an ancestor of side
@@ -173,22 +173,22 @@ fn refuses_what_is_not_a_range() {
         cab: a is not an ancestor of a
 
         a..
-        error: invalid value 'a..' for '[PARENT|A..B]': '' is not a change: Reference name cannot be empty
+        error: invalid value 'a..' for '--change <CHANGE|A..B>': '' is not a change: Reference name cannot be empty
 
         For more information, try '--help'.
 
         a...b
-        error: invalid value 'a...b' for '[PARENT|A..B]': '.b' is not a change: Reference name cannot start with a dot
+        error: invalid value 'a...b' for '--change <CHANGE|A..B>': '.b' is not a change: Reference name cannot start with a dot
 
         For more information, try '--help'.
 
         a..b..top
-        error: invalid value 'a..b..top' for '[PARENT|A..B]': 'b..top' is not a change: Reference name cannot contain repeated dots
+        error: invalid value 'a..b..top' for '--change <CHANGE|A..B>': 'b..top' is not a change: Reference name cannot contain repeated dots
 
         For more information, try '--help'.
 
-        a..b --change b
-        cab: a range names the changes to rebase; leave out --change
+        a..b a
+        cab: a range rebases each change onto all of its parents, not one
     "#]].assert_eq(&refusals.join("\n"));
 }
 
@@ -206,7 +206,7 @@ fn lands_a_range_gathered_into_its_lowest_change() {
     let git = |command: &str| run(&dir, "git", command);
     let cab = |command: &str| run(&dir, env!("CARGO_BIN_EXE_cab"), command);
     // Only what the test repository's one owner cannot help, so that review has to be carried.
-    let land = "change land main..top --allow few-owners";
+    let land = "change land --change main..top --allow few-owners";
     expect![[r#"
         cab: stopped at side
         cab: files left to review by: alice@example.com; pass --allow unreviewed to override
@@ -214,8 +214,8 @@ fn lands_a_range_gathered_into_its_lowest_change() {
         cab: it has fewer owners (1) than the 2 it is to have; pass --allow few-owners to override
         cab: files of “a” left to review by: alice@example.com; pass --allow parent-unreviewed to override
     "#]]
-    .assert_eq(&cab("change land main..top"));
-    cab("change rebase a..top");
+    .assert_eq(&cab("change land --change main..top"));
+    cab("change rebase --change a..top");
     review(&dir, &["a", "b", "side", "top"]);
     expect![[r#"
         landed side into a
@@ -266,7 +266,7 @@ fn lands_a_range_through_a_permanent_change() {
         landed side into a
         landed a into main
     "#]]
-    .assert_eq(&cab("change land main..side --allow few-owners"));
+    .assert_eq(&cab("change land --change main..side --allow few-owners"));
 }
 
 #[test]
@@ -277,19 +277,9 @@ fn a_change_on_a_parent_outside_the_range_stops_it() {
         cab: stopped at top
         cab: top cannot land while it has multiple parents
     "#]]
-    .assert_eq(&cab("change land b..top"));
+    .assert_eq(&cab("change land --change b..top"));
     expect![[r#"
-        error: invalid value 'side' for '[A..B]': a range is two changes with '..' between
-
-        For more information, try '--help'.
+        cab: a range has no dry run, as each land alters what the next would do
     "#]]
-    .assert_eq(&cab("change land side"));
-    expect![[r#"
-        error: the argument '[A..B]' cannot be used with '--dry-run'
-
-        Usage: cab change land <A..B>
-
-        For more information, try '--help'.
-    "#]]
-    .assert_eq(&cab("change land main..side --dry-run"));
+    .assert_eq(&cab("change land --change main..side --dry-run"));
 }
