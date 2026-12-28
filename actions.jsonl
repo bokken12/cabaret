@@ -1,0 +1,3 @@
+{"action":"set-title","title":"Sync brings the branches of open changes' parents"}
+{"action":"add-parent","parent":"main"}
+{"action":"add-owner","owner":"me+claude@joel.place"}
