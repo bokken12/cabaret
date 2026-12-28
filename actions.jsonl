@@ -1,3 +1,1 @@
-{"action":"set-title","title":"Checking out a change makes its branch"}
-{"action":"add-parent","parent":"main"}
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"add-owner","owner":"me@joel.place"}
