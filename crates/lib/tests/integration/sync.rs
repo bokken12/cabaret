@@ -166,6 +166,44 @@ fn fast_forwards_branches_behind_origin() {
     assert_eq!(clone.tip("child"), origin.tip("child"));
 }
 
+/// As a forge import leaves a change whose base is a branch nobody has made a change of.
+#[test]
+fn takes_branches_of_parents_without_logs() {
+    let origin = Fixture::bare();
+    origin.root("main", &[]);
+    origin.branch("trunk", "main");
+    origin.create("child", "trunk", &alice());
+    let clone = Fixture::with_origin(&origin);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    expect![[r#"
+        child
+          parents trunk
+          owners alice@example.com
+          title child
+          base trunk
+          diff (empty)
+    "#]]
+    .assert_eq(&clone.describe("child"));
+    clone.cabaret.home_text(&alice()).unwrap();
+    origin.commit("trunk", &[("trunk.txt", "trunk\n")]);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(clone.tip("trunk"), origin.tip("trunk"));
+}
+
+/// One origin has deleted is not given back to it by a device that still has it.
+#[test]
+fn leaves_parents_without_logs_deleted_on_origin() {
+    let origin = Fixture::bare();
+    origin.root("main", &[]);
+    origin.branch("trunk", "main");
+    origin.create("child", "trunk", &alice());
+    let clone = Fixture::with_origin(&origin);
+    clone.cabaret.sync().unwrap();
+    origin.delete_branch("trunk");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(origin.branch_tip("trunk"), None);
+}
+
 #[test]
 fn pushes_branches_ahead_of_origin() {
     let (origin, clone) = synced();
