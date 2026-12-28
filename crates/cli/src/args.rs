@@ -1,7 +1,7 @@
 //! Argument values: safeguard kinds, and those needing the repository: parsing revisions,
 //! and completing changes and revisions.
 
-use std::ffi::OsStr;
+use std::{ffi::OsStr, str::FromStr};
 
 use cabaret_lib::{Cabaret, ChangeId, Result, Reviewing, RevisionId, safeguard::SafeguardKind};
 use clap::builder::{PossibleValuesParser, StyledStr, TypedValueParser};
@@ -15,6 +15,28 @@ pub fn safeguard_kind() -> impl TypedValueParser<Value = SafeguardKind> {
 
 pub fn reviewing() -> impl TypedValueParser<Value = Reviewing> {
     PossibleValuesParser::new(Reviewing::VARIANTS).map(|name| name.parse().expect("only reviewing states are possible"))
+}
+
+/// What to rebase onto, and so which changes to rebase.
+#[derive(Debug, Clone)]
+pub enum Onto {
+    /// One change, onto this parent of it.
+    Parent(ChangeId),
+    /// `after..through`: every change after `after` up to `through`.
+    Range { after: ChangeId, through: ChangeId },
+}
+
+impl FromStr for Onto {
+    type Err = String;
+
+    /// No change's id holds `..`, as no git ref's name may.
+    fn from_str(spec: &str) -> std::result::Result<Self, String> {
+        let change = |id: &str| id.parse::<ChangeId>().map_err(|error| format!("'{id}' is not a change: {error}"));
+        Ok(match spec.split_once("..") {
+            Some((after, through)) => Self::Range { after: change(after)?, through: change(through)? },
+            None => Self::Parent(change(spec)?),
+        })
+    }
 }
 
 fn cabaret() -> Result<Cabaret> { Cabaret::open(std::env::current_dir()?) }

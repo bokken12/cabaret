@@ -8,7 +8,7 @@ use clap::{Subcommand, ValueHint};
 use nonempty_collections::{IntoNonEmptyIterator, NEBTreeSet, NEVec, NonEmptyIterator};
 
 use crate::{
-    args::{change_completer, parse_revision, reviewing, revision_completer, safeguard_kind},
+    args::{Onto, change_completer, parse_revision, reviewing, revision_completer, safeguard_kind},
     diff::unified,
 };
 
@@ -190,11 +190,15 @@ pub enum ChangeCommand {
         #[command(subcommand)]
         command: ParentsCommand,
     },
+    /// Merge a change's parents into it, stopping at the first to conflict.
     Rebase {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
-        #[arg(add = change_completer())]
-        onto: Option<ChangeId>,
+        /// The one parent to merge in, rather than all. Or, as `A..B`, rebase each change of a stack
+        /// after `A` up to `B`, parents first, stopping at the first to conflict or be refused;
+        /// running it again continues.
+        #[arg(value_name = "PARENT|A..B", add = change_completer())]
+        onto: Option<Onto>,
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
@@ -403,7 +407,32 @@ impl ChangeCommand {
             }
             ChangeCommand::Parents { change, command } => command.run(cabaret, &or_current(change)?)?,
             ChangeCommand::Rebase { change, onto, allow } => {
-                rebase(cabaret, &or_current(change)?, onto.as_deref(), &BTreeSet::from_iter(allow))?;
+                let allow = BTreeSet::from_iter(allow);
+                match onto {
+                    None => {
+                        rebase(cabaret, &or_current(change)?, None, &allow)?;
+                    }
+                    Some(Onto::Parent(parent)) => {
+                        rebase(cabaret, &or_current(change)?, Some(&parent), &allow)?;
+                    }
+                    Some(Onto::Range { .. }) if change.is_some() => {
+                        Err("a range names the changes to rebase; leave out --change")?;
+                    }
+                    Some(Onto::Range { after, through }) => {
+                        let mut changes = cabaret.changes_between(&after, &through)?.into_iter();
+                        for change in changes.by_ref() {
+                            let rebased = rebase(cabaret, &change, None, &allow)
+                                .inspect_err(|_| eprintln!("cab: stopped at {change}"))?;
+                            if !rebased {
+                                break;
+                            }
+                        }
+                        let left: Vec<String> = changes.map(|change| change.to_string()).collect();
+                        if !left.is_empty() {
+                            println!("resolve them and rebase again to continue with {}", left.join(", "));
+                        }
+                    }
+                }
             }
             ChangeCommand::Reviewing { change, reviewing, allow } => {
                 let change = or_current(change)?;
@@ -496,12 +525,13 @@ fn crs(cabaret: &Cabaret, change: &ChangeIdRef, all: bool, soon: bool, someday: 
     Ok(())
 }
 
+/// Rebase and say what came of it, returning whether it was without conflicts.
 fn rebase(
     cabaret: &Cabaret,
     change: &ChangeId,
     onto: Option<&ChangeIdRef>,
     allow: &BTreeSet<SafeguardKind>,
-) -> Result<()> {
+) -> Result<bool> {
     let words = |ids: Vec<String>| ids.join(", ");
     let rebase = cabaret.rebase(change, onto, allow)?;
     match rebase.merged.is_empty() {
@@ -515,5 +545,5 @@ fn rebase(
         let remaining = words(rebase.remaining.iter().map(ToString::to_string).collect());
         println!("resolve them and rebase again to continue onto {remaining}");
     }
-    Ok(())
+    Ok(rebase.conflicts.is_empty())
 }
