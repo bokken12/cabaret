@@ -146,6 +146,11 @@ impl<'txn> Transaction<'txn> {
         self.pointed(&change_id.branch_ref())
     }
 
+    /// Where `change_id`'s branch on origin pointed when last fetched; `None` without one there.
+    pub fn origin_branch(&self, change_id: &ChangeIdRef) -> Result<Option<RevisionId>> {
+        self.pointed(&change_id.origin_branch_ref())
+    }
+
     /// The commit the ref `name` points at, if there is one.
     pub fn pointed(&self, name: &FullName) -> Result<Option<RevisionId>> {
         let Some(reference) = self.repo.try_find_reference(name)? else { return Ok(None) };
@@ -163,9 +168,7 @@ impl<'txn> Transaction<'txn> {
             Some(tip) => tip,
             None => match self.branch(change_id)? {
                 Some(tip) => tip,
-                None => {
-                    self.pointed(&change_id.origin_branch_ref())?.ok_or_else(|| format!("{change_id} has no branch"))?
-                }
+                None => self.origin_branch(change_id)?.ok_or_else(|| format!("{change_id} has no branch"))?,
             },
         };
         self.tips.borrow_mut().insert(change_id.to_owned(), tip);
@@ -204,7 +207,7 @@ impl<'txn> Transaction<'txn> {
     /// left it.
     pub fn reopened_on_origin(&'txn self, change_id: &ChangeIdRef) -> Result<bool> {
         let logged = self.logged(change_id)?;
-        match self.pointed(&change_id.origin_branch_ref())? {
+        match self.origin_branch(change_id)? {
             Some(branch) if logged.archived => self.pushed_past(logged, branch),
             _ => Ok(false),
         }
@@ -220,10 +223,8 @@ impl<'txn> Transaction<'txn> {
             return Ok(false);
         }
         for parent in logged.archived_into() {
-            for name in [parent.branch_ref(), parent.origin_branch_ref()] {
-                if let Some(parent) = self.pointed(&name)?
-                    && self.is_predecessor(branch, parent)?
-                {
+            for parent in [self.branch(&parent)?, self.origin_branch(&parent)?].into_iter().flatten() {
+                if self.is_predecessor(branch, parent)? {
                     return Ok(false);
                 }
             }
@@ -257,7 +258,7 @@ impl<'txn> Transaction<'txn> {
                 continue;
             }
             for id in logged.parents.iter().chain([&change_id]) {
-                if !changes.contains(id) && self.pointed(&id.origin_branch_ref())?.is_some() {
+                if !changes.contains(id) && self.origin_branch(id)?.is_some() {
                     changes.insert(id.clone());
                 }
             }

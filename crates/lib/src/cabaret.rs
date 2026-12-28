@@ -1274,7 +1274,7 @@ fn next_step<'txn>(
     }
 
     // Work towards landing, all of which is to be of what everyone else has
-    if let Some(origin) = txn.pointed(&change_id.origin_branch_ref())?
+    if let Some(origin) = txn.origin_branch(change_id)?
         && !txn.is_predecessor(origin, change.tip)?
     {
         return Ok(Some(NextStep::Sync));
