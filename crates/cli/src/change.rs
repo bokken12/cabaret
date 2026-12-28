@@ -98,9 +98,8 @@ pub enum ChangeCommand {
         parent: Vec<ChangeId>,
         #[arg(long, add = change_completer(), conflicts_with = "parent")]
         child: Option<ChangeId>,
-        /// Undo what this change last landed, or all it has if it never landed. Unless told where, the
-        /// new change goes on whatever has that work: what it landed into, or the unlanded change
-        /// itself. Conflicts with other work there are left for you to resolve.
+        /// Undo what this change last landed, or all it has if it never landed. Conflicts with other
+        /// work are left for you to resolve.
         #[arg(long, value_name = "CHANGE", add = change_completer())]
         revert: Option<ChangeId>,
         #[arg(long, hide = true, value_parser = safeguard_kind())]
@@ -308,17 +307,22 @@ impl ChangeCommand {
             ChangeCommand::Create { title, id, parent, child, revert, allow } => {
                 let id = id.unwrap_or_else(ChangeId::generate);
                 let allow = &BTreeSet::from_iter(allow);
-                let parents = NEVec::try_from_vec(parent).map(|parents| parents.into_nonempty_iter().collect());
-                let place = match (&child, &parents) {
-                    (Some(_), Some(_)) => unreachable!("clap rejects --parent with --child"),
-                    (Some(child), None) => Some(Place::Below(child)),
-                    (None, Some(parents)) => Some(Place::On(parents)),
-                    (None, None) => None,
+                let parents;
+                let (place, placed) = match child {
+                    Some(ref child) => (Place::Below(child), format!("as parent of {child}")),
+                    None => {
+                        parents = match NEVec::try_from_vec(parent) {
+                            Some(parents) => parents.into_nonempty_iter().collect(),
+                            None => {
+                                let current = cabaret.current_change()?;
+                                NEBTreeSet::new(current.ok_or("no change is checked out here; pass --parent")?)
+                            }
+                        };
+                        let ids: Vec<String> = parents.iter().map(ToString::to_string).collect();
+                        (Place::On(&parents), format!("with parent {}", ids.join(", ")))
+                    }
                 };
-                match revert {
-                    Some(reverted) => create_revert(cabaret, &id, title.as_deref(), &reverted, place, allow)?,
-                    None => create(cabaret, &id, &title.expect("clap requires a title"), place, allow)?,
-                }
+                create(cabaret, &id, title.as_deref(), revert.as_deref(), place, &placed, allow)?;
             }
             ChangeCommand::Describe { change, description } => {
                 let text = match description {
@@ -412,48 +416,32 @@ impl ChangeCommand {
     }
 }
 
+/// Create `id` at `place`, which `placed` says in words.
 fn create(
     cabaret: &Cabaret,
     id: &ChangeId,
-    title: &str,
-    place: Option<Place<'_>>,
+    title: Option<&str>,
+    revert: Option<&ChangeIdRef>,
+    place: Place<'_>,
+    placed: &str,
     allow: &BTreeSet<SafeguardKind>,
 ) -> Result<()> {
     let owner = &cabaret.identity()?;
+    if let Some(reverted) = revert {
+        let conflicts = cabaret.create_revert(id, title, reverted, place, owner, allow)?;
+        println!("created {id} {placed}, reverting {reverted}");
+        if !conflicts.is_empty() {
+            let files: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
+            println!("conflicts in {}", files.join(", "));
+        }
+        return Ok(());
+    }
+    let title = title.expect("clap requires a title");
     match place {
-        Some(Place::Below(child)) => {
-            cabaret.create_parent(id, title, child, owner, allow)?;
-            println!("created {id} as parent of {child}");
-        }
-        Some(Place::On(parents)) => {
-            cabaret.create(id, title, parents, owner, allow)?;
-            // TODO(joel): informative message
-            println!("created {id}");
-        }
-        None => {
-            let parent = cabaret.current_change()?.ok_or("no change is checked out here; pass --parent")?;
-            cabaret.create(id, title, &NEBTreeSet::new(parent.clone()), owner, allow)?;
-            println!("created {id} with parent {parent}");
-        }
+        Place::Below(child) => cabaret.create_parent(id, title, child, owner, allow)?,
+        Place::On(parents) => cabaret.create(id, title, parents, owner, allow)?,
     }
-    Ok(())
-}
-
-fn create_revert(
-    cabaret: &Cabaret,
-    id: &ChangeId,
-    title: Option<&str>,
-    reverted: &ChangeIdRef,
-    place: Option<Place<'_>>,
-    allow: &BTreeSet<SafeguardKind>,
-) -> Result<()> {
-    let words = |ids: Vec<String>| ids.join(", ");
-    let conflicts = cabaret.create_revert(id, title, reverted, place, &cabaret.identity()?, allow)?;
-    let parents = words(cabaret.snapshot(id)?.parents.iter().map(ToString::to_string).collect());
-    println!("created {id} on {parents}, reverting {reverted}");
-    if !conflicts.is_empty() {
-        println!("conflicts in {}", words(conflicts.iter().map(ToString::to_string).collect()));
-    }
+    println!("created {id} {placed}");
     Ok(())
 }
 

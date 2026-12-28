@@ -1,4 +1,4 @@
-//! Reverting: a new change undoing what another brought, on whatever has that work now.
+//! Reverting: a new change undoing what another brought.
 
 use std::collections::BTreeSet;
 
@@ -13,9 +13,12 @@ fn land(fixture: &Fixture, change: &str) {
     landed_into(fixture.cabaret.land(&id(change), &allow).unwrap());
 }
 
-fn revert(fixture: &Fixture, revert: &str, change: &str) -> String { revert_at(fixture, revert, None, change, None) }
+/// Revert `change` on `main`.
+fn revert(fixture: &Fixture, revert: &str, change: &str) -> String {
+    revert_at(fixture, revert, None, change, Place::On(&nebts![id("main")]))
+}
 
-fn revert_at(fixture: &Fixture, revert: &str, title: Option<&str>, change: &str, place: Option<Place<'_>>) -> String {
+fn revert_at(fixture: &Fixture, revert: &str, title: Option<&str>, change: &str, place: Place<'_>) -> String {
     let reverted = fixture.cabaret.create_revert(&id(revert), title, &id(change), place, &alice(), &short_id());
     outcome(reverted, |conflicts| {
         let files: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
@@ -101,7 +104,7 @@ fn conflicts_with_later_work_are_left_to_resolve() {
 }
 
 #[test]
-fn follows_the_work_through_what_it_landed_into() {
+fn undoes_a_land_into_a_change_since_landed() {
     let fixture = Fixture::new();
     fixture.solo_root("main", &[]);
     fixture.create("parent", "main", &alice());
@@ -155,7 +158,7 @@ fn unlanded_change_is_undone_by_a_child() {
     fixture.create("open", "main", &alice());
     fixture.commit("open", &[("open.txt", "open\n"), ("shared.txt", "edited\n")]);
     fixture.commit("main", &[("later.txt", "later\n")]);
-    expect!["conflicts []"].assert_eq(&revert(&fixture, "undo", "open"));
+    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "open", Place::On(&nebts![id("open")])));
     let tip = fixture.tip("open").to_string();
     expect![[r#"
         undo
@@ -175,16 +178,6 @@ fn unlanded_change_is_undone_by_a_child() {
 }
 
 #[test]
-fn change_archived_unlanded_is_refused() {
-    let fixture = Fixture::new();
-    fixture.solo_root("main", &[]);
-    fixture.create("dropped", "main", &alice());
-    fixture.commit("dropped", &[("dropped.txt", "dropped\n")]);
-    fixture.archive("dropped");
-    expect!["error: dropped is archived"].assert_eq(&revert(&fixture, "undo", "dropped"));
-}
-
-#[test]
 fn goes_on_the_parents_given() {
     let fixture = landed();
     fixture.create("feature", "main", &alice());
@@ -192,7 +185,7 @@ fn goes_on_the_parents_given() {
     fixture.create("other", "main", &alice());
     fixture.commit("other", &[("other.txt", "other\n")]);
     let parents = nebts![id("feature"), id("other")];
-    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "child", Some(Place::On(&parents))));
+    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "child", Place::On(&parents)));
     expect![[r#"
         feature
     "#]]
@@ -220,7 +213,7 @@ fn goes_below_the_child_given() {
     let fixture = landed();
     fixture.create("feature", "main", &alice());
     fixture.commit("feature", &[("feature.txt", "feature\n")]);
-    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "child", Some(Place::Below(&id("feature")))));
+    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", None, "child", Place::Below(&id("feature"))));
     expect![[r#"
         undo
           parents main
@@ -247,16 +240,28 @@ fn parent_without_the_work_is_refused() {
         "undo",
         None,
         "open",
-        Some(Place::On(&parents)),
+        Place::On(&parents),
     ));
 }
 
 #[test]
 fn title_given_is_checked_as_any_is() {
     let fixture = landed();
-    expect!["conflicts []"].assert_eq(&revert_at(&fixture, "undo", Some("Drop child"), "child", None));
+    expect!["conflicts []"].assert_eq(&revert_at(
+        &fixture,
+        "undo",
+        Some("Drop child"),
+        "child",
+        Place::On(&nebts![id("main")]),
+    ));
     expect!["Drop child"].assert_eq(&fixture.snapshot("undo").title.unwrap());
-    expect!["error: a title cannot be blank"].assert_eq(&revert_at(&fixture, "blank", Some(" "), "child", None));
+    expect!["error: a title cannot be blank"].assert_eq(&revert_at(
+        &fixture,
+        "blank",
+        Some(" "),
+        "child",
+        Place::On(&nebts![id("main")]),
+    ));
 }
 
 #[test]

@@ -372,17 +372,16 @@ impl Cabaret {
         self.create_at(change_id, Place::Below(child_id), owner, allow, |change| set_given_title(change, title))
     }
 
-    /// Create `change_id` undoing what `reverted_id` brought: its latest land, or for one that never
-    /// landed, itself as it stands. It is titled for what it reverts without a `title`, and without
-    /// a `place` goes on whatever has the work: what it landed into, or what that has itself landed
-    /// into since, or the unlanded change itself. Other work in the way conflicts, which is
-    /// committed with markers as a rebase's is; the files so left are returned.
+    /// Create `change_id` at `place` undoing what `reverted_id` brought: its latest land, or for one
+    /// that never landed, itself as it stands. It is titled for what it reverts without a `title`.
+    /// Other work in the way conflicts, which is committed with markers as a rebase's is; the files
+    /// so left are returned.
     pub fn create_revert(
         &self,
         change_id: &ChangeIdRef,
         title: Option<&str>,
         reverted_id: &ChangeIdRef,
-        place: Option<Place<'_>>,
+        place: Place<'_>,
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<BTreeSet<RepoPath>> {
@@ -390,14 +389,6 @@ impl Cabaret {
             let land = txn.logged(reverted_id)?.landed().map(|landed| landed.commit);
             Ok((land, viewed(txn, ChangeAt { change: reverted_id, land })?.tip))
         })?;
-        let default;
-        let place = match place {
-            Some(place) => place,
-            None => {
-                default = self.store.query(|txn| holders(txn, reverted_id, land))?;
-                Place::On(&default)
-            }
-        };
         self.create_at(change_id, place, owner, allow, |change| {
             // At the tip read above, as an unlanded one may have been committed to since.
             let reverted = viewed(change.txn(), ChangeAt { change: reverted_id, land })?.at(tip);
@@ -1119,22 +1110,6 @@ fn set_given_title(change: &mut Change<'_>, title: &str) -> Result<()> {
     check_title(change.txn(), title)?;
     change.record(LogAction::SetTitle { title: Some(title.to_owned()) });
     Ok(())
-}
-
-/// What has the work of `change_id` for a revert to go on: the change itself, or for the land that
-/// `land` made of it, whatever has what it landed into.
-fn holders<'txn>(
-    txn: &'txn Transaction<'txn>,
-    change_id: &ChangeIdRef,
-    land: Option<RevisionId>,
-) -> Result<NEBTreeSet<ChangeId>> {
-    let change = viewed(txn, ChangeAt { change: change_id, land })?;
-    if land.is_none() {
-        change.check_open()?;
-        return Ok(nebts![change_id.to_owned()]);
-    }
-    let holders = NEBTreeSet::try_from_set(txn.open_successors(&change.parents)?);
-    Ok(holders.ok_or_else(|| format!("nothing open has the work of {change_id}"))?)
 }
 
 /// Check a title someone gives; one a forge gives is taken as it is.

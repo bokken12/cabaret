@@ -432,7 +432,16 @@ impl<'txn> Change<'txn> {
             return Ok(self.parents.clone());
         }
 
-        let candidates = self.txn.open_successors(&self.parents)?;
+        let mut candidates = BTreeSet::new();
+        let mut frontier: Vec<_> = self.parents.iter().cloned().collect();
+        while let Some(candidate_id) = frontier.pop() {
+            let candidate = self.txn.logged(&candidate_id)?;
+            if candidate.archived {
+                frontier.extend(candidate.archived_into());
+            } else {
+                candidates.insert(candidate_id);
+            }
+        }
         let mut fixed = candidates.clone();
         for descendant in &candidates {
             for ancestor in &self.txn.ancestors(descendant)? & &candidates {

@@ -60,7 +60,7 @@ fn creates_a_change_reverting_another() {
     cab("change commit");
 
     expect![[r#"
-        created some-revert on some-feature, reverting some-feature
+        created some-revert with parent some-feature, reverting some-feature
     "#]]
     .assert_eq(&cab("change create --revert some-feature --id some-revert"));
     expect![[r#"
