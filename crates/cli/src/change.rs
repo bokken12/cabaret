@@ -304,11 +304,6 @@ impl ChangeCommand {
                 cabaret.commit(&change, &pathspecs, &BTreeSet::from_iter(allow))?;
                 println!("committed to {change}");
             }
-            // XCR(joel for claude): it feels like half of the implementation is here and half is inside `run`? I'd sort
-            // of prefer to either leave the entire implementation in `run` or move it all into one or more
-            // helpers.
-            //
-            // claude: all in `run` now
             ChangeCommand::Create { title, id, parent, child, revert, allow } => {
                 let id = id.unwrap_or_else(ChangeId::generate);
                 let owner = &cabaret.identity()?;
