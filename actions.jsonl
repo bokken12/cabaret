@@ -1,5 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/github.rs","revision":"d03262f573cb2a14ed614c8c801b158e324009c9"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/timeline.graphql","revision":"d03262f573cb2a14ed614c8c801b158e324009c9"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github.rs","revision":"d03262f573cb2a14ed614c8c801b158e324009c9"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/tests/unit/github_responses/retargeted_automatically.json","revision":"d03262f573cb2a14ed614c8c801b158e324009c9"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"d03262f573cb2a14ed614c8c801b158e324009c9"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
