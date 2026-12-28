@@ -115,10 +115,15 @@ a.id {
   color: var(--muted);
 }
 
-.frame > a {
+.frame > a:first-child {
   margin-right: auto;
   color: var(--text);
   font-weight: 600;
+}
+
+.frame .blocked {
+  border-color: currentcolor;
+  color: var(--deleted);
 }
 
 footer {

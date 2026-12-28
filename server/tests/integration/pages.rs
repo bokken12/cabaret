@@ -79,7 +79,7 @@ fn whole_document() {
         <script src="/keys.js" defer></script>
         </head>
         <body>
-        <header class="frame"><a href="/">Cabaret</a><span>alice@example.com</span></header>
+        <header class="frame"><a href="/">Cabaret</a><a class="button" data-key="@" href="/view-as?back=%2Fhome%3Fsection%3Doutbox" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com">alice@example.com</a></header>
         <main class="page hints">
         <nav class="tabs"><a href="/">Inbox <span class="count none">0</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count none">0</span></a></nav>
         <p class="empty">alice@example.com is waiting on nothing</p>
@@ -316,8 +316,9 @@ fn pages_mark_what_keys_act_on() {
         }
         marks.join("\n")
     };
-    expect![""].assert_eq(&marked("/"));
+    expect![[r#"data-key="@" href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com""#]].assert_eq(&marked("/"));
     expect![[r#"
+        data-key="@" href="/view-as?back=%2Fchange%3Fid%3Dbottom" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
         href="/">‹ Home</a>
         cursor: <h1 data-row
         data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit title" aria-label="Edit title"
@@ -330,12 +331,14 @@ fn pages_mark_what_keys_act_on() {
         data-key="!pa" required"#]]
     .assert_eq(&marked("/change?id=bottom"));
     expect![[r#"
+        data-key="@" href="/view-as?back=%2Ffiles%3Fchange%3Dbottom%26view%3Dreview" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
         href="/change?id=bottom">‹ bottom</a>
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
         cursor: <div class="row file" data-row"#]]
     .assert_eq(&marked("/files?change=bottom&view=review"));
     expect![[r#"
+        data-key="@" href="/view-as?back=%2Fdiff%3Fchange%3Dbottom%26view%3Dreview%26path%3Dgreeting.txt" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
         href="/files?change=bottom&amp;view=review">‹ bottom</a>
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"

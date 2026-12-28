@@ -69,9 +69,9 @@ fn signing_in(fixture: &Fixture) -> App {
 struct Browser(Vec<(String, String)>);
 
 impl Browser {
-    fn request(&mut self, app: &App, method: Method, url: &str) -> Response<String> {
+    fn request(&mut self, app: &App, method: Method, url: &str, body: &str) -> Response<String> {
         let cookies = self.0.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join("; ");
-        let response = app.respond(&request(method, url).header(COOKIE, cookies).body(String::new()).unwrap());
+        let response = app.respond(&request(method, url).header(COOKIE, cookies).body(body.to_owned()).unwrap());
         for cookie in response.headers().get_all(SET_COOKIE) {
             let cookie = cookie.to_str().unwrap();
             let (pair, attributes) = cookie.split_once("; ").unwrap();
@@ -86,7 +86,11 @@ impl Browser {
         response
     }
 
-    fn get(&mut self, app: &App, url: &str) -> Response<String> { self.request(app, Method::GET, url) }
+    fn get(&mut self, app: &App, url: &str) -> Response<String> { self.request(app, Method::GET, url, "") }
+
+    fn post(&mut self, app: &App, url: &str, body: &str) -> Response<String> {
+        self.request(app, Method::POST, url, body)
+    }
 
     /// Open `url` and sign in as `login` when sent to, returning where that leads back to.
     fn sign_in(&mut self, app: &App, url: &str, login: &str) -> String {
@@ -138,7 +142,7 @@ fn stranger_is_sent_to_github_and_back_to_where_they_were_headed() {
     );
     let back = browser.get(&app, &format!("/sign-in?code=code-of-dana&state={state}"));
     assert_eq!((back.status().as_u16(), location(&back)), (303, Some("/change?id=danas")));
-    expect![[r#"<header class="frame"><a href="/">Cabaret</a><span>github:dana</span> <form method="post" action="/sign-out"><button>Sign out</button></form></header>"#]]
+    expect![[r#"<header class="frame"><a href="/">Cabaret</a><a class="button" data-key="@" href="/view-as?back=%2F" title="View as someone other than github:dana" aria-label="View as someone other than github:dana">github:dana</a> <form method="post" action="/sign-out"><button>Sign out</button></form></header>"#]]
         .assert_eq(&browser.viewer(&app, "/"));
 }
 
@@ -197,7 +201,7 @@ fn sign_in_must_end_in_the_browser_that_started_it() {
     assert_eq!(browser.get(&app, "/favicon.ico").status(), 404);
     // Still a stranger, to pages and to actions.
     assert_eq!(browser.get(&app, "/").status(), 303);
-    assert_eq!(browser.request(&app, Method::POST, "/act").status(), 401);
+    assert_eq!(browser.post(&app, "/act", "").status(), 401);
     let guessing = Request::get("/").header(HOST, "cabaret.example").header(COOKIE, "cabaret_session=guessed");
     assert!(location(&app.respond(&guessing.body(String::new()).unwrap())).is_some());
 }
@@ -224,7 +228,7 @@ fn signing_out_makes_a_stranger_again() {
     let mut browser = Browser::default();
     browser.sign_in(&app, "/", "dana");
     let held = browser.0.clone();
-    let out = browser.request(&app, Method::POST, "/sign-out");
+    let out = browser.post(&app, "/sign-out", "");
     assert_eq!((out.status().as_u16(), location(&out)), (303, Some("/")));
     assert_eq!(browser.0, []);
     // The key it held is no longer one, whoever still holds it.
@@ -236,7 +240,7 @@ fn signing_out_makes_a_stranger_again() {
 fn local_mode_needs_no_sign_in_and_offers_no_sign_out() {
     let fixture = two_owners();
     let app = app(&fixture);
-    expect![[r#"<header class="frame"><a href="/">Cabaret</a><span>alice@example.com</span></header>"#]]
+    expect![[r#"<header class="frame"><a href="/">Cabaret</a><a class="button" data-key="@" href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com">alice@example.com</a></header>"#]]
         .assert_eq(&Browser::default().viewer(&app, "/"));
     assert_eq!(Browser::default().get(&app, "/sign-in?code=x&state=y").status(), 404);
     let named =
@@ -254,4 +258,61 @@ fn local_mode_needs_no_sign_in_and_offers_no_sign_out() {
     .assert_debug_eq(
         &["localhost:8137", "127.0.0.1:8137", "[::1]:8137", "10.0.0.7", "evil.example:8137", ""].map(named),
     );
+}
+
+#[test]
+fn viewing_as_someone_else_shows_their_pages_and_changes_nothing() {
+    let fixture = two_owners();
+    let app = signing_in(&fixture);
+    let mut dana = Browser::default();
+    dana.sign_in(&app, "/", "dana");
+    let choose = "/view-as?back=%2Fchange%3Fid%3Dalices";
+    assert!(dana.viewer(&app, "/change?id=alices").contains(&format!("data-key=\"@\" href=\"{choose}\"")));
+    let chosen = dana.get(&app, choose).into_body();
+    expect![[r#"
+         class="page">
+        <h1>View as someone else</h1>
+        <p>See pages as they do. Nothing can be changed until you stop.</p>
+        <div class="editing"><form method="post" action="/view-as"><input name="viewer" list="people" placeholder="email" aria-label="Email" required autofocus><datalist id="people"><option value="alice@example.com"><option value="github:dana"></datalist><input type="hidden" name="back" value="/change?id=alices"><button>View</button></form> <a rel="up" href="/change?id=alices">Cancel</a></div>
+    "#]].assert_eq(chosen.split_once("<main").unwrap().1.split_once("</main>").unwrap().0);
+
+    let mut view_as = |viewer: &str| {
+        let viewed = dana.post(&app, "/view-as", &format!("viewer={viewer}&back=%2Fchange%3Fid%3Dalices"));
+        assert_eq!((viewed.status().as_u16(), location(&viewed)), (303, Some("/change?id=alices")));
+        dana.viewer(&app, "/")
+    };
+    let titled = fixture.cabaret.title(&id("alices")).unwrap();
+    let own = view_as("");
+    expect![[r#"<header class="frame"><a href="/">Cabaret</a><a class="button blocked" data-key="@" href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com">Viewing as alice@example.com</a><form method="post" action="/view-as"><input type="hidden" name="viewer" value=""><input type="hidden" name="back" value="/"><button>Stop viewing</button></form> <form method="post" action="/sign-out"><button>Sign out</button></form></header>"#]].assert_eq(&view_as("alice%40example.com"));
+    // Naming yourself stops, as asking to does.
+    assert_eq!(view_as("github%3Adana"), own);
+    view_as("alice%40example.com");
+
+    let outbox = dana.get(&app, "/home?section=outbox").into_body();
+    assert!(outbox.contains(">alices</a>") && !outbox.contains(">danas</a>"), "{outbox}");
+    let refused = dana.post(&app, "/act", "action=set-title&change=alices&title=Dana%27s&back=%2F");
+    assert!(refused.body().contains("nothing can be changed while viewing as alice@example.com"), "{}", refused.body());
+    assert_eq!(fixture.cabaret.title(&id("alices")).unwrap(), titled);
+
+    // Whoever signs in next in this browser starts out as themselves.
+    dana.post(&app, "/sign-out", "");
+    assert_eq!(dana.0, []);
+}
+
+#[test]
+fn only_this_sites_own_choice_of_viewer_is_taken() {
+    let fixture = two_owners();
+    let app = signing_in(&fixture);
+    let mut browser = Browser::default();
+    // A stranger signs in on the way to choosing, and ends up where they were.
+    assert_eq!(browser.sign_in(&app, "/view-as?back=%2Fchange%3Fid%3Ddanas", "dana"), "/change?id=danas");
+    let mut status = |body: &str| browser.post(&app, "/view-as", body).status().as_u16();
+    assert_eq!(status("viewer=alice%40example.com&back=https%3A%2F%2Fexample.com%2F"), 400);
+    assert_eq!(status("viewer=%3Calice%3E&back=%2F"), 400);
+    assert_eq!(browser.get(&app, "/view-as?back=https%3A%2F%2Fexample.com%2F").status(), 404);
+    let elsewhere = request(Method::POST, "/view-as")
+        .header("Sec-Fetch-Site", "cross-site")
+        .header(COOKIE, format!("cabaret_session={}", browser.0[0].1));
+    let elsewhere = app.respond(&elsewhere.body("viewer=alice%40example.com&back=%2F".to_owned()).unwrap());
+    assert_eq!((elsewhere.status().as_u16(), elsewhere.headers().get(SET_COOKIE)), (403, None));
 }

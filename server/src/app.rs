@@ -9,7 +9,7 @@ use cabaret_html::{
     markup, render,
     view::View,
 };
-use cabaret_lib::{Actor, Cabaret, Error, Identity, Result, safeguard::SafeguardKind};
+use cabaret_lib::{Actor, Cabaret, Error, HomeSection, Result, Route, safeguard::SafeguardKind};
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
     header::{CONTENT_TYPE, COOKIE, HOST, LOCATION, ORIGIN, SET_COOKIE},
@@ -19,6 +19,7 @@ use crate::{
     auth::{self, Auth, Sessions, Visitor},
     document,
     sync::Schedule,
+    viewing,
 };
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -132,25 +133,35 @@ impl App {
                     .unwrap_or_else(|error| stranger(StatusCode::BAD_REQUEST, &format!("{error:?}")))
             }
             (Visitor::SignedIn(sessions, _), &Method::POST, SIGN_OUT) => match Provenance::of(request.headers()) {
-                Provenance::Here => with_cookie(redirect("/"), &sessions.sign_out(cookies(request))),
+                Provenance::Here => {
+                    let signed_out = with_cookie(redirect("/"), &sessions.sign_out(cookies(request)));
+                    with_cookie(signed_out, &viewing::remember(None))
+                }
                 Provenance::Elsewhere => stranger(StatusCode::FORBIDDEN, "that form was posted from another site"),
             },
-            (Visitor::Stranger(sessions), &Method::GET, _) => match View::parse(path, query) {
-                Some(view) => {
-                    let state = auth::secret();
-                    let signing_in = auth::set_cookie(&auth::signing_in(&state), &view.href(), SIGNING_IN);
-                    with_cookie(redirect(&sessions.app.authorize_url(&state)), &signing_in)
+            (Visitor::Stranger(sessions), &Method::GET, _) => {
+                match View::parse(path, query).or_else(|| viewing::back(path, query)) {
+                    Some(view) => {
+                        let state = auth::secret();
+                        let signing_in = auth::set_cookie(&auth::signing_in(&state), &view.href(), SIGNING_IN);
+                        with_cookie(redirect(&sessions.app.authorize_url(&state)), &signing_in)
+                    }
+                    None => stranger(StatusCode::NOT_FOUND, "no such page"),
                 }
-                None => stranger(StatusCode::NOT_FOUND, "no such page"),
-            },
+            }
             (Visitor::Stranger(_), ..) => stranger(StatusCode::UNAUTHORIZED, "sign in first"),
-            (Visitor::Local, ..) => self.visit(Actor::Committer, false).respond(request),
-            (Visitor::SignedIn(_, identity), ..) => self.visit(Actor::Authenticated(identity), true).respond(request),
+            (Visitor::Local, ..) => self.visit(Actor::Committer, false, request).respond(request),
+            (Visitor::SignedIn(_, identity), ..) => {
+                self.visit(Actor::Authenticated(identity), true, request).respond(request)
+            }
         }
     }
 
-    fn visit(&self, actor: Actor, signs_out: bool) -> Visit<'_> {
-        Visit { cabaret: self.cabaret.acting_as(actor), schedule: &self.schedule, signs_out }
+    fn visit(&self, visitor: Actor, signs_out: bool, request: &Request<String>) -> Visit<'_> {
+        let viewer = viewing::viewer(cookies(request));
+        let viewing = viewer.is_some();
+        let cabaret = self.cabaret.acting_as(viewer.map_or_else(|| visitor.clone(), Actor::Viewer));
+        Visit { cabaret, visitor, viewing, schedule: &self.schedule, signs_out }
     }
 
     /// GitHub sending someone back signed in: `state` must be what their browser was told to
@@ -171,8 +182,11 @@ impl App {
 
 /// One request, as whoever made it.
 struct Visit<'a> {
-    /// Acting as them.
+    /// Acting as them, or as whom they view as.
     cabaret: Cabaret,
+    visitor: Actor,
+    /// Whether they view as someone else.
+    viewing: bool,
     schedule: &'a Schedule,
     /// Whether they signed in, and so can sign out.
     signs_out: bool,
@@ -182,6 +196,22 @@ impl Visit<'_> {
     fn respond(&self, request: &Request<String>) -> Response<String> {
         let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
         match (request.method(), path) {
+            (&Method::GET, viewing::PATH) => match viewing::back(path, query) {
+                Some(back) => match self.choose_viewer(&back) {
+                    Ok(body) => response(StatusCode::OK, HTML, body),
+                    Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
+                },
+                None => self.message(StatusCode::NOT_FOUND, "no such page"),
+            },
+            (&Method::POST, viewing::PATH) => {
+                match (Provenance::of(request.headers()), viewing::Choice::parse(request.body())) {
+                    (Provenance::Elsewhere, _) => {
+                        self.message(StatusCode::FORBIDDEN, "that form was posted from another site")
+                    }
+                    (Provenance::Here, None) => self.message(StatusCode::BAD_REQUEST, "no form here posts that"),
+                    (Provenance::Here, Some(choice)) => self.view_as(choice),
+                }
+            }
             (&Method::GET, _) => match View::parse(path, query) {
                 Some(view) => {
                     let notice = notice(request);
@@ -210,6 +240,18 @@ impl Visit<'_> {
         }
     }
 
+    /// The document to choose on whom to view as, leading back to `back`.
+    fn choose_viewer(&self, back: &View) -> Result<String> {
+        self.document("View as", &viewing::page(&self.cabaret.people()?, back), back)
+    }
+
+    /// View as whom `choice` names from now on, which is nobody else when it names the visitor.
+    fn view_as(&self, viewing::Choice { viewer, back }: viewing::Choice) -> Response<String> {
+        let visitor = self.cabaret.acting_as(self.visitor.clone()).identity();
+        let viewer = viewer.filter(|viewer| !visitor.is_ok_and(|visitor| visitor == *viewer));
+        with_cookie(redirect(&back.href()), &viewing::remember(viewer.as_ref()))
+    }
+
     /// Carry out `submission` and return to where it came from to say what was done, having
     /// asked for a sync so that others soon see what it wrote. Refused, it is offered again with what refused it
     /// allowed.
@@ -224,7 +266,7 @@ impl Visit<'_> {
                 let allow = allow.iter().copied().chain(refused.iter().map(SafeguardKind::from)).collect();
                 let again = Submission { action: action.clone(), allow, back: back.clone() };
                 let body = markup::refused(&refused.iter().map(ToString::to_string).collect::<Vec<_>>(), &again);
-                let body = self.document("Refused", &body).unwrap_or(body);
+                let body = self.document("Refused", &body, back).unwrap_or(body);
                 response(StatusCode::CONFLICT, HTML, body)
             }
             Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
@@ -235,24 +277,24 @@ impl Visit<'_> {
     fn view(&self, view: &View, notice: Option<&str>) -> Result<String> {
         let mut body = notice.map_or_default(markup::notice);
         body.push_str(&render::page(&self.cabaret, view, Host::Browser)?);
-        self.document(&view.title(&self.cabaret)?, &body)
+        self.document(&view.title(&self.cabaret)?, &body, view)
     }
 
-    fn viewer(&self) -> Result<Identity> { self.cabaret.identity() }
-
-    fn document(&self, title: &str, body: &str) -> Result<String> {
-        let viewer = self.viewer()?;
+    /// A document whose controls lead back to `back`.
+    fn document(&self, title: &str, body: &str, back: &View) -> Result<String> {
         let sign_out = match self.signs_out {
             true => format!(" <form method=\"post\" action=\"{SIGN_OUT}\"><button>Sign out</button></form>"),
             false => String::new(),
         };
-        Ok(document::document(title, Some((&viewer, &sign_out)), &self.schedule.status(), body))
+        let viewer = viewing::viewed_by(&self.cabaret.identity()?, self.viewing, back) + &sign_out;
+        Ok(document::document(title, Some(&viewer), &self.schedule.status(), body))
     }
 
     /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
     fn message(&self, status: StatusCode, text: &str) -> Response<String> {
         let body = markup::message(text);
-        let body = self.document(status.as_str(), &body).unwrap_or(body);
+        let home = View::Page(Route::Home { section: HomeSection::Inbox });
+        let body = self.document(status.as_str(), &body, &home).unwrap_or(body);
         response(status, HTML, body)
     }
 }
