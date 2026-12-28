@@ -150,8 +150,8 @@ pub enum ChangeCommand {
     Land {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,
-        /// Land each change of a stack after `A` up to `B` into `A`, parents first, stopping at the
-        /// first that cannot; running it again continues.
+        /// Land each change of a stack after `A` up to `B`, children into their parents before those
+        /// land in turn, stopping at the first that cannot; running it again continues.
         #[arg(value_name = "A..B", conflicts_with_all = ["change", "dry_run"], add = change_completer())]
         range: Option<Range>,
         /// Say whether the change can land, and what refuses it if not, without landing it.
@@ -525,28 +525,20 @@ fn joined(changes: impl IntoIterator<Item = ChangeId>) -> String {
     changes.into_iter().map(|change| change.to_string()).collect::<Vec<_>>().join(", ")
 }
 
-/// Land each change of `range` into its `after`. Parents go first, as landing one puts its children
-/// on what it landed into, and so each lands there by a merge of its own.
+/// Land each change of `range`, in the order [`Cabaret::next_to_land`] has them.
 fn land_range(cabaret: &Cabaret, Range { after, through }: &Range, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
-    let land = |change: &ChangeId| {
-        let parents = cabaret.snapshot(change)?.parents;
-        // A parent that is permanent, or outside the range, is still there to be landed into.
-        if parents != BTreeSet::from([after.clone()]) {
-            Err(format!("{change} would not land into {after}: its parents are {}", joined(parents)))?;
-        }
-        cabaret.land(change, allow)
-    };
-    let mut changes = cabaret.changes_between(after, through)?.into_iter();
-    for change in changes.by_ref() {
-        let landing = land(&change).inspect_err(|_| eprintln!("cab: stopped at {change}"))?;
+    let mut left = BTreeSet::from_iter(cabaret.changes_between(after, through)?);
+    while let Some(changes) = NEBTreeSet::try_from_set(left.clone()) {
+        let change = cabaret.next_to_land(&changes)?;
+        let landing = cabaret.land(&change, allow).inspect_err(|_| eprintln!("cab: stopped at {change}"))?;
         println!("{}", landing.report(&change));
+        left.remove(&change);
         if let Landing::Queued { .. } = landing {
             break;
         }
     }
-    let left = joined(changes);
     if !left.is_empty() {
-        println!("once it lands, sync and land again to continue with {left}");
+        println!("once it lands, sync and land again to continue with {}", joined(left));
     }
     Ok(())
 }

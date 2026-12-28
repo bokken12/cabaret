@@ -239,6 +239,21 @@ impl Cabaret {
         })
     }
 
+    /// Which of `changes` to land first to land them all: the deepest with one parent, so that a
+    /// stack gathers into its lowest change before that lands. One with several parents waits until
+    /// their landing leaves it one, and is the answer only when nothing else is left.
+    pub fn next_to_land(&self, changes: &NEBTreeSet<ChangeId>) -> Result<ChangeId> {
+        self.store.query(|txn| {
+            let mut ranked = BTreeSet::new();
+            for id in changes {
+                // A change has every ancestor its parents have and more.
+                ranked.insert((txn.change(id)?.parents.len() == 1, txn.ancestors(id)?.len(), id));
+            }
+            let (_, _, next) = ranked.pop_last().expect("there are changes");
+            Ok(next.clone())
+        })
+    }
+
     pub fn blob(&self, revision: RevisionId, path: &RepoPath) -> Result<Option<FileVersion>> {
         self.store.query(|txn| txn.blob(revision, path))
     }

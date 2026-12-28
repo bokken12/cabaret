@@ -192,51 +192,64 @@ fn refuses_what_is_not_a_range() {
     "#]].assert_eq(&refusals.join("\n"));
 }
 
+/// Review and endorse each of `changes` as they now are.
+fn review(dir: &tempfile::TempDir, changes: &[&str]) {
+    for change in changes {
+        run(dir, env!("CARGO_BIN_EXE_cab"), &format!("change mark --change {change} ."));
+        run(dir, env!("CARGO_BIN_EXE_cab"), &format!("change endorse --change {change}"));
+    }
+}
+
 #[test]
-fn lands_a_range_until_one_cannot() {
+fn lands_a_range_gathered_into_its_lowest_change() {
     let dir = stack();
     let git = |command: &str| run(&dir, "git", command);
     let cab = |command: &str| run(&dir, env!("CARGO_BIN_EXE_cab"), command);
-    let land = "change land main..top --allow few-owners --allow unendorsed --allow unreviewed";
+    // Only what the test repository's one owner cannot help, so that review has to be carried.
+    let land = "change land main..top --allow few-owners";
     expect![[r#"
-        cab: stopped at a
+        cab: stopped at side
         cab: files left to review by: alice@example.com; pass --allow unreviewed to override
         cab: owners not yet endorsed: alice@example.com; pass --allow unendorsed to override
         cab: it has fewer owners (1) than the 2 it is to have; pass --allow few-owners to override
+        cab: files of “a” left to review by: alice@example.com; pass --allow parent-unreviewed to override
     "#]]
     .assert_eq(&cab("change land main..top"));
+    cab("change rebase a..top");
+    review(&dir, &["a", "b", "side", "top"]);
     expect![[r#"
-        landed a into main
-        cab: stopped at b
-        cab: b would land conflicts in main, a root; rebase and resolve first
+        landed side into a
+        landed b into a
+        landed top into a
+        cab: stopped at a
+        cab: a would land conflicts in main, a root; rebase and resolve first
     "#]]
     .assert_eq(&cab(land));
 
-    cab("change rebase main..top");
-    git("switch --quiet b");
+    cab("change rebase --change a");
+    git("switch --quiet a");
     std::fs::write(dir.path().join("b.txt"), "resolved\n").unwrap();
     cab("change commit");
+    review(&dir, &["a"]);
     expect![[r#"
-        b is already up to date
-        rebased side onto main
-        rebased top onto b, side
-    "#]]
-    .assert_eq(&cab("change rebase main..top"));
-    expect![[r#"
-        landed b into main
-        landed side into main
-        landed top into main
+        landed a into main
     "#]]
     .assert_eq(&cab(land));
     expect![[r#"
-        top
-        side
-        b
         a
         work
         root
     "#]]
     .assert_eq(&git("log --first-parent --format=%s main"));
+    expect![[r#"
+        a
+        rebase: merge main into a
+        top
+        b
+        side
+        create: merge side into top
+    "#]]
+    .assert_eq(&git("log --merges --format=%s main"));
     expect![[r#"
         cab: every change after main up to top is archived
     "#]]
@@ -244,22 +257,27 @@ fn lands_a_range_until_one_cannot() {
 }
 
 #[test]
-fn lands_a_range_only_into_its_start() {
+fn lands_a_range_through_a_permanent_change() {
     let dir = stack();
     let cab = |command: &str| run(&dir, env!("CARGO_BIN_EXE_cab"), command);
-    let allow = "--allow few-owners --allow unendorsed --allow unreviewed";
+    cab("change make-permanent --change a");
+    review(&dir, &["a", "side"]);
+    expect![[r#"
+        landed side into a
+        landed a into main
+    "#]]
+    .assert_eq(&cab("change land main..side --allow few-owners"));
+}
+
+#[test]
+fn a_change_on_a_parent_outside_the_range_stops_it() {
+    let dir = stack();
+    let cab = |command: &str| run(&dir, env!("CARGO_BIN_EXE_cab"), command);
     expect![[r#"
         cab: stopped at top
-        cab: top would not land into b: its parents are b, side
+        cab: top cannot land while it has multiple parents
     "#]]
-    .assert_eq(&cab(&format!("change land b..top {allow}")));
-    cab("change make-permanent --change a");
-    expect![[r#"
-        landed a into main
-        cab: stopped at side
-        cab: side would not land into main: its parents are a
-    "#]]
-    .assert_eq(&cab(&format!("change land main..side {allow}")));
+    .assert_eq(&cab("change land b..top"));
     expect![[r#"
         error: invalid value 'side' for '[A..B]': a range is two changes with '..' between
 
