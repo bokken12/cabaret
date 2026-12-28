@@ -1085,6 +1085,9 @@ fn check_id<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Resu
     if txn.logged(change_id)?.archived {
         Err(format!("{change_id} already exists, archived"))?;
     }
+    if txn.origin_branch(change_id)?.is_some() {
+        Err(format!("{change_id} already exists on origin"))?;
+    }
     if change_id.to_string().chars().count() < MIN_CHOSEN_ID {
         txn.check(Safeguard::ShortId { id: change_id.to_owned() });
     }

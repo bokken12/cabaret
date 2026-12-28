@@ -574,8 +574,10 @@ impl Fixture {
         open_repo(self.cabaret.workspace_add(&id(change), None).unwrap())
     }
 
-    /// Point `repo`'s HEAD at `change` and write its tip's files and index, over whatever is there.
+    /// Point `repo`'s HEAD at `change`, giving it a branch if it has none, and write its tip's files
+    /// and index, over whatever is there.
     fn populate(&self, repo: &gix::Repository, change: &str) {
+        self.move_branch(change, self.tip(change));
         fs::write(repo.git_dir().join("HEAD"), format!("ref: refs/heads/{change}\n")).unwrap();
         for (path, content) in self.files_at(self.tip(change)) {
             let path = repo.workdir().unwrap().join(path);

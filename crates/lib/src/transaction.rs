@@ -151,6 +151,15 @@ impl<'txn> Transaction<'txn> {
         self.pointed(&change_id.origin_branch_ref())
     }
 
+    /// [`Self::branch`], or without one [`Self::origin_branch`]: a branch is only here while it has
+    /// something origin's does not, or a workspace holds it.
+    pub fn branch_or_origin(&self, change_id: &ChangeIdRef) -> Result<Option<RevisionId>> {
+        Ok(match self.branch(change_id)? {
+            Some(branch) => Some(branch),
+            None => self.origin_branch(change_id)?,
+        })
+    }
+
     /// The commit the ref `name` points at, if there is one.
     pub fn pointed(&self, name: &FullName) -> Result<Option<RevisionId>> {
         let Some(reference) = self.repo.try_find_reference(name)? else { return Ok(None) };
@@ -166,10 +175,7 @@ impl<'txn> Transaction<'txn> {
         let logged = self.logged(change_id)?;
         let tip = match logged.archive_tip.filter(|_| logged.archived) {
             Some(tip) => tip,
-            None => match self.branch(change_id)? {
-                Some(tip) => tip,
-                None => self.origin_branch(change_id)?.ok_or_else(|| format!("{change_id} has no branch"))?,
-            },
+            None => self.branch_or_origin(change_id)?.ok_or_else(|| format!("{change_id} has no branch"))?,
         };
         self.tips.borrow_mut().insert(change_id.to_owned(), tip);
         Ok(tip)
@@ -183,7 +189,7 @@ impl<'txn> Transaction<'txn> {
         }
         let mut logged = Logged::load(&self.repo, change_id)?;
         if logged.archived
-            && let Some(branch) = self.branch(change_id)?
+            && let Some(branch) = self.branch_or_origin(change_id)?
         {
             logged.archived = !self.pushed_past(&logged, branch)?;
         }
@@ -271,7 +277,7 @@ impl<'txn> Transaction<'txn> {
 
     /// Fail unless `change_id` has a branch, here or on origin, for a workspace to hold.
     pub fn check_branch(&self, change_id: &ChangeIdRef) -> Result<()> {
-        if self.branch(change_id)?.is_none() && self.origin_branch(change_id)?.is_none() {
+        if self.branch_or_origin(change_id)?.is_none() {
             Err(format!("{change_id} has no branch to check out"))?;
         }
         Ok(())
@@ -290,7 +296,7 @@ impl<'txn> Transaction<'txn> {
     /// the config of the trunk has it.
     pub fn quiet_since(&'txn self) -> Result<TimestampS> {
         let trunk = self.default_branch()?;
-        let config = match self.branch(&trunk)? {
+        let config = match self.branch_or_origin(&trunk)? {
             Some(_) => self.change(&trunk)?.config()?,
             None => SharedConfig::default(),
         };

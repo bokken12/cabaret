@@ -692,6 +692,17 @@ impl<'txn> Change<'txn> {
 }
 
 impl<'txn> Transaction<'txn> {
+    /// Whether git is partway through an operation in any workspace. A rebase leaves HEAD detached
+    /// until it is done, when it moves the branch it began on.
+    pub fn git_operating(&'txn self) -> Result<bool> {
+        for workspace in self.workspaces()? {
+            if self.workspace(workspace.to_ref())?.repo()?.state().is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// The workspace with `change_id` checked out, if any.
     pub fn workspace_holding(&'txn self, change_id: &ChangeIdRef) -> Result<Option<WorkspaceId>> {
         for workspace in self.workspaces()? {
