@@ -35,6 +35,9 @@ const GITFILE: &str = "gitdir: ./.bare\n";
 /// they mention, so that a huge change lists quickly.
 const COUNTED_FILES: usize = 100;
 
+// CR(joel for claude): to me this on/below naming feels a bit vague? I feel like some people imagine the change-dag
+// going up while others imagine it going down. Maybe using the parent/child or ancestor/descendant terminology would be
+// clearer
 /// Where among the others a new change goes.
 #[derive(Clone, Copy, Debug)]
 pub enum Place<'a> {
