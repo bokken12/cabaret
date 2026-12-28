@@ -191,8 +191,9 @@ pub enum ChangeCommand {
         #[arg(long, hide = true, value_parser = safeguard_kind())]
         allow: Vec<SafeguardKind>,
     },
-    /// Create a change undoing what the last land of this one brought, on what it landed into. Where
-    /// later work is in the way, the conflicts are left for you to resolve.
+    /// Create a change undoing what the last land of this one brought, on what it landed into, or
+    /// undoing one that never landed, as a child of it. Where later work is in the way, the conflicts
+    /// are left for you to resolve.
     Revert {
         #[arg(long, add = change_completer())]
         change: Option<ChangeId>,

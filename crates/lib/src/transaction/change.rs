@@ -799,22 +799,22 @@ impl<'txn> Change<'txn> {
         Ok(conflicts)
     }
 
-    /// Commit the undoing of what `landed`, a change as a land left it, brought, returning the files
-    /// left conflicted: a merge from its tip of this change and the base it was measured against.
-    pub fn revert(&mut self, landed: &Change<'_>) -> Result<BTreeSet<RepoPath>> {
+    /// Commit the undoing of what `reverted` brings over its base, returning the files left
+    /// conflicted: a merge of this change with that base, as though both were made from its tip.
+    pub fn revert(&mut self, reverted: &Change<'_>) -> Result<BTreeSet<RepoPath>> {
         let txn = self.txn;
-        let before = format!("before {}", landed.id);
+        let before = format!("before {}", reverted.id);
         let labels = Labels {
-            ancestor: Some(landed.id.as_bstr()),
+            ancestor: Some(reverted.id.as_bstr()),
             current: Some(self.id.as_bstr()),
             other: Some(before.as_str().into()),
         };
         let ours = txn.repo.find_commit(self.tip.0)?.tree()?;
-        let theirs = txn.repo.find_commit(landed.base()?.0)?.tree()?;
-        let base = txn.repo.find_commit(landed.tip.0)?.tree_id()?.detach();
+        let theirs = txn.repo.find_commit(reverted.base()?.0)?.tree()?;
+        let base = txn.repo.find_commit(reverted.tip.0)?.tree_id()?.detach();
         let merged = merge::trees(&txn.repo, base, &ours, &theirs, labels)?;
         if merged.tree == ours.id {
-            Err(format!("nothing {} brought is left to revert", landed.id))?;
+            Err(format!("nothing {} brought is left to revert", reverted.id))?;
         }
         let message = self.title.clone().unwrap_or_else(|| self.id.to_string());
         self.tip = txn.commit(TreeId(merged.tree), vec![self.tip], message)?;

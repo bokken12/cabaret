@@ -1,4 +1,4 @@
-//! Reverting: a new change undoing what a landed one brought, on whatever has that work now.
+//! Reverting: a new change undoing what another brought, on whatever has that work now.
 
 use std::collections::BTreeSet;
 
@@ -145,6 +145,42 @@ fn undoes_the_latest_land_of_a_change_landed_twice() {
 }
 
 #[test]
+fn unlanded_change_is_undone_by_a_child() {
+    let fixture = Fixture::new();
+    fixture.solo_root("main", &[("shared.txt", "shared\n")]);
+    fixture.create("open", "main", &alice());
+    fixture.commit("open", &[("open.txt", "open\n"), ("shared.txt", "edited\n")]);
+    fixture.commit("main", &[("later.txt", "later\n")]);
+    expect!["conflicts []"].assert_eq(&revert(&fixture, "undo", "open"));
+    let tip = fixture.tip("open").to_string();
+    expect![[r#"
+        undo
+          parents open
+          owners alice@example.com
+          title Revert "open"
+          description Undoes open, as of <open>.
+
+          base open
+          diff -open.txt ~shared.txt
+    "#]]
+    .assert_eq(&fixture.describe("undo").replace(&tip, "<open>"));
+    expect![[r#"
+        shared
+    "#]]
+    .assert_eq(&fixture.text(fixture.tip("undo"), "shared.txt").unwrap());
+}
+
+#[test]
+fn change_archived_unlanded_is_refused() {
+    let fixture = Fixture::new();
+    fixture.solo_root("main", &[]);
+    fixture.create("dropped", "main", &alice());
+    fixture.commit("dropped", &[("dropped.txt", "dropped\n")]);
+    fixture.archive("dropped");
+    expect!["error: dropped is archived"].assert_eq(&revert(&fixture, "undo", "dropped"));
+}
+
+#[test]
 fn title_is_not_held_to_the_length_of_one_given() {
     let fixture = Fixture::new();
     fixture.solo_root("main", &[]);
@@ -159,7 +195,7 @@ fn title_is_not_held_to_the_length_of_one_given() {
 fn nothing_to_undo_is_refused() {
     let fixture = landed();
     fixture.create("open", "main", &alice());
-    expect!["error: open has not landed"].assert_eq(&revert(&fixture, "undo", "open"));
+    expect!["error: nothing open brought is left to revert"].assert_eq(&revert(&fixture, "undo", "open"));
     revert(&fixture, "undo", "child");
     expect!["error: undo already exists"].assert_eq(&revert(&fixture, "undo", "child"));
     land(&fixture, "undo");

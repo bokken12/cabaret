@@ -359,8 +359,9 @@ impl Cabaret {
     }
 
     /// Create `revert_id`, which undoes what the latest land of `change_id` brought, on whatever has
-    /// that work now: what it landed into, or what that has itself landed into since. Later work in
-    /// the way conflicts, which is committed with markers as a rebase's is; the files so left are returned.
+    /// that work now: what it landed into, or what that has itself landed into since. One that never
+    /// landed is undone as it stands, by a child of it. Later work in the way conflicts, which is
+    /// committed with markers as a rebase's is; the files so left are returned.
     pub fn revert(
         &self,
         revert_id: &ChangeIdRef,
@@ -369,21 +370,32 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<BTreeSet<RepoPath>> {
         let (land, parent_ids, tip) = self.store.query(|txn| {
-            let land = txn.logged(change_id)?.landed().ok_or_else(|| format!("{change_id} has not landed"))?.commit;
-            let landed = viewed(txn, ChangeAt { change: change_id, land: Some(land) })?;
-            let parent_ids = NEBTreeSet::try_from_set(txn.open_successors(&landed.parents)?)
-                .ok_or_else(|| format!("nothing open has the work of {change_id}"))?;
+            let land = txn.logged(change_id)?.landed().map(|landed| landed.commit);
+            let reverted = viewed(txn, ChangeAt { change: change_id, land })?;
+            let parent_ids = match land {
+                Some(_) => NEBTreeSet::try_from_set(txn.open_successors(&reverted.parents)?)
+                    .ok_or_else(|| format!("nothing open has the work of {change_id}"))?,
+                None => {
+                    reverted.check_open()?;
+                    nebts![change_id.to_owned()]
+                }
+            };
             let tip = txn.tip(parent_ids.nonempty_iter().next().0)?;
             Ok((land, parent_ids, tip))
         })?;
         let insert = ChangeOp::Insert { id: revert_id, tip };
         self.store.transact(allow, &[insert], |txn, [change]| {
-            let landed = viewed(txn, ChangeAt { change: change_id, land: Some(land) })?;
-            // Not held to a title's length, which whoever titled the landed change had no reason to leave room in.
-            let title = format!("Revert \"{}\"", name(change_id, landed.title.as_deref()));
+            let reverted = viewed(txn, ChangeAt { change: change_id, land })?;
+            let (reverted, when) = match land {
+                Some(land) => (reverted.into_owned(), format!("landed as {land}")),
+                // It may have been committed to since the revert's tip was taken from it.
+                None => (reverted.at(tip), format!("as of {tip}")),
+            };
+            // Not held to a title's length, which whoever titled the change had no reason to leave room in.
+            let title = format!("Revert \"{}\"", name(change_id, reverted.title.as_deref()));
             start(change, title, &parent_ids, owner)?;
-            change.describe(Some(format!("Undoes {change_id}, landed as {land}.\n")));
-            change.revert(&landed)
+            change.describe(Some(format!("Undoes {change_id}, {when}.\n")));
+            change.revert(&reverted)
         })
     }
 
