@@ -48,13 +48,13 @@ fn found_once_until_the_base_or_tip_moves() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("parent", "main", &alice());
-    fixture.commit("parent", &[("parent.rs", "// CR: of the parent\n")]);
+    fixture.commit("parent", &[("parent.rs", "CR: of the parent\n")]);
     fixture.create("change", "parent", &alice());
-    fixture.commit("change", &[("file.rs", "// CR: first\n")]);
+    fixture.commit("change", &[("file.rs", "CR: first\n")]);
     let added = || render(fixture.cabaret.added_crs(&id("change")).unwrap());
     let first = added();
     expect![[r#"
-        file.rs:1: Now asking owners: // CR: first
+        file.rs:1: Now asking owners: CR: first
     "#]]
     .assert_eq(&first);
 
@@ -68,7 +68,7 @@ fn found_once_until_the_base_or_tip_moves() {
     let text = fs::read_to_string(kept).unwrap();
     fs::write(kept, text.replace("first", "kept")).unwrap();
     expect![[r#"
-        file.rs:1: Now asking owners: // CR: kept
+        file.rs:1: Now asking owners: CR: kept
     "#]]
     .assert_eq(&added());
     fs::write(kept, &text[..text.len() / 2]).unwrap();
@@ -79,13 +79,13 @@ fn found_once_until_the_base_or_tip_moves() {
         .set_parents(&id("change"), &nebts![id("main")], &BTreeSet::from([SafeguardKind::BaseMoves]))
         .unwrap();
     expect![[r#"
-        file.rs:1: Now asking owners: // CR: first
-        parent.rs:1: Now asking owners: // CR: of the parent
+        file.rs:1: Now asking owners: CR: first
+        parent.rs:1: Now asking owners: CR: of the parent
     "#]]
     .assert_eq(&added());
     fixture.commit("change", &[("file.rs", "f();\n")]);
     expect![[r#"
-        parent.rs:1: Now asking owners: // CR: of the parent
+        parent.rs:1: Now asking owners: CR: of the parent
     "#]]
     .assert_eq(&added());
 }
