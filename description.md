@@ -1,0 +1,3 @@
+Rebasing a stack took one command per change. `cab change rebase A..B` rebases every open change after `A` that `B` is or lands through, parents first. It stops at the first to conflict or be refused, saying which are left, and running it again continues.
+
+Each change is rebased onto all of its parents, as it is by itself, so a parent outside the range is merged in but not itself rebased. Each is its own transaction: those rebased before a stop stay so. `--allow` applies to every change in the range.
