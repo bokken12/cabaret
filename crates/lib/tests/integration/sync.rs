@@ -1,11 +1,12 @@
 //! Syncing: exchanging logs with origin both ways, merging writes that did not see each other,
 //! and bringing the branches of origin's default branch and of open changes level either way.
 
-use std::{collections::BTreeSet, thread};
+use std::{collections::BTreeSet, fs, process::Command, thread};
 
 use cabaret_lib::{Cabaret, safeguard::SafeguardKind};
 use cabaret_types::WorkspaceId;
 use expect_test::expect;
+use nonempty_collections::NEBTreeSet;
 
 use super::fixture::{Fixture, alice, bob, carol, id, open_cabaret};
 
@@ -231,7 +232,6 @@ fn checking_out_change_without_branch_here_makes_one() {
     clone.checkout("main");
     clone.cabaret.workspace_switch(WorkspaceId::Main.to_ref(), &id("trunk"), &BTreeSet::new()).unwrap();
     assert_eq!(clone.branch_tip("trunk"), origin.branch_tip("trunk"));
-    clone.delete_branch("child");
     clone.cabaret.workspace_add(&id("child"), None).unwrap();
     assert_eq!(clone.branch_tip("child"), origin.branch_tip("child"));
     expect![[r#"
@@ -250,6 +250,97 @@ fn checking_out_change_without_branch_here_makes_one() {
         synced with origin just now
     "#]]
     .assert_eq(&clone.cabaret.home_text(&bob()).unwrap().to_string());
+}
+
+#[test]
+fn branch_goes_once_origin_has_all_of_it() {
+    let (origin, clone) = synced();
+    assert_eq!(clone.branch_tip("child"), None);
+    let ours = clone.commit("child", &[("child.txt", "child\n")]);
+    // The first pushes it, and the second fetches that origin has it.
+    for _ in 0..2 {
+        clone.cabaret.sync().unwrap();
+    }
+    assert_eq!((clone.branch_tip("child"), clone.tip("child")), (None, ours));
+    assert_eq!(origin.tip("child"), ours);
+    // One no change was made of goes too, and one origin never had stays.
+    origin.branch("plain", "main");
+    clone.branch("plain", "main");
+    clone.branch("ours", "main");
+    clone.cabaret.sync().unwrap();
+    assert_eq!(clone.branch_tip("plain"), None);
+    assert!(clone.branch_tip("ours").is_some());
+}
+
+/// It may be all that is left of the branch.
+#[test]
+fn branch_origin_deleted_stays() {
+    let (origin, clone) = synced();
+    origin.branch("plain", "main");
+    let left = origin.commit("plain", &[("plain.txt", "plain\n")]);
+    clone.cabaret.sync().unwrap();
+    clone.move_branch("plain", left);
+    origin.delete_branch("plain");
+    for _ in 0..2 {
+        clone.cabaret.sync().unwrap();
+        assert_eq!(clone.branch_tip("plain"), Some(left));
+    }
+}
+
+#[test]
+fn branch_a_workspace_holds_stays() {
+    let (origin, clone) = synced();
+    clone.checkout("child");
+    clone.cabaret.sync().unwrap();
+    assert_eq!(clone.branch_tip("child"), origin.branch_tip("child"));
+}
+
+/// As a rebase does, which detaches HEAD and at its end moves the branch it began on.
+#[test]
+fn no_branch_goes_while_git_is_partway_through_an_operation() {
+    let (_origin, clone) = synced();
+    clone.checkout("child");
+    clone.detach("child");
+    let rebase = clone.path("main").join(".git/rebase-merge");
+    fs::create_dir(&rebase).unwrap();
+    clone.cabaret.sync().unwrap();
+    assert!(clone.branch_tip("child").is_some());
+    fs::remove_dir(&rebase).unwrap();
+    clone.cabaret.sync().unwrap();
+    assert_eq!(clone.branch_tip("child"), None);
+}
+
+#[test]
+fn follows_rewrite_another_tool_fetched_first() {
+    let (origin, clone) = rewritten();
+    let theirs = origin.tip("child");
+    let git = |args: &[&str]| {
+        let git = Command::new("git").arg("-C").arg(clone.path("main")).args(args).status().unwrap();
+        assert!(git.success());
+    };
+    git(&["fetch", "--quiet", "origin", "+refs/heads/*:refs/remotes/origin/*"]);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_eq!(clone.tip("child"), theirs);
+    assert_eq!(origin.tip("child"), theirs);
+}
+
+/// Closing it is for someone to do, so it is not to disappear by itself.
+#[test]
+fn open_change_whose_branch_origin_deleted_is_still_listed() {
+    let (origin, clone) = synced();
+    let left = clone.tip("child");
+    origin.delete_branch("child");
+    clone.cabaret.sync().unwrap();
+    assert!(clone.cabaret.changes().unwrap().contains(&id("child")));
+    assert_eq!(clone.tip("child"), left);
+}
+
+#[test]
+fn change_is_not_created_over_branch_on_origin() {
+    let (_origin, clone) = synced();
+    let parents = NEBTreeSet::new(id("main"));
+    let error = clone.cabaret.create(&id("child"), "Mine", &parents, &bob(), &BTreeSet::new()).unwrap_err();
+    expect!["child already exists on origin"].assert_eq(&format!("{error:?}"));
 }
 
 #[test]

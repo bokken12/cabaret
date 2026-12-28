@@ -148,10 +148,11 @@ impl Cabaret {
     /// forge change's review lets it land (see [`Self::post_review_checks`]), move the logs of
     /// quiet changes to origin's archive (see [`Self::archive_quiet_logs`]), and record when it
     /// began as [`SyncedAt`].
-    /// The synced branches are origin's default branch and those of unarchived changes with a
-    /// log, counting as such one whose branch on origin was pushed past where archiving left it;
-    /// any other is fetched only as `refs/remotes/origin/*`. Returns the synced branches left
-    /// apart from origin's, each with why, and the changes it found squashed.
+    /// The synced branches are, of those here or held by a workspace, origin's default branch and
+    /// those of unarchived changes with a log, counting as such one whose branch on origin was
+    /// pushed past where archiving left it; any other is fetched only as `refs/remotes/origin/*`.
+    /// Every branch here that origin has all of then goes, unless a workspace holds it. Returns the
+    /// synced branches left apart from origin's, each with why, and the changes it found squashed.
     /// Syncs of a repository take turns, as one is refused the refs another moves while it fetches.
     pub fn sync(&self) -> Result<Synced> {
         let _turn = self.store.lock_sync()?;
@@ -201,6 +202,12 @@ impl Cabaret {
                     synced.insert(change_id);
                 }
             }
+            // One neither here nor in a workspace is read from origin's, so has nothing to bring level.
+            let mut here: BTreeSet<ChangeId> = changes_under(&txn.repo, "refs/heads/")?.into_iter().collect();
+            for workspace in txn.workspaces()? {
+                here.extend(txn.workspace(workspace.to_ref())?.change().cloned());
+            }
+            synced.retain(|change_id| here.contains(change_id));
             Ok(())
         })?;
 
@@ -230,6 +237,15 @@ impl Cabaret {
             .args(&refspecs)
             .output()?;
         apart.extend(refused_branches(&pushed)?);
+        if !self.store.query(|txn| txn.git_operating())? {
+            // Going by what origin has now, as a branch it deleted is still remembered as it was.
+            let on_origin = tracked(&fetched.ref_map);
+            for change_id in changes_under(&repo, "refs/heads/")? {
+                if on_origin.contains(change_id.origin_branch_ref().as_bstr()) {
+                    self.store.drop_level_branch(&change_id)?;
+                }
+            }
+        }
         // A forge change opened just now is known of at once, so that landing goes through it.
         if self.export_forge()? {
             squashed.extend(self.import_forge()?.squashed);
@@ -639,18 +655,27 @@ fn origin_branches(repo: &gix::Repository) -> Result<BTreeMap<FullName, Revision
     Ok(branches)
 }
 
+/// The refs that what origin has now, as `ref_map` tells it, is kept at.
+fn tracked(ref_map: &RefMap) -> BTreeSet<&BStr> {
+    ref_map.mappings.iter().filter_map(|mapping| mapping.local.as_ref()).map(|local| local.as_bstr()).collect()
+}
+
 /// Forget what was last fetched of the logs and branches origin no longer has, going by
-/// `ref_map`, what it has now. A branch that is also here is kept as it was: it is what tells one
-/// deleted on origin, which is not to be pushed back unless committed to since, from one origin
-/// never had.
+/// `ref_map`, what it has now. A branch that is also here, or whose change has a log here, is kept
+/// as it was: it is where that change is read, and what tells a branch deleted on origin, which is
+/// not to be pushed back unless committed to since, from one origin never had.
 fn prune_origin(repo: &gix::Repository, ref_map: &RefMap) -> Result<()> {
-    let held: BTreeSet<&BStr> =
-        ref_map.mappings.iter().filter_map(|mapping| mapping.local.as_ref()).map(|local| local.as_bstr()).collect();
+    let held = tracked(ref_map);
     let mut gone = Vec::new();
     for tracking in origin_branches(repo)?.into_keys() {
         let branch = tracking.as_bstr().strip_prefix(b"refs/remotes/origin/").expect("listed by this prefix");
-        let here = repo.try_find_reference(&branch.to_str()?.parse::<ChangeId>()?.branch_ref())?.is_some();
-        if !here && !held.contains(tracking.as_bstr()) {
+        if held.contains(tracking.as_bstr()) {
+            continue;
+        }
+        let change_id: ChangeId = branch.to_str()?.parse()?;
+        if repo.try_find_reference(&change_id.branch_ref())?.is_none()
+            && repo.try_find_reference(&change_id.log_ref())?.is_none()
+        {
             gone.push(tracking);
         }
     }

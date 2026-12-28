@@ -268,6 +268,16 @@ impl Store {
         self.edit_log(id, |txn| log::merge_archived(txn, id))
     }
 
+    /// Delete the branch of `id` here if origin's has all of it and no workspace holds it, so that
+    /// it is not left behind to be merged with whatever origin's becomes.
+    pub fn drop_level_branch(&self, id: &ChangeIdRef) -> Result<()> {
+        self.edit_log(id, |txn| {
+            let (Some(here), Some(there)) = (txn.branch(id)?, txn.origin_branch(id)?) else { return Ok(None) };
+            let kept = !txn.is_predecessor(here, there)? || txn.workspace_holding(id)?.is_some();
+            Ok((!kept).then(|| log::delete(id.branch_ref(), here.0)))
+        })
+    }
+
     /// Delete the branch of `id`, whose log only origin's archive has, unless a workspace holds it
     /// or it has work the archive does not keep.
     pub fn drop_archived_branch(&self, id: &ChangeIdRef) -> Result<()> {
