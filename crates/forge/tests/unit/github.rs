@@ -33,6 +33,32 @@ fn events(response: &str) -> String {
 
 fn check(response: &str, expected: &Expect) { expected.assert_eq(&events(response)); }
 
+/// Each comment on it while closed is an event, and only the closing that lasted says where it left the head.
+#[test]
+fn closed_pull_request_is_commented_on() {
+    expect![[r#"
+        change rebase-outcome
+        PR_kwDOSmvcWM71arpc at 1784817105 by github:carol
+          {"action":"unarchive"}
+          {"action":"add-owner","owner":"github:carol"}
+          {"action":"set-forge-author","author":"github:carol"}
+          {"action":"endorse","endorser":"github:carol"}
+          {"action":"set-title","title":"Report a conflicted rebase as its outcome, not a failure"}
+          {"action":"add-parent","parent":"main"}
+          {"action":"set-reviewing","reviewing":"owners"}
+          {"action":"set-description","description":null}
+        CE_first at 1785582000 by github:octocat
+          {"action":"archive","tip":null}
+        IC_closed at 1785582000 by github:hubot
+        REE_1 at 1785585600 by github:octocat
+          {"action":"unarchive"}
+        CE_last at 1785592800 by github:octocat
+          {"action":"archive","tip":"6dc8ebf9b0aff9b95b048d45174ee7407c22c8e8"}
+        PRR_closed at 1785664800 by github:hubot
+    "#]]
+    .assert_eq(&events(include_str!("github_responses/closed_and_commented_on.json")));
+}
+
 #[test]
 fn reviewed() {
     check(
@@ -59,7 +85,7 @@ fn reviewed() {
             ME_lADOSmvcWM8AAAABVRjCz88AAAAHnURKJw at 1791387281 by github:bob
               {"action":"archive","tip":null}
             CE_lADOSmvcWM8AAAABVRjCz88AAAAHnURKuA at 1791387281 nth 1 by github:bob
-              {"action":"archive","tip":null}
+              {"action":"archive","tip":"dfb588a94ecd39c50302aa2635f544d5151abb75"}
         "#]],
     );
 }
@@ -87,7 +113,7 @@ fn renamed_and_retargeted() {
             ME_lADOSmvcWM8AAAABJ6GDic8AAAAGnEdBOQ at 1784821941 by github:bob
               {"action":"archive","tip":null}
             CE_lADOSmvcWM8AAAABJ6GDic8AAAAGnEdBeQ at 1784821941 nth 1 by github:bob
-              {"action":"archive","tip":null}
+              {"action":"archive","tip":"6dc8ebf9b0aff9b95b048d45174ee7407c22c8e8"}
         "#]],
     );
 }
@@ -247,7 +273,7 @@ fn merged() {
               {"action":"land","revision":"578710b716c3a9700a1c9e7f5c185699015ea811","bases":["ecff322c3282dac2510273c494688eb1aceda18a"],"commit":"5ae78b878b3994d76a4b723f5894aefbd9f7b833","into":"main"}
               {"action":"archive","tip":"578710b716c3a9700a1c9e7f5c185699015ea811"}
             CE_lADOWMSYA88AAAABnVD8188AAAAJEnCJGQ at 1796951547 nth 1 by github:alice
-              {"action":"archive","tip":null}
+              {"action":"archive","tip":"578710b716c3a9700a1c9e7f5c185699015ea811"}
         "#]],
     );
 }
@@ -280,7 +306,7 @@ fn squashed() {
               {"action":"land","revision":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2","bases":["5ae78b878b3994d76a4b723f5894aefbd9f7b833"],"commit":"8d68998d8b1a9942579f3ac3b9b14faf586494fd","into":"main"}
               {"action":"archive","tip":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2"}
             CE_lADOWMSYA88AAAABnVD-j88AAAAJEnDm4g at 1796951566 nth 1 by github:alice
-              {"action":"archive","tip":null}
+              {"action":"archive","tip":"3e638444ad8ee4f9ffcfd15ee7f82edcd9acecb2"}
         "#]],
     );
 }
@@ -312,7 +338,7 @@ fn queued() {
               {"action":"land","revision":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae","bases":["6224e044bc15eab79d950917a727e1eaa5933386"],"commit":"e88a5e96b787cac3682aab2eebcaeecf5859d8e6","into":"main"}
               {"action":"archive","tip":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae"}
             CE_lADOAQnScc8AAAABolM3Xc8AAAAJG8E9OA at 1797423291 nth 1 by github:bob
-              {"action":"archive","tip":null}
+              {"action":"archive","tip":"c4b4e0dab70ad60ca4cf8096b1639f0688a839ae"}
         "#]],
     );
 }
@@ -396,7 +422,7 @@ fn approval_of_lost_commit_only_endorses() {
             ),
         }
     "#]]
-    .assert_debug_eq(&pull_request.approved());
+    .assert_debug_eq(&pull_request.recorded());
     let lost = BTreeSet::from(["2222222222222222222222222222222222222222".parse().unwrap()]);
     let events = pull_request.events(None, &lost).unwrap();
     let bob = events.iter().find(|event| event.id.to_string() == "PRR_bob").unwrap();

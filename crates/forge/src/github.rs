@@ -76,7 +76,7 @@ pub struct PullRequest {
     pub is_draft: bool,
     pub base_ref_name: String,
     pub head_ref_name: String,
-    /// The head branch's tip, which stays as it was merged once merged.
+    /// The head branch's tip, which stays as it was once merged or closed, whatever is pushed since.
     pub head_ref_oid: RevisionId,
     pub author: Option<Actor>,
     pub body: String,
@@ -185,6 +185,11 @@ pub enum TimelineItem {
         state: ReviewState,
         /// What the pull request's head was when the review was made, where GitHub still says.
         commit: Option<ReviewedCommit>,
+    },
+    IssueComment {
+        id: String,
+        created_at: String,
+        author: Option<Actor>,
     },
     ReviewDismissedEvent {
         id: String,
@@ -340,13 +345,24 @@ impl PullRequest {
         Ok(Some(Merge { revision: self.head_ref_oid, onto: onto.oid, commit: commit.oid, squashed }))
     }
 
-    /// The commits this was approved at, which recording those approvals takes having.
-    pub fn approved(&self) -> BTreeSet<RevisionId> {
+    /// The commits this was approved at and closed at, which recording those takes having.
+    pub fn recorded(&self) -> BTreeSet<RevisionId> {
+        let closed = self.closed().map(|_| self.head_ref_oid);
         let approved = self.timeline_items.nodes.iter().filter_map(|item| match item {
             TimelineItem::PullRequestReview { state: ReviewState::Approved, commit, .. } => commit.as_ref(),
             _ => None,
         });
-        approved.map(|commit| commit.oid).collect()
+        approved.map(|commit| commit.oid).chain(closed).collect()
+    }
+
+    /// The id of the event that closed this for good so far; `None` while it is open.
+    fn closed(&self) -> Option<&str> {
+        let last = self.timeline_items.nodes.iter().rev().find_map(|item| match item {
+            TimelineItem::ClosedEvent { id, .. } => Some(Some(id.as_str())),
+            TimelineItem::ReopenedEvent { .. } => Some(None),
+            _ => None,
+        });
+        last.flatten()
     }
 
     /// This pull request's history as the events importing records, oldest first. Opening it is
@@ -356,6 +372,8 @@ impl PullRequest {
     /// for review: on opening it so, and on each later marking of it as ready. Each edit of the
     /// body is an event too, setting the description to the body it left. A merge is the forge
     /// landing the change, measured from `merge_base`, that of the revisions [`Self::merge`] names.
+    /// What closed it says where it left the head. A comment changes nothing a change records, but on a
+    /// closed pull request is an event without actions, as the log is how to tell that one is quiet.
     /// Every page of both must be read, as [`GitHub::pull_request`] reads them.
     ///
     /// Review is read so that someone who only uses GitHub can meet what a change asks of them:
@@ -428,8 +446,28 @@ impl PullRequest {
             (Some(_), None) => Err(format!("pull request {} was merged, so takes a merge base to read", self.id))?,
             (None, _) => None,
         };
+        // GitHub says where it stands closed, not where any earlier closing left it.
+        let closed = self.closed().filter(|_| !lost.contains(&self.head_ref_oid)).map(|id| (id, self.head_ref_oid));
+        // Counted apart too, so that a comment moves no other event of its second.
+        let mut in_comments = in_timeline.clone();
+        let mut is_closed = false;
         let mut asked_by_app = BTreeSet::new();
         for item in items {
+            match item {
+                TimelineItem::ClosedEvent { .. } | TimelineItem::MergedEvent { .. } => is_closed = true,
+                TimelineItem::ReopenedEvent { .. } => is_closed = false,
+                TimelineItem::IssueComment { id, created_at: at, author }
+                | TimelineItem::PullRequestReview {
+                    id,
+                    submitted_at: Some(at),
+                    author,
+                    state: ReviewState::Other,
+                    ..
+                } if is_closed => {
+                    events.push(in_comments.next(id, at, author.as_ref(), Vec::new())?);
+                }
+                _ => {}
+            }
             if let TimelineItem::ReviewRequestedEvent {
                 actor,
                 requested_reviewer: Some(Reviewer::User { login }),
@@ -441,7 +479,8 @@ impl PullRequest {
                     false => asked_by_app.remove(login),
                 };
             }
-            let reading = Reading { author: author.as_ref(), land: land.as_ref(), lost, asked_by_app: &asked_by_app };
+            let reading =
+                Reading { author: author.as_ref(), land: land.as_ref(), closed, lost, asked_by_app: &asked_by_app };
             events.extend(item.event(&reading, &mut in_timeline)?);
         }
         for edit in edits.iter().rev() {
@@ -473,6 +512,8 @@ struct Reading<'a> {
     author: Option<&'a Identity>,
     /// What its merge records.
     land: Option<&'a LogAction>,
+    /// The event that left it closed, and where its head then was.
+    closed: Option<(&'a str, RevisionId)>,
     /// The commits reviews were made of that origin no longer has.
     lost: &'a BTreeSet<RevisionId>,
     /// The logins an app, and no person since, has asked to review it by now.
@@ -482,7 +523,7 @@ struct Reading<'a> {
 impl TimelineItem {
     /// `None` for an event that changes nothing a change records.
     fn event(&self, reading: &Reading<'_>, events: &mut Events) -> Result<Option<ForgeEvent>> {
-        let &Reading { author, land, lost, asked_by_app } = reading;
+        let &Reading { author, land, closed, lost, asked_by_app } = reading;
         let by_app = |actor: &Option<Actor>| actor.as_ref().is_some_and(Actor::is_bot);
         let (id, at, actor, actions) = match self {
             Self::RenamedTitleEvent { id, created_at, actor, current_title, .. } => {
@@ -562,7 +603,8 @@ impl TimelineItem {
                 (id, created_at, actor, land.cloned().into_iter().chain([archive]).collect())
             }
             Self::ClosedEvent { id, created_at, actor } => {
-                (id, created_at, actor, vec![LogAction::Archive { tip: None }])
+                let tip = closed.filter(|(closing, _)| closing == id).map(|(_, head)| head);
+                (id, created_at, actor, vec![LogAction::Archive { tip }])
             }
             Self::AddedToMergeQueueEvent { id, created_at, actor } => (id, created_at, actor, vec![LogAction::Enqueue]),
             // A queue that merges a pull request removes it too, which the merge says better.
@@ -573,6 +615,7 @@ impl TimelineItem {
             Self::ReviewRequestedEvent { .. }
             | Self::ReviewRequestRemovedEvent { .. }
             | Self::PullRequestReview { .. }
+            | Self::IssueComment { .. }
             | Self::ReviewDismissedEvent { .. }
             | Self::Other => return Ok(None),
         };

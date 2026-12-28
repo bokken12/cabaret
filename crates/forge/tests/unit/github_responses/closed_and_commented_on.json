@@ -1,0 +1,96 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "id": "PR_kwDOSmvcWM71arpc",
+        "number": 8,
+        "createdAt": "2026-07-23T14:31:45Z",
+        "title": "Report a conflicted rebase as its outcome, not a failure",
+        "isDraft": false,
+        "baseRefName": "main",
+        "headRefName": "rebase-outcome",
+        "headRefOid": "6dc8ebf9b0aff9b95b048d45174ee7407c22c8e8",
+        "isCrossRepository": false,
+        "author": {
+          "login": "carol"
+        },
+        "body": "",
+        "includesCreatedEdit": false,
+        "userContentEdits": {
+          "pageInfo": {
+            "hasNextPage": false
+          },
+          "nodes": []
+        },
+        "timelineItems": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          },
+          "nodes": [
+            {
+              "__typename": "IssueComment",
+              "id": "IC_open",
+              "createdAt": "2026-08-01T10:00:00Z",
+              "author": {
+                "login": "octocat"
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "id": "CE_first",
+              "createdAt": "2026-08-01T11:00:00Z",
+              "actor": {
+                "login": "octocat"
+              }
+            },
+            {
+              "__typename": "IssueComment",
+              "id": "IC_closed",
+              "createdAt": "2026-08-01T11:00:00Z",
+              "author": {
+                "login": "hubot"
+              }
+            },
+            {
+              "__typename": "ReopenedEvent",
+              "id": "REE_1",
+              "createdAt": "2026-08-01T12:00:00Z",
+              "actor": {
+                "login": "octocat"
+              }
+            },
+            {
+              "__typename": "IssueComment",
+              "id": "IC_reopened",
+              "createdAt": "2026-08-01T13:00:00Z",
+              "author": {
+                "login": "octocat"
+              }
+            },
+            {
+              "__typename": "ClosedEvent",
+              "id": "CE_last",
+              "createdAt": "2026-08-01T14:00:00Z",
+              "actor": {
+                "login": "octocat"
+              }
+            },
+            {
+              "__typename": "PullRequestReview",
+              "id": "PRR_closed",
+              "submittedAt": "2026-08-02T10:00:00Z",
+              "author": {
+                "login": "hubot"
+              },
+              "state": "COMMENTED",
+              "commit": {
+                "oid": "6dc8ebf9b0aff9b95b048d45174ee7407c22c8e8"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

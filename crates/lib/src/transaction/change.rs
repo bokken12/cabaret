@@ -173,7 +173,7 @@ impl Logged {
             }
             LogAction::Archive { tip } => {
                 self.archived = true;
-                // A forge says that it closed what it merged, and only of the merge says where.
+                // Not every closing of a forge change says where it left it.
                 self.archive_tip = tip.or(self.archive_tip);
             }
             LogAction::Dequeue { reason } => self.queue = Some(Queue::Dropped { reason: reason.clone() }),

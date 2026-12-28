@@ -7,12 +7,12 @@
 
 use std::{collections::BTreeSet, process::Command};
 
-use cabaret_types::{ChangeId, ChangeIdRef, Result, RevisionId, log::LogAction};
+use cabaret_types::{ChangeId, ChangeIdRef, Result, RevisionId};
 use gix::{ObjectId, refs::transaction::PreviousValue};
 
 use crate::{
     cabaret::Cabaret,
-    transaction::{Change, Transaction, archive, changes_under},
+    transaction::{Transaction, archive, changes_under},
 };
 
 /// The most logs one push takes in, as each takes a few of the arguments a command can have. The
@@ -24,7 +24,7 @@ struct Move {
     change: ChangeId,
     /// The log's head on origin.
     on_origin: ObjectId,
-    /// The head to archive, which holds all of that.
+    /// Its head here, which holds all of that.
     head: ObjectId,
     /// The change's branch on origin.
     branch: Option<RevisionId>,
@@ -51,7 +51,9 @@ impl Cabaret {
     }
 
     /// Move the log of every quiet change into origin's archive, deleting its ref and the change's
-    /// branch on origin, and then here. Losing a race to another device leaves everything as it
+    /// branch on origin, and then here. A change is quiet when, for as long as the trunk's config
+    /// says, it has been archived, its log and its branch have stayed as they are, and nothing has
+    /// happened to its forge changes. Losing a race to another device leaves everything as it
     /// was, for the next sync to find done.
     pub(crate) fn archive_quiet_logs(&self) -> Result<()> {
         let repo = self.store.repo.to_thread_local();
@@ -61,8 +63,8 @@ impl Cabaret {
             if moves.is_empty() {
                 return Ok(None);
             }
-            let heads = moves.iter().map(|moved| (moved.change.clone(), moved.head)).collect();
-            let archived = archive::take_in(txn, &heads)?;
+            let taken = moves.iter().map(|moved| (moved.change.clone(), (moved.head, moved.branch))).collect();
+            let archived = archive::take_in(txn, &taken)?;
             Ok(Some((moves, archived)))
         })?
         else {
@@ -86,8 +88,9 @@ impl Cabaret {
 }
 
 /// The logs to archive: of each archived change that nothing has been written to since it went
-/// quiet, that no open change is on, and whose branch on origin was not pushed past where archiving
-/// left it. Also those archived already that a device yet to know of it pushed back.
+/// quiet, that no open change is on, and whose branch on origin is just where archiving left it.
+/// One that has moved at all, even to what its parent holds, is in use. Also those archived already
+/// that a device yet to know of it pushed back.
 fn quiet_logs<'txn>(txn: &'txn Transaction<'txn>) -> Result<Vec<Move>> {
     let mut candidates: BTreeSet<ChangeId> = txn.logs()?.into_iter().collect();
     candidates.extend(changes_under(&txn.repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)?);
@@ -110,48 +113,24 @@ fn quiet_logs<'txn>(txn: &'txn Transaction<'txn>) -> Result<Vec<Move>> {
     let quiet = txn.quiet_since()?;
     let mut moves = Vec::new();
     for change in archived.into_iter().filter(|change| !under_open.contains(change)) {
-        let head = txn.logged(&change)?.head().expect("an archived change has a log");
-        // One with a ref here was just pushed, so is on origin as it is here.
-        let (on_origin, head) = match txn.pointed(&change.log_ref())? {
-            Some(own) if txn.repo.find_commit(head)?.time()?.seconds <= quiet => match with_tip(txn, &change, head)? {
-                Some(head) => (own.0, head),
-                None => continue,
-            },
-            Some(_) => continue,
-            None => (txn.pointed(&change.origin_log_ref())?.expect("listed as origin's").0, head),
-        };
+        let logged = txn.logged(&change)?;
+        let head = logged.head().expect("an archived change has a log");
         let branch = txn.origin_branch(&change)?;
-        moves.push(Move { change, on_origin, head, branch });
+        let left = logged.archive_tip.is_some_and(|tip| branch.is_none_or(|branch| branch == tip));
+        if !left || txn.repo.find_commit(head)?.time()?.seconds > quiet {
+            continue;
+        }
+        // One with a ref here was just pushed, so is on origin as it is here.
+        let on_origin = match txn.pointed(&change.log_ref())? {
+            Some(own) => own,
+            None => txn.pointed(&change.origin_log_ref())?.expect("listed as origin's"),
+        };
+        moves.push(Move { change, on_origin: on_origin.0, head, branch });
         if moves.len() == MOVED_AT_ONCE {
             break;
         }
     }
     Ok(moves)
-}
-
-/// The head to archive of `change_id`'s log, now ending at `head`: one that says where archiving
-/// left the change, and so keeps that once no branch does. An archive that did not say left it
-/// where its branch is, or without one where it landed. `None` where its branches here and on
-/// origin disagree, so that either could be work the other lacks.
-fn with_tip<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef, head: ObjectId) -> Result<Option<ObjectId>> {
-    let logged = txn.logged(change_id)?;
-    if logged.archive_tip.is_some() {
-        return Ok(Some(head));
-    }
-    let tip = match (txn.branch(change_id)?, txn.origin_branch(change_id)?) {
-        (Some(here), Some(there)) if txn.is_predecessor(there, here)? => here,
-        (Some(here), Some(there)) if txn.is_predecessor(here, there)? => there,
-        (Some(_), Some(_)) => return Ok(None),
-        (Some(tip), None) | (None, Some(tip)) => tip,
-        (None, None) => match logged.landed().filter(|landed| txn.repo.has_object(landed.revision.0)) {
-            Some(landed) => landed.revision,
-            // Nothing is left to keep.
-            None => return Ok(Some(head)),
-        },
-    };
-    let mut change = Change::fold(txn, change_id, tip)?;
-    change.record(LogAction::Archive { tip: Some(tip) });
-    Ok(Some(change.commit_log()?.0))
 }
 
 /// Push `archived` over `previous` as origin's archive, deleting the ref of each log of `moves`
