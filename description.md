@@ -1,0 +1,1 @@
+`cab change revert --change <id>` creates a change undoing what the latest land of another brought, on what it landed into, or on what that has itself landed into since. It is a three-way merge from the landed tip, so later work stays, and conflicts with it are committed with markers as a rebase's are. A revert is a change like any other: reviewed, landed, and itself revertible.
