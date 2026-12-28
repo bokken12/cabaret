@@ -1,0 +1,1 @@
+Reads a `CODEOWNERS` as GitHub does: the last matching rule names a file's owners, any one of whom is enough. `@login` is `github:login`, `@org/team` the role named for the team. A line GitHub would skip is refused.
