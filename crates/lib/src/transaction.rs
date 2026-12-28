@@ -69,6 +69,23 @@ impl fmt::Debug for Transaction<'_> {
     }
 }
 
+/// The commit `reference` leads to. Failing for want of an object, it says whether `repo` opened
+/// anew has it, which tells one that is gone from one `repo` lost sight of as git repacked.
+pub(crate) fn peeled(repo: &Repository, reference: gix::Reference<'_>) -> Result<RevisionId> {
+    let target = reference.target().try_id().map(ToOwned::to_owned);
+    match (reference.into_fully_peeled_id(), target) {
+        (Ok(id), _) => Ok(RevisionId(id.detach())),
+        (Err(error), Some(target)) if error.is_not_found() => {
+            let found = match gix::open(repo.git_dir())?.has_object(target) {
+                true => "has it",
+                false => "lacks it too",
+            };
+            Err(format!("{error}; the repository opened anew {found}"))?
+        }
+        (Err(error), _) => Err(error)?,
+    }
+}
+
 impl<'txn> Transaction<'txn> {
     pub fn new(
         mut repo: Repository,
@@ -163,7 +180,7 @@ impl<'txn> Transaction<'txn> {
     /// The commit the ref `name` points at, if there is one.
     pub fn pointed(&self, name: &FullName) -> Result<Option<RevisionId>> {
         let Some(reference) = self.repo.try_find_reference(name)? else { return Ok(None) };
-        Ok(Some(RevisionId(reference.into_fully_peeled_id()?.detach())))
+        Ok(Some(peeled(&self.repo, reference)?))
     }
 
     /// Where archiving left `change_id`, whatever has become of its branch, or for an open change

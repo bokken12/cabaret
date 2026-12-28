@@ -36,6 +36,31 @@ fn home_says_when_this_device_last_synced() {
 }
 
 #[test]
+fn repacks_once_due() {
+    let (origin, mut clone) = synced();
+    clone.append_config("[gc]\n\tautoPackLimit = 2\n[maintenance]\n\tautoDetach = false\n");
+    let packs = |clone: &Fixture| {
+        let files = fs::read_dir(clone.path("main/.git/objects/pack")).unwrap();
+        files.filter(|file| file.as_ref().unwrap().path().extension().is_some_and(|kind| kind == "pack")).count()
+    };
+    let mut counts = vec![packs(&clone)];
+    for n in 0..3 {
+        origin.commit("main", &[("greeting.txt", &format!("hello {n}\n"))]);
+        assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+        counts.push(packs(&clone));
+    }
+    expect!["[1, 2, 1, 2]"].assert_eq(&format!("{counts:?}"));
+}
+
+#[test]
+fn a_missing_commit_is_looked_for_anew() {
+    let (_origin, clone) = synced();
+    let missing = "1111111111111111111111111111111111111111";
+    fs::write(clone.path("main/.git/refs/heads/child"), missing).unwrap();
+    expect![[r#"Could not peel reference to an object: object could not be found, object_id="1111111111111111111111111111111111111111", reference="refs/heads/child"; the repository opened anew lacks it too"#]].assert_eq(&format!("{:?}", clone.cabaret.snapshot(&id("child")).unwrap_err()));
+}
+
+#[test]
 fn checks_out_branch_new_workspace_was_waiting_for() {
     let origin = Fixture::bare();
     origin.root("main", &[("greeting.txt", "hello\n")]);
