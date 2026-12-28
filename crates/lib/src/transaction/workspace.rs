@@ -110,6 +110,7 @@ impl<'txn> Workspace<'txn> {
         fs::create_dir_all(&worktrees)?;
         // No lock covers a workspace yet to be made, so making its record is what claims the id.
         fs::create_dir(&admin).map_err(|error| format!("workspace {id} already exists: {error}"))?;
+        txn.make_branch(change_id)?;
         fs::write(admin.join("commondir"), "../..\n")?;
         fs::write(admin.join("gitdir"), format!("{}\n", path.join(".git").display()))?;
         fs::write(admin.join("HEAD"), format!("ref: {}\n", change_id.branch_ref().as_bstr()))?;
@@ -145,6 +146,7 @@ impl<'txn> Workspace<'txn> {
         if let Some(holder) = self.txn.workspace_holding(to)? {
             Err(format!("{to} is already checked out in workspace {holder}"))?;
         }
+        self.txn.make_branch(to)?;
         self.discard_tracked()?;
         let repo = self.repo()?;
         let from = repo.head_commit()?.tree()?;

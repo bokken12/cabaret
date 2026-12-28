@@ -16,7 +16,7 @@ use gix::{
     bstr::{BString, ByteSlice},
     lock::Marker,
     objs::Commit,
-    refs::{FullName, TargetRef},
+    refs::{FullName, TargetRef, transaction::PreviousValue},
 };
 use nonempty_collections::{NEBTreeSet, NEVec, NonEmptyIterator};
 
@@ -269,10 +269,19 @@ impl<'txn> Transaction<'txn> {
     /// Every change with a log of its own here, so none that only origin's archive has.
     pub fn logs(&self) -> Result<Vec<ChangeId>> { changes_under(&self.repo, ChangeIdRef::LOG_REF_PREFIX) }
 
-    /// Fail unless `change_id` has a branch, as a workspace needs to hold it.
+    /// Fail unless `change_id` has a branch, here or on origin, for a workspace to hold.
     pub fn check_branch(&self, change_id: &ChangeIdRef) -> Result<()> {
-        if self.branch(change_id)?.is_none() {
+        if self.branch(change_id)?.is_none() && self.origin_branch(change_id)?.is_none() {
             Err(format!("{change_id} has no branch to check out"))?;
+        }
+        Ok(())
+    }
+
+    /// Give `change_id` a branch here if it has none, as a workspace needs to hold it.
+    pub fn make_branch(&'txn self, change_id: &ChangeIdRef) -> Result<()> {
+        if self.branch(change_id)?.is_none() {
+            let tip = self.tip(change_id)?;
+            self.repo.reference(change_id.branch_ref(), tip.0, PreviousValue::MustNotExist, "cabaret: check out")?;
         }
         Ok(())
     }
