@@ -1,2 +1,1 @@
-{"action":"remove-parent","parent":"paycheck-vexingly-kxp92sj9"}
-{"action":"add-parent","parent":"main"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/transaction/obligations.rs","revision":"36e9802261070269cf374792e84db6ef3247201f"}
