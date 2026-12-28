@@ -1,1 +1,8 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/style.css","revision":"e127b7370a28eb7c14382c666516cca51dc961dc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/app.rs","revision":"e127b7370a28eb7c14382c666516cca51dc961dc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/auth.rs","revision":"e127b7370a28eb7c14382c666516cca51dc961dc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/document.rs","revision":"e127b7370a28eb7c14382c666516cca51dc961dc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/lib.rs","revision":"e127b7370a28eb7c14382c666516cca51dc961dc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/viewing.rs","revision":"e127b7370a28eb7c14382c666516cca51dc961dc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/auth.rs","revision":"e127b7370a28eb7c14382c666516cca51dc961dc"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/pages.rs","revision":"e127b7370a28eb7c14382c666516cca51dc961dc"}
