@@ -4,6 +4,7 @@
 use std::{collections::BTreeSet, thread};
 
 use cabaret_lib::{Cabaret, safeguard::SafeguardKind};
+use cabaret_types::WorkspaceId;
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, carol, id, open_cabaret};
@@ -222,6 +223,33 @@ fn landing_into_parent_without_branch_here_makes_one() {
     assert!(clone.branch_tip("trunk").is_some());
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     assert_eq!(origin.branch_tip("trunk"), clone.branch_tip("trunk"));
+}
+
+#[test]
+fn checking_out_change_without_branch_here_makes_one() {
+    let (origin, clone) = synced_on_trunk();
+    clone.checkout("main");
+    clone.cabaret.workspace_switch(WorkspaceId::Main.to_ref(), &id("trunk"), &BTreeSet::new()).unwrap();
+    assert_eq!(clone.branch_tip("trunk"), origin.branch_tip("trunk"));
+    clone.delete_branch("child");
+    clone.cabaret.workspace_add(&id("child"), None).unwrap();
+    assert_eq!(clone.branch_tip("child"), origin.branch_tip("child"));
+    expect![[r#"
+        Inbox
+        ◌   trunk
+        ╰─○   child  add code
+
+        Outbox
+        ◌   trunk
+        ╰─○   child  add code
+
+        Workspaces
+        ○   trunk    main
+        ╰─○   child  main-child
+
+        synced with origin just now
+    "#]]
+    .assert_eq(&clone.cabaret.home_text(&bob()).unwrap().to_string());
 }
 
 #[test]
