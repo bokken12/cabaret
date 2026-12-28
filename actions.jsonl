@@ -1,8 +1,1 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/change.rs","revision":"7679d3a9e2568a3548f750a48834117d7a701b7d"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/tests/change.rs","revision":"7679d3a9e2568a3548f750a48834117d7a701b7d"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"7679d3a9e2568a3548f750a48834117d7a701b7d"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/lib.rs","revision":"7679d3a9e2568a3548f750a48834117d7a701b7d"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction.rs","revision":"7679d3a9e2568a3548f750a48834117d7a701b7d"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"7679d3a9e2568a3548f750a48834117d7a701b7d"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/mod.rs","revision":"7679d3a9e2568a3548f750a48834117d7a701b7d"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/revert.rs","revision":"7679d3a9e2568a3548f750a48834117d7a701b7d"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/lib.rs","revision":"ac7396232bce1b35832b5b6793506fa2845af675"}
