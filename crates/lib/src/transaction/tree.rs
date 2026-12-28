@@ -54,7 +54,7 @@ pub fn diff3() -> Conflict {
     }
 }
 
-// CR(joel for claude): should this be a method on `Tree`?
+// CR-someday(joel): if we accumulate a lot of these functions, maybe wrap `Tree`?
 /// What `tree` has at `path`; `None` when nothing is there. What is below a submodule is nothing of
 /// this repository's, though gix's own lookup by path fails for want of the submodule's commit.
 pub(crate) fn entry<'repo>(tree: &Tree<'repo>, path: &BStr) -> Result<Option<Entry<'repo>>> {
