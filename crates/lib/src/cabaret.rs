@@ -209,6 +209,35 @@ impl Cabaret {
         self.store.query(|txn| open_children(txn, change_id))
     }
 
+    /// The open changes that are `through` or an ancestor of it, and have `after` as an ancestor in
+    /// turn: each after all of its parents. There being none is an error.
+    pub fn changes_between(&self, after: &ChangeIdRef, through: &ChangeIdRef) -> Result<Vec<ChangeId>> {
+        self.store.query(|txn| {
+            let mut between = Vec::new();
+            for id in txn.ancestors(through)? {
+                let ancestors = txn.ancestors(&id)?;
+                if *id != *after && ancestors.contains(after) {
+                    between.push((ancestors.len(), id));
+                }
+            }
+            if between.is_empty() {
+                Err(format!("{after} is not an ancestor of {through}"))?;
+            }
+            // A change has every ancestor its parents have and more, so counting them orders it after.
+            between.sort();
+            let mut open = Vec::new();
+            for (_, id) in between {
+                if !txn.change(&id)?.archived {
+                    open.push(id);
+                }
+            }
+            if open.is_empty() {
+                Err(format!("every change after {after} up to {through} is archived"))?;
+            }
+            Ok(open)
+        })
+    }
+
     pub fn blob(&self, revision: RevisionId, path: &RepoPath) -> Result<Option<FileVersion>> {
         self.store.query(|txn| txn.blob(revision, path))
     }
