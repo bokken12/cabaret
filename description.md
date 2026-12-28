@@ -1,5 +1,7 @@
-Landing a stack took one command per change. `cab change land A..B` lands every open change after `A` that `B` is or lands through into `A`, parents first. It stops at the first that cannot land, and running it again continues.
+Landing a stack took one command per change. `cab change land A..B` lands every open change after `A` that `B` is or lands through. It stops at the first that cannot land, and running it again continues.
 
-Parents go first because landing a change puts its children on what it landed into. Each change so lands in `A` by a merge of its own, a change with several parents can land once they have, and wherever it stops `A` holds whole changes, each with all it builds on.
+Children land into their parents before those land in turn, so a stack gathers into its lowest change, and that alone lands in `A`: one merge there, one turn in a merge queue, and nothing in `A` until the rest is in. In exchange, the first parents of `A` list the stack, not each change of it.
 
-It stops rather than land a change into anything but `A`, as when a parent is permanent or outside the range. It also stops once a merge queue takes a change, as the next cannot land until that one has. It has no `--dry-run`, since each land alters what the next would do.
+A change with several parents cannot land until it has one. So what lands next is always the deepest change with one parent, chosen again after each land: the parents of a join land until it is left with one, and then it does. `Cabaret::next_to_land` says which, for other frontends to share.
+
+It stops once a merge queue takes a change. It has no `--dry-run`, since each land alters what the next would do.
