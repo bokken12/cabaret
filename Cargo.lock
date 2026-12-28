@@ -190,6 +190,7 @@ dependencies = [
  "napi",
  "napi-derive",
  "nonempty-collections",
+ "serde",
  "serde_json",
  "tempfile",
 ]

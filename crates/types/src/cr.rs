@@ -4,6 +4,7 @@ use gix::{
     bstr::ByteSlice,
     diff::blob::{InternedInput, Token},
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{
     file_version::FileVersion,
@@ -14,7 +15,7 @@ use crate::{
 };
 
 /// How soon a `CR` asks to be done, as what follows the word says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "lowercase"))]
 pub enum CrKind {
     /// A bare `CR`: within the change that adds it.
@@ -26,7 +27,7 @@ pub enum CrKind {
 }
 
 /// Whom a [`Cr`] asks to act.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Asked {
     /// The owners of the change it is read in: a `CR`, alone or signed as `CR(author)`.
     Owners,
@@ -106,7 +107,7 @@ fn parse_word(line: &[u8], word: Range<usize>, done: bool, roles: &Roles) -> Opt
 
 /// A line of a file asking, with a `CR`, for something to be done, or with an `XCR` for what
 /// was done about one to be confirmed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cr {
     pub path: RepoPath,
     /// Counted from one.
@@ -144,7 +145,8 @@ impl Cr {
     /// Every one in the file at `path` holding `data`, naming people by `roles` or identity; a
     /// binary file has none.
     pub fn all(path: &RepoPath, data: &[u8], roles: &Roles) -> Vec<Self> {
-        if is_binary(data) {
+        // Most files hold neither word, which is much quicker to tell of a file whole.
+        if data.find(b"CR").is_none() || is_binary(data) {
             return Vec::new();
         }
         (1..).zip(data.lines()).filter_map(|(number, line)| Self::read(path, number, line, roles)).collect()

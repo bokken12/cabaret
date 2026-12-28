@@ -706,26 +706,26 @@ impl<'txn> Change<'txn> {
     }
 
     /// The conflict markers its tip holds, as a conflicting [`Self::merge`] commits them until
-    /// resolved, among the files written by the revisions exclusive to this change: any
-    /// conflict older than those came from a parent, and is that parent's to resolve. A root is
-    /// never conflicted, since landing refuses conflicts.
+    /// resolved, among the files that differ from every one of its bases: a conflict in a file taken
+    /// whole from a parent is that parent's to resolve. A root is never conflicted, since landing
+    /// refuses conflicts.
     pub fn conflicts(&self) -> Result<BTreeSet<ConflictMarker>> {
         if self.is_root() {
             return Ok(BTreeSet::new());
         }
         let txn = self.txn;
-        let mut parent_tips = Vec::new();
-        for parent in &self.parents {
-            parent_tips.push(txn.tip(parent)?.0);
-        }
-        let mut written = BTreeSet::new();
-        for info in txn.repo.rev_walk([self.tip.0]).with_hidden(parent_tips).all()? {
-            written.extend(self.written_files(RevisionId(info?.id))?);
+        let mut written: Option<BTreeSet<RepoPath>> = None;
+        for base in self.bases()? {
+            let changed = self.changed_files_between(base, self.tip, &[])?.into_iter().map(|file| file.path().clone());
+            written = Some(match written {
+                Some(written) => changed.filter(|path| written.contains(path)).collect(),
+                None => changed.collect(),
+            });
         }
 
         let tip = txn.repo.find_commit(self.tip.0)?.tree()?;
         let mut conflicts = BTreeSet::new();
-        for path in written {
+        for path in written.expect("a change has a base") {
             // A deleted file holds nothing.
             let Some(entry) = tree::entry(&tip, path.as_bstr())? else { continue };
             // Conflicting submodule commits leave no markers: a merge keeps its own side's.
@@ -742,25 +742,6 @@ impl<'txn> Change<'txn> {
     /// The files [`Self::conflicts`] are in.
     pub fn conflicted_files(&self) -> Result<BTreeSet<RepoPath>> {
         Ok(self.conflicts()?.into_iter().map(|conflict| conflict.path).collect())
-    }
-
-    /// The files `revision` itself writes: those differing from every one of its parents, so a
-    /// merge counts only the files it did not take whole from one side, where its conflicts are.
-    fn written_files(&self, revision: RevisionId) -> Result<BTreeSet<RepoPath>> {
-        let repo = &self.txn.repo;
-        let commit = repo.find_commit(revision.0)?;
-        let tree = commit.tree()?;
-        let changed_since = |from: Option<&gix::Tree<'_>>| -> Result<BTreeSet<RepoPath>> {
-            Ok(tree::changed_files(repo, from, &tree, &[])?.into_iter().map(|file| file.path().clone()).collect())
-        };
-        let mut parents = commit.parent_ids();
-        let Some(first) = parents.next() else { return changed_since(None) };
-        let mut written = changed_since(Some(&repo.find_commit(first)?.tree()?))?;
-        for parent in parents {
-            let changed = changed_since(Some(&repo.find_commit(parent)?.tree()?))?;
-            written.retain(|path| changed.contains(path));
-        }
-        Ok(written)
     }
 
     /// The files `workspace`, which holds this change, has saved that differ from the change's base,

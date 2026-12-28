@@ -23,6 +23,7 @@ use cabaret_types::{
 use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
 use crate::{
+    crs,
     review::carry_review,
     transaction::{Change, ChangeOp, Landed, Queue, Status, Store, Transaction, pathspec_search},
 };
@@ -307,13 +308,9 @@ impl Cabaret {
     }
 
     /// The `CR`s of every kind `change_id` adds, rather than moves, from its base to its tip, in
-    /// file then line order. They are searched for anew each time, so there is nothing kept to
-    /// fall out of date.
+    /// file then line order.
     pub fn added_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
-        self.store.query(|txn| {
-            let change = txn.change(change_id)?;
-            added_crs(change, diffs(change, &[])?)
-        })
+        self.store.query(|txn| crs::added(txn.change(change_id)?))
     }
 
     /// The `CR`s of every kind that what is saved in the workspace holding `change_id` adds,
@@ -325,12 +322,11 @@ impl Cabaret {
             if change.archived {
                 return Ok(Vec::new());
             }
-            added_crs(change, change.saved_diffs(change.checked_out()?)?)
+            crs::find(change, &change.saved_diffs(change.checked_out()?)?)
         })
     }
 
-    /// The `CR`s of every kind anywhere in the files `change_id` has at its tip, searched for
-    /// anew as [`Self::added_crs`] are.
+    /// The `CR`s of every kind anywhere in the files `change_id` has at its tip.
     pub fn tree_crs(&self, change_id: &ChangeIdRef) -> Result<Vec<Cr>> {
         self.store.query(|txn| {
             let roles = txn.change(change_id)?.roles()?;
@@ -984,9 +980,8 @@ impl Cabaret {
             for id in txn.changes()? {
                 changes.insert(id.clone(), txn.change(&id)?);
             }
-            // TODO-someday(joel): a next step, the files left to review, the `CR`s added and a
-            // workspace's status are each worked out afresh for every change on every render; keep them by the refs
-            // they were read from.
+            // TODO-someday(joel): a next step, the files left to review and a workspace's status are each worked out
+            // afresh for every change on every render; keep them by the refs they were read from.
             let quiet = txn.quiet_since()?;
             let mut landed = BTreeMap::new();
             let mut inbox = BTreeMap::new();
@@ -996,7 +991,7 @@ impl Cabaret {
                 let owner = change.owners.contains(viewer);
                 let pending = owner && !change.archived;
                 // Those of a change no longer open went with it, or were dropped.
-                let mut crs = if change.archived { Vec::new() } else { added_crs(change, diffs(change, &[])?)? };
+                let mut crs = if change.archived { Vec::new() } else { crs::added(change)? };
                 crs.retain(|cr| cr.kind == CrKind::Now);
                 let step = if pending { next_step(txn, id, viewer, &crs)? } else { None };
                 if step.as_ref().is_some_and(NextStep::blocked) {
@@ -1111,7 +1106,7 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
             let viewer = txn.identity()?;
             // Those of a change no longer open went with it, or were dropped.
             let current = txn.change(change_id)?;
-            let crs = if change.archived { Vec::new() } else { added_crs(current, diffs(current, &[])?)? };
+            let crs = if change.archived { Vec::new() } else { crs::added(current)? };
             let next_step = next_step(txn, change_id, &viewer, &crs)?;
             let left_landed = landed_left(txn, txn.change(change_id)?, &viewer, |_| true)?
                 .into_iter()
@@ -1475,7 +1470,7 @@ fn unlanded(at: ChangeAt<'_>) -> Result<&ChangeIdRef> {
     }
 }
 
-fn sides(txn: &Transaction<'_>, diff: &FileDiff) -> Result<(Option<FileVersion>, Option<FileVersion>)> {
+pub(crate) fn sides(txn: &Transaction<'_>, diff: &FileDiff) -> Result<(Option<FileVersion>, Option<FileVersion>)> {
     let version = |revision: Option<RevisionId>, path: &RepoPath| -> Result<Option<FileVersion>> {
         let Some(revision) = revision else { return Ok(None) };
         Ok(Some(txn.blob(revision, path)?.expect("a changed file is on the side it differs on")))
@@ -1501,28 +1496,6 @@ fn in_reading_order(txn: &Transaction<'_>, files: Vec<FileDiff>) -> Result<Vec<F
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(reading_order(files, |diff| diff.file.path()))
-}
-
-/// The `CR`s of every kind `diffs`, of `change`, add, in file then line order. One on a line
-/// that is also removed, but for the whitespace around it, only moved, so is not added.
-pub(crate) fn added_crs(change: &Change<'_>, diffs: Vec<FileDiff>) -> Result<Vec<Cr>> {
-    let roles = change.roles()?;
-    let (mut removed, mut added) = (Vec::new(), Vec::new());
-    for diff in diffs {
-        let (before, after) = sides(change.txn(), &diff)?;
-        let (file_removed, file_added) = Cr::changed(diff.file.path(), before.as_ref(), after.as_ref(), &roles);
-        removed.extend(file_removed);
-        added.extend(file_added);
-    }
-    // Each removed line accounts for one added, so that a copy is still added.
-    added.retain(|cr| match removed.iter().position(|text| *text == cr.text) {
-        Some(index) => {
-            removed.swap_remove(index);
-            false
-        }
-        None => true,
-    });
-    Ok(added)
 }
 
 /// The files `change` changes from its base to its tip, restricted to `pathspecs` (all when
