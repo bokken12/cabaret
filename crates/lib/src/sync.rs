@@ -9,7 +9,7 @@ use std::{
 use cabaret_config::{ForgeCheck, ForgeCursor, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
 use cabaret_types::{
-    ChangeId, ChangeIdRef, Error, ForgeChangeId, Identity, Landing, Result, Reviewing, RevisionId,
+    ChangeId, ChangeIdRef, Error, ForgeChangeId, Landing, Result, Reviewing, RevisionId,
     log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
@@ -94,8 +94,6 @@ impl fmt::Display for ForgeExport {
 /// An attempt to write to the forge.
 #[derive(Debug)]
 pub struct Exported<'a> {
-    /// Whose change was exported, being who synced.
-    pub by: Identity,
     pub export: &'a ForgeExport,
     /// The forge change written to, or why none was.
     pub outcome: std::result::Result<ForgeChangeId, &'a Error>,
@@ -429,7 +427,7 @@ impl Cabaret {
         self.store.update(&BTreeSet::new(), change_id, |_txn, change| change.open_to_all())
     }
 
-    /// Tell origin's forge what your changes say that their forge changes do not; see
+    /// Tell origin's forge what changes here say that their forge changes do not; see
     /// [`Self::forge_exports`]. Runs after pushing, since a forge change needs its branch on
     /// origin, and only where the repository has asked for it: unlike importing, it writes where
     /// people who have never heard of Cabaret will see. Returns whether it opened a forge change.
@@ -437,15 +435,14 @@ impl Cabaret {
         let repo = self.reloaded()?;
         match forge_syncing(&repo)? {
             ForgeSyncing::Off | ForgeSyncing::Import => return Ok(false),
-            ForgeSyncing::ImportExport => {}
+            ForgeSyncing::ImportExport | ForgeSyncing::ImportExportAll => {}
         }
         let Some(github) = github(&repo)? else { return Ok(false) };
-        let you = self.identity()?;
         let mut opened = false;
         for export in self.forge_exports()? {
             let written = write_export(&github, &export);
             if let Some(outcome) = written.as_ref().map(|number| *number).transpose() {
-                (self.on_export)(&Exported { by: you.clone(), export: &export, outcome });
+                (self.on_export)(&Exported { export: &export, outcome });
             }
             opened |= written?.is_some() && export.forge.is_none();
         }
@@ -519,19 +516,25 @@ impl Cabaret {
         })
     }
 
-    /// What exporting would do: for each open change you own that lands into one parent, open
-    /// its forge change once it is up for review, or bring that forge change's title, parent and
-    /// description level with it. A forge event folds after every write that did not see it, so a change
-    /// differs from its forge change only by writes made knowing what the forge had.
+    /// What exporting would do: for each open change that lands into one parent, open its forge
+    /// change once it is up for review, or bring that forge change's title, parent and description
+    /// level with it. Only your changes where that is all the repository exports; where it exports
+    /// nothing, everyone's, being the most it could. A forge event folds after every write that did
+    /// not see it, so a change differs from its forge change only by writes made knowing what the
+    /// forge had.
     pub fn forge_exports(&self) -> Result<Vec<ForgeExport>> {
+        let syncing = forge_syncing(&self.reloaded()?)?;
         self.store.query(|txn| {
-            let you = txn.identity()?;
+            let you = match syncing {
+                ForgeSyncing::ImportExport => Some(txn.identity()?),
+                ForgeSyncing::Off | ForgeSyncing::Import | ForgeSyncing::ImportExportAll => None,
+            };
             let mut exports = Vec::new();
             for change_id in txn.changes()? {
                 let change = txn.change(&change_id)?;
                 // TODO-someday(joel): a change with several parents has no one branch to be its base.
                 let [parent] = change.parents.iter().collect::<Vec<_>>()[..] else { continue };
-                if change.archived || !change.owners.contains(&you) {
+                if change.archived || you.as_ref().is_some_and(|you| !change.owners.contains(you)) {
                     continue;
                 }
                 let title = change.title.clone().unwrap_or_else(|| change_id.to_string());

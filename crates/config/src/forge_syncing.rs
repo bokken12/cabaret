@@ -13,9 +13,11 @@ pub enum ForgeSyncing {
     Off,
     /// Read pull requests into the logs of their changes.
     Import,
-    /// Also open and edit pull requests to match changes: this writes where people who have never
-    /// heard of Cabaret will see.
+    /// Also open and edit pull requests to match the changes you own, as whoever syncs is whom the
+    /// forge says did so: this writes where people who have never heard of Cabaret will see.
     ImportExport,
+    /// The same for everyone's changes, for one device that exports for them all.
+    ImportExportAll,
 }
 
 impl FromStr for ForgeSyncing {
@@ -26,7 +28,8 @@ impl FromStr for ForgeSyncing {
             "off" => Self::Off,
             "import" => Self::Import,
             "import-export" => Self::ImportExport,
-            _ => Err(format!("{value:?} is not off, import or import-export"))?,
+            "import-export-all" => Self::ImportExportAll,
+            _ => Err(format!("{value:?} is not off, import, import-export or import-export-all"))?,
         })
     }
 }
@@ -37,6 +40,7 @@ impl fmt::Display for ForgeSyncing {
             Self::Off => "off",
             Self::Import => "import",
             Self::ImportExport => "import-export",
+            Self::ImportExportAll => "import-export-all",
         })
     }
 }

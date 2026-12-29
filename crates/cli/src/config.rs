@@ -28,8 +28,9 @@ pub enum ConfigCommand {
         command: SettingCommand<PageFormat>,
     },
     /// What syncing exchanges with origin's forge: off; import, reading its pull requests into
-    /// changes' logs; or import-export, also opening and editing pull requests to match your
-    /// changes. Off unless set: one device can import for everyone, through the logs.
+    /// changes' logs; import-export, also opening and editing pull requests to match your changes;
+    /// or import-export-all, to match everyone's. Off unless set: one device can import for
+    /// everyone, through the logs.
     ForgeSync {
         #[command(subcommand)]
         command: SettingCommand<ForgeSyncing>,

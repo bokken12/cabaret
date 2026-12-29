@@ -29,7 +29,8 @@ enum Command {
     Sync {
         /// Only list what syncing would write to the forge, a line each: the pull requests it would
         /// open, and the fields of others it would edit. This goes by what the last sync brought,
-        /// takes forge-sync to be import-export whatever it is, and leaves out what would be pushed.
+        /// and leaves out what would be pushed. Where forge-sync does not export, it lists what
+        /// import-export-all would.
         #[arg(long)]
         dry_run: bool,
     },

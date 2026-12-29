@@ -5,7 +5,7 @@ use cabaret_server::app::App;
 use expect_test::expect;
 
 use super::{
-    fixture::{Fixture, alice, bob, id},
+    fixture::{Fixture, alice, id},
     pages::{app, get},
 };
 
@@ -26,7 +26,7 @@ fn shows_pending_exports_over_past_ones() {
     let app = app(&fixture);
     expect![[r#"
         <h1>Exports</h1>
-        <h2>Pending for alice@example.com, if exporting</h2>
+        <h2>Pending, if exporting</h2>
         <p class="empty">nothing</p>
         <h2>Latest since the server started</h2>
         <p class="empty">none</p>
@@ -39,7 +39,7 @@ fn shows_pending_exports_over_past_ones() {
     fixture.request_review("child");
     let exports = fixture.cabaret.forge_exports().unwrap();
     let [open] = &exports[..] else { panic!("{exports:?}") };
-    app.exports.record(&Exported { by: alice(), export: open, outcome: Ok(ForgeChangeId(1)) });
+    app.exports.record(&Exported { export: open, outcome: Ok(ForgeChangeId(1)) });
     let edit = ForgeExport {
         forge: Some(ForgeChange {
             number: Some(ForgeChangeId(1)),
@@ -50,10 +50,10 @@ fn shows_pending_exports_over_past_ones() {
         ..open.clone()
     };
     let refusal = Error::from("GitHub said no");
-    app.exports.record(&Exported { by: bob(), export: &edit, outcome: Err(&refusal) });
+    app.exports.record(&Exported { export: &edit, outcome: Err(&refusal) });
     expect![[r#"
         <h1>Exports</h1>
-        <h2>Pending for alice@example.com, if exporting</h2>
+        <h2>Pending, if exporting</h2>
         <ul>
         <li><p>open for <a class="id" href="/change?id=child">child</a></p>
         <dl>
@@ -64,12 +64,12 @@ fn shows_pending_exports_over_past_ones() {
         </ul>
         <h2>Latest since the server started</h2>
         <ul>
-        <li><p><time></time> edit #1 for <a class="id" href="/change?id=child">child</a> by bob@example.com <span class="blocked">failed: GitHub said no</span></p>
+        <li><p><time></time> edit #1 for <a class="id" href="/change?id=child">child</a> <span class="blocked">failed: GitHub said no</span></p>
         <dl>
         <div class="fact"><dt>title</dt><dd><pre class="deleted">Was</pre><pre class="added">child</pre></dd></div>
         <div class="fact"><dt>base</dt><dd><pre class="deleted">other</pre><pre class="added">main</pre></dd></div>
         </dl></li>
-        <li><p><time></time> open #1 for <a class="id" href="/change?id=child">child</a> by alice@example.com</p>
+        <li><p><time></time> open #1 for <a class="id" href="/change?id=child">child</a></p>
         <dl>
         <div class="fact"><dt>title</dt><dd><pre class="added">child</pre></dd></div>
         <div class="fact"><dt>base</dt><dd><pre class="added">main</pre></dd></div>
