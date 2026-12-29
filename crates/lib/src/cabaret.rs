@@ -91,9 +91,8 @@ impl Cabaret {
 
     /// The same repository acting as `actor`.
     pub fn acting_as(&self, actor: Actor) -> Self {
-        let Store { repo, locks, virtual_merges, .. } = &self.store;
-        let store =
-            Store { repo: repo.clone(), locks: locks.clone(), virtual_merges: Arc::clone(virtual_merges), actor };
+        let Store { repo, locks, memos, .. } = &self.store;
+        let store = Store { repo: repo.clone(), locks: locks.clone(), memos: Arc::clone(memos), actor };
         Self { store, audience: self.audience }
     }
 

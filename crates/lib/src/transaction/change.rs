@@ -274,9 +274,15 @@ pub struct LabeledRevision {
     revision: RevisionId,
 }
 
-/// The virtual merges made of one revision with another, which are the same each time but slow to
-/// make: a driver is a program run for each file.
-pub type VirtualMerges = Mutex<BTreeMap<[LabeledRevision; 2], RevisionId>>;
+/// What was worked out of objects, which is the same each time but slow to work out.
+// TODO-someday(joel): these only grow; bound them, by the files listed rather than the diffs, if a server's do too far.
+#[derive(Default)]
+pub struct Memos {
+    /// The virtual merges made of one revision with another: a driver is a program run for each file.
+    virtual_merges: Mutex<BTreeMap<[LabeledRevision; 2], RevisionId>>,
+    /// The files that differ from one tree to another.
+    changed_files: Mutex<BTreeMap<[TreeId; 2], Vec<ChangedFile>>>,
+}
 
 impl<'txn> Change<'txn> {
     /// `id` as committed, which must have a tip; see [`Transaction::tip`].
@@ -645,7 +651,7 @@ impl<'txn> Change<'txn> {
     /// `start` with each of `bases` merged in as this change merges its parents, so that a
     /// conflict reads as it does in this change's own merges.
     fn merged(&self, start: RevisionId, bases: &NEVec<LabeledRevision>) -> Result<RevisionId> {
-        let Transaction { repo, virtual_merges, .. } = self.txn;
+        let Transaction { repo, memos: Memos { virtual_merges, .. }, .. } = self.txn;
         let mut merged = LabeledRevision { label: self.id.clone(), revision: start };
         for base in bases {
             let key = [merged.clone(), base.clone()];
@@ -759,10 +765,20 @@ impl<'txn> Change<'txn> {
         tip: RevisionId,
         pathspecs: &[Pathspec],
     ) -> Result<Vec<ChangedFile>> {
-        let repo = &self.txn.repo;
+        let Transaction { repo, memos: Memos { changed_files, .. }, .. } = self.txn;
         let base = repo.find_commit(base.0)?.tree()?;
         let tip = repo.find_commit(tip.0)?.tree()?;
-        tree::changed_files(repo, Some(&base), &tip, pathspecs)
+        let key = [TreeId(base.id), TreeId(tip.id)];
+        let kept = changed_files.lock().expect("no holder panics").get(&key).cloned();
+        let files = match kept {
+            Some(files) => files,
+            None => {
+                let files = tree::changed_files(repo, Some(&base), &tip)?;
+                changed_files.lock().expect("no holder panics").insert(key, files.clone());
+                files
+            }
+        };
+        tree::matching(repo, files, pathspecs)
     }
 
     // TODO-someday(joel): offer resolving the conflicts this leaves with a tool such as mergiraf, as `jj resolve
