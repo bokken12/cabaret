@@ -65,4 +65,4 @@ Cabaret will opportunistically attempt to identify when files are moved or copie
 
 ### Forge Integration
 
-Most forges do not do diff-based review, but instead ask for a single "approval". To faithfully represent that when syncing from a forge, this sort of approval creates a special state wherein the user is always considered to have reviewed the change no matter how it evolves.
+Most forges do not do diff-based review, but instead ask for a single "approval". This counts as review for all files.
