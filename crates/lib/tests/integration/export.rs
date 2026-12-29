@@ -46,12 +46,16 @@ fn opens_forge_change_once_up_for_review_with_something_to_review() {
     fixture.request_review("child");
     check(
         &fixture,
-        &expect![[r#"[ForgeExport { change: "child", to: New, title: "child", parent: "main", description: None }]"#]],
+        &expect![[
+            r#"[ForgeExport { change: "child", forge: None, title: "child", parent: "main", description: None }]"#
+        ]],
     );
     fixture.request_review("other");
     check(
         &fixture,
-        &expect![[r#"[ForgeExport { change: "child", to: New, title: "child", parent: "main", description: None }]"#]],
+        &expect![[
+            r#"[ForgeExport { change: "child", forge: None, title: "child", parent: "main", description: None }]"#
+        ]],
     );
 }
 
@@ -71,7 +75,7 @@ fn edits_made_knowing_forge_change_are_exported() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", to: Number(ForgeChangeId(1)), title: "Retitled here", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Opened on forge"), description: None, parents: {"main"} }), title: "Retitled here", parent: "main", description: None }]"#
         ]],
     );
     let allow = BTreeSet::from(["unfixed-parents".parse().unwrap(), "base-moves".parse().unwrap()]);
@@ -81,7 +85,7 @@ fn edits_made_knowing_forge_change_are_exported() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", to: Number(ForgeChangeId(1)), title: "Retitled here", parent: "other", description: None }]"#
+            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Opened on forge"), description: None, parents: {"main"} }), title: "Retitled here", parent: "other", description: None }]"#
         ]],
     );
 }
@@ -107,7 +111,7 @@ fn latest_forge_change_of_a_branch_is_the_one_exported_to() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", to: Number(ForgeChangeId(2)), title: "Retitled here", parent: "other", description: None }]"#
+            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(2)), title: Some("Opened again"), description: None, parents: {"other"} }), title: "Retitled here", parent: "other", description: None }]"#
         ]],
     );
 }
@@ -123,7 +127,7 @@ fn events_not_saying_their_forge_change_are_taken_for_the_latest() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", to: Unnumbered, title: "Retitled here", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: None, title: Some("Opened on forge"), description: None, parents: {"main"} }), title: "Retitled here", parent: "main", description: None }]"#
         ]],
     );
 
@@ -139,7 +143,7 @@ fn events_not_saying_their_forge_change_are_taken_for_the_latest() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", to: Number(ForgeChangeId(1)), title: "Retitled here", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Retitled on forge"), description: None, parents: {"main"} }), title: "Retitled here", parent: "main", description: None }]"#
         ]],
     );
 }
@@ -152,7 +156,7 @@ fn title_cleared_here_is_exported_as_change_id() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", to: Number(ForgeChangeId(1)), title: "child", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Opened on forge"), description: None, parents: {"main"} }), title: "child", parent: "main", description: None }]"#
         ]],
     );
 }
@@ -186,7 +190,9 @@ fn changes_of_others_or_archived_are_left_alone() {
         .unwrap();
     check(
         &fixture,
-        &expect![[r#"[ForgeExport { change: "child", to: New, title: "child", parent: "main", description: None }]"#]],
+        &expect![[
+            r#"[ForgeExport { change: "child", forge: None, title: "child", parent: "main", description: None }]"#
+        ]],
     );
     fixture.archive("child");
     check(&fixture, &expect!["[]"]);
@@ -212,7 +218,7 @@ fn forge_change_opens_with_description() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", to: New, title: "child", parent: "main", description: Some("Greets less formally.") }]"#
+            r#"[ForgeExport { change: "child", forge: None, title: "child", parent: "main", description: Some("Greets less formally.") }]"#
         ]],
     );
 }
@@ -238,14 +244,14 @@ fn description_edited_or_cleared_here_is_exported() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", to: Number(ForgeChangeId(1)), title: "child", parent: "main", description: Some("Described here.") }]"#
+            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("child"), description: Some("Described on forge."), parents: {"main"} }), title: "child", parent: "main", description: Some("Described here.") }]"#
         ]],
     );
     fixture.cabaret.set_description(&id("child"), None).unwrap();
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", to: Number(ForgeChangeId(1)), title: "child", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("child"), description: Some("Described on forge."), parents: {"main"} }), title: "child", parent: "main", description: None }]"#
         ]],
     );
 }

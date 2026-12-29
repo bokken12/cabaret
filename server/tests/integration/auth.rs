@@ -220,6 +220,7 @@ fn sign_in_must_end_in_the_browser_that_started_it() {
     assert_eq!(browser.get(&app, "/favicon.ico").status(), 404);
     // Still a stranger, to pages and to actions.
     assert!(welcomed(&browser.get(&app, "/")));
+    assert!(welcomed(&browser.get(&app, "/exports")));
     assert_eq!(browser.post(&app, "/act", "").status(), 401);
     let guessing = Request::get("/").header(HOST, "cabaret.example").header(COOKIE, "cabaret_session=guessed");
     assert!(welcomed(&app.respond(&guessing.body(String::new()).unwrap())));

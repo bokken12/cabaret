@@ -6,5 +6,6 @@ mod fixture;
 
 mod actions;
 mod auth;
+mod exports;
 mod pages;
 mod sync;

@@ -18,6 +18,7 @@ use http::{
 use crate::{
     auth::{self, Auth, Sessions, Visitor},
     document,
+    exports::{self, Exports},
     sync::Schedule,
     viewing, welcome,
 };
@@ -58,6 +59,8 @@ pub fn response(status: StatusCode, content_type: &'static str, body: String) ->
 }
 
 fn header(value: &str) -> HeaderValue { HeaderValue::try_from(value).expect("headers written here are ASCII") }
+
+fn home() -> View { View::Page(Route::Home { section: HomeSection::Inbox }) }
 
 /// To `location`, fetched with a GET whatever was asked.
 fn redirect(location: &str) -> Response<String> {
@@ -107,6 +110,7 @@ const SIGNING_IN: Duration = Duration::from_mins(10);
 pub struct App {
     pub cabaret: Cabaret,
     pub schedule: Arc<Schedule>,
+    pub exports: Arc<Exports>,
     pub auth: Auth,
 }
 
@@ -155,7 +159,11 @@ impl App {
                 Provenance::Elsewhere => stranger(StatusCode::FORBIDDEN, "that form was posted from another site"),
             },
             (Visitor::Stranger(_), &Method::GET, _) => {
-                match View::parse(path, query).or_else(|| viewing::back(path, query)) {
+                let back = View::parse(path, query)
+                    .or_else(|| viewing::back(path, query))
+                    // No view leads back there.
+                    .or_else(|| (path == exports::PATH).then(home));
+                match back {
                     Some(back) => {
                         let body = welcome::page(&back);
                         let document = document::document("Sign in", None, &self.schedule.status(), &body);
@@ -176,7 +184,7 @@ impl App {
         let viewer = viewing::viewer(cookies(request));
         let viewing = viewer.is_some();
         let cabaret = self.cabaret.acting_as(viewer.map_or_else(|| visitor.clone(), Actor::Viewer));
-        Visit { cabaret, visitor, viewing, schedule: &self.schedule, signs_out }
+        Visit { cabaret, visitor, viewing, app: self, signs_out }
     }
 
     /// GitHub sending someone back signed in: `state` must be what their browser was told to
@@ -202,7 +210,7 @@ struct Visit<'a> {
     visitor: Actor,
     /// Whether they view as someone else.
     viewing: bool,
-    schedule: &'a Schedule,
+    app: &'a App,
     /// Whether they signed in, and so can sign out.
     signs_out: bool,
 }
@@ -217,6 +225,10 @@ impl Visit<'_> {
                     Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
                 },
                 None => self.message(StatusCode::NOT_FOUND, "no such page"),
+            },
+            (&Method::GET, exports::PATH) => match self.exports() {
+                Ok(body) => response(StatusCode::OK, HTML, body),
+                Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
             },
             (&Method::POST, viewing::PATH) => {
                 match (Provenance::of(request.headers()), viewing::Choice::parse(request.body())) {
@@ -255,6 +267,12 @@ impl Visit<'_> {
         }
     }
 
+    /// The document of what syncing has exported, and has yet to.
+    fn exports(&self) -> Result<String> {
+        let App { cabaret, exports, .. } = self.app;
+        self.document("Exports", &exports.page(&cabaret.identity()?, &cabaret.forge_exports()?), &home())
+    }
+
     /// The document to choose on whom to view as, leading back to `back`.
     fn choose_viewer(&self, back: &View) -> Result<String> {
         let mut people = self.cabaret.people()?;
@@ -276,7 +294,7 @@ impl Visit<'_> {
         let Submission { action, allow, back } = submission;
         match action.perform(&self.cabaret, allow) {
             Ok(done) => {
-                self.schedule.hasten();
+                self.app.schedule.hasten();
                 with_cookie(redirect(&back.href()), &leave_notice(&done))
             }
             Err(Error::Refused(refused)) => {
@@ -304,14 +322,13 @@ impl Visit<'_> {
             false => String::new(),
         };
         let viewer = viewing::viewed_by(&self.cabaret.identity()?, self.viewing, back) + &sign_out;
-        Ok(document::document(title, Some(&viewer), &self.schedule.status(), body))
+        Ok(document::document(title, Some(&viewer), &self.app.schedule.status(), body))
     }
 
     /// A page saying only `text`, which falls back to a bare one where even the viewer is unknown.
     fn message(&self, status: StatusCode, text: &str) -> Response<String> {
         let body = markup::message(text);
-        let home = View::Page(Route::Home { section: HomeSection::Inbox });
-        let body = self.document(status.as_str(), &body, &home).unwrap_or(body);
+        let body = self.document(status.as_str(), &body, &home()).unwrap_or(body);
         response(status, HTML, body)
     }
 }

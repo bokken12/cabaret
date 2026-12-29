@@ -22,6 +22,7 @@ pub fn app(fixture: &Fixture) -> App {
     App {
         cabaret: open_cabaret(fixture.path("main")).rendering_for(Audience::Elsewhere),
         schedule: Arc::new(schedule),
+        exports: Arc::default(),
         auth: Auth::Local,
     }
 }
@@ -374,7 +375,8 @@ fn a_changes_pages_read_no_unrelated_change() {
         200 /edit?change=top&field=title
         500 /edit?change=top&field=parent
         500 /
-    "#]].assert_eq(&statuses);
+    "#]]
+    .assert_eq(&statuses);
 }
 
 /// A change's id may hold anything a branch name does, so it travels in the query.

@@ -954,8 +954,8 @@ impl GitHub {
     }
 
     /// Open a pull request to merge the branch `head` into the branch `base`, its body `body`
-    /// if given.
-    pub fn open(&self, head: &str, base: &str, title: &str, body: Option<&str>) -> Result<()> {
+    /// if given, returning its number.
+    pub fn open(&self, head: &str, base: &str, title: &str, body: Option<&str>) -> Result<ForgeChangeId> {
         let url = format!("{API}/repos/{}/{}/pulls", self.owner, self.name);
         let mut fields = serde_json::Map::from_iter([
             ("head".to_owned(), json!(head)),
@@ -963,8 +963,8 @@ impl GitHub {
             ("title".to_owned(), json!(title)),
         ]);
         fields.extend(body.map(|body| ("body".to_owned(), json!(body))));
-        self.request::<IgnoredAny>("POST", &url, Some(&serde_json::to_vec(&fields)?))?;
-        Ok(())
+        let opened: Listed = self.request("POST", &url, Some(&serde_json::to_vec(&fields)?))?;
+        Ok(opened.number)
     }
 
     /// Set pull request `number`'s title, base branch and body.
