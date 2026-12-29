@@ -109,6 +109,8 @@ pub struct Done {
     pub report: String,
     /// The change it made, to be shown instead of where it was asked from.
     pub created: Option<ChangeId>,
+    /// Whether what follows from it may go ahead, rather than wait for conflicts or a queue.
+    pub complete: bool,
 }
 
 impl Done {
@@ -117,11 +119,11 @@ impl Done {
 }
 
 impl From<String> for Done {
-    fn from(report: String) -> Self { Self { report, created: None } }
+    fn from(report: String) -> Self { Self { report, created: None, complete: true } }
 }
 
 impl Action {
-    fn name(&self) -> &'static str {
+    pub fn name(&self) -> &'static str {
         match self {
             Self::Mark { .. } => "mark",
             Self::Endorse { .. } => "endorse",
@@ -144,7 +146,7 @@ impl Action {
         }
     }
 
-    fn change(&self) -> &ChangeId {
+    pub fn change(&self) -> &ChangeId {
         match self {
             Self::Mark { change, .. }
             | Self::Endorse { change }
@@ -186,7 +188,10 @@ impl Action {
             }
             Self::Land { change } => match cabaret.land(change, allow)? {
                 Landing::Landed { into } => format!("landed {called} into {}", cabaret.called(&into)?),
-                Landing::Queued { into } => format!("queued {called} to land into {}", cabaret.called(&into)?),
+                Landing::Queued { into } => {
+                    let report = format!("queued {called} to land into {}", cabaret.called(&into)?);
+                    return Ok(Done { report, created: None, complete: false });
+                }
             },
             Self::Rebase { change } => {
                 let Rebase { merged, conflicts, remaining } = cabaret.rebase(change, None, allow)?;
@@ -203,10 +208,11 @@ impl Action {
                         .expect("writing to a string cannot fail");
                 }
                 if !remaining.is_empty() {
-                    write!(done, " before rebasing again onto {}", all(remaining)?)
+                    write!(done, " before rebasing again onto {}", all(remaining.clone())?)
                         .expect("writing to a string cannot fail");
                 }
-                done
+                let complete = conflicts.is_empty() && remaining.is_empty();
+                return Ok(Done { report: done, created: None, complete });
             }
             Self::SetReviewing { change, reviewing } => {
                 cabaret.set_reviewing(change, *reviewing, allow)?;
@@ -250,13 +256,13 @@ impl Action {
                 let (id, parents) = (cabaret.generate_id()?, NEBTreeSet::new(change.clone()));
                 cabaret.create(&id, title, &parents, &cabaret.identity()?, allow)?;
                 let report = format!("created {} with parent {called}", cabaret.called(&id)?);
-                return Ok(Done { report, created: Some(id) });
+                return Ok(Done { report, created: Some(id), complete: true });
             }
             Self::CreateParent { change, title } => {
                 let id = cabaret.generate_id()?;
                 cabaret.create_parent(&id, title, change, &cabaret.identity()?, allow)?;
                 let report = format!("created {} as parent of {called}", cabaret.called(&id)?);
-                return Ok(Done { report, created: Some(id) });
+                return Ok(Done { report, created: Some(id), complete: true });
             }
             Self::SetTitle { change, title } => {
                 cabaret.set_title(change, title.clone(), allow)?;
