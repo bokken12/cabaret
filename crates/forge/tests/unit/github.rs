@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_forge::github::{CommitStatus, GitHub, Open, Response, StatusState};
+use cabaret_forge::github::{CommitStatus, GitHub, Open, Response, StatusState, rate_limited};
 use cabaret_types::log;
 use expect_test::{Expect, expect};
 
@@ -355,6 +355,28 @@ fn status_description_is_cut_to_what_github_takes() {
         CommitStatus { state: Pending, description: "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé…" }
     "#]]
     .assert_eq(&format!("{short:?}\n{long:?}\n"));
+}
+
+#[test]
+fn rate_limits_are_told_from_other_refusals() {
+    let answers = [
+        (403, r#"{"message":"API rate limit exceeded for installation ID 1."}"#),
+        (403, r#"{"message":"You have exceeded a secondary rate limit. Please wait a few minutes."}"#),
+        (429, ""),
+        (403, r#"{"message":"Resource not accessible by integration"}"#),
+        (201, r#"{"description":"over the rate limit"}"#),
+    ];
+    let told = answers.iter().fold(String::new(), |told, (status, body)| {
+        told + &format!("{} {status} {body}\n", rate_limited(*status, body.as_bytes()))
+    });
+    expect![[r#"
+        true 403 {"message":"API rate limit exceeded for installation ID 1."}
+        true 403 {"message":"You have exceeded a secondary rate limit. Please wait a few minutes."}
+        true 429 
+        false 403 {"message":"Resource not accessible by integration"}
+        false 201 {"description":"over the rate limit"}
+    "#]]
+    .assert_eq(&told);
 }
 
 #[test]

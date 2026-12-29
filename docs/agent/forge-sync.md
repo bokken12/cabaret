@@ -62,6 +62,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - The review check is a commit status, `cabaret/review`, on the head of each open pull request: success once nothing of review would keep its change from landing, pending with what is left while something would, failure for broken obligations, and error with the reason for a change that cannot land at all. It says only what the logs say, so it is the same whichever device posts it, and it leaves out what is the lander's alone, such as owning the change.
 - A device posts it only where the repository sets `cabaret.forge.check` (`cab config forge-check set true`), apart from `cabaret.forge.sync`, so that it can be posted beside an import that exports nothing.
 - Nothing is kept of what was posted: each sync asks GitHub for every open pull request's head and what the check says there, and posts where that differs. A head the change's branch is not at is left alone, its review being of other commits; the sync that brings the branch level posts.
+- A sync posts at most eight: first where the check says something else, then where it says nothing yet, each on the most recently changed pull requests first. It stops early if GitHub says it has had too many; later syncs post the rest. GitHub takes 500 such writes an hour, so a server syncing every minute stays under that, and fills in a repository of a thousand open pull requests in a couple of hours. Being limited does not fail the sync, whose other work is done by then.
 
 ## Built
 
@@ -86,7 +87,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - **A change exported with a person's own token** has them as its forge author, so they owe no review of it, where a change they kept to Cabaret would ask them.
 - **Events imported before these rules** stay as they were recorded: importing skips an event the log holds.
 - **Base changes do not strictly replace parents.** An event can only remove the old base and add the new one, so a parent added only in Cabaret survives.
-- **Cost of the check.** Listing heads is one GraphQL request per hundred open pull requests, every sync. GitHub also limits how fast statuses are created, so the first sync of a large repository fails partway, and later ones post the rest.
+- **Cost of the check.** Listing heads is one GraphQL request per hundred open pull requests, every sync.
 - **Cost of polling.** Listing is one REST request per sync and each imported pull request one GraphQL request, one after another; neither is conditional yet, though REST lists support `ETag`s.
 - **A sync fails when the forge does.** An error from GitHub, a rate limit included, fails the whole sync before it pushes.
 - **Paging is untested.** No recorded pull request has more than one page of events.

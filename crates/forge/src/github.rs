@@ -779,6 +779,14 @@ impl CommitStatus {
     }
 }
 
+/// How posting a commit status went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Posting {
+    Posted,
+    /// GitHub takes no more for now.
+    RateLimited,
+}
+
 /// An open pull request's head, and what the review check last said of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Head {
@@ -879,6 +887,8 @@ impl Response<Open> {
 }
 
 const API: &str = "https://api.github.com";
+const MEDIA_TYPE: &str = "application/vnd.github+json";
+
 /// What has been read of a connection that GitHub serves a page at a time.
 struct Page<Node> {
     nodes: Vec<Node>,
@@ -1066,7 +1076,8 @@ impl GitHub {
         Ok(Merged::Commit(self.request::<MergedCommit>("PUT", &url, Some(&serde_json::to_vec(&fields)?))?.sha))
     }
 
-    /// The head of every open pull request, each with what the review check last said of it.
+    /// The head of every open pull request, each with what the review check last said of it, the
+    /// most recently changed first.
     pub fn heads(&self) -> Result<Vec<Head>> {
         let mut heads = Page::default();
         loop {
@@ -1080,12 +1091,16 @@ impl GitHub {
     }
 
     /// Have the review check say `status` of `commit`.
-    pub fn post_review_check(&self, commit: RevisionId, status: &CommitStatus) -> Result<()> {
+    pub fn post_review_check(&self, commit: RevisionId, status: &CommitStatus) -> Result<Posting> {
         let url = format!("{API}/repos/{}/{}/statuses/{commit}", self.owner, self.name);
         let fields =
             json!({ "context": REVIEW_CHECK, "state": status.state.name(), "description": status.description });
-        self.request::<IgnoredAny>("POST", &url, Some(&serde_json::to_vec(&fields)?))?;
-        Ok(())
+        let answer = send(Some(&self.token), MEDIA_TYPE, "POST", &url, Some(&serde_json::to_vec(&fields)?))?;
+        if rate_limited(answer.status, &answer.body) {
+            return Ok(Posting::RateLimited);
+        }
+        answer.read::<IgnoredAny>(&url)?;
+        Ok(Posting::Posted)
     }
 
     /// What GitHub answers the GraphQL `query` given `variables`.
@@ -1096,7 +1111,7 @@ impl GitHub {
 
     /// What GitHub answers to `method` at `url`, sent with `body` if given.
     fn request<T: DeserializeOwned>(&self, method: &str, url: &str, body: Option<&[u8]>) -> Result<T> {
-        request(Some(&self.token), "application/vnd.github+json", method, url, body)
+        request(Some(&self.token), MEDIA_TYPE, method, url, body)
     }
 }
 
@@ -1104,8 +1119,30 @@ impl GitHub {
 /// the ten seconds after which GitHub itself gives up on answering one.
 const STALLED: Duration = Duration::from_secs(30);
 
-/// What GitHub answers to `method` at `url`, sent with `body` if given, as whoever `token`
-/// authenticates and in the media type asked for by `accept`.
+/// What GitHub answered a request with, taken or refused.
+struct Answer {
+    status: u32,
+    body: Vec<u8>,
+}
+
+impl Answer {
+    /// What it holds, unless it refuses what was sent to `url`.
+    fn read<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
+        if !(200..300).contains(&self.status) {
+            let body = String::from_utf8_lossy(&self.body);
+            Err(format!("GitHub answered {} at {url}: {}", self.status, body.trim_end()))?;
+        }
+        Ok(serde_json::from_slice(&self.body)?)
+    }
+}
+
+/// Whether an answer of `status` and `body` refuses a request for coming after too many others.
+/// GitHub also answers 403 to what is not permitted, and only its message tells the two apart.
+pub fn rate_limited(status: u32, body: &[u8]) -> bool {
+    status == 429 || status == 403 && String::from_utf8_lossy(body).contains("rate limit")
+}
+
+/// What GitHub answers to `method` at `url`, as [`send`] sends it, unless it refuses.
 fn request<T: DeserializeOwned>(
     token: Option<&str>,
     accept: &str,
@@ -1113,6 +1150,12 @@ fn request<T: DeserializeOwned>(
     url: &str,
     body: Option<&[u8]>,
 ) -> Result<T> {
+    send(token, accept, method, url, body)?.read(url)
+}
+
+/// Send `method` to `url`, with `body` if given, as whoever `token` authenticates and asking for
+/// the media type `accept`.
+fn send(token: Option<&str>, accept: &str, method: &str, url: &str, body: Option<&[u8]>) -> Result<Answer> {
     let mut headers = List::new();
     if let Some(token) = token {
         headers.append(&format!("Authorization: Bearer {token}"))?;
@@ -1143,11 +1186,7 @@ fn request<T: DeserializeOwned>(
         })?;
         transfer.perform()?;
     }
-    let status = easy.response_code()?;
-    if !(200..300).contains(&status) {
-        Err(format!("GitHub answered {status} at {url}: {}", String::from_utf8_lossy(&answer).trim_end()))?;
-    }
-    Ok(serde_json::from_slice(&answer)?)
+    Ok(Answer { status: easy.response_code()?, body: answer })
 }
 
 /// An OAuth app registered with GitHub, through which someone proves which account is theirs.
