@@ -11,7 +11,7 @@ use super::fixture::{Fixture, alice, id};
 /// `child` on `main` at origin, reviewed and endorsed, and two repositories of alice's synced with it.
 fn shared() -> (Fixture, [Fixture; 2]) {
     let origin = Fixture::bare();
-    origin.solo_root("main", &[]);
+    origin.root("main", &[]);
     origin.create("child", "main", &alice());
     origin.commit("child", &[("child.txt", "child\n")]);
     origin.mark_all("child");

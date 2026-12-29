@@ -13,7 +13,7 @@ use super::fixture::{Fixture, PLACE, alice, id};
 /// `child` on `parent` on `main`, `parent` landed.
 fn landed_parent() -> Fixture {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[("main.txt", "main\n")]);
+    fixture.root("main", &[("main.txt", "main\n")]);
     fixture.create("parent", "main", &alice());
     fixture.commit("parent", &[("parent.txt", "parent\n")]);
     fixture.create("child", "parent", &alice());

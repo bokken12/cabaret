@@ -205,16 +205,14 @@ fn lands_a_range_gathered_into_its_lowest_change() {
     let dir = stack();
     let git = |command: &str| run(&dir, "git", command);
     let cab = |command: &str| run(&dir, env!("CARGO_BIN_EXE_cab"), command);
-    // Only what the test repository's one owner cannot help, so that review has to be carried.
-    let land = "change land --change main..top --allow few-owners";
+    let land = "change land --change main..top";
     expect![[r#"
         cab: stopped at side
         cab: files left to review by: alice@example.com; pass --allow unreviewed to override
         cab: owners not yet endorsed: alice@example.com; pass --allow unendorsed to override
-        cab: it has fewer owners (1) than the 2 it is to have; pass --allow few-owners to override
         cab: files of “a” left to review by: alice@example.com; pass --allow parent-unreviewed to override
     "#]]
-    .assert_eq(&cab("change land --change main..top"));
+    .assert_eq(&cab(land));
     cab("change rebase --change a..top");
     review(&dir, &["a", "b", "side", "top"]);
     expect![[r#"
@@ -266,7 +264,7 @@ fn lands_a_range_through_a_permanent_change() {
         landed side into a
         landed a into main
     "#]]
-    .assert_eq(&cab("change land --change main..side --allow few-owners"));
+    .assert_eq(&cab("change land --change main..side"));
 }
 
 #[test]

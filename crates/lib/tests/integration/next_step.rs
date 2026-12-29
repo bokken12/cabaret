@@ -10,7 +10,7 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, PLACE, SOLO, alice, bob, carol, id, scene, short_id};
+use super::fixture::{Fixture, PAIR, PLACE, alice, bob, carol, id, scene, short_id};
 
 fn next_step(fixture: &Fixture, change: &str) -> String {
     let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
@@ -63,6 +63,7 @@ fn unreviewed_change_requests_review_until_up_for_it() {
 #[test]
 fn change_its_lone_owner_is_done_with_adds_owners_whoever_it_is_up_for_review_by() {
     let fixture = scene();
+    fixture.commit("single", &[PAIR]);
     fixture.mark_all("single");
     fixture.endorse("single");
     expect!["add owners"].assert_eq(&next_step(&fixture, "single"));
@@ -73,7 +74,6 @@ fn change_its_lone_owner_is_done_with_adds_owners_whoever_it_is_up_for_review_by
 #[test]
 fn reviewed_change_awaits_endorsement() {
     let fixture = scene();
-    fixture.commit("single", &[SOLO]);
     fixture.mark_all("single");
     expect!["[!e] endorsement by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
     fixture.endorse("single");
@@ -87,7 +87,6 @@ fn reviewed_change_with_several_parents_waits_for_them_to_land() {
     fixture.cabaret.add_owner(&id("fork-join"), &alice()).unwrap();
     let allow = BTreeSet::from([SafeguardKind::RemovesOthers]);
     fixture.cabaret.remove_owner(&id("fork-join"), &carol(), &allow).unwrap();
-    fixture.commit("fork-join", &[SOLO]);
     fixture.mark_all("fork-join");
     fixture.endorse("fork-join");
     fixture.review_by_all("fork-join");
@@ -119,7 +118,7 @@ fn crs_are_fixed_before_anything_but_review_of_your_own() {
 #[test]
 fn crs_are_fixed_before_landing() {
     let fixture = scene();
-    fixture.commit("single", &[SOLO, ("asks.txt", "CR: finish\n")]);
+    fixture.commit("single", &[("asks.txt", "CR: finish\n")]);
     fixture.mark_all("single");
     fixture.endorse("single");
     fixture.review_by_all("single");
@@ -260,7 +259,6 @@ fn forge_event(fixture: &Fixture, change: &str, time: i64, action: LogAction) {
 #[test]
 fn change_in_its_forges_merge_queue_waits_there_until_dropped() {
     let fixture = scene();
-    fixture.commit("single", &[SOLO]);
     fixture.mark_all("single");
     fixture.endorse("single");
     fixture.review_by_all("single");
@@ -295,7 +293,7 @@ fn naming(fixture: &Fixture, route: &Route) -> String {
 #[test]
 fn pages_call_changes_by_title() {
     let fixture = Fixture::new();
-    fixture.root("main", &[SOLO]);
+    fixture.root("main", &[]);
     for (parent, title) in [("walnut-ember", "Parse roles"), ("cobalt-fern", "Read config")] {
         fixture.create(parent, "main", &alice());
         fixture.cabaret.set_title(&id(parent), Some(title.into()), &BTreeSet::new()).unwrap();

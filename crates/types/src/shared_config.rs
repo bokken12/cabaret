@@ -6,13 +6,11 @@ use crate::error::{Error, Result};
 
 /// What a repository's config file settles for every device alike.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct SharedConfig {
     /// How many owners a change is to have before it goes up for review by all, or lands.
-    #[serde(default = "two")]
     pub minimum_owners: NonZeroUsize,
     /// When an archived change's branch is deleted, its log going to origin's archive.
-    #[serde(default)]
     pub delete_archived_after_days: DeleteAfterDays,
 }
 
@@ -26,11 +24,11 @@ pub enum DeleteAfterDays {
     Days(u16),
 }
 
-fn two() -> NonZeroUsize { NonZeroUsize::MIN.saturating_add(1) }
-
 /// As a repository with no config file has it.
 impl Default for SharedConfig {
-    fn default() -> Self { Self { minimum_owners: two(), delete_archived_after_days: DeleteAfterDays::Never } }
+    fn default() -> Self {
+        Self { minimum_owners: NonZeroUsize::MIN, delete_archived_after_days: DeleteAfterDays::Never }
+    }
 }
 
 /// Reads the text of a config file.

@@ -53,7 +53,7 @@ fn at(fixture: &Fixture, change: &str, commit: RevisionId) -> String {
 
 fn rooted() -> Fixture {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[("shared.txt", "shared\n")]);
+    fixture.root("main", &[("shared.txt", "shared\n")]);
     fixture
 }
 
@@ -452,7 +452,7 @@ fn mark(fixture: &Fixture, reviewer: &Identity, land: Option<RevisionId>, file: 
 fn followed() -> Fixture {
     let fixture = Fixture::new();
     let obligations = "[[rule]]\nfiles = [\"**\"]\nfollow = \"bob@example.com\"\n";
-    fixture.solo_root("main", &[(".cabaret/obligations.toml", obligations)]);
+    fixture.root("main", &[(".cabaret/obligations.toml", obligations)]);
     fixture.create("child", "main", &alice());
     fixture.cabaret.set_permanent(&id("child"), true, &BTreeSet::new()).unwrap();
     fixture

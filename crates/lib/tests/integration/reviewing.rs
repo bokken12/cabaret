@@ -9,11 +9,11 @@ use cabaret_lib::{
 };
 use expect_test::expect;
 
-use super::fixture::{Fixture, PLACE, alice, bob, id, outcome};
+use super::fixture::{Fixture, PAIR, PLACE, alice, bob, id, outcome};
 
 fn feature() -> Fixture {
     let fixture = Fixture::new();
-    fixture.root("main", &[]);
+    fixture.root("main", &[PAIR]);
     fixture.create("feature", "main", &alice());
     fixture
 }

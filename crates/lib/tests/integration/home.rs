@@ -275,13 +275,13 @@ fn owned_changes_with_unmarked_files_await_review() {
         ◌   main
         ├─○   empty      add code
         ╰─◌   infra
-          ╰─○   feature  add owners
+          ╰─○   feature  land into infra
 
         Outbox
         ◌   main
         ├─○   empty      add code
         ╰─◌   infra
-          ╰─○   feature  add owners
+          ╰─○   feature  land into infra
 
         Workspaces
         ○   main  main
@@ -526,7 +526,7 @@ block = "alice@example.com"
 files = ["shared.txt"]
 block = "carol@example.com"
 "#;
-    fixture.solo_root("main", &[(".cabaret/obligations.toml", obligations), ("greeting.txt", "hello\n")]);
+    fixture.root("main", &[(".cabaret/obligations.toml", obligations), ("greeting.txt", "hello\n")]);
 
     act_as(&mut fixture, &bob());
     for (change, content) in [

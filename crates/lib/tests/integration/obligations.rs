@@ -14,7 +14,7 @@ const STORAGE: (&str, &str) = (".cabaret/roles/storage", "bob@example.com\ncarol
 /// file. Alice has reviewed and endorsed it, and it is up for review by all.
 fn governed(governing: &[(&str, &str)]) -> Fixture {
     let fixture = Fixture::new();
-    fixture.solo_root("main", governing);
+    fixture.root("main", governing);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("db/schema.sql", "create\n"), ("docs/guide.md", "guide\n"), ("src/main.rs", "main\n")]);
     fixture.mark_all("child");
@@ -292,7 +292,7 @@ fn broken_change_is_drawn_blocked_for_owner_and_kept_from_others() {
 /// and endorsed it, and it is up for review by all.
 fn altering(governing: &[(&str, &str)], edits: &[(&str, &str)]) -> Fixture {
     let fixture = Fixture::new();
-    fixture.solo_root("main", governing);
+    fixture.root("main", governing);
     fixture.create("child", "main", &alice());
     fixture.commit("child", edits);
     fixture.mark_all("child");

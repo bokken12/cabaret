@@ -122,7 +122,7 @@ fn fix_past_unlanded_parent_refuses_unless_allowed() {
 #[test]
 fn fix_past_landed_parent_keeps_base() {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[]);
+    fixture.root("main", &[]);
     fixture.create("parent", "main", &alice());
     fixture.commit("parent", &[("parent.txt", "parent\n")]);
     fixture.create("child", "parent", &alice());
@@ -137,7 +137,7 @@ fn fix_past_landed_parent_keeps_base() {
           parents main
           owners alice@example.com
           title child
-          base 1fe3e313
+          base 4edb60ca
           diff +child.txt
     "#]]
     .assert_eq(&fixture.describe("child"));
@@ -147,7 +147,7 @@ fn fix_past_landed_parent_keeps_base() {
 #[test]
 fn base_stays_however_fixing_orders_parents() {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[]);
+    fixture.root("main", &[]);
     fixture.create("apple", "main", &alice());
     fixture.commit("apple", &[("apple.txt", "apple\n")]);
     fixture.branch("birch", "main");
@@ -162,7 +162,7 @@ fn base_stays_however_fixing_orders_parents() {
           parents birch main
           owners alice@example.com
           title zeta
-          base 96fa4f32
+          base 653ff4fb
           diff +zeta.txt
     "#]]
     .assert_eq(&fixture.describe("zeta"));
@@ -197,7 +197,7 @@ fn base_holds_all_that_parent_and_change_both_merged() {
 /// `join`, all reviewed, on `left` and `right`, both ready to land.
 fn join() -> Fixture {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[]);
+    fixture.root("main", &[]);
     for side in ["left", "right"] {
         fixture.create(side, "main", &alice());
         fixture.commit(side, &[(side, "new\n")]);
@@ -565,7 +565,6 @@ fn joins_come_after_every_parent_and_land_once_left_with_one() {
     let mut left = BTreeSet::from(changes);
     let mut landed = Vec::new();
     let allow = BTreeSet::from([
-        SafeguardKind::FewOwners,
         SafeguardKind::NonOwner,
         SafeguardKind::ParentUnreviewed,
         SafeguardKind::Unendorsed,

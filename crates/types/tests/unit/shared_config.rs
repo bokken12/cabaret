@@ -10,7 +10,7 @@ fn empty_file_holds_defaults() {
     check(
         "",
         &expect![[r#"
-            Ok(SharedConfig { minimum_owners: 2, delete_archived_after_days: Never })
+            Ok(SharedConfig { minimum_owners: 1, delete_archived_after_days: Never })
         "#]],
     );
     assert_eq!("".parse::<SharedConfig>().unwrap(), SharedConfig::default());
@@ -19,9 +19,9 @@ fn empty_file_holds_defaults() {
 #[test]
 fn minimum_owners_is_read() {
     check(
-        "minimum-owners = 1\n",
+        "minimum-owners = 3\n",
         &expect![[r#"
-            Ok(SharedConfig { minimum_owners: 1, delete_archived_after_days: Never })
+            Ok(SharedConfig { minimum_owners: 3, delete_archived_after_days: Never })
         "#]],
     );
 }
@@ -31,13 +31,13 @@ fn days_until_deletion_are_read() {
     check(
         "delete-archived-after-days = 90\n",
         &expect![[r#"
-            Ok(SharedConfig { minimum_owners: 2, delete_archived_after_days: Days(90) })
+            Ok(SharedConfig { minimum_owners: 1, delete_archived_after_days: Days(90) })
         "#]],
     );
     check(
         "delete-archived-after-days = \"never\"\n",
         &expect![[r#"
-            Ok(SharedConfig { minimum_owners: 2, delete_archived_after_days: Never })
+            Ok(SharedConfig { minimum_owners: 1, delete_archived_after_days: Never })
         "#]],
     );
     check(

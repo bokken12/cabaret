@@ -2,12 +2,12 @@
 
 use expect_test::{Expect, expect};
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, PAIR, alice, id};
 
 /// `child` on the root `main`, owned by alice, adding a file.
 fn child() -> Fixture {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[("greeting.txt", "hello\n")]);
+    fixture.root("main", &[("greeting.txt", "hello\n")]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
     fixture
@@ -73,7 +73,7 @@ fn says_nothing_of_a_head_its_branch_is_not_at() {
 #[test]
 fn lone_owner_done_with_it_is_told_it_has_too_few() {
     let fixture = Fixture::new();
-    fixture.root("main", &[]);
+    fixture.root("main", &[PAIR]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
     fixture.mark_all("child");

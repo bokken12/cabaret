@@ -60,7 +60,7 @@ async function fixture(format) {
   // Reviewed and endorsed, so that the land leaves nothing of it on the home page.
   await cabaret.mark("early", ["early.txt", "notes/early.md"]);
   await done(cabaret.endorse("early", []));
-  await done(cabaret.land("early", ["few-owners"]));
+  await done(cabaret.land("early", []));
   await done(cabaret.create("feature", "main", ["short-id"], "feature"));
   await done(cabaret.workspaceSwitch("feature", []));
   write({ "src/a.txt": "a\n", "src/b.txt": "b\n" });
