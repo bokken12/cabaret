@@ -113,9 +113,9 @@ pub fn fact(label: &str, value: &str) -> String {
 }
 
 /// One of several things in a fact: `shown` as HTML, with a way to take it away, and what that is
-/// called, when `remove` is given.
-pub fn chip(shown: &str, remove: Option<(&Submission, &str)>) -> String {
-    let remove = remove.map_or_default(|(remove, hint)| form(remove, None, "×", None, Some(hint)));
+/// called and the key that presses it, when `remove` is given.
+pub fn chip(shown: &str, remove: Option<(&Submission, &str, Option<&str>)>) -> String {
+    let remove = remove.map_or_default(|(remove, hint, key)| form(remove, None, "×", key, Some(hint)));
     format!("<span class=\"chip\">{shown}{remove}</span>")
 }
 

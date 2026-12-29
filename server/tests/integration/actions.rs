@@ -252,7 +252,7 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
           <button data-key="!e">Endorse</button>
           <button data-key="!r">Rebase onto “bottom”</button></div>
         <div class="fact" data-row><dt>Status</dt><dd><span class="badge">open</span>
-          <button>Archive</button>
+          <button data-key="!a">Archive</button>
           <button>Make permanent</button></dd></div>
         <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice"><b aria-current="true">none</b>
           <button data-key="!v">owners</button>
@@ -277,12 +277,20 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
         let notice = response.headers()[SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
         format!("{}{} {notice}", if refused { "refused, then " } else { "" }, response.status().as_u16())
     };
+    let keyed = |key: &str| {
+        let page = get(&app, change).into_body();
+        let marked = format!("<button data-key=\"{key}\"");
+        let pressed = page.split(&marked).skip(1).map(|rest| rest.split_once("</button>").unwrap().0);
+        pressed.collect::<Vec<_>>().join("\n")
+    };
     expect!["303 cabaret_notice=%E2%80%9Ctop%E2%80%9D+reviewing%3A+owners"].assert_eq(&done("owners", &[]));
     expect!["refused, then 303 cabaret_notice=added+%E2%80%9Cbehind%E2%80%9D+as+a+parent+of+%E2%80%9Ctop%E2%80%9D"]
         .assert_eq(&done("Add parent", &[("parent", "behind")]));
     expect!["303 cabaret_notice=removed+%E2%80%9Cbottom%E2%80%9D+as+a+parent+of+%E2%80%9Ctop%E2%80%9D"]
         .assert_eq(&done("Remove “bottom”", &[]));
     expect!["303 cabaret_notice=endorsed+%E2%80%9Ctop%E2%80%9D"].assert_eq(&done("Endorse", &[]));
+    // The key that endorses then withdraws.
+    expect![[r#" title="Withdraw endorsement" aria-label="Withdraw endorsement">×"#]].assert_eq(&keyed("!e"));
     expect!["303 cabaret_notice=withdrew+endorsement+of+%E2%80%9Ctop%E2%80%9D"]
         .assert_eq(&done("Withdraw endorsement", &[]));
     expect!["refused, then 303 cabaret_notice=%E2%80%9Ctop%E2%80%9D+is+now+permanent"]
@@ -291,7 +299,7 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
     expect![[r#"
         <div class="actions"></div>
         <div class="fact" data-row><dt>Status</dt><dd><span class="badge">archived</span>
-          <button>Unarchive</button></dd></div>
+          <button data-key="!a">Unarchive</button></dd></div>
         <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice">
           <button>none</button>
           <button>owners</button><b aria-current="true">all</b></span></dd></div>
