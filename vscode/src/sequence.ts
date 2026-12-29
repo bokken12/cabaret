@@ -9,10 +9,16 @@ import { calledAll, command } from "./session.js";
 export type Step = { report: string; complete: boolean };
 
 /**
- * The step to run on each change of a sequence, the order to go through them when not top down,
- * and what to do once every step completed.
+ * The step to run on each change of a sequence, the order to go through them when not parents
+ * first, or which to go to next of those left where that depends on the steps before, and what to
+ * do once every step completed.
  */
-export type Plan = { order?: ChangeId[]; step: (change: ChangeId) => Promise<Step>; finish?: () => Promise<void> };
+export type Plan = {
+  order?: ChangeId[];
+  next?: (left: Set<ChangeId>) => Promise<ChangeId>;
+  step: (change: ChangeId) => Promise<Step>;
+  finish?: () => Promise<void>;
+};
 
 export function notify(report: string): void {
   void vscode.window.showInformationMessage(`Cabaret: ${report}`);
@@ -20,7 +26,7 @@ export function notify(report: string): void {
 
 /**
  * Like `action`, but over a selection on the home page `run` goes through the selected changes
- * top down, notifying of each as it is done and stopping at the first it cannot complete.
+ * parents first, notifying of each as it is done and stopping at the first it cannot complete.
  */
 export function sequencedAction(
   name: string,
@@ -42,23 +48,26 @@ export function plannedSequence(
   return command(name, async (cabaret) => {
     const selected = pages.active()?.selectedChanges();
     const active = selected === undefined ? await activeChange(cabaret, pages) : undefined;
-    const changes = selected ?? (active === undefined ? [] : [active]);
-    if (changes.length === 0) {
+    const subjects = selected ?? (active === undefined ? [] : [active]);
+    if (subjects.length === 0) {
       return;
     }
+    const changes = await cabaret.parentsFirst(new Set(subjects));
     const planned = await plan(cabaret, changes);
     if (planned === undefined) {
       return;
     }
-    const order = planned.order ?? changes;
+    const left = new Set(planned.order ?? changes);
     try {
-      for (const [index, change] of order.entries()) {
+      while (left.size > 0) {
+        const [first] = left;
+        const change = planned.next === undefined ? first! : await planned.next(left);
         const { report, complete } = await planned.step(change);
         notify(report);
-        const skipped = order.slice(index + 1);
+        left.delete(change);
         if (!complete) {
-          if (skipped.length > 0) {
-            notify(`stopped before ${await calledAll(cabaret, skipped)}`);
+          if (left.size > 0) {
+            notify(`stopped before ${await calledAll(cabaret, left)}`);
           }
           return;
         }
