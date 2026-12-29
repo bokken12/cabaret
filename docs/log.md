@@ -5,7 +5,7 @@ The source of truth for each change is its log. The log is append-only, and perm
 Each log commit consists of
 
 - its author and time, as the commit's own
-- possibly a future source to map onto forge actions?
+- possibly a source to map onto forge actions?
 - the `action`s it took, one per line
 
 Where the `action` may be any of (incomplete)
@@ -18,10 +18,10 @@ Where the `action` may be any of (incomplete)
 
 ## Syncing
 
-`cab fetch` exchanges logs with origin in both directions. Origin's logs are fetched to `refs/cabaret/remotes/origin/changes/<name>`, which sits outside `refs/remotes/origin/` so that no branch name can collide with them. Each one is merged into the local log, and then every local log is pushed back. Pushes are never forced, so a push that loses a race is rejected, and the next fetch merges it in.
+`cab sync` exchanges logs with origin in both directions. Origin's logs are fetched to `refs/cabaret/remotes/origin/changes/<name>`, which sits outside `refs/remotes/origin/` so that no branch name can collide with them. Each one is merged into the local log, and then every local log is pushed back. Pushes are never forced, so a push that loses a race is rejected, and the next fetch merges it in.
 
 A merge fast-forwards when one log has already seen the other. Otherwise it writes a merge commit on both heads. The merge commit takes no actions of its own, since folding already orders both sides. Its description is the two sides' descriptions merged 3-way from the latest commit both had seen, with any conflict kept as text.
 
 ## Compatibility
 
-Logs entries written by one version of Cabaret must always be readable by all future versions of Cabaret, and so actions will likely be versioned. We do not make the same guarantee that newer versions always be readable by older versions.
+Logs entries written by one version of Cabaret must always be readable by all future versions of Cabaret, and so actions will need to be versioned. We do not make the same guarantee that newer versions always be readable by older versions.
