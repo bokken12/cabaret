@@ -1,1 +1,3 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/lib.rs","revision":"a7142f9e7a76a309d370aed1fe6ff3dbddac87ba"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/tests/exports.rs","revision":"a7142f9e7a76a309d370aed1fe6ff3dbddac87ba"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"a7142f9e7a76a309d370aed1fe6ff3dbddac87ba"}
