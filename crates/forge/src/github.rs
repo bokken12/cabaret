@@ -2,7 +2,8 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    process::Command,
+    io::Write as _,
+    process::{Command, Stdio},
     time::Duration,
 };
 
@@ -899,7 +900,8 @@ impl GitHub {
     }
 
     /// Reach `owner`'s repository `name` as whoever `GITHUB_TOKEN` authenticates, or else whoever
-    /// `gh` is logged in as; `None` when neither names anyone.
+    /// `gh` is logged in as, or else whoever git pushes there as over HTTPS; `None` when none of
+    /// them names anyone. Asked anew each time, as a GitHub App's tokens last an hour.
     pub fn connect(owner: &str, name: &str) -> Result<Option<Self>> {
         Ok(token()?.map(|token| Self { token, owner: owner.to_owned(), name: name.to_owned() }))
     }
@@ -1180,6 +1182,26 @@ fn token() -> Result<Option<String>> {
     }
     match Command::new("gh").args(["auth", "token"]).output() {
         Ok(gh) if gh.status.success() => Ok(Some(String::from_utf8(gh.stdout)?.trim().to_owned())),
-        _ => Ok(None),
+        _ => git_credential(),
     }
+}
+
+/// The password git's credential helpers hold for GitHub, which is a token, without asking anyone
+/// for one they lack.
+fn git_credential() -> Result<Option<String>> {
+    let mut git = Command::new("git")
+        .args(["credential", "fill"])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        // Set but empty, so that no other askpass program is looked for.
+        .env("GIT_ASKPASS", "")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    git.stdin.take().expect("stdin is piped").write_all(b"protocol=https\nhost=github.com\n\n")?;
+    let filled = git.wait_with_output()?;
+    if !filled.status.success() {
+        return Ok(None);
+    }
+    Ok(String::from_utf8(filled.stdout)?.lines().find_map(|line| line.strip_prefix("password=")).map(str::to_owned))
 }

@@ -48,7 +48,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - A pull request opened by a sync is imported by that sync, so the change knows of its forge change before anything lands it.
 - A merge whose commit does not take the head as its second parent is a squash or a rebase. It is recorded as any land is, with that commit, and the sync that first learns of it says so (`Synced::squashed`). Changes built on it fix their parents and rebase as after any land, meeting its work again under the new commit.
 - Identities imported from GitHub are `github:<login>` and are never mapped to an email while importing, which would make devices write different commits.
-- The token is `GITHUB_TOKEN`, else `gh auth token`.
+- The token is `GITHUB_TOKEN`, else `gh auth token`, else the password git's credential helpers give for `https://github.com`.
 - A pull request's body is the change's description. Each edit of the body is an event that sets the description; opening carries the body it was opened with. GitHub gives every edit an id, a time and the whole body it left (`userContentEdits`), and keeps the opening body as the oldest edit once there is a later one.
 - Importing puts the latest newly imported body in the description, unless the log has held that text before: that is GitHub saying back what was exported, and must not undo a later edit made here. So a body cleared on GitHub is not cleared here, every log having held an empty description.
 - Exporting sets a pull request's body to the description whenever the two differ, conflict text included, and opens one with it.
