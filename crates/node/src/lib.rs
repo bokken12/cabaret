@@ -462,7 +462,7 @@ impl CabaretJs {
         id: Option<ChangeId>,
     ) -> napi::Result<Either<ChangeId, Refused>> {
         self.blocking(move |cabaret| {
-            let id = id.unwrap_or_else(ChangeId::generate);
+            let id = id.map_or_else(|| cabaret.generate_id(), Ok)?;
             let parents = NEBTreeSet::new(parent);
             attempt(cabaret.create(&id, &title, &parents, &cabaret.identity()?, &allow).map(|()| id))
         })
@@ -478,7 +478,7 @@ impl CabaretJs {
         allow: BTreeSet<SafeguardKind>,
     ) -> napi::Result<Either<ChangeId, Refused>> {
         self.blocking(move |cabaret| {
-            let id = ChangeId::generate();
+            let id = cabaret.generate_id()?;
             attempt(cabaret.create_parent(&id, &title, &child, &cabaret.identity()?, &allow).map(|()| id))
         })
         .await

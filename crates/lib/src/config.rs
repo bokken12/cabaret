@@ -1,5 +1,6 @@
-use cabaret_config::{Scope, Setting};
-use cabaret_types::{Identity, Result};
+use cabaret_config::{Prefix, Scope, Setting};
+use cabaret_types::{ChangeId, Identity, Result};
+use jiff::ZonedDateTime;
 
 use crate::cabaret::Cabaret;
 
@@ -7,6 +8,11 @@ impl Cabaret {
     // TODO(joel): delete?
     /// The identity this acts as: its actor's.
     pub fn identity(&self) -> Result<Identity> { self.store.query(|txn| txn.identity()) }
+
+    /// An id for a new change: a generated one behind the configured prefix.
+    pub fn generate_id(&self) -> Result<ChangeId> {
+        self.config::<Prefix>()?.unwrap_or_default().apply(&ChangeId::generate(), &ZonedDateTime::now())
+    }
 
     /// `S` as git config reads it here, from whichever scope sets it.
     pub fn config<S: Setting>(&self) -> Result<Option<S>> { cabaret_config::get(&self.store.repo.to_thread_local()) }

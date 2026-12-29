@@ -118,11 +118,7 @@ fn init(path: &Path, kind: Kind) -> gix::Repository {
 fn configure(repo: &gix::Repository, name: &str, email: &str, extra: &str) {
     let config_path = repo.git_dir().join("config");
     let config = fs::read_to_string(&config_path).unwrap();
-    fs::write(
-        config_path,
-        format!("{config}[user]\n\tname = {name}\n\temail = {email}\n[cabaret]\n\tprefix =\n{extra}"),
-    )
-    .unwrap();
+    fs::write(config_path, format!("{config}[user]\n\tname = {name}\n\temail = {email}\n{extra}")).unwrap();
 }
 
 impl Fixture {
