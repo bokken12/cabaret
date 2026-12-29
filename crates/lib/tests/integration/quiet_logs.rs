@@ -286,12 +286,19 @@ fn archive_is_written_on_the_logs_and_branches_it_takes_in() {
 }
 
 #[test]
-fn commit_pushed_after_the_move_reopens_the_change() {
+fn commit_pushed_after_the_move_waits_for_the_change_to_be_unarchived() {
     let (origin, [lander, other]) = shared(AT_ONCE);
     land(&lander, "child");
     sync(&lander);
     let late = origin.commit_on("child", lander.tip("child"), &[("late.txt", "late\n")]);
     for clone in [&other, &lander] {
+        sync(clone);
+        let child = clone.snapshot("child");
+        assert!(child.archived);
+        assert_eq!(origin.branch_tip("child"), Some(late));
+    }
+    lander.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    for clone in [&lander, &other] {
         sync(clone);
         let child = clone.snapshot("child");
         assert!(!child.archived);

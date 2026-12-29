@@ -96,7 +96,7 @@ fn quiet_logs<'txn>(txn: &'txn Transaction<'txn>) -> Result<Vec<Move>> {
     candidates.extend(changes_under(&txn.repo, ChangeIdRef::ORIGIN_LOG_REF_PREFIX)?);
     let mut archived = Vec::new();
     for change_id in candidates {
-        if txn.logged(&change_id)?.archived && !txn.reopened_on_origin(&change_id)? {
+        if txn.logged(&change_id)?.archived && !txn.pushed_past(&change_id)? {
             archived.push(change_id);
         }
     }

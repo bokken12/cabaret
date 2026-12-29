@@ -98,7 +98,7 @@ Refs should not accumulate for ever: every fetch lists them all. Archiving moves
 - Only origin's archive counts. A device never writes its own ahead of the push, so there are never two to merge.
 - Sync drops a log the archive holds all of before it pushes, so a stale device does not put it back. A Cabaret from before the archive does, and the next sync of a newer one takes it out again.
 - A write after the move, such as a late review, gives the log its ref back, continuing from the archived head, until it is quiet again.
-- A name whose log is archived is refused for a new change. One made with git or on the forge can still meet an old log, and then reads as that change with commits pushed past it.
+- A name whose log is archived is refused for a new change. One made with git or on the forge can still meet an old log, and then reads as that change, archived, with commits pushed past it.
 - Home and the list of changes leave archived logs out. The change still opens by its id, and is still listed where it landed.
 
 ### The trunk is a parent everyone has reviewed
@@ -145,15 +145,17 @@ Review state and comments are written to origin, so reviewing needs push access,
 
 A commit never counts as its author's review of it: reviewing your own work is a separate step from writing it. After any commit each owner has files to review again. An owner who is not around, such as an agent whose session ended, is handled by the safeguards that already allow landing past outstanding review, or by handing the work back: a person who edits an agent's change should have an agent review those edits, even one without the original session.
 
-### Commits pushed past a land reopen the change
+### Commits pushed past a land wait for the change to be unarchived
 
 Commits can reach a change after it landed, most often from a device that had not yet heard of the land.
 
-- A change whose branch holds commits that neither what was archived nor its parents have is open, whatever its log says, and asks for review and landing of those commits alone. Nothing records this: it is read from the branch, which says what an open change contains, while the log says what already happened to it.
-- This replaces leaving it archived, marked as holding unlanded work, until someone unarchived it: that hid work from everyone but its owners. A land seen late reopens nothing by itself, only where there are commits it did not land.
-- Landing or archiving it again closes it. A branch moved to somewhere within its parent, as git may leave one after a merge, stays archived.
-- Committing with `cab` to a change known to be archived is refused.
-- The change's earlier forge change is merged and cannot be reopened, so export opens a new one from the same branch, and the change's forge state is that of its latest forge change.
+- An archived change stays archived whatever its branch gains, so that it is open or not by what its log says alone, as a forge's pull request is.
+- One whose branch holds commits that neither what was archived nor its parents have asks its owners to unarchive it. Nothing records this: it is read from the branch. Unarchiving takes the commits up, for review and landing of those alone.
+- Only owners are asked, so the work is hidden from everyone else until one of them acts. The alternative, reading such a change as open, shows it to its reviewers at once, but leaves a change open whose pull request is closed, with no write to say it should be reopened.
+- Those commits are synced like any others, and keep the change's log and branch from being cleared away.
+- A branch moved to somewhere within its parent, as git may leave one after a merge, asks nothing.
+- Committing with `cab` to an archived change is refused.
+- An earlier forge change that was merged cannot be reopened, so export opens a new one from the same branch, and the change's forge state is that of its latest forge change.
 
 ### Sync moves only clean workspaces
 

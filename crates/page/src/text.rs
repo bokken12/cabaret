@@ -540,6 +540,7 @@ impl NextStep {
     /// The key taking the step, where it is `viewer`'s to take.
     fn key(&self, owner: bool, viewer: &Identity) -> Option<&'static str> {
         match self {
+            Self::Unarchive => owner.then_some("!a"),
             Self::FixParents => owner.then_some("!pf"),
             Self::ResolveParentConflicts { .. } | Self::LandParents { .. } => Some("^"),
             Self::Rebase { .. } => owner.then_some("!r"),
