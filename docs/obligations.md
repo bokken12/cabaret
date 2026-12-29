@@ -25,4 +25,4 @@ The obligations system aims to be fairly expressive, allowing you to write thing
 
 ## Owners
 
-In addition to the per-file obligations system, there are also per-change owners. They are assigned review for all files in the change, and must explicitly grant whole-change endorsement before it lands. The required number of such owners can be configured at the repository level or at do-not-inherit root subfolders.
+In addition to the per-file obligations system, there are also per-change owners. They are assigned review for all files in the change, and must explicitly grant whole-change endorsement before it lands. The required number of such owners can be configured at the repository level.
