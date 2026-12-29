@@ -7,7 +7,7 @@ use std::{
 };
 
 use cabaret_config::{ForgeCheck, ForgeCursor, ForgeSyncing, Scope, SyncedAt};
-use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
+use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, Posting, PullRequest, StatusState, Updated};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Error, ForgeChangeId, Landing, Result, Reviewing, RevisionId,
     log::{ForgeEvent, LogAction},
@@ -25,6 +25,10 @@ use crate::{
     review::carry_review,
     transaction::{Change, ChangeOp, ForgeChange, ForgeState, Status, archive, changes_under, peeled},
 };
+
+/// The most review checks one sync posts: GitHub takes 500 such writes an hour, and a server
+/// syncs about once a minute.
+const CHECKS_PER_SYNC: usize = 8;
 
 /// What brings a change's forge change level with it, where it is not yet so.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -353,7 +357,8 @@ impl Cabaret {
 
     /// Post the review check on the head of each of origin's open pull requests where it does not
     /// already say what [`Self::review_check`] does, so that nothing is kept of what was posted.
-    /// Only where the repository has asked for it, as [`ForgeCheck`].
+    /// It stops at [`CHECKS_PER_SYNC`], or once GitHub takes no more, leaving the rest to later
+    /// syncs. Only where the repository has asked for it, as [`ForgeCheck`].
     // TODO-someday(joel): a merge queue's candidates need the check of their pull request too.
     fn post_review_checks(&self) -> Result<()> {
         let repo = self.reloaded()?;
@@ -361,7 +366,11 @@ impl Cabaret {
             return Ok(());
         }
         let Some(github) = github(&repo)? else { return Ok(()) };
-        for Head { head_ref_name, is_cross_repository, commit, status } in github.heads()? {
+        let mut heads = github.heads()?;
+        // What is wrong misleads, where what is missing only keeps people waiting.
+        heads.sort_by_key(|head| head.status.is_none());
+        let mut posted = 0;
+        for Head { head_ref_name, is_cross_repository, commit, status } in heads {
             // A fork's head branch is no change here.
             if is_cross_repository {
                 continue;
@@ -370,7 +379,13 @@ impl Cabaret {
             if let Some(check) = check
                 && status.as_ref() != Some(&check)
             {
-                github.post_review_check(commit, &check)?;
+                match github.post_review_check(commit, &check)? {
+                    Posting::Posted => posted += 1,
+                    Posting::RateLimited => break,
+                }
+                if posted == CHECKS_PER_SYNC {
+                    break;
+                }
             }
         }
         Ok(())
