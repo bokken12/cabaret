@@ -1,0 +1,1 @@
+The page saying that safeguards refused an action takes the keys an editor's dialog does. Enter held down since the page before does not count.
