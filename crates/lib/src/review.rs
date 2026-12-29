@@ -143,11 +143,14 @@ impl Change<'_> {
 ///   child did to those files. For one who does not own the parent, so does what the child never asked them for and
 ///   they did not read there: the land may ask it of them first, by obligations only one side had.
 /// - Something left of both: what they had left of the child is marked reviewed at its tip, since they will read it as
-///   part of the parent.
+///   part of the parent. So too when obligations of both block on them for what they had left of the child, whatever
+///   they had left of the parent: allowing the land past them there does not allow the parent's.
 pub fn carry_review<'txn>(child: &mut Change<'txn>, parent: &mut Change<'txn>, before: RevisionId) -> Result<()> {
     let left_of_child = child.left_to_review()?;
+    let blocking_child = child.asked()?.block;
     let left_before = parent.at(before).left_to_review()?;
     let left_landed = parent.left_to_review()?;
+    let blocking_landed = parent.asked()?.block;
     let changed_by_child: BTreeSet<RepoPath> =
         child.changed_files(&[])?.into_iter().map(|file| file.path().clone()).collect();
     let landed = parent.tip;
@@ -157,7 +160,10 @@ pub fn carry_review<'txn>(child: &mut Change<'txn>, parent: &mut Change<'txn>, b
     for reviewer in reviewers {
         let [left_of_child, left_before, left_landed] =
             [&left_of_child, &left_before, &left_landed].map(|left| left.get(reviewer).unwrap_or(&none));
-        let (land, change, files) = match left_of_child.is_empty() || left_before.is_empty() {
+        let owed = blocking_child
+            .get(reviewer)
+            .is_some_and(|files| blocking_landed.get(reviewer).is_some_and(|landed| files.is_subset(landed)));
+        let (land, change, files) = match left_of_child.is_empty() || (left_before.is_empty() && !owed) {
             true => {
                 let mut files = left_landed - left_before;
                 if !parent.reviews_every_file(reviewer) {

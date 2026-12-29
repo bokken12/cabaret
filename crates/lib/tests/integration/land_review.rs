@@ -214,6 +214,25 @@ fn review_asked_by_rule_change_restores_is_left_in_parent() {
 }
 
 #[test]
+fn blocking_review_allowed_past_is_left_in_parent() {
+    let mut fixture = Fixture::new();
+    fixture.root("main", &[DATABASE_RULE, ("db/schema.sql", "create\n")]);
+    fixture.create("mid", "main", &alice());
+    fixture.commit("mid", &[("mid.txt", "mid\n")]);
+    review(&fixture, "mid");
+    fixture.review_by_all("mid");
+    fixture.create("child", "mid", &alice());
+    fixture.commit("child", &[("db/schema.sql", "drop\n")]);
+    review(&fixture, "child");
+    fixture.review_by_all("child");
+    expect!["landed into mid"].assert_eq(&land(&fixture, "child", &[SafeguardKind::Unreviewed]));
+    expect!["refused: files left to review by: bob@example.com"].assert_eq(&land(&fixture, "mid", &[]));
+    act_as(&mut fixture, &bob());
+    expect![[r#"["db/schema.sql"]"#]].assert_eq(&left(&fixture, "mid"));
+    expect!["[]"].assert_eq(&left(&fixture, "child"));
+}
+
+#[test]
 fn nothing_is_carried_into_root() {
     let fixture = stack();
     let before = [("tip", fixture.tip("mid")), ("base", fixture.tip("main"))];
