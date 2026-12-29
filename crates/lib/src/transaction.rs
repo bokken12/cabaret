@@ -30,7 +30,7 @@ mod submodule;
 mod tree;
 mod workspace;
 
-pub use change::{Change, Landed, Logged, Queue, VirtualMerges};
+pub use change::{Change, Landed, Logged, Memos, Queue};
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
 pub use workspace::{Status, Workspace};
@@ -50,7 +50,7 @@ pub struct Transaction<'txn> {
     pub repo: Repository,
     /// Opened when first asked for, `None` where the repository has none.
     commit_graph: OnceCell<Option<gix::commitgraph::Graph>>,
-    virtual_merges: &'txn VirtualMerges,
+    memos: &'txn Memos,
     actor: &'txn Actor,
     changes: FrozenBTreeMap<ChangeId, Box<Change<'txn>>>,
     logs: FrozenBTreeMap<ChangeId, Box<Logged>>,
@@ -89,7 +89,7 @@ pub(crate) fn peeled(repo: &Repository, reference: gix::Reference<'_>) -> Result
 impl<'txn> Transaction<'txn> {
     pub fn new(
         mut repo: Repository,
-        virtual_merges: &'txn VirtualMerges,
+        memos: &'txn Memos,
         actor: &'txn Actor,
         locks: Vec<Marker>,
         allowed_safeguards: &'txn BTreeSet<SafeguardKind>,
@@ -98,7 +98,7 @@ impl<'txn> Transaction<'txn> {
         Self {
             repo,
             commit_graph: OnceCell::new(),
-            virtual_merges,
+            memos,
             actor,
             changes: FrozenBTreeMap::new(),
             logs: FrozenBTreeMap::new(),
