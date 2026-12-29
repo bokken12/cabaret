@@ -85,7 +85,23 @@ pub struct PullRequest {
     pub last_edited_at: Option<String>,
     /// Who last changed the body.
     pub editor: Option<Actor>,
+    pub review_requests: ReviewRequests,
     pub timeline_items: TimelineItems,
+}
+
+/// The reviews asked for and not yet given; GitHub takes no more than fit one page.
+#[derive(Debug, Deserialize)]
+pub struct ReviewRequests {
+    pub nodes: Vec<ReviewRequest>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewRequest {
+    /// Whether GitHub asked by itself, for `CODEOWNERS`, though its event names whoever set that off.
+    pub as_code_owner: bool,
+    /// `None` for one the token may not see.
+    pub requested_reviewer: Option<Reviewer>,
 }
 
 /// A pull request's body as a description: line endings as git keeps them, and none when empty.
@@ -345,6 +361,26 @@ impl PullRequest {
         last.flatten()
     }
 
+    /// The events of asking those whose review is still to come as code owners.
+    fn asked_as_code_owners(&self) -> BTreeSet<&str> {
+        let mut last = BTreeMap::new();
+        for item in &self.timeline_items.nodes {
+            if let TimelineItem::ReviewRequestedEvent {
+                id, requested_reviewer: Some(Reviewer::User { login }), ..
+            } = item
+            {
+                last.insert(login, id.as_str());
+            }
+        }
+        let pending = self.review_requests.nodes.iter().filter(|request| request.as_code_owner);
+        pending
+            .filter_map(|request| match &request.requested_reviewer {
+                Some(Reviewer::User { login }) => last.get(login).copied(),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// This pull request's history as the events importing records, oldest first. Opening it is
     /// the first, under the pull request's own id, and sets what later events then change: GitHub
     /// keeps no event for it, so how it began is read back from the first event to change each.
@@ -367,6 +403,9 @@ impl PullRequest {
     ///   origin no longer has, only endorses.
     /// - Someone a person asks to review becomes an owner, as does whoever reviews unasked. Someone an app asks does
     ///   not, nor by then reviewing: the app asks for whoever the change already asks.
+    /// - Someone asked for `CODEOWNERS` becomes one only by reviewing, since any one of those it names will do. GitHub
+    ///   says why it asked only until they review, so the event is recorded though it does nothing: importing it later
+    ///   would make them an owner.
     pub fn events(&self, merge_base: Option<RevisionId>, lost: &BTreeSet<RevisionId>) -> Result<Vec<ForgeEvent>> {
         assert!(
             !self.timeline_items.page_info.has_next_page,
@@ -427,6 +466,7 @@ impl PullRequest {
         let mut in_comments = in_timeline.clone();
         let mut is_closed = false;
         let mut asked_by_app = BTreeSet::new();
+        let asked_as_code_owners = self.asked_as_code_owners();
         for item in items {
             match item {
                 TimelineItem::ClosedEvent { .. } | TimelineItem::MergedEvent { .. } => is_closed = true,
@@ -454,8 +494,14 @@ impl PullRequest {
                     false => asked_by_app.remove(login),
                 };
             }
-            let reading =
-                Reading { author: author.as_ref(), land: land.as_ref(), closed, lost, asked_by_app: &asked_by_app };
+            let reading = Reading {
+                author: author.as_ref(),
+                land: land.as_ref(),
+                closed,
+                lost,
+                asked_by_app: &asked_by_app,
+                asked_as_code_owners: &asked_as_code_owners,
+            };
             events.extend(item.event(&reading, &mut in_timeline)?);
         }
         if let Some(at) = &self.last_edited_at {
@@ -491,12 +537,14 @@ struct Reading<'a> {
     lost: &'a BTreeSet<RevisionId>,
     /// The logins an app, and no person since, has asked to review it by now.
     asked_by_app: &'a BTreeSet<&'a String>,
+    /// See [`PullRequest::asked_as_code_owners`].
+    asked_as_code_owners: &'a BTreeSet<&'a str>,
 }
 
 impl TimelineItem {
     /// `None` for an event that changes nothing a change records.
     fn event(&self, reading: &Reading<'_>, events: &mut Events) -> Result<Option<ForgeEvent>> {
-        let &Reading { author, land, closed, lost, asked_by_app } = reading;
+        let &Reading { author, land, closed, lost, asked_by_app, asked_as_code_owners } = reading;
         let by_app = |actor: &Option<Actor>| actor.as_ref().is_some_and(Actor::is_bot);
         let (id, at, actor, actions) = match self {
             Self::RenamedTitleEvent { id, created_at, actor, current_title, .. } => {
@@ -529,7 +577,13 @@ impl TimelineItem {
                 created_at,
                 actor,
                 requested_reviewer: Some(Reviewer::User { login }),
-            } if !by_app(actor) => (id, created_at, actor, vec![LogAction::AddOwner { owner: account(login) }]),
+            } if !by_app(actor) => {
+                let actions = match asked_as_code_owners.contains(id.as_str()) {
+                    true => Vec::new(),
+                    false => vec![LogAction::AddOwner { owner: account(login) }],
+                };
+                (id, created_at, actor, actions)
+            }
             Self::ReviewRequestRemovedEvent {
                 id,
                 created_at,

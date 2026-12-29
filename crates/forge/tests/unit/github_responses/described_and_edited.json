@@ -19,6 +19,7 @@
                 "editor": {
                     "login": "alice"
                 },
+                "reviewRequests": { "nodes": [] },
                 "timelineItems": {
                     "pageInfo": {
                         "hasNextPage": false,
