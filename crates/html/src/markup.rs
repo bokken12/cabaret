@@ -41,9 +41,7 @@ pub fn refused(why: &[String], again: &Submission) -> String {
     format!(
         "<main class=\"page\">\n<h1>Refused</h1>\n<ul class=\"refused\">\n{why}</ul>\n\
          <div class=\"actions\">{}{}</div>\n</main>\n",
-        // CR(joel for claude): I'm not sure I want enter here. It was unavoidable in vscode, but in general I like the
-        // extra friction of needing to click. We can keep escape.
-        button(again, "Proceed anyway", Some("Enter")),
+        button(again, "Proceed anyway", None),
         button_link(&again.back, "Cancel", Some("Escape")),
     )
 }

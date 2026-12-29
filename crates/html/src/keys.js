@@ -163,8 +163,7 @@ document.addEventListener("keydown", (event) => {
   if (["Enter", " "].includes(event.key) && event.target.matches("button, a, summary:not([data-row])")) {
     return;
   }
-  // Enter held down from the page before is not an answer to what this one asks.
-  if (event.key === "Shift" || (event.key === "Enter" && event.repeat)) {
+  if (event.key === "Shift") {
     return;
   }
   if (event.timeStamp - pendingSince > CHORD) {
