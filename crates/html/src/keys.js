@@ -318,6 +318,10 @@ document.addEventListener("dblclick", (event) => {
 });
 
 document.addEventListener("click", (event) => {
+  if (event.target.matches("[data-says]")) {
+    say(event.target.textContent);
+    return;
+  }
   if (event.target.matches("[data-on-change]")) {
     void pressOnChange(event.target);
     return;
