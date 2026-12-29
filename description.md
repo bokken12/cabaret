@@ -1,0 +1,3 @@
+GitHub asks everyone `CODEOWNERS` names for a file to review, of whom any one will do, and does so in the name of whoever opened the pull request. Importing took each for someone a person had asked, so made them all owners, who must all endorse before the change can land.
+
+Now they become owners only by reviewing. Obligations are what hold a change for code owners. Requests already imported stay as they were recorded.
