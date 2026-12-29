@@ -8,7 +8,8 @@ use std::fmt::Write as _;
 use cabaret_lib::{Cabaret, ChangeIdRef, Result};
 
 use crate::{
-    action::{self, Submission},
+    action::{self, Action, Submission},
+    sequence::{self, Sequence},
     view::{Field, View},
 };
 
@@ -37,12 +38,30 @@ pub fn message(text: &str) -> String {
 
 /// Why an action was refused, offering it `again` with that allowed.
 pub fn refused(why: &[String], again: &Submission) -> String {
+    refusal("Refused", why, &button(again, "Proceed anyway", None), &again.back)
+}
+
+/// Why `action` was refused among others, offering to go on from it with that allowed.
+pub fn refused_among(cabaret: &Cabaret, action: &Action, why: &[String], again: &Sequence) -> Result<String> {
+    let what = format!("Refused: {} {}", action.name().replace('-', " "), cabaret.called(action.change())?);
+    let hidden: String = again
+        .fields()
+        .iter()
+        .map(|(name, value)| format!("<input type=\"hidden\" name=\"{name}\" value=\"{}\">", escape(value)))
+        .collect();
+    let again_form =
+        format!("<form method=\"post\" action=\"{}\">{hidden}<button>Proceed anyway</button></form>", sequence::PATH);
+    Ok(refusal(&what, why, &again_form, &again.back))
+}
+
+fn refusal(what: &str, why: &[String], again: &str, back: &View) -> String {
     let why: String = why.iter().map(|why| format!("<li>{}</li>\n", escape(why))).collect();
     format!(
-        "<main class=\"page\">\n<h1>Refused</h1>\n<ul class=\"refused\">\n{why}</ul>\n\
+        "<main class=\"page\">\n<h1>{}</h1>\n<ul class=\"refused\">\n{why}</ul>\n\
          <div class=\"actions\">{}{}</div>\n</main>\n",
-        button(again, "Proceed anyway", None),
-        button_link(&again.back, "Cancel", None),
+        escape(what),
+        again,
+        button_link(back, "Cancel", None),
     )
 }
 

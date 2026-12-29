@@ -1,12 +1,13 @@
 //! Actions: the forms pages offer, posted as a browser posts them.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt::Write};
 
 use cabaret_html::{
     action::{Action, Submission},
+    sequence::{Each, Sequence},
     view::View,
 };
-use cabaret_lib::{ChangeId, DiffView, Reviewing, Route, safeguard::SafeguardKind};
+use cabaret_lib::{ChangeId, DiffView, HomeSection, Reviewing, Route, safeguard::SafeguardKind};
 use cabaret_server::app::{App, Provenance};
 use expect_test::expect;
 use http::{
@@ -394,6 +395,100 @@ fn a_change_on_an_archived_parent_offers_to_fix_it() {
     assert_eq!(location(&press("/change?id=top", "Fix parents")), "/change?id=top");
     assert_eq!(fixture.snapshot("top").parents, BTreeSet::from([id("main")]));
     assert!(!offered());
+}
+
+/// What came of posting `body` as a sequence, and the form going on from a refusal.
+fn run(app: &App, body: &str) -> (String, Option<String>) {
+    let response = app.respond(&request(Method::POST, "/act-each").body(body.to_owned()).unwrap());
+    if response.status() == 409 {
+        let body = response.body();
+        let main = body.split_once("<header class=\"frame\">").unwrap().1.split_once("</header>\n").unwrap().1;
+        let shown = main.split_once("<form").unwrap().0.to_owned();
+        return (shown, Some(form(body, "Proceed anyway", &[])));
+    }
+    let notice = response.headers().get(SET_COOKIE).map(|cookie| cookie.to_str().unwrap().split(';').next().unwrap());
+    (format!("{} {}", response.status().as_u16(), notice.unwrap_or(response.body())), None)
+}
+
+/// Archiving goes children first, so that none is left open on an archived parent.
+#[test]
+fn several_changes_are_archived_and_unarchived_together() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let body = "each=toggle-archived&change=bottom&change=top&change=behind&back=%2F";
+    let mut out = String::new();
+    let mut next = Some(body.to_owned());
+    while let Some(body) = next {
+        let (shown, again) = run(&app, &body);
+        writeln!(out, "{shown}").unwrap();
+        next = again;
+    }
+    expect![[r#"
+        303 cabaret_notice=archived+%E2%80%9Ctop%E2%80%9D%3B+archived+%E2%80%9Cbehind%E2%80%9D%3B+archived+%E2%80%9Cbottom%E2%80%9D
+    "#]].assert_eq(&out);
+    for change in ["bottom", "top", "behind"] {
+        assert!(fixture.snapshot(change).archived, "{change}");
+    }
+    expect!["303 cabaret_notice=unarchived+%E2%80%9Cbottom%E2%80%9D%3B+unarchived+%E2%80%9Cbehind%E2%80%9D%3B+unarchived+%E2%80%9Ctop%E2%80%9D"].assert_eq(&run(&app, body).0);
+}
+
+/// Proceeding past what refused one change goes on from it, and allows nothing of the next.
+#[test]
+fn a_sequence_goes_on_from_the_change_refused() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("greeting.txt", "hello\n")]);
+    for change in ["one", "two"] {
+        fixture.create(change, "main", &alice());
+        fixture.commit(change, &[(&format!("{change}.txt"), "new\n")]);
+        fixture.request_review(change);
+    }
+    let app = app(&fixture);
+    let (refused, again) = run(&app, "each=toggle-endorsed&change=one&change=two&back=%2F");
+    expect![[r#"
+        <main class="page">
+        <h1>Refused: endorse “one”</h1>
+        <ul class="refused">
+        <li>files left to review by: alice@example.com</li>
+        </ul>
+        <div class="actions">"#]].assert_eq(&refused);
+    let (refused, again) = run(&app, &again.unwrap());
+    expect![[r#"
+        <p class="notice" role="status">endorsed “one”</p>
+        <main class="page">
+        <h1>Refused: endorse “two”</h1>
+        <ul class="refused">
+        <li>files left to review by: alice@example.com</li>
+        </ul>
+        <div class="actions">"#]].assert_eq(&refused);
+    expect!["303 cabaret_notice=endorsed+%E2%80%9Ctwo%E2%80%9D"].assert_eq(&run(&app, &again.unwrap()).0);
+}
+
+/// Conflicts are to be resolved before what is stacked on them moves.
+#[test]
+fn a_sequence_stops_at_conflicts() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[("greeting.txt", "hello\n")]);
+    fixture.create("lower", "main", &alice());
+    fixture.commit("lower", &[("greeting.txt", "hi\n")]);
+    fixture.create("upper", "lower", &alice());
+    fixture.commit("main", &[("greeting.txt", "hey\n")]);
+    let app = app(&fixture);
+    expect!["303 cabaret_notice=rebased+%E2%80%9Clower%E2%80%9D+onto+main%3B+conflicts+in+greeting.txt%2C+to+resolve+in+a+workspace%3B+stopped+before+%E2%80%9Cupper%E2%80%9D"].assert_eq(&run(&app, "each=rebase&change=lower&change=upper&back=%2F").0);
+}
+
+#[test]
+fn every_sequence_parses_back_from_its_fields() {
+    let changes = nebts![id("a&b"), id("c")];
+    let back = View::Page(Route::Home { section: HomeSection::Outbox });
+    let allow = Some((id("c"), nebts![SafeguardKind::BaseMoves, SafeguardKind::Parentless]));
+    for each in [Each::Rebase, Each::Land, Each::ToggleArchived, Each::ToggleEndorsed, Each::WidenReviewing] {
+        for allow in [None, allow.clone()] {
+            let sequence = Sequence { each, changes: changes.clone(), allow, back: back.clone() };
+            let body = form_urlencoded::Serializer::new(String::new()).extend_pairs(sequence.fields()).finish();
+            assert_eq!(Sequence::parse(&body), Some(sequence), "{body}");
+        }
+    }
+    assert_eq!(Sequence::parse("each=land&back=%2F"), None);
 }
 
 #[test]

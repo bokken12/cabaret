@@ -11,6 +11,7 @@ pub mod command;
 mod home;
 pub mod markup;
 pub mod render;
+pub mod sequence;
 pub mod view;
 
 pub const STYLE: &str = include_str!("style.css");

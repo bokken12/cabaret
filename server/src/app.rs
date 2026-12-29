@@ -8,6 +8,7 @@ use cabaret_html::{
     ask,
     command::Host,
     markup, render,
+    sequence::{self, End, Ran, Sequence},
     view::View,
 };
 use cabaret_lib::{Actor, Cabaret, Error, HomeSection, Result, Route, safeguard::SafeguardKind};
@@ -267,6 +268,15 @@ impl Visit<'_> {
                     (Provenance::Here, Some(submission)) => self.act(&submission),
                 }
             }
+            (&Method::POST, sequence::PATH) => {
+                match (Provenance::of(request.headers()), Sequence::parse(request.body())) {
+                    (Provenance::Elsewhere, _) => {
+                        self.message(StatusCode::FORBIDDEN, "that form was posted from another site")
+                    }
+                    (Provenance::Here, None) => self.message(StatusCode::BAD_REQUEST, "no form here posts that"),
+                    (Provenance::Here, Some(sequence)) => self.act_on_each(&sequence),
+                }
+            }
             (method, _) => self.message(StatusCode::METHOD_NOT_ALLOWED, &format!("nothing here takes a {method}")),
         }
     }
@@ -309,6 +319,48 @@ impl Visit<'_> {
                 response(StatusCode::CONFLICT, HTML, body)
             }
             Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
+        }
+    }
+
+    /// Carry out `sequence`, as [`Self::act`] does an action, saying how far it got.
+    fn act_on_each(&self, sequence: &Sequence) -> Response<String> {
+        let Ran { reports, end } = sequence.run(&self.cabaret);
+        if !reports.is_empty() {
+            self.app.schedule.hasten();
+        }
+        // A cookie holds only so much.
+        let mut done = match &reports[..] {
+            [first, second, third, _, rest @ ..] => format!("{first}; {second}; {third}; and {} more", rest.len() + 1),
+            few => few.join("; "),
+        };
+        let ended = match end {
+            End::Complete => Ok(None),
+            End::Stopped { left } => {
+                let left = left.iter().map(|change| self.cabaret.called(change)).collect::<Result<Vec<_>>>();
+                left.map(|left| {
+                    if !left.is_empty() {
+                        done = format!("{}; stopped before {}", reports.last().expect("one stopped it"), left.join(", "));
+                    }
+                    None
+                })
+            }
+            End::Refused { action, why, again } => {
+                markup::refused_among(&self.cabaret, &action, &why, &again).map(Some)
+            }
+            End::Failed(error) => Err(error),
+        };
+        match ended {
+            Ok(None) => with_cookie(redirect(&sequence.back.href()), &leave_notice(&done)),
+            Ok(Some(refused)) => {
+                let said = if done.is_empty() { String::new() } else { markup::notice(&done) };
+                let body = said + &refused;
+                let body = self.document("Refused", &body, &sequence.back).unwrap_or(body);
+                response(StatusCode::CONFLICT, HTML, body)
+            }
+            Err(error) => {
+                let done = if done.is_empty() { done } else { format!("{done}; then ") };
+                self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{done}{error:?}"))
+            }
         }
     }
 
