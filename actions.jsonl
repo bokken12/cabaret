@@ -1,13 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/config.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/lib.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/tests/sync_dry_run.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/config/src/forge_export_limit.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/config/src/lib.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/lib.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/app.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/exports.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/sync.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/exports.rs","revision":"b67c57b50b8e2040321bba54316bad2188fbe15f"}
+{"action":"remove-parent","parent":"shield-overrun-p0az955v"}
+{"action":"add-parent","parent":"main"}
