@@ -8,6 +8,7 @@ query ($owner: String!, $name: String!, $context: String!, $after: String) {
       nodes {
         headRefName
         isCrossRepository
+        isDraft
         commits(last: 1) {
           nodes {
             commit {

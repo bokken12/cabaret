@@ -357,6 +357,7 @@ impl Cabaret {
 
     /// Post the review check on the head of each of origin's open pull requests where it does not
     /// already say what [`Self::review_check`] does, so that nothing is kept of what was posted.
+    /// A draft without one is left so.
     /// It stops at [`CHECKS_PER_SYNC`], or once GitHub takes no more, leaving the rest to later
     /// syncs. Only where the repository has asked for it, as [`ForgeCheck`].
     // TODO-someday(joel): a merge queue's candidates need the check of their pull request too.
@@ -370,9 +371,14 @@ impl Cabaret {
         // What is wrong misleads, where what is missing only keeps people waiting.
         heads.sort_by_key(|head| head.status.is_none());
         let mut posted = 0;
-        for Head { head_ref_name, is_cross_repository, commit, status } in heads {
+        for Head { head_ref_name, is_cross_repository, is_draft, commit, status } in heads {
             // A fork's head branch is no change here.
             if is_cross_repository {
+                continue;
+            }
+            // Nobody waits on the review of a draft, but what was said before it became one is kept
+            // right, so that marking it ready brings back nothing stale.
+            if is_draft && status.is_none() {
                 continue;
             }
             let check = self.review_check(&head_ref_name.parse::<ChangeId>()?, commit)?;
