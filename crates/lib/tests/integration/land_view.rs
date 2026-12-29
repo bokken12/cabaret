@@ -628,9 +628,9 @@ fn a_landed_change_is_listed_once_until_it_is_reopened() {
 }
 
 /// Bob's inbox on `child`, landed once long ago and again now, reopened since: what is left of each
-/// stays there until it has gone quiet, which the older has unless Bob has marked some of it since.
+/// stays there until he has reviewed it, however long ago it landed.
 #[test]
-fn review_left_on_a_land_leaves_home_once_it_goes_quiet() {
+fn review_left_on_a_land_stays_on_home_until_made() {
     let fixture = followed();
     let inbox = || fixture.cabaret.home_text(&bob()).unwrap().to_string().split("\n\n").next().unwrap().to_owned();
     let base = fixture.tip("main");
@@ -643,6 +643,7 @@ fn review_left_on_a_land_leaves_home_once_it_goes_quiet() {
     expect![[r#"
         Inbox
         ◌   main
+        ├─○   child · as landed  2 files
         ╰─○   child · as landed  1 file"#]]
     .assert_eq(&inbox());
 
@@ -654,9 +655,10 @@ fn review_left_on_a_land_leaves_home_once_it_goes_quiet() {
         ╰─○   child · as landed  1 file"#]]
     .assert_eq(&inbox());
 
-    fixture.commit("main", &[(".cabaret/config.toml", "minimum-owners = 1\nquiet-days = 0\n")]);
+    mark(&fixture, &bob(), Some(commit), "two.txt");
     expect![[r#"
         Inbox
-        nothing waiting on bob@example.com"#]]
+        ◌   main
+        ╰─○   child · as landed  1 file"#]]
     .assert_eq(&inbox());
 }

@@ -26,7 +26,7 @@ use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 use crate::{
     crs,
     review::carry_review,
-    transaction::{Change, ChangeOp, Landed, Queue, Status, Store, Transaction, pathspec_search},
+    transaction::{Change, ChangeOp, Queue, Status, Store, Transaction, pathspec_search},
 };
 
 /// Marks a project directory, one holding the bare repository `.bare` beside one workspace per
@@ -1001,10 +1001,8 @@ impl Cabaret {
 impl Cabaret {
     /// The changes waiting on `viewer`: those up for review with files they have left to review
     /// (see `review_diffs`), open or landed, since review left on a change stays due after its
-    /// land, whatever has become of the change since, for as many quiet days as the trunk's
-    /// config says; the open ones they own whose next step is
-    /// theirs to take; and the open ones adding a `CR` that asks them. The changes `viewer` waits
-    /// on: every open one they own, since owners are to see those through, whoever they wait on,
+    /// land, whatever has become of the change since; the open ones they own whose next step is theirs
+    /// to take; and the open ones adding a `CR` that asks them. The changes `viewer` waits on: every open one they own, since owners are to see those through, whoever they wait on,
     /// and the open ones adding a `CR` they wrote for another to act on. And every change checked
     /// out in this device's workspaces, archived or not, since those are still active here. Each
     /// comes with its ancestors as context. Also how long ago this device last synced, since every
@@ -1028,7 +1026,6 @@ impl Cabaret {
             }
             // TODO-someday(joel): a next step, the files left to review and a workspace's status are each worked out
             // afresh for every change on every render; keep them by the refs they were read from.
-            let quiet = txn.quiet_since()?;
             let mut landed = BTreeMap::new();
             let mut inbox = BTreeMap::new();
             let mut outbox = BTreeMap::new();
@@ -1048,10 +1045,8 @@ impl Cabaret {
                     true => reviewing != Reviewing::None,
                     false => reviewing == Reviewing::All,
                 };
-                let fresh = |land: &Landed| change.last_reviewed(land, viewer) > quiet;
-                // Review left on a change stays due after its land, unlike on one archived unlanded,
-                // until it has long gone unmade.
-                let due = asked && (!change.archived || change.landed_at().is_some_and(fresh));
+                // Review left on a change stays due after its land, unlike on one archived unlanded.
+                let due = asked && (!change.archived || change.landed_at().is_some());
                 let files = if due { NonZeroUsize::new(change.review_diffs(viewer, &[])?.len()) } else { None };
                 let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
                 let status = match (step.as_ref().filter(|step| step.awaits(viewer)), files) {
@@ -1066,7 +1061,7 @@ impl Cabaret {
                     let crs = if matches!(status, HomeStatus::FixCrs) { 0 } else { asking };
                     inbox.insert(id.clone().into(), HomeDetail { status: Some(status), crs, urgency });
                 }
-                for (land, version, files) in landed_left(txn, change, viewer, fresh)? {
+                for (land, version, files) in landed_left(txn, change, viewer)? {
                     let key = HomeKey { change: id.clone(), land: Some(land) };
                     landed.insert(key.clone(), version);
                     let status = Some(HomeStatus::Review { files });
@@ -1154,7 +1149,7 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
             let current = txn.change(change_id)?;
             let crs = if change.archived { Vec::new() } else { crs::added(current)? };
             let next_step = next_step(txn, change_id, &viewer, &crs)?;
-            let left_landed = landed_left(txn, txn.change(change_id)?, &viewer, |_| true)?
+            let left_landed = landed_left(txn, txn.change(change_id)?, &viewer)?
                 .into_iter()
                 .map(|(HomeLand { commit, .. }, landed, files)| {
                     let title = name(change_id, landed.title.as_deref());
@@ -1169,20 +1164,19 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
     Ok(Overview { change, now, lands: viewed(txn, at)?.lands()? })
 }
 
-/// The lands of `change` since moved on from whose files `viewer` has yet to finish reviewing, of
-/// those `among` holds of, in the order they were made: each with the change as it left it and how
-/// many files those are. One that `change` still stands at is not among them, being `change` itself.
+/// The lands of `change` since moved on from whose files `viewer` has yet to finish reviewing, in
+/// the order they were made: each with the change as it left it and how many files those are. One
+/// that `change` still stands at is not among them, being `change` itself.
 fn landed_left<'txn>(
     txn: &'txn Transaction<'txn>,
     change: &Change<'txn>,
     viewer: &Identity,
-    among: impl Fn(&Landed) -> bool,
 ) -> Result<Vec<(HomeLand, Change<'txn>, NonZeroUsize)>> {
     let current = change.landed_at().map(|landed| landed.commit);
     let mut left = Vec::new();
     for (nth, land) in change.lands.iter().enumerate() {
         // Logs of the first format did not hold on to what landed, which can be gone with its branch.
-        if Some(land.commit) == current || !among(land) || !txn.repo.has_object(land.revision.0) {
+        if Some(land.commit) == current || !txn.repo.has_object(land.revision.0) {
             continue;
         }
         let landed = Change::at_land(txn, change.id(), land.commit)?.expect("the log records the land");

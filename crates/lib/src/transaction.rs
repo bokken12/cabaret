@@ -5,8 +5,8 @@ use std::{
 };
 
 use cabaret_types::{
-    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, NamedChange, RepoPath, Result, RevisionId,
-    SharedConfig, TimestampS, TreeId, WorkspaceId, WorkspaceIdRef,
+    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, NamedChange, RepoPath, Result, RevisionId, TimestampS,
+    TreeId, WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
 };
 use elsa::{FrozenBTreeMap, FrozenVec};
@@ -30,7 +30,7 @@ mod submodule;
 mod tree;
 mod workspace;
 
-pub use change::{Change, Landed, Logged, Memos, Queue};
+pub use change::{Change, Logged, Memos, Queue};
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
 pub use workspace::{Status, Workspace};
@@ -309,17 +309,6 @@ impl<'txn> Transaction<'txn> {
         Ok(())
     }
 
-    /// The time before which nothing having happened to an archived change makes it a quiet one, as
-    /// the config of the trunk has it.
-    pub fn quiet_since(&'txn self) -> Result<TimestampS> {
-        let trunk = self.default_branch()?;
-        let config = match self.branch_or_origin(&trunk)? {
-            Some(_) => self.change(&trunk)?.config()?,
-            None => SharedConfig::default(),
-        };
-        Ok(jiff::Timestamp::now().as_second() - i64::from(config.quiet_days) * 24 * 60 * 60)
-    }
-
     /// `change_id` and every change it lands through.
     pub fn ancestors(&'txn self, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
         let mut ancestors = BTreeSet::new();
@@ -477,6 +466,9 @@ impl<'txn> Transaction<'txn> {
         Ok(maximal)
     }
 }
+
+/// The time `days` days ago.
+pub(crate) fn days_ago(days: u16) -> TimestampS { jiff::Timestamp::now().as_second() - i64::from(days) * 24 * 60 * 60 }
 
 /// The changes named by the refs under `prefix`.
 pub(crate) fn changes_under(repo: &Repository, prefix: &str) -> Result<Vec<ChangeId>> {

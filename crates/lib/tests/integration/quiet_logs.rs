@@ -1,7 +1,7 @@
 //! The logs of quiet changes moving into origin's archive, and what devices that did not see it
 //! happen do to it.
 
-use std::{collections::BTreeSet, thread};
+use std::{collections::BTreeSet, fmt::Write, thread};
 
 use cabaret_lib::{
     Actor, ForgeChangeId, Identity,
@@ -29,7 +29,9 @@ fn shared<const N: usize>(config: &str) -> (Fixture, [Fixture; N]) {
     (origin, clones)
 }
 
-const AT_ONCE: &str = "minimum-owners = 1\nquiet-days = 0\n";
+const AT_ONCE: &str = "minimum-owners = 1\ndelete-archived-after-days = 0\n";
+
+const AFTER_A_MONTH: &str = "minimum-owners = 1\ndelete-archived-after-days = 30\n";
 
 fn sync(clone: &Fixture) {
     let apart = clone.cabaret.sync().unwrap().apart;
@@ -37,6 +39,13 @@ fn sync(clone: &Fixture) {
 }
 
 fn land(fixture: &Fixture, change: &str) { fixture.cabaret.land(&id(change), &BTreeSet::new()).unwrap(); }
+
+/// Write to `child`'s log that it was archived in 1970.
+fn archive_long_ago(clone: &Fixture) {
+    let tip = clone.tip("child");
+    let archive = [LogAction::Archive { tip: Some(tip) }];
+    clone.move_log("child", clone.log_commit(&[clone.log_head("child"), tip], 1000, &archive));
+}
 
 fn owner(name: &str) -> Identity { Identity(format!("{name}@example.com")) }
 
@@ -100,10 +109,32 @@ fn archive_in_format_unknown_here_is_refused() {
 
 #[test]
 fn log_stays_until_its_change_is_quiet() {
-    let (origin, [clone]) = shared("minimum-owners = 1\n");
+    let (origin, [clone]) = shared(AFTER_A_MONTH);
     land(&clone, "child");
     sync(&clone);
     assert!(origin.has_log("child") && clone.has_log("child"));
+}
+
+/// Each `child` was archived long ago with its own config, on a trunk that would have it deleted.
+#[test]
+fn change_is_deleted_as_its_own_config_says() {
+    let mut kept = String::new();
+    for config in ["", "delete-archived-after-days = \"never\"", "delete-archived-after-days = 30", "unknown = 1"] {
+        let (origin, [clone]) = shared(AT_ONCE);
+        clone.commit("child", &[(".cabaret/config.toml", config)]);
+        sync(&clone);
+        archive_long_ago(&clone);
+        sync(&clone);
+        let (log, branch) = (origin.has_log("child"), origin.branch_tip("child").is_some());
+        writeln!(kept, "{config:?}: log {log}, branch {branch}").unwrap();
+    }
+    expect![[r#"
+        "": log true, branch true
+        "delete-archived-after-days = \"never\"": log true, branch true
+        "delete-archived-after-days = 30": log false, branch false
+        "unknown = 1": log true, branch true
+    "#]]
+    .assert_eq(&kept);
 }
 
 #[test]
@@ -143,10 +174,8 @@ fn branch_origin_protects_does_not_keep_the_log() {
 /// `behind` marks a landed change it last saw as open, then hears that its log was archived.
 #[test]
 fn write_that_did_not_see_the_move_gives_the_log_its_ref_back() {
-    let (origin, [lander, behind]) = shared("minimum-owners = 1\n");
+    let (origin, [lander, behind]) = shared(AT_ONCE);
     land(&lander, "child");
-    lander.commit("main", &[(".cabaret/config.toml", AT_ONCE)]);
-    lander.checkout("main");
     behind.cabaret.add_owner(&id("child"), &owner("late")).unwrap();
     sync(&lander);
     assert!(!origin.has_log("child"));
@@ -221,10 +250,8 @@ fn event_without_actions_keeps_the_log_from_being_quiet() {
     let place = EventPlace { forge_change: ForgeChangeId(1), nth: 0 };
     let comment = ForgeEvent { id: "IC_1".parse().unwrap(), place, author: alice(), time: 2000, actions: Vec::new() };
     for events in [vec![], vec![comment]] {
-        let (origin, [clone]) = shared("minimum-owners = 1\n");
-        let tip = clone.tip("child");
-        let archive = [LogAction::Archive { tip: Some(tip) }];
-        clone.move_log("child", clone.log_commit(&[clone.log_head("child"), tip], 1000, &archive));
+        let (origin, [clone]) = shared(AFTER_A_MONTH);
+        archive_long_ago(&clone);
         clone.cabaret.import_forge_events(&id("child"), &events).unwrap();
         sync(&clone);
         assert_eq!(origin.has_log("child"), !events.is_empty());
@@ -233,12 +260,14 @@ fn event_without_actions_keeps_the_log_from_being_quiet() {
 
 #[test]
 fn branch_moved_to_what_landed_it_stays() {
-    let (origin, [clone]) = shared("minimum-owners = 1\n");
+    let (origin, [clone]) = shared(AT_ONCE);
     land(&clone, "child");
-    sync(&clone);
+    // The land reaches origin, and the archive does not.
+    clone.before_archiving("exit 1");
+    clone.cabaret.sync().unwrap_err();
     let main = origin.tip("main");
     origin.move_branch("child", main);
-    clone.commit("main", &[(".cabaret/config.toml", AT_ONCE)]);
+    clone.before_archiving("true");
     sync(&clone);
     assert!(clone.snapshot("child").archived && origin.has_log("child"));
     assert_eq!(origin.branch_tip("child"), Some(main));

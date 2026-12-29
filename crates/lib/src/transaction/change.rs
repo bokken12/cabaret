@@ -8,7 +8,7 @@ use std::{
 
 use cabaret_types::{
     ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, FileDiff, ForgeChangeId, Identity, Land, Lands,
-    Pathspec, RepoPath, Result, Reviewing, RevisionId, SharedConfig, TimestampS, TreeId,
+    Pathspec, RepoPath, Result, Reviewing, RevisionId, SharedConfig, TreeId,
     log::{LogAction, render},
     safeguard::{MAX_TITLE, Safeguard},
 };
@@ -42,16 +42,6 @@ pub struct Landed {
     pub commit: RevisionId,
     /// The change it landed into; `None` for a land whose log did not say.
     pub into: Option<ChangeId>,
-    pub time: TimestampS,
-}
-
-/// One reviewer's review of a change as a land left it, made since that land.
-#[derive(Clone, Debug, Default)]
-pub struct LandReview {
-    /// The revision they last reviewed each file at.
-    files: BTreeMap<RepoPath, RevisionId>,
-    /// When they last marked one.
-    latest: TimestampS,
 }
 
 /// Where a change stands with its forge's merge queue.
@@ -127,7 +117,7 @@ pub struct Logged {
     /// [`Change::landed_at`].
     pub lands: Vec<Landed>,
     /// Review since a land of the change as that left it, by the commit that landed it.
-    pub land_review: BTreeMap<RevisionId, BTreeMap<Identity, LandReview>>,
+    pub land_review: BTreeMap<RevisionId, BTreeMap<Identity, BTreeMap<RepoPath, RevisionId>>>,
     /// Where the change stands with its forge's merge queue since it was last queued there;
     /// `None` for one never queued. A land leaves this as it was, the change then being archived.
     // TODO-someday(joel): a change dropped from the queue reads so until it is queued again,
@@ -171,11 +161,10 @@ impl Logged {
         if commit.forge_event.is_some() && self.permanent && matches!(action, LogAction::Archive { .. }) {
             return;
         }
-        self.apply(action, commit.time);
+        self.apply(action);
     }
 
-    /// Take in `action`, taken at `time`.
-    fn apply(&mut self, action: &LogAction, time: TimestampS) {
+    fn apply(&mut self, action: &LogAction) {
         match action {
             LogAction::AddOwner { owner } => {
                 self.owners.insert(owner.clone());
@@ -204,16 +193,11 @@ impl Logged {
                     bases: bases.clone(),
                     commit: *commit,
                     into: into.clone(),
-                    time,
                 });
             }
             LogAction::Mark { reviewer, file, revision, land } => {
                 let files = match land {
-                    Some(land) => {
-                        let review = self.land_review.entry(*land).or_default().entry(reviewer.clone()).or_default();
-                        review.latest = review.latest.max(time);
-                        &mut review.files
-                    }
+                    Some(land) => self.land_review.entry(*land).or_default().entry(reviewer.clone()).or_default(),
                     None => self.review.entry(reviewer.clone()).or_default(),
                 };
                 files.insert(file.clone(), *revision);
@@ -268,14 +252,8 @@ impl Logged {
     /// the change so.
     fn take_land_review(&mut self, land: RevisionId) {
         for (reviewer, review) in self.land_review.get(&land).into_iter().flatten() {
-            self.review.entry(reviewer.clone()).or_default().extend(review.files.clone());
+            self.review.entry(reviewer.clone()).or_default().extend(review.clone());
         }
-    }
-
-    /// When `land` was made, or `reviewer` last marked a file of the change as it left it since.
-    pub fn last_reviewed(&self, land: &Landed, reviewer: &Identity) -> TimestampS {
-        let review = self.land_review.get(&land.commit).and_then(|review| review.get(reviewer));
-        review.map_or(land.time, |review| review.latest.max(land.time))
     }
 }
 
@@ -501,7 +479,7 @@ impl<'txn> Change<'txn> {
     /// Take `action`: the change reads as the action leaves it, and its transaction writes the
     /// action to the log.
     pub fn record(&mut self, action: LogAction) {
-        self.logged.apply(&action, jiff::Timestamp::now().as_second());
+        self.logged.apply(&action);
         self.recorded.push(action);
     }
 

@@ -86,9 +86,10 @@ A change keeps its id and its log at `refs/cabaret/changes/<id>` after it is arc
 
 ### Logs of quiet changes move to one archive ref
 
-Refs should not accumulate for ever: every fetch lists them all. Archiving moves nothing, as review of a landed change is common. Once an archived change is quiet its log moves into `refs/cabaret/archive`, and its branch is deleted.
+Refs should not accumulate for ever: every fetch lists them all. Archiving moves nothing, as review of a landed change is common. A repository can have the log of an archived change move into `refs/cabaret/archive`, and its branch deleted, once the change is quiet. By default both stay, as deleting is for a repository to ask for.
 
-- Quiet is archived for `quiet-days` in `.cabaret/config.toml` (30 unless set) with nothing happening: nothing written to the log, the branch just where archiving left it, and nothing imported from its pull requests. No open change may be on it.
+- Quiet is archived for `delete-archived-after-days` in `.cabaret/config.toml` (a number, or `"never"`, the default) with nothing happening: nothing written to the log, the branch just where archiving left it, and nothing imported from its pull requests. No open change may be on it.
+- Each change goes by the config at its own tip, so a new setting applies to the changes that have it, not to those archived before. One whose config cannot be read is kept.
 - A branch that has moved at all is kept, even one moved to what its parent holds, as someone is using it. So is one whose log does not say where archiving left it.
 - What happens on a pull request counts by being imported, so only the import reads the forge. A comment on a closed one is an event without actions, and a closing says where it left the branch, which GitHub keeps however much is pushed since.
 - The archive's commit has each branch it deletes as a parent beside the log, and its message names both, so `git log refs/cabaret/archive` is enough to bring either back.
@@ -286,7 +287,7 @@ The description last sent to a forge change is kept in the log. An imported body
 Review is carried across a land into a parent with parents of its own (`carry_review` in `crates/lib/src/review.rs`), and never into a root. Left open:
 
 - Review left on a landed change is measured against what its land recorded, so it stays to be read and marked there.
-- Home looks through every landed change for review left, until its log is archived. That cost grows with how much lands in `quiet-days`.
+- Home looks through every landed change for review left, until its log moves to origin's archive. That cost grows with how much lands in `delete-archived-after-days`, so without end by default.
 
 ### 6. Obligations that a change edits
 

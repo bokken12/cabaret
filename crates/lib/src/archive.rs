@@ -7,12 +7,12 @@
 
 use std::{collections::BTreeSet, process::Command};
 
-use cabaret_types::{ChangeId, ChangeIdRef, Result, RevisionId};
+use cabaret_types::{ChangeId, ChangeIdRef, DeleteAfterDays, Result, RevisionId};
 use gix::{ObjectId, refs::transaction::PreviousValue};
 
 use crate::{
     cabaret::Cabaret,
-    transaction::{Transaction, archive, changes_under},
+    transaction::{Transaction, archive, changes_under, days_ago},
 };
 
 /// The most logs one push takes in, as each takes a few of the arguments a command can have. The
@@ -51,10 +51,10 @@ impl Cabaret {
     }
 
     /// Move the log of every quiet change into origin's archive, deleting its ref and the change's
-    /// branch on origin, and then here. A change is quiet when, for as long as the trunk's config
-    /// says, it has been archived, its log and its branch have stayed as they are, and nothing has
-    /// happened to its forge changes. Losing a race to another device leaves everything as it
-    /// was, for the next sync to find done.
+    /// branch on origin, and then here. A change is quiet when, for as long as the config at
+    /// its own tip says, it has been archived, its log and its branch have stayed as they are, and
+    /// nothing has happened to its forge changes; by default, none ever is. Losing a race to
+    /// another device leaves everything as it was, for the next sync to find done.
     pub(crate) fn archive_quiet_logs(&self) -> Result<()> {
         let repo = self.store.repo.to_thread_local();
         let previous = archive::latest(&repo)?;
@@ -110,14 +110,19 @@ fn quiet_logs<'txn>(txn: &'txn Transaction<'txn>) -> Result<Vec<Move>> {
             under_open.extend(logged.parents.iter().cloned());
         }
     }
-    let quiet = txn.quiet_since()?;
     let mut moves = Vec::new();
     for change in archived.into_iter().filter(|change| !under_open.contains(change)) {
         let logged = txn.logged(&change)?;
         let head = logged.head().expect("an archived change has a log");
         let branch = txn.origin_branch(&change)?;
         let left = logged.archive_tip.is_some_and(|tip| branch.is_none_or(|branch| branch == tip));
-        if !left || txn.repo.find_commit(head)?.time()?.seconds > quiet {
+        if !left {
+            continue;
+        }
+        // One whose config cannot be read stays, lest an archived change stop every sync.
+        let Ok(config) = txn.change(&change)?.config() else { continue };
+        let DeleteAfterDays::Days(days) = config.delete_archived_after_days else { continue };
+        if txn.repo.find_commit(head)?.time()?.seconds > days_ago(days) {
             continue;
         }
         // One with a ref here was just pushed, so is on origin as it is here.
