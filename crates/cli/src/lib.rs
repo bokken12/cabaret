@@ -26,13 +26,14 @@ enum Command {
     /// Only origin's default branch and those of open changes with logs are exchanged; the rest
     /// are fetched as refs/remotes/origin/*. A branch origin has all of is then deleted here, unless
     /// a workspace holds it.
-    Sync,
-    /// List what syncing would write to the forge, a line each, without writing it: the pull
-    /// requests it would open, and the fields of others it would edit, from what the forge has.
-    /// This goes by what the last sync brought, and is the same whether or not syncing exports.
-    Exports {
-        /// Identity whose changes would be exported; defaults to git's user.email.
-        #[arg(long = "as")]
+    Sync {
+        /// Only list what syncing would write to the forge, a line each: the pull requests it would
+        /// open, and the fields of others it would edit. This goes by what the last sync brought,
+        /// takes forge-sync to be import-export whatever it is, and leaves out what would be pushed.
+        #[arg(long)]
+        dry_run: bool,
+        /// Identity to list that for; defaults to git's user.email.
+        #[arg(long = "as", requires = "dry_run")]
         syncer: Option<Identity>,
     },
     /// Show your open changes as a stack graph.
@@ -71,7 +72,16 @@ pub fn run() -> Result<()> {
     match cli.command {
         Command::Change { command } => command.run(&cabaret()?)?,
         Command::Config { command } => command.run(cabaret()?)?,
-        Command::Sync => {
+        Command::Sync { dry_run: true, syncer } => {
+            let mut cabaret = cabaret()?;
+            if let Some(syncer) = syncer {
+                cabaret = cabaret.acting_as(Actor::Viewer(syncer));
+            }
+            for export in cabaret.forge_exports()? {
+                println!("{export}");
+            }
+        }
+        Command::Sync { dry_run: false, .. } => {
             let cabaret = cabaret()?;
             let synced = ignoring_sigpipe(|| cabaret.sync())?;
             for (change, reason) in synced.apart {
@@ -81,15 +91,6 @@ pub fn run() -> Result<()> {
                 println!(
                     "squashed {change}: the forge landed it without its history, so whatever was built on it meets its work again when rebasing"
                 );
-            }
-        }
-        Command::Exports { syncer } => {
-            let mut cabaret = cabaret()?;
-            if let Some(syncer) = syncer {
-                cabaret = cabaret.acting_as(Actor::Viewer(syncer));
-            }
-            for export in cabaret.forge_exports()? {
-                println!("{export}");
             }
         }
         Command::Home { viewer } => {

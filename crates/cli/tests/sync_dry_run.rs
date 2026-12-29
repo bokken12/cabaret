@@ -1,4 +1,4 @@
-//! `cab exports` as run from a shell, for scripts to read.
+//! `cab sync --dry-run` as run from a shell, for scripts to read.
 
 use std::process::Command;
 
@@ -25,11 +25,11 @@ fn lists_what_syncing_as_someone_would_write() {
     std::fs::write(dir.path().join("feature.txt"), "feature\n").unwrap();
     cab(&["change", "commit"]);
     cab(&["change", "describe", "Two\nlines."]);
-    expect![""].assert_eq(&cab(&["exports"]));
+    expect![""].assert_eq(&cab(&["sync", "--dry-run"]));
     cab(&["change", "reviewing", "owners"]);
     expect![[r#"
         open for some-feature, title "Say \"hi\"", base "main", description "Two\nlines."
     "#]]
-    .assert_eq(&cab(&["exports"]));
-    expect![""].assert_eq(&cab(&["exports", "--as", "bob@example.com"]));
+    .assert_eq(&cab(&["sync", "--dry-run"]));
+    expect![""].assert_eq(&cab(&["sync", "--dry-run", "--as", "bob@example.com"]));
 }
