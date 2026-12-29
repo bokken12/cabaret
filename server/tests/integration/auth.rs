@@ -142,7 +142,7 @@ fn stranger_is_sent_to_github_and_back_to_where_they_were_headed() {
     );
     let back = browser.get(&app, &format!("/sign-in?code=code-of-dana&state={state}"));
     assert_eq!((back.status().as_u16(), location(&back)), (303, Some("/change?id=danas")));
-    expect![[r#"<header class="frame"><a href="/">Cabaret</a><a class="button" data-key="@" href="/view-as?back=%2F" title="View as someone other than github:dana" aria-label="View as someone other than github:dana">github:dana</a> <form method="post" action="/sign-out"><button>Sign out</button></form></header>"#]]
+    expect![[r#"<header class="frame"><a href="/">Cabaret</a><a class="button" data-key="@" data-over href="/view-as?back=%2F" title="View as someone other than github:dana" aria-label="View as someone other than github:dana">github:dana</a> <form method="post" action="/sign-out"><button>Sign out</button></form></header>"#]]
         .assert_eq(&browser.viewer(&app, "/"));
 }
 
@@ -240,7 +240,7 @@ fn signing_out_makes_a_stranger_again() {
 fn local_mode_needs_no_sign_in_and_offers_no_sign_out() {
     let fixture = two_owners();
     let app = app(&fixture);
-    expect![[r#"<header class="frame"><a href="/">Cabaret</a><a class="button" data-key="@" href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com">alice@example.com</a></header>"#]]
+    expect![[r#"<header class="frame"><a href="/">Cabaret</a><a class="button" data-key="@" data-over href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com">alice@example.com</a></header>"#]]
         .assert_eq(&Browser::default().viewer(&app, "/"));
     assert_eq!(Browser::default().get(&app, "/sign-in?code=x&state=y").status(), 404);
     let named =
@@ -267,13 +267,17 @@ fn viewing_as_someone_else_shows_their_pages_and_changes_nothing() {
     let mut dana = Browser::default();
     dana.sign_in(&app, "/", "dana");
     let choose = "/view-as?back=%2Fchange%3Fid%3Dalices";
-    assert!(dana.viewer(&app, "/change?id=alices").contains(&format!("data-key=\"@\" href=\"{choose}\"")));
+    assert!(dana.viewer(&app, "/change?id=alices").contains(&format!("data-key=\"@\" data-over href=\"{choose}\"")));
     let chosen = dana.get(&app, choose).into_body();
     expect![[r#"
          class="page">
         <h1>View as someone else</h1>
         <p>See pages as they do. Nothing can be changed until you stop.</p>
-        <div class="editing"><form method="post" action="/view-as"><input name="viewer" list="people" placeholder="email" aria-label="Email" required autofocus><datalist id="people"><option value="alice@example.com"><option value="github:dana"></datalist><input type="hidden" name="back" value="/change?id=alices"><button>View</button></form> <a rel="up" href="/change?id=alices">Cancel</a></div>
+        <div class="picker">
+        <form method="post" action="/view-as"><input name="viewer" placeholder="email" aria-label="Email" autocomplete="off" required autofocus><input type="hidden" name="back" value="/change?id=alices"><button>View</button></form>
+        <form method="post" action="/view-as"><button name="viewer" value="alice@example.com">alice@example.com</button><input type="hidden" name="back" value="/change?id=alices"></form>
+        </div>
+        <a rel="up" href="/change?id=alices">Cancel</a>
     "#]].assert_eq(chosen.split_once("<main").unwrap().1.split_once("</main>").unwrap().0);
 
     let mut view_as = |viewer: &str| {
@@ -283,7 +287,7 @@ fn viewing_as_someone_else_shows_their_pages_and_changes_nothing() {
     };
     let titled = fixture.cabaret.title(&id("alices")).unwrap();
     let own = view_as("");
-    expect![[r#"<header class="frame"><a href="/">Cabaret</a><a class="button blocked" data-key="@" href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com">Viewing as alice@example.com</a><form method="post" action="/view-as"><input type="hidden" name="viewer" value=""><input type="hidden" name="back" value="/"><button>Stop viewing</button></form> <form method="post" action="/sign-out"><button>Sign out</button></form></header>"#]].assert_eq(&view_as("alice%40example.com"));
+    expect![[r#"<header class="frame"><a href="/">Cabaret</a><a class="button blocked" data-key="@" data-over href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com">Viewing as alice@example.com</a><form method="post" action="/view-as"><input type="hidden" name="viewer" value=""><input type="hidden" name="back" value="/"><button>Stop viewing</button></form> <form method="post" action="/sign-out"><button>Sign out</button></form></header>"#]].assert_eq(&view_as("alice%40example.com"));
     // Naming yourself stops, as asking to does.
     assert_eq!(view_as("github%3Adana"), own);
     view_as("alice%40example.com");

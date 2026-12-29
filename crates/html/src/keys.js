@@ -60,9 +60,18 @@ function press(element) {
   }
 }
 
-function help() {
+// A dialog over the page, gone once closed.
+function openDialog(name) {
   const dialog = document.createElement("dialog");
-  dialog.className = "keys";
+  dialog.className = name;
+  document.body.appendChild(dialog);
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.showModal();
+  return dialog;
+}
+
+function help() {
+  const dialog = openDialog("keys");
   const fixed = [
     ["j / k, ↓ / ↑", "move down / up"],
     ["gg / G", "move to the top / bottom"],
@@ -88,9 +97,31 @@ function help() {
     row.appendChild(document.createElement("kbd")).textContent = key;
     row.append(` ${does}`);
   }
-  document.body.appendChild(dialog);
-  dialog.addEventListener("close", () => dialog.remove());
-  dialog.showModal();
+}
+
+// Show the page `link` leads to over this one, or go there if it cannot be had.
+async function openOver(link) {
+  const dialog = openDialog("over");
+  dialog.ariaLabel = link.ariaLabel;
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog || event.target.closest('a[rel="up"]') !== null) {
+      event.preventDefault();
+      dialog.close();
+    }
+  });
+  try {
+    const response = await fetch(link.href);
+    if (!response.ok) {
+      throw new Error(response.statusText);
+    }
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    dialog.replaceChildren(page.querySelector("main"));
+    dialog.querySelector("[autofocus]")?.focus();
+  } catch {
+    if (dialog.open) {
+      location.assign(link.href);
+    }
+  }
 }
 
 function stepOut() {
@@ -188,4 +219,53 @@ document.addEventListener("pointerdown", (event) => moveTo(event.target.closest(
 // Double-clicking what can be edited opens it to edit, as the link beside it does.
 document.addEventListener("dblclick", (event) => {
   event.target.closest("[data-row]")?.querySelector("a.edit")?.click();
+});
+
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[data-over]");
+  if (link !== null && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    openOver(link);
+  }
+});
+
+// A picker's field narrows the choices below it to those holding what is typed. Enter takes the
+// one picked out, or what is typed when it matches none.
+const choices = (picker) => [...picker.querySelectorAll("button[name]:not([hidden])")];
+
+function pick(picker, choice) {
+  picker.querySelector(".picked")?.classList.remove("picked");
+  choice?.classList.add("picked");
+  choice?.scrollIntoView({ block: "nearest" });
+}
+
+document.addEventListener("input", (event) => {
+  const picker = event.target.closest(".picker");
+  if (picker === null) {
+    return;
+  }
+  const typed = event.target.value.trim().toLowerCase();
+  for (const choice of picker.querySelectorAll("button[name]")) {
+    choice.hidden = !choice.value.toLowerCase().includes(typed);
+  }
+  pick(picker, typed === "" ? undefined : choices(picker)[0]);
+});
+
+document.addEventListener("keydown", (event) => {
+  const picker = event.target.closest(".picker");
+  if (picker === null || !event.target.matches("input") || event.isComposing) {
+    return;
+  }
+  const shown = choices(picker);
+  const at = shown.findIndex((choice) => choice.matches(".picked"));
+  if (event.key === "ArrowDown") {
+    pick(picker, shown[Math.min(at + 1, shown.length - 1)]);
+  } else if (event.key === "ArrowUp") {
+    pick(picker, shown[Math.max(at - 1, 0)]);
+  } else if (event.key === "Enter" && !event.shiftKey && at !== -1) {
+    shown[at].click();
+  } else {
+    return;
+  }
+  event.preventDefault();
 });

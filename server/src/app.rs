@@ -242,7 +242,9 @@ impl Visit<'_> {
 
     /// The document to choose on whom to view as, leading back to `back`.
     fn choose_viewer(&self, back: &View) -> Result<String> {
-        self.document("View as", &viewing::page(&self.cabaret.people()?, back), back)
+        let mut people = self.cabaret.people()?;
+        people.remove(&self.cabaret.identity()?);
+        self.document("View as", &viewing::page(&people, back), back)
     }
 
     /// View as whom `choice` names from now on, which is nobody else when it names the visitor.
