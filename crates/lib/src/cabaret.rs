@@ -712,11 +712,12 @@ impl Cabaret {
         })
     }
 
-    /// Open `change_id` again, where its branch is or, if that is gone, on a new one where
-    /// archiving left it.
+    /// Open `change_id` again, where its branch is or, without one here, on a new one where origin's
+    /// was pushed past where archiving left it, or else there.
     pub fn unarchive(&self, change_id: &ChangeIdRef, allow: &BTreeSet<SafeguardKind>) -> Result<()> {
         let gone = self.store.query(|txn| match txn.branch(change_id)? {
             Some(_) => Ok(None),
+            None if txn.pushed_past(change_id)? => txn.origin_branch(change_id),
             None => Ok(Some(txn.tip(change_id)?)),
         })?;
         let op = match gone {
@@ -1044,7 +1045,7 @@ impl Cabaret {
             let mut blocked = BTreeSet::new();
             for (id, change) in &changes {
                 let owner = change.owners.contains(viewer);
-                let pending = owner && !change.archived;
+                let pending = owner && (!change.archived || txn.pushed_past(id)?);
                 // Those of a change no longer open went with it, or were dropped.
                 let mut crs = if change.archived { Vec::new() } else { crs::added(change)? };
                 crs.retain(|cr| cr.kind == CrKind::Now);
@@ -1329,8 +1330,8 @@ fn track_origin_head(repo: &gix::Repository) -> Result<()> {
     Ok(())
 }
 
-/// What stands between a change adding `crs` and landing; `None` for one that cannot land: an
-/// archived one, or a root.
+/// What stands between a change adding `crs` and landing; `None` for one that cannot land: a root,
+/// or an archived one, unless it was since pushed past.
 fn next_step<'txn>(
     txn: &'txn Transaction<'txn>,
     change_id: &ChangeIdRef,
@@ -1339,7 +1340,7 @@ fn next_step<'txn>(
 ) -> Result<Option<NextStep>> {
     let change = txn.change(change_id)?;
     if change.archived {
-        return Ok(None);
+        return Ok(txn.pushed_past(change_id)?.then_some(NextStep::Unarchive));
     }
     let Some(parents) = NEBTreeSet::try_from_set(change.parents.clone()) else { return Ok(None) };
 

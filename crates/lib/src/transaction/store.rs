@@ -26,7 +26,7 @@ pub enum ChangeOp<'a> {
     // TODO(joel): convert tuple-struct to named?
     Update(&'a ChangeIdRef),
     /// Move the change's branch from wherever it points, even for a change that archiving left
-    /// elsewhere, which is then read as the open one that branch would make it.
+    /// elsewhere.
     Branch(&'a ChangeIdRef),
     /// Make the change's branch, whatever its log already holds.
     Insert {
@@ -283,7 +283,10 @@ impl Store {
     pub fn drop_archived_branch(&self, id: &ChangeIdRef) -> Result<()> {
         self.edit_log(id, |txn| {
             let logged = txn.logged(id)?;
-            let kept = !logged.archived || logged.archive_tip.is_none() || txn.workspace_holding(id)?.is_some();
+            let kept = !logged.archived
+                || logged.archive_tip.is_none()
+                || txn.workspace_holding(id)?.is_some()
+                || txn.pushed_past(id)?;
             Ok(txn.branch(id)?.filter(|_| !kept).map(|branch| log::delete(id.branch_ref(), branch.0)))
         })
     }

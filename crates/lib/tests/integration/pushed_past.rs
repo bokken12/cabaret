@@ -1,12 +1,13 @@
 //! A change whose branch is pushed past where landing or archiving left it, as when someone
-//! commits while another lands: open again, for the work that archiving did not know of.
+//! commits while another lands: archived still, its owners told of the work that archiving did not
+//! know of, which unarchiving takes up.
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_lib::{Actor, DiffView};
+use cabaret_lib::{Actor, DiffView, Identity};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, id};
+use super::fixture::{Fixture, alice, bob, id};
 
 /// `child` on `main` at origin, reviewed and endorsed, and two repositories of alice's synced with it.
 fn shared() -> (Fixture, [Fixture; 2]) {
@@ -32,6 +33,13 @@ fn sync(clone: &Fixture) {
 
 fn land(fixture: &Fixture) { fixture.cabaret.land(&id("child"), &BTreeSet::new()).unwrap(); }
 
+fn unarchive(fixture: &Fixture) { fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap(); }
+
+/// What `viewer`'s inbox asks of them.
+fn inbox(fixture: &Fixture, viewer: &Identity) -> String {
+    fixture.cabaret.home_text(viewer).unwrap().to_string().split("\n\n").next().unwrap().to_owned()
+}
+
 /// How `child` reads: whether it is open, and what it holds over `main`.
 fn child(fixture: &Fixture) -> String {
     let status = if fixture.snapshot("child").archived { "archived" } else { "open" };
@@ -43,13 +51,30 @@ fn child(fixture: &Fixture) -> String {
 }
 
 #[test]
-fn commit_pushed_while_another_lands_leaves_the_change_open_for_it() {
+fn commit_pushed_while_another_lands_waits_for_the_change_to_be_unarchived() {
     let (origin, [lander, committer]) = shared();
     land(&lander);
     let late = committer.commit("child", &[("late.txt", "late\n")]);
     sync(&committer);
     sync(&lander);
     sync(&committer);
+    assert_eq!(origin.branch_tip("child"), Some(late));
+    for fixture in [&origin, &lander, &committer] {
+        expect!["archived child.txt"].assert_eq(&child(fixture));
+        expect![[r#"
+            Inbox
+            ◌   main
+            ╰─○   child  unarchive for commits made since"#]]
+        .assert_eq(&inbox(fixture, &alice()));
+        expect![[r#"
+            Inbox
+            nothing waiting on bob@example.com"#]]
+        .assert_eq(&inbox(fixture, &bob()));
+    }
+
+    unarchive(&committer);
+    sync(&committer);
+    sync(&lander);
     for fixture in [&origin, &lander, &committer] {
         assert_eq!(fixture.tip("child"), late);
         expect!["open late.txt"].assert_eq(&child(fixture));
@@ -75,15 +100,19 @@ fn commit_pushed_after_a_land_reaches_whoever_had_the_branch_from_before() {
     let late = lander.commit("child", &[("late.txt", "late\n")]);
     sync(&lander);
     sync(&behind);
+    expect!["archived child.txt more.txt"].assert_eq(&child(&behind));
+    unarchive(&behind);
     assert_eq!(behind.tip("child"), late);
     expect!["open late.txt"].assert_eq(&child(&behind));
 }
 
 #[test]
-fn archiving_closes_what_was_pushed_past() {
+fn archiving_again_takes_in_what_was_pushed_past() {
     let (_origin, [fixture, _]) = shared();
     fixture.archive("child");
     let late = fixture.commit("child", &[("late.txt", "late\n")]);
+    expect!["archived child.txt"].assert_eq(&child(&fixture));
+    unarchive(&fixture);
     expect!["open child.txt late.txt"].assert_eq(&child(&fixture));
     fixture.archive("child");
     expect!["archived child.txt late.txt"].assert_eq(&child(&fixture));
