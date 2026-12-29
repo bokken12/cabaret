@@ -1,2 +1,15 @@
-{"action":"endorse","endorser":"me+claude@joel.place"}
-{"action":"set-reviewing","reviewing":"owners"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/forge/src/github.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/lib.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/export.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/server.md","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/app.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/exports.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/lib.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/main.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/auth.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/exports.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/mod.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/pages.rs","revision":"0e97409900d4a5e0e82038a4fd8dcf556e4136c4"}
