@@ -1,0 +1,1 @@
+`^` and `$` go to a parent or child of the change a page is about, keeping to the same kind of page, or on home move the cursor to its row. They ask which only when there are several. Viewing as someone else from the page of a refusal leads back to the change again.
