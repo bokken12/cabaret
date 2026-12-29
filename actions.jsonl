@@ -1,3 +1,2 @@
-{"action":"set-title","title":"A change has as many owners as its parents ask for"}
-{"action":"add-parent","parent":"main"}
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"add-parent","parent":"vowel-juror-6nrnsh6k"}
+{"action":"remove-parent","parent":"main"}
