@@ -1,1 +1,3 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/tests/integration/obligations.rs","revision":"3de76c436415befb3ab7b0a186306b728527ad99"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
+{"action":"set-reviewing","reviewing":"all"}
