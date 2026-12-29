@@ -2,6 +2,6 @@ Rendering home asks which files a change touches many times over: to say whether
 
 Now a store keeps the list of files that differ between two trees, beside the virtual merges it already kept. It is only paths and how each changed, not contents, and as trees never change, neither does the list. Pathspecs narrow a kept list rather than having one of their own.
 
-Home for the owner of 43 of those changes goes from 2.9 seconds to 0.9, and for the owner of 5 from 1.0 to 0.6. The first after starting goes from 5.2 to 1.9.
+Home for the owner of 43 of those changes goes from 2.9 seconds to 0.9, and for the owner of 5 from 1.0 to 0.6.
 
 Nothing is ever dropped, which a TODO notes.
