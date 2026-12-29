@@ -2,6 +2,6 @@ Archiving a change left its pull request open, and unarchiving one left it close
 
 Before either, the change's tip is pushed to origin's branch. GitHub records a closed pull request as left where that branch is, so closing one short of the tip would read as the change having been pushed past, and open it again. GitHub also reopens nothing whose branch was deleted.
 
-A merged pull request cannot be reopened, so more work on a change after its merge opens another, where before the merged one was edited. That holds for permanent changes too.
+Only archiving and unarchiving done in Cabaret is exported. A branch can have several pull requests, and one of them merging archives the change, which says nothing of the others. Likewise a permanent change stays open when its pull request is closed on GitHub, which is not to be undone.
 
-A permanent change stays open when its pull request is closed on GitHub, so that one is left closed rather than reopened against whoever closed it. Unarchiving a permanent change does not reopen its pull request either, the two not being told apart.
+A merged pull request cannot be reopened, so more work on a change after its merge opens another, where before the merged one was edited. That holds for permanent changes too.
