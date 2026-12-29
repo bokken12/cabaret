@@ -1,2 +1,2 @@
-{"action":"endorse","endorser":"me@joel.place"}
-{"action":"set-reviewing","reviewing":"all"}
+{"action":"land","revision":"4741c9ff41f60a3c72aaa52409eeaa703ca8af85","bases":["bdc22c814fa652b420b33a8f168af7eb24a874f1"],"commit":"08decbe2062da38164a3b312a9361fe72b144b60","into":"main"}
+{"action":"archive","tip":"4741c9ff41f60a3c72aaa52409eeaa703ca8af85"}
