@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"server/src/config.rs","revision":"0e271e5b851481200333f942b17c96b0e7fe1a7d"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
