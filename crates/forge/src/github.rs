@@ -81,37 +81,15 @@ pub struct PullRequest {
     pub head_ref_oid: RevisionId,
     pub author: Option<Actor>,
     pub body: String,
-    /// Whether the oldest of the edits is the body as the pull request was opened with, which
-    /// GitHub keeps only once the body has been edited.
-    pub includes_created_edit: bool,
-    pub user_content_edits: BodyEdits,
+    /// When the body last changed; `None` while it is as the pull request was opened with.
+    pub last_edited_at: Option<String>,
+    /// Who last changed the body.
+    pub editor: Option<Actor>,
     pub timeline_items: TimelineItems,
 }
 
-/// The texts a pull request's body has held, latest first.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BodyEdits {
-    pub page_info: PageInfo,
-    pub nodes: Vec<BodyEdit>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BodyEdit {
-    pub id: String,
-    pub edited_at: String,
-    pub editor: Option<Actor>,
-    /// The whole body as the edit left it; `None` for an empty one, and for one whose text was
-    /// since deleted from the history.
-    pub diff: Option<String>,
-    pub deleted_at: Option<String>,
-}
-
 /// A pull request's body as a description: line endings as git keeps them, and none when empty.
-fn description(body: Option<&str>) -> Option<String> {
-    body.map(|body| body.replace("\r\n", "\n")).filter(|body| !body.is_empty())
-}
+fn description(body: &str) -> Option<String> { Some(body.replace("\r\n", "\n")).filter(|body| !body.is_empty()) }
 
 /// `None` wherever GitHub gives one stands for an account since deleted.
 #[derive(Debug, Deserialize)]
@@ -375,7 +353,10 @@ impl PullRequest {
     /// landing the change, measured from `merge_base`, that of the revisions [`Self::merge`] names.
     /// What closed it says where it left the head. A comment changes nothing a change records, but on a
     /// closed pull request is an event without actions, as the log is how to tell that one is quiet.
-    /// Every page of both must be read, as [`GitHub::pull_request`] reads them.
+    /// Every page of them must be read, as [`GitHub::pull_request`] reads them.
+    ///
+    /// The body is read only as it stands, GitHub letting no app see what it held before. So its last edit is the one
+    /// event of it, and what it was opened with is known only until then.
     ///
     /// Review is read so that someone who only uses GitHub can meet what a change asks of them:
     ///
@@ -387,20 +368,10 @@ impl PullRequest {
     ///   not, nor by then reviewing: the app asks for whoever the change already asks.
     pub fn events(&self, merge_base: Option<RevisionId>, lost: &BTreeSet<RevisionId>) -> Result<Vec<ForgeEvent>> {
         assert!(
-            !self.timeline_items.page_info.has_next_page && !self.user_content_edits.page_info.has_next_page,
-            "pull request {} is missing pages of its events or its body's edits",
+            !self.timeline_items.page_info.has_next_page,
+            "pull request {} is missing pages of its events",
             self.id
         );
-        let (opened, edits) = match self.user_content_edits.nodes.split_last() {
-            Some((opened, edits)) if self.includes_created_edit => (Some(opened), edits),
-            _ => (None, &self.user_content_edits.nodes[..]),
-        };
-        let opened_with = match opened {
-            Some(BodyEdit { deleted_at: Some(_), .. }) => None,
-            Some(opened) => Some(description(opened.diff.as_deref())),
-            None if edits.is_empty() => Some(description(Some(&self.body))),
-            None => None,
-        };
         let items = &self.timeline_items.nodes;
         let title = items.iter().find_map(|item| match item {
             TimelineItem::RenamedTitleEvent { previous_title, .. } => Some(previous_title),
@@ -432,7 +403,9 @@ impl PullRequest {
             LogAction::AddParent { parent: base.unwrap_or(&self.base_ref_name).parse()? },
             LogAction::SetReviewing { reviewing: reviewing(draft) },
         ]);
-        actions.extend(opened_with.map(|description| LogAction::SetDescription { description }));
+        if self.last_edited_at.is_none() {
+            actions.push(LogAction::SetDescription { description: description(&self.body) });
+        }
         let mut in_timeline = Events { forge_change: self.number, counts: BTreeMap::new() };
         let mut events = vec![in_timeline.next(&self.id, &self.created_at, self.author.as_ref(), actions)?];
         // Counted apart, as GitHub does not say how they interleave and neither sets what the other does.
@@ -484,13 +457,11 @@ impl PullRequest {
                 Reading { author: author.as_ref(), land: land.as_ref(), closed, lost, asked_by_app: &asked_by_app };
             events.extend(item.event(&reading, &mut in_timeline)?);
         }
-        for edit in edits.iter().rev() {
-            let actions = vec![LogAction::SetDescription { description: description(edit.diff.as_deref()) }];
-            let event = in_edits.next(&edit.id, &edit.edited_at, edit.editor.as_ref(), actions)?;
-            // Counted all the same, as another device may have imported those after it before it was deleted.
-            if edit.deleted_at.is_none() {
-                events.push(event);
-            }
+        if let Some(at) = &self.last_edited_at {
+            // GitHub gives an edit an id only in the history, so one is made of what tells it apart.
+            let id = format!("{}/body/{at}", self.id);
+            let actions = vec![LogAction::SetDescription { description: description(&self.body) }];
+            events.push(in_edits.next(&id, at, self.editor.as_ref(), actions)?);
         }
         Ok(events)
     }
@@ -940,26 +911,21 @@ impl GitHub {
         Ok(updated)
     }
 
-    /// Pull request `number` with every page of its events and of its body's edits.
+    /// Pull request `number` with every page of its events.
     pub fn pull_request(&self, number: ForgeChangeId) -> Result<PullRequest> {
         let mut events = Page::default();
-        let mut edits = Page::default();
         loop {
             let variables = json!({
                 "owner": self.owner,
                 "name": self.name,
                 "number": number,
                 "after": events.after,
-                "editsAfter": edits.after,
             });
             let mut pull_request = self.graphql::<Data>(TIMELINE_QUERY, &variables)?.pull_request()?;
             let more_events =
                 events.take(&mut pull_request.timeline_items.nodes, &pull_request.timeline_items.page_info)?;
-            let more_edits =
-                edits.take(&mut pull_request.user_content_edits.nodes, &pull_request.user_content_edits.page_info)?;
-            if !more_events && !more_edits {
+            if !more_events {
                 pull_request.timeline_items.nodes = events.nodes;
-                pull_request.user_content_edits.nodes = edits.nodes;
                 return Ok(pull_request);
             }
         }
