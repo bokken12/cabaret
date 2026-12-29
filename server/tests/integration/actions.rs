@@ -192,10 +192,7 @@ fn requesting_review_widens_it_to_whoever_is_next() {
     fixture.create("feature", "main", &alice());
     fixture.commit(
         "feature",
-        &[
-            (".cabaret/config.toml", "minimum-owners = 1\n"),
-            (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**\"]\nblock = \"bob@example.com\"\n"),
-        ],
+        &[(".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**\"]\nblock = \"bob@example.com\"\n")],
     );
     let app = app(&fixture);
     let request = || {
@@ -296,8 +293,8 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
         <div class="fact" data-row><dt>Status</dt><dd><span class="badge">archived</span>
           <button>Unarchive</button></dd></div>
         <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice">
-          <button>none</button><b aria-current="true">owners</b>
-          <button data-key="!v">all</button></span></dd></div>
+          <button>none</button>
+          <button>owners</button><b aria-current="true">all</b></span></dd></div>
         <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com
           <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary>
           <input name="owner" data-key="!oa" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
@@ -441,7 +438,7 @@ fn a_change_behind_its_parent_offers_to_rebase() {
 #[test]
 fn a_change_ready_to_land_offers_to() {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[]);
+    fixture.root("main", &[]);
     fixture.create("solo", "main", &alice());
     fixture.commit("solo", &[("one.txt", "one\n")]);
     fixture.mark_all("solo");

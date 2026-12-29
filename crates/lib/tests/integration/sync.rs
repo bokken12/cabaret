@@ -245,7 +245,7 @@ fn landing_into_parent_without_branch_here_makes_one() {
     clone.commit("child", &[("child.txt", "child\n")]);
     clone.mark_all("child");
     clone.endorse("child");
-    clone.cabaret.land(&id("child"), &BTreeSet::from([SafeguardKind::FewOwners])).unwrap();
+    clone.cabaret.land(&id("child"), &BTreeSet::new()).unwrap();
     assert!(clone.branch_tip("trunk").is_some());
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     assert_eq!(origin.branch_tip("trunk"), clone.branch_tip("trunk"));
@@ -603,7 +603,7 @@ fn branch_deleted_on_origin_comes_back_only_once_committed_to() {
 fn follow_review_reaches_whoever_first_syncs_after_the_branch_is_gone() {
     let origin = Fixture::bare();
     let obligations = "[[rule]]\nfiles = [\"**\"]\nfollow = \"bob@example.com\"\n";
-    origin.solo_root("main", &[(".cabaret/obligations.toml", obligations)]);
+    origin.root("main", &[(".cabaret/obligations.toml", obligations)]);
     origin.create("child", "main", &alice());
     origin.commit("child", &[("child.txt", "child\n")]);
     origin.mark_all("child");

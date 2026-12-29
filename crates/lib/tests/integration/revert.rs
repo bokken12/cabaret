@@ -35,7 +35,7 @@ fn describe(fixture: &Fixture, change: &str, landed: &str) -> String {
 /// `child` has edited, added and removed a file, and landed in `main`, which has moved on since.
 fn landed() -> Fixture {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[("edited.txt", "one\ntwo\nthree\n"), ("removed.txt", "removed\n")]);
+    fixture.root("main", &[("edited.txt", "one\ntwo\nthree\n"), ("removed.txt", "removed\n")]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("edited.txt", "ONE\ntwo\nthree\n"), ("added.txt", "added\n")]);
     fixture.remove("child", &["removed.txt"]);
@@ -106,7 +106,7 @@ fn conflicts_with_later_work_are_left_to_resolve() {
 #[test]
 fn undoes_a_land_into_a_change_since_landed() {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[]);
+    fixture.root("main", &[]);
     fixture.create("parent", "main", &alice());
     fixture.commit("parent", &[("parent.txt", "parent\n")]);
     fixture.create("child", "parent", &alice());
@@ -130,7 +130,7 @@ fn undoes_a_land_into_a_change_since_landed() {
 #[test]
 fn undoes_the_latest_land_of_a_change_landed_twice() {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[]);
+    fixture.root("main", &[]);
     fixture.create("child", "main", &alice());
     fixture.cabaret.set_permanent(&id("child"), true, &BTreeSet::new()).unwrap();
     fixture.commit("child", &[("first.txt", "first\n")]);
@@ -154,7 +154,7 @@ fn undoes_the_latest_land_of_a_change_landed_twice() {
 #[test]
 fn unlanded_change_is_undone_by_a_child() {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[("shared.txt", "shared\n")]);
+    fixture.root("main", &[("shared.txt", "shared\n")]);
     fixture.create("open", "main", &alice());
     fixture.commit("open", &[("open.txt", "open\n"), ("shared.txt", "edited\n")]);
     fixture.commit("main", &[("later.txt", "later\n")]);
@@ -231,7 +231,7 @@ fn is_a_parent_of_the_child_given() {
 #[test]
 fn parent_without_the_work_is_refused() {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[]);
+    fixture.root("main", &[]);
     fixture.create("open", "main", &alice());
     fixture.commit("open", &[("open.txt", "open\n")]);
     let parents = nebts![id("main")];
@@ -267,7 +267,7 @@ fn title_given_is_checked_as_any_is() {
 #[test]
 fn title_is_not_held_to_the_length_of_one_given() {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[]);
+    fixture.root("main", &[]);
     fixture.create("child", "main", &alice());
     fixture.cabaret.set_title(&id("child"), Some("a".repeat(60)), &BTreeSet::new()).unwrap();
     fixture.commit("child", &[("child.txt", "child\n")]);

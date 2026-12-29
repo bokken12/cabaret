@@ -97,7 +97,7 @@ fn discard_waits_for_change_of_workspace() {
 /// What `action` on `child` comes to when another process, holding its lock, moves it from `main` to `other` meanwhile.
 fn reparented_during(action: impl FnOnce(&Cabaret) -> Result<()> + Send) -> String {
     let fixture = Fixture::new();
-    fixture.solo_root("main", &[]);
+    fixture.root("main", &[]);
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("child.txt", "child\n")]);
     fixture.mark_all("child");

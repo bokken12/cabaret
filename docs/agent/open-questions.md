@@ -61,7 +61,7 @@ Review runs in two stages. First every owner reviews and endorses. Only then are
 
 `Reviewing` records the stage and advances on its own: to `owners` at the first endorsement, and to `all` once every owner has reviewed and endorsed. It never moves back on its own. A later commit gives owners files to review again but leaves the change with everyone, since commits, a reviewer's `CR` among them, are part of reviewing and should not pull a change out from under those midway through it. An owner narrows it by hand when, say, a rewrite makes further file review a waste.
 
-A change is expected to have a second owner, so that someone other than its creator reviews it before the second stage. So the move to `all` happens on its own only when there are at least two owners; a lone owner who has reviewed and endorsed is told to add owners as the next step. Setting `all` by hand with one owner is a safeguard like any other, and can be allowed past, as a repository of one person will.
+A change needs one owner, and `minimum-owners` in `.cabaret/config.toml` asks for more, as a repository does that wants someone other than a change's creator to review it before the second stage. The move to `all` happens on its own only once there are that many; owners who are too few and have reviewed and endorsed are told to add owners as the next step. Setting `all` by hand with too few is a safeguard like any other, and can be allowed past.
 
 ### A forge account reviews by approving
 

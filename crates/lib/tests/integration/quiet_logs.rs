@@ -29,9 +29,9 @@ fn shared<const N: usize>(config: &str) -> (Fixture, [Fixture; N]) {
     (origin, clones)
 }
 
-const AT_ONCE: &str = "minimum-owners = 1\ndelete-archived-after-days = 0\n";
+const AT_ONCE: &str = "delete-archived-after-days = 0\n";
 
-const AFTER_A_MONTH: &str = "minimum-owners = 1\ndelete-archived-after-days = 30\n";
+const AFTER_A_MONTH: &str = "delete-archived-after-days = 30\n";
 
 fn sync(clone: &Fixture) {
     let apart = clone.cabaret.sync().unwrap().apart;

@@ -13,7 +13,7 @@ use super::fixture::{Fixture, alice, id, short_id};
 /// repository of hers that first synced after.
 fn archived() -> (Fixture, Fixture) {
     let origin = Fixture::bare();
-    origin.solo_root("main", &[]);
+    origin.root("main", &[]);
     origin.create("team/child", "main", &alice());
     origin.cabaret.set_title(&id("team/child"), Some("Add child".into()), &BTreeSet::new()).unwrap();
     origin.commit("team/child", &[("child.txt", "child\n")]);
@@ -31,12 +31,12 @@ fn change_with_its_log_archived_is_read_by_its_id_alone() {
     let (_origin, clone) = archived();
     expect![[r#"{"main"}"#]].assert_eq(&format!("{:?}", clone.cabaret.changes().unwrap()));
     expect![[r#"
-        team/child b71bfe78
+        team/child 872099b7
           parents main
           owners alice@example.com
           archived
           title Add child
-          base d153c996
+          base 6c6e155b
           diff +child.txt
     "#]]
     .assert_eq(&clone.show("team/child"));
