@@ -1,0 +1,3 @@
+Generated change ids can again have a prefix, for those who like their name on their branches: after `cab config prefix set joel/`, a new change is `joel/walnut-ember-7k3qx9fm`. This restores the `cabaret.prefix` setting that generated ids replaced, strftime escapes like `%Y%m%d` included. Unset, there is none.
+
+It goes only before generated ids, on the CLI and in VS Code: one given with `--id` is used as it is.
