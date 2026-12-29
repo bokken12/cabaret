@@ -42,7 +42,7 @@ pub fn refused(why: &[String], again: &Submission) -> String {
         "<main class=\"page\">\n<h1>Refused</h1>\n<ul class=\"refused\">\n{why}</ul>\n\
          <div class=\"actions\">{}{}</div>\n</main>\n",
         button(again, "Proceed anyway", None),
-        button_link(&again.back, "Cancel", None),
+        button_link(&again.back, "Cancel", Some("Escape")),
     )
 }
 
