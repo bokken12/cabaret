@@ -1,0 +1,1 @@
+Two changes to obligations landed close together, each fine alone. Merged by lines, they kept a method that one of them had deleted, calling helpers that are gone, so `main` no longer compiled. The method had no callers and is deleted again.
