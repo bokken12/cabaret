@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cabaret_types::{Demand, Error, Identity, Obligations, Part, RepoPath, Result, Role, RoleName, Roles, Rule};
+use cabaret_types::{
+    ChangedFile, Demand, Error, Identity, Obligations, Part, RepoPath, Result, Role, RoleName, Roles, Rule,
+};
 
 use super::{Change, tree::text};
 
@@ -116,6 +118,33 @@ impl Change<'_> {
             }
         }
         Ok(asked)
+    }
+
+    /// The obligations and role files `parent` has changed since this change's base that bear on who
+    /// is to review it: any role file, and the obligations file of any directory above a file it
+    /// changes. All of them for a change to a role file, as any rule may ask for the role.
+    pub fn stale_obligations(&self, parent: &Change<'_>) -> Result<BTreeSet<RepoPath>> {
+        let mut stale: BTreeSet<RepoPath> = self
+            .changed_files_between(self.base()?, parent.tip, &[])?
+            .iter()
+            .flat_map(ChangedFile::paths)
+            .filter(|path| governs(path))
+            .cloned()
+            .collect();
+        if stale.is_empty() {
+            return Ok(stale);
+        }
+        let changed = self.changed_files(&[])?;
+        let changed: Vec<&RepoPath> = changed.iter().flat_map(ChangedFile::paths).collect();
+        let role_file = |path: &RepoPath| path.as_ref().starts_with(&format!("{ROLES_DIRECTORY}/"));
+        if !changed.iter().any(|path| role_file(path)) {
+            stale.retain(|path| {
+                let above = path.as_ref().strip_suffix(OBLIGATIONS_FILE);
+                role_file(path)
+                    || above.is_some_and(|above| changed.iter().any(|path| path.as_ref().starts_with(above)))
+            });
+        }
+        Ok(stale)
     }
 
     /// Whom the change alters the obligations of, each with the files among `governing`, the

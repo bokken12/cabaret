@@ -387,3 +387,46 @@ fn ceasing_to_inherit_asks_those_named_above() {
     expect![[r#"["db/.cabaret/obligations.toml"]"#]].assert_eq(&left(&mut fixture, &bob()));
     expect!["[]"].assert_eq(&left(&mut fixture, &carol()));
 }
+
+const SCHEMAS_BLOCKED: &str = "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"bob@example.com\"\n";
+
+#[test]
+fn rule_parent_gained_since_refuses_land_until_rebased() {
+    let fixture = governed(&[]);
+    fixture.commit("main", &[(".cabaret/obligations.toml", SCHEMAS_BLOCKED)]);
+    expect!["refused: main has since changed obligations in .cabaret/obligations.toml; rebase first"]
+        .assert_eq(&land(&fixture));
+    expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture));
+    fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    expect!["refused: files left to review by: bob@example.com"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn rule_parent_gained_elsewhere_lets_land() {
+    let fixture = governed(&[]);
+    fixture.commit("main", &[("services/.cabaret/obligations.toml", SCHEMAS_BLOCKED), ("later.txt", "later\n")]);
+    expect!["landed into main"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn role_parent_deleted_since_refuses_land_of_rule_asking_for_it() {
+    let follow = "[[rule]]\nfiles = [\"**\"]\nfollow = \"storage\"\n";
+    let mut fixture = altering(&[STORAGE], &[(".cabaret/obligations.toml", follow)]);
+    fixture.remove("main", &[STORAGE.0]);
+    expect!["refused: main has since changed obligations in .cabaret/roles/storage; rebase first"]
+        .assert_eq(&land(&fixture));
+    fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
+    expect!["[]"].assert_eq(&left(&mut fixture, &bob()));
+    expect!["refused: broken obligations in .cabaret/obligations.toml"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn rule_parent_gained_since_refuses_land_of_role_it_may_ask_for() {
+    let fixture = altering(&[STORAGE], &[LEAVING_STORAGE]);
+    fixture.commit(
+        "main",
+        &[("services/.cabaret/obligations.toml", "[[rule]]\nfiles = [\"**\"]\nblock = \"2 of storage\"\n")],
+    );
+    expect!["refused: main has since changed obligations in services/.cabaret/obligations.toml; rebase first"]
+        .assert_eq(&land(&fixture));
+}

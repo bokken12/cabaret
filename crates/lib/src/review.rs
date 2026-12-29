@@ -81,8 +81,8 @@ impl Change<'_> {
     }
 
     /// What of review keeps the change from landing into `parent`: files its reviewers have left,
-    /// `CR`s left to fix, obligations that cannot be read, owners yet to endorse or too few of them,
-    /// so that nobody but its author need have read it, and review left of the parent itself.
+    /// `CR`s left to fix, obligations that cannot be read or that the parent has since changed, owners yet to endorse
+    /// or too few of them, so that nobody but its author need have read it, and review left of the parent itself.
     pub fn review_safeguards(&self, parent: &Change<'_>) -> Result<Vec<Safeguard>> {
         let mut safeguards = Vec::new();
         if let Some(reviewers) = NEBTreeSet::try_from_set(self.unreviewed()?) {
@@ -95,6 +95,9 @@ impl Change<'_> {
         let broken = self.asked()?.broken;
         if let Some(files) = NEBTreeSet::try_from_set(broken.into_keys().collect()) {
             safeguards.push(Safeguard::BrokenObligations { files });
+        }
+        if let Some(files) = NEBTreeSet::try_from_set(self.stale_obligations(parent)?) {
+            safeguards.push(Safeguard::StaleObligations { parent: self.txn().named(parent.id())?, files });
         }
         if let Some(owners) = NEBTreeSet::try_from_set(self.unendorsed()) {
             safeguards.push(Safeguard::Unendorsed { owners });
