@@ -1,7 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"Cargo.lock","revision":"ecaf84572adc2602ab505d32a0c44b121ae1f3c7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/Cargo.toml","revision":"ecaf84572adc2602ab505d32a0c44b121ae1f3c7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/http.rs","revision":"ecaf84572adc2602ab505d32a0c44b121ae1f3c7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/lib.rs","revision":"ecaf84572adc2602ab505d32a0c44b121ae1f3c7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/log.rs","revision":"ecaf84572adc2602ab505d32a0c44b121ae1f3c7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/main.rs","revision":"ecaf84572adc2602ab505d32a0c44b121ae1f3c7"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/sync.rs","revision":"ecaf84572adc2602ab505d32a0c44b121ae1f3c7"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
