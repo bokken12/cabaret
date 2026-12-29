@@ -23,16 +23,29 @@ use gix::{
 use crate::{
     cabaret::{Cabaret, land_message},
     review::carry_review,
-    transaction::{Change, ChangeOp, ForgeChange, Status, archive, changes_under, peeled},
+    transaction::{Change, ChangeOp, ForgeChange, ForgeState, Status, archive, changes_under, peeled},
 };
 
-/// A forge change as its change says it should be, where it is not yet so. An untitled change
-/// titles it by its id, as forge changes cannot go untitled.
+/// What brings a change's forge change level with it, where it is not yet so.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForgeExport {
     pub change: ChangeId,
-    /// The forge change as the log has it, which the export edits; `None` when it opens one.
-    pub forge: Option<ForgeChange>,
+    pub write: ForgeWrite,
+}
+
+/// What an export does to a forge change, given as the log has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForgeWrite {
+    Open(ForgeFields),
+    /// Set its fields, first reopening it if it is closed.
+    Edit(ForgeChange, ForgeFields),
+    Close(ForgeChange),
+}
+
+/// What a change says its forge change should hold. An untitled change titles it by its id, as
+/// forge changes cannot go untitled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeFields {
     pub title: String,
     pub parent: ChangeId,
     pub description: Option<String>,
@@ -50,8 +63,11 @@ pub struct Edit {
 impl ForgeExport {
     /// The fields it alters.
     pub fn edits(&self) -> Vec<Edit> {
-        let Self { forge, title, parent, description, .. } = self;
-        let forge = forge.as_ref();
+        let (forge, ForgeFields { title, parent, description }) = match &self.write {
+            ForgeWrite::Open(fields) => (None, fields),
+            ForgeWrite::Edit(forge, fields) => (Some(forge), fields),
+            ForgeWrite::Close(_) => return Vec::new(),
+        };
         let or_blank = |text: &Option<String>| text.clone().unwrap_or_default();
         let bases = |forge: &ForgeChange| forge.parents.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
         let fields = [
@@ -68,9 +84,11 @@ impl ForgeExport {
 
     /// What it does to its change's forge change, `number` being that once written.
     pub fn verb(&self, number: Option<ForgeChangeId>) -> String {
-        let (verb, known) = match &self.forge {
-            Some(forge) => ("edit", forge.number),
-            None => ("open", None),
+        let (verb, known) = match &self.write {
+            ForgeWrite::Open(_) => ("open", None),
+            ForgeWrite::Edit(forge, _) if forge.state == ForgeState::Closed => ("reopen", forge.number),
+            ForgeWrite::Edit(forge, _) => ("edit", forge.number),
+            ForgeWrite::Close(forge) => ("close", forge.number),
         };
         number.or(known).map_or_else(|| format!("{verb} for"), |number| format!("{verb} #{number} for"))
     }
@@ -299,7 +317,8 @@ impl Cabaret {
                 }
             }
         }
-        // A forge change opened just now is known of at once, so that landing goes through it.
+        // What was opened, closed or reopened just now is known of at once, so that landing goes
+        // through it, and a later write here is made knowing of it.
         if self.export_forge()? {
             squashed.extend(self.import_forge()?.squashed);
         }
@@ -430,7 +449,8 @@ impl Cabaret {
     /// Tell origin's forge what changes here say that their forge changes do not; see
     /// [`Self::forge_exports`]. Runs after pushing, since a forge change needs its branch on
     /// origin, and only where the repository has asked for it: unlike importing, it writes where
-    /// people who have never heard of Cabaret will see. Returns whether it opened a forge change.
+    /// people who have never heard of Cabaret will see. Returns whether it opened, closed or
+    /// reopened a forge change.
     fn export_forge(&self) -> Result<bool> {
         let repo = self.reloaded()?;
         match forge_syncing(&repo)? {
@@ -438,15 +458,83 @@ impl Cabaret {
             ForgeSyncing::ImportExport | ForgeSyncing::ImportExportAll => {}
         }
         let Some(github) = github(&repo)? else { return Ok(false) };
-        let mut opened = false;
+        let mut moved = false;
         for export in self.forge_exports()? {
-            let written = write_export(&github, &export);
+            let written = self.write_export(&github, &export);
             if let Some(outcome) = written.as_ref().map(|number| *number).transpose() {
                 (self.on_export)(&Exported { export: &export, outcome });
             }
-            opened |= written?.is_some() && export.forge.is_none();
+            let edited = matches!(&export.write, ForgeWrite::Edit(forge, _) if forge.state == ForgeState::Open);
+            moved |= written?.is_some() && !edited;
         }
-        Ok(opened)
+        Ok(moved)
+    }
+
+    /// Carry out `export`, returning the forge change written to; `None` when there was nothing to
+    /// write, another device having opened it since the last import.
+    // TODO-someday(joel): a forge refuses to reopen a forge change whose branch was since
+    // rewritten; another is to be opened instead.
+    fn write_export(
+        &self,
+        github: &GitHub,
+        ForgeExport { change, write }: &ForgeExport,
+    ) -> Result<Option<ForgeChangeId>> {
+        let head = change.to_string();
+        let number = |forge: &ForgeChange| match forge.number {
+            Some(number) => Ok(number),
+            None => github
+                .find(&head, false)?
+                .ok_or_else(|| Error::from(format!("{change} has a forge change that GitHub does not list"))),
+        };
+        Ok(Some(match write {
+            ForgeWrite::Open(ForgeFields { title, parent, description }) => {
+                if github.find(&head, true)?.is_some() {
+                    return Ok(None);
+                }
+                github.open(&head, &parent.to_string(), title, description.as_deref())?
+            }
+            ForgeWrite::Edit(forge, ForgeFields { title, parent, description }) => {
+                let number = number(forge)?;
+                if forge.state == ForgeState::Closed {
+                    self.push_tip(change)?;
+                    github.reopen(number)?;
+                }
+                github.edit(number, title, &parent.to_string(), description.as_deref().unwrap_or(""))?;
+                number
+            }
+            ForgeWrite::Close(forge) => {
+                let number = number(forge)?;
+                self.push_tip(change)?;
+                github.close(number)?;
+                number
+            }
+        }))
+    }
+
+    /// Bring origin's branch of `change_id` up to its tip, or back if origin deleted it. Syncing
+    /// pushes neither the branch of an archived change nor one deleted there, but a forge says
+    /// a closed forge change was left where origin's branch is, which short of the tip would read
+    /// as the change having been pushed past, and reopens none without its branch.
+    pub fn push_tip(&self, change_id: &ChangeIdRef) -> Result<()> {
+        let tip = self.store.query(|txn| {
+            let tip = txn.tip(change_id)?;
+            let beyond = match txn.origin_branch(change_id)? {
+                Some(origin) => origin != tip && txn.is_predecessor(tip, origin)?,
+                None => false,
+            };
+            Ok((!beyond).then_some(tip))
+        })?;
+        let Some(tip) = tip else { return Ok(()) };
+        let pushed = Command::new("git")
+            .arg("--git-dir")
+            .arg(self.store.repo.to_thread_local().common_dir())
+            .args(["push", "--porcelain", "origin"])
+            .arg(format!("{tip}:{}", change_id.branch_ref()))
+            .output()?;
+        if let Some((_, reason)) = refused_branches(&pushed)?.pop_first() {
+            Err(format!("pushing {change_id} to origin failed: {reason}"))?;
+        }
+        Ok(())
     }
 
     /// The repository as it now is on disk: config is otherwise read as of opening, and an
@@ -516,12 +604,14 @@ impl Cabaret {
         })
     }
 
-    /// What exporting would do: for each open change that lands into one parent, open its forge
-    /// change once it is up for review, or bring that forge change's title, parent and description
-    /// level with it. Only your changes where that is all the repository exports; where it exports
-    /// nothing, everyone's, being the most it could. A forge event folds after every write that did
-    /// not see it, so a change differs from its forge change only by writes made knowing what the
-    /// forge had.
+    /// What exporting would do: close the forge change of each archived change, and for each open
+    /// change that lands into one parent, open its forge change once it is up for review, or bring
+    /// that forge change's title, parent and description level with it, reopening it if closed.
+    /// One merged is done with, so that more work on its change opens another. A permanent change
+    /// stays open when the forge closes its forge change, so that is left closed. Only your changes
+    /// where that is all the repository exports; where it exports nothing, everyone's, being the
+    /// most it could. A forge event folds after every write that did not see it, so a change differs
+    /// from its forge change only by writes made knowing what the forge had.
     pub fn forge_exports(&self) -> Result<Vec<ForgeExport>> {
         let syncing = forge_syncing(&self.reloaded()?)?;
         self.store.query(|txn| {
@@ -532,34 +622,43 @@ impl Cabaret {
             let mut exports = Vec::new();
             for change_id in txn.changes()? {
                 let change = txn.change(&change_id)?;
-                // TODO-someday(joel): a change with several parents has no one branch to be its base.
-                let [parent] = change.parents.iter().collect::<Vec<_>>()[..] else { continue };
-                if change.archived || you.as_ref().is_some_and(|you| !change.owners.contains(you)) {
+                if you.as_ref().is_some_and(|you| !change.owners.contains(you)) {
                     continue;
                 }
-                let title = change.title.clone().unwrap_or_else(|| change_id.to_string());
-                let forge = change.forge()?;
-                let behind = match &forge {
+                let forge = change.forge()?.filter(|forge| forge.state != ForgeState::Merged);
+                if change.archived {
+                    if let Some(forge) = forge.filter(|forge| forge.state == ForgeState::Open) {
+                        exports.push(ForgeExport { change: change_id, write: ForgeWrite::Close(forge) });
+                    }
+                    continue;
+                }
+                // TODO-someday(joel): a change with several parents has no one branch to be its base.
+                let [parent] = change.parents.iter().collect::<Vec<_>>()[..] else { continue };
+                let fields = ForgeFields {
+                    title: change.title.clone().unwrap_or_else(|| change_id.to_string()),
+                    parent: parent.clone(),
+                    description: change.description.clone(),
+                };
+                let write = match forge {
                     None => {
-                        change.reviewing != Reviewing::None
-                            // A forge change must add something to its parent.
-                            && !txn.is_predecessor(change.tip, txn.tip(parent)?)?
+                        // A forge change must add something to its parent.
+                        let opens =
+                            change.reviewing != Reviewing::None && !txn.is_predecessor(change.tip, txn.tip(parent)?)?;
+                        opens.then_some(ForgeWrite::Open(fields))
                     }
                     Some(forge) => {
-                        forge.title.as_ref() != Some(&title)
-                            || forge.parents != change.parents
-                            || forge.description != change.description
+                        let behind = match forge.state {
+                            ForgeState::Closed => !change.permanent,
+                            _ => {
+                                forge.title.as_ref() != Some(&fields.title)
+                                    || forge.parents != change.parents
+                                    || forge.description != change.description
+                            }
+                        };
+                        behind.then_some(ForgeWrite::Edit(forge, fields))
                     }
                 };
-                if behind {
-                    exports.push(ForgeExport {
-                        forge,
-                        title,
-                        parent: parent.clone(),
-                        description: change.description.clone(),
-                        change: change_id,
-                    });
-                }
+                exports.extend(write.map(|write| ForgeExport { change: change_id, write }));
             }
             Ok(exports)
         })
@@ -663,27 +762,6 @@ fn concurrently<T: Sync, U: Send>(items: &[T], fetch: impl Fn(&T) -> Result<U> +
 
 fn forge_syncing(repo: &gix::Repository) -> Result<ForgeSyncing> {
     Ok(cabaret_config::get::<ForgeSyncing>(repo)?.unwrap_or_default())
-}
-
-/// Carry out `export`, returning the forge change written to; `None` when there was nothing to
-/// write, another device having opened it since the last import.
-fn write_export(github: &GitHub, export: &ForgeExport) -> Result<Option<ForgeChangeId>> {
-    let ForgeExport { change, forge, title, parent, description } = export;
-    let (head, base) = (change.to_string(), parent.to_string());
-    let Some(forge) = forge else {
-        return match github.find(&head, true)? {
-            Some(_) => Ok(None),
-            None => github.open(&head, &base, title, description.as_deref()).map(Some),
-        };
-    };
-    let number = match forge.number {
-        Some(number) => number,
-        None => github
-            .find(&head, false)?
-            .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?,
-    };
-    github.edit(number, title, &base, description.as_deref().unwrap_or(""))?;
-    Ok(Some(number))
 }
 
 /// Origin's repository on GitHub; `None` when origin is not there, or nothing here authenticates

@@ -3,12 +3,16 @@
 
 use std::{collections::BTreeSet, fs, process::Command, thread};
 
-use cabaret_lib::{Cabaret, safeguard::SafeguardKind};
+use cabaret_lib::{
+    Cabaret,
+    log::{ForgeEvent, LogAction},
+    safeguard::SafeguardKind,
+};
 use cabaret_types::WorkspaceId;
 use expect_test::expect;
 use nonempty_collections::NEBTreeSet;
 
-use super::fixture::{Fixture, alice, bob, carol, id, open_cabaret};
+use super::fixture::{Fixture, PLACE, alice, bob, carol, id, open_cabaret};
 
 /// A bare origin holding `child` on `main`, and a repository on it that has synced once, as bob,
 /// and checked out `main`.
@@ -596,6 +600,47 @@ fn branch_deleted_on_origin_comes_back_only_once_committed_to() {
     let revived = clone.commit("child", &[("child.txt", "child\n")]);
     clone.cabaret.sync().unwrap();
     assert_eq!(origin.branch_tip("child"), Some(revived));
+}
+
+/// Syncing leaves origin's branch of an archived change where it was, which closing its forge change
+/// there would then say it was left at.
+#[test]
+fn archived_change_stays_so_once_its_forge_change_closes() {
+    let (origin, clone) = synced();
+    let tip = clone.commit("child", &[("child.txt", "child\n")]);
+    clone.archive("child");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    assert_ne!(origin.branch_tip("child"), Some(tip));
+
+    clone.cabaret.push_tip(&id("child")).unwrap();
+    let head = origin.branch_tip("child").unwrap();
+    assert_eq!(head, tip);
+    let closed = ForgeEvent {
+        id: "closed".parse().unwrap(),
+        place: PLACE,
+        author: alice(),
+        time: 20,
+        actions: vec![LogAction::Archive { tip: Some(head) }],
+    };
+    clone.cabaret.import_forge_events(&id("child"), &[closed]).unwrap();
+    assert!(clone.snapshot("child").archived);
+}
+
+#[test]
+fn pushing_tip_gives_back_branch_origin_deleted_but_never_takes_from_one_ahead() {
+    let (origin, clone) = synced();
+    let tip = clone.tip("child");
+    origin.delete_branch("child");
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    clone.cabaret.push_tip(&id("child")).unwrap();
+    assert_eq!(origin.branch_tip("child"), Some(tip));
+
+    clone.archive("child");
+    let ahead = origin.commit("main", &[("greeting.txt", "hi\n")]);
+    origin.move_branch("child", ahead);
+    assert!(clone.cabaret.sync().unwrap().apart.is_empty());
+    clone.cabaret.push_tip(&id("child")).unwrap();
+    assert_eq!(origin.branch_tip("child"), Some(ahead));
 }
 
 /// As when a forge deletes the branch it merged, before bob first fetches.

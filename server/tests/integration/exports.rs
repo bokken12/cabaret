@@ -1,6 +1,6 @@
 //! The page of what syncing has written to the forge.
 
-use cabaret_lib::{Error, Exported, ForgeChange, ForgeChangeId, ForgeExport};
+use cabaret_lib::{Error, Exported, ForgeChange, ForgeChangeId, ForgeExport, ForgeState, ForgeWrite};
 use cabaret_server::app::App;
 use expect_test::expect;
 
@@ -40,15 +40,15 @@ fn shows_pending_exports_over_past_ones() {
     let exports = fixture.cabaret.forge_exports().unwrap();
     let [open] = &exports[..] else { panic!("{exports:?}") };
     app.exports.record(&Exported { export: open, outcome: Ok(ForgeChangeId(1)) });
-    let edit = ForgeExport {
-        forge: Some(ForgeChange {
-            number: Some(ForgeChangeId(1)),
-            title: Some("Was".into()),
-            description: open.description.clone(),
-            parents: [id("other")].into(),
-        }),
-        ..open.clone()
+    let ForgeWrite::Open(fields) = &open.write else { panic!("{open:?}") };
+    let was = ForgeChange {
+        number: Some(ForgeChangeId(1)),
+        title: Some("Was".into()),
+        description: fields.description.clone(),
+        parents: [id("other")].into(),
+        state: ForgeState::Open,
     };
+    let edit = ForgeExport { change: id("child"), write: ForgeWrite::Edit(was, fields.clone()) };
     let refusal = Error::from("GitHub said no");
     app.exports.record(&Exported { export: &edit, outcome: Err(&refusal) });
     expect![[r#"

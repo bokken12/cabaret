@@ -969,9 +969,19 @@ impl GitHub {
 
     /// Set pull request `number`'s title, base branch and body.
     pub fn edit(&self, number: ForgeChangeId, title: &str, base: &str, body: &str) -> Result<()> {
+        self.patch(number, &json!({ "title": title, "base": base, "body": body }))
+    }
+
+    /// Close pull request `number` without merging it.
+    pub fn close(&self, number: ForgeChangeId) -> Result<()> { self.patch(number, &json!({ "state": "closed" })) }
+
+    /// Open pull request `number` again, which GitHub refuses once it is merged, and while its head
+    /// branch is gone or has another pull request open into the same base.
+    pub fn reopen(&self, number: ForgeChangeId) -> Result<()> { self.patch(number, &json!({ "state": "open" })) }
+
+    fn patch(&self, number: ForgeChangeId, fields: &serde_json::Value) -> Result<()> {
         let url = format!("{API}/repos/{}/{}/pulls/{number}", self.owner, self.name);
-        let fields = json!({ "title": title, "base": base, "body": body });
-        self.request::<IgnoredAny>("PATCH", &url, Some(&serde_json::to_vec(&fields)?))?;
+        self.request::<IgnoredAny>("PATCH", &url, Some(&serde_json::to_vec(fields)?))?;
         Ok(())
     }
 

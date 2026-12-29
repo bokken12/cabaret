@@ -62,6 +62,18 @@ pub struct ForgeChange {
     pub title: Option<String>,
     pub description: Option<String>,
     pub parents: BTreeSet<ChangeId>,
+    pub state: ForgeState,
+}
+
+/// Whether a forge change is still to be merged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ForgeState {
+    #[default]
+    Open,
+    /// Closed without merging, from which a forge can reopen it.
+    Closed,
+    /// Merged, which is for good: more work on the change takes another forge change.
+    Merged,
 }
 
 /// A change as of one instant: where its branch points, and everything its log says of it, which
@@ -390,6 +402,10 @@ impl<'txn> Change<'txn> {
                 }
                 LogAction::SetDescription { description } => forge.description = description,
                 LogAction::SetTitle { title } => forge.title = title,
+                LogAction::Land { .. } => forge.state = ForgeState::Merged,
+                // The forge closes whatever it merges, too.
+                LogAction::Archive { .. } if forge.state == ForgeState::Open => forge.state = ForgeState::Closed,
+                LogAction::Unarchive => forge.state = ForgeState::Open,
                 _ => {}
             }
         }
