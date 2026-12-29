@@ -343,23 +343,23 @@ fn edit_leaving_rules_as_they_were_asks_nobody() {
 const LEAVING_STORAGE: (&str, &str) = (".cabaret/roles/storage", "bob@example.com\n");
 
 #[test]
-fn role_only_followed_asks_member_it_drops_to_follow() {
+fn role_only_followed_asks_its_members_to_follow() {
     let mut fixture = altering(&[STORAGE, (".cabaret/obligations.toml", SCHEMA_RULE)], &[LEAVING_STORAGE]);
-    expect!["[]"].assert_eq(&left(&mut fixture, &bob()));
+    expect![[r#"[".cabaret/roles/storage"]"#]].assert_eq(&left(&mut fixture, &bob()));
     expect![[r#"[".cabaret/roles/storage"]"#]].assert_eq(&left(&mut fixture, &carol()));
     expect!["landed into main"].assert_eq(&land(&fixture));
 }
 
 #[test]
-fn role_blocking_far_from_changed_files_holds_land_for_member_it_drops() {
+fn role_blocking_far_from_changed_files_holds_land_for_its_members() {
     let far = ("services/billing/.cabaret/obligations.toml", "[[rule]]\nfiles = [\"**\"]\nblock = \"storage\"\n");
     let mut fixture = altering(&[STORAGE, (".cabaret/obligations.toml", SCHEMA_RULE), far], &[LEAVING_STORAGE]);
     expect![[r#"[".cabaret/roles/storage"]"#]].assert_eq(&left(&mut fixture, &carol()));
-    expect!["refused: files left to review by: carol@example.com"].assert_eq(&land(&fixture));
+    expect!["refused: files left to review by: bob@example.com, carol@example.com"].assert_eq(&land(&fixture));
 }
 
 #[test]
-fn role_blocking_only_at_base_holds_land_for_member_it_drops() {
+fn role_blocking_only_at_base_holds_land_for_its_members() {
     let rule = "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"storage\"\n";
     let mut fixture = altering(
         &[STORAGE, (".cabaret/obligations.toml", rule)],
@@ -435,6 +435,7 @@ fn joining_role_does_not_meet_what_it_was_asked_before() {
     );
     expect!["refused: files left to review by: bob@example.com, carol@example.com"].assert_eq(&land(&fixture));
     mark(&mut fixture, &bob(), "db/schema.sql");
+    mark(&mut fixture, &bob(), STORAGE.0);
     expect!["landed into main"].assert_eq(&land(&fixture));
 }
 
@@ -461,4 +462,50 @@ fn obligations_file_moved_away_asks_those_it_named() {
 fn obligations_unreadable_at_base_alone_break_nothing() {
     let fixture = altering(&[UNKNOWN_ROLE, ("db/schema.sql", SCHEMA)], &[STORAGE, ("db/schema.sql", "drop\n")]);
     expect!["refused: files left to review by: bob@example.com, carol@example.com"].assert_eq(&land(&fixture));
+}
+
+const STORAGE_BLOCKS: &str = "[[rule]]\nfiles = [\"db/**\"]\nblock = \"storage\"\n";
+
+#[test]
+fn removed_rule_is_met_by_as_many_as_it_asked_and_followed_by_the_rest() {
+    let mut fixture =
+        altering(&[STORAGE, (".cabaret/obligations.toml", STORAGE_BLOCKS)], &[(".cabaret/obligations.toml", "")]);
+    expect!["refused: files left to review by: bob@example.com, carol@example.com"].assert_eq(&land(&fixture));
+    mark(&mut fixture, &bob(), ".cabaret/obligations.toml");
+    expect![[r#"[".cabaret/obligations.toml"]"#]].assert_eq(&left(&mut fixture, &carol()));
+    expect!["landed into main"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn joining_role_is_reviewed_by_those_already_in_it() {
+    let mut fixture = altering(
+        &[STORAGE, (".cabaret/obligations.toml", STORAGE_BLOCKS)],
+        &[(STORAGE.0, "alice@example.com\nbob@example.com\ncarol@example.com\n")],
+    );
+    expect!["refused: files left to review by: bob@example.com, carol@example.com"].assert_eq(&land(&fixture));
+    mark(&mut fixture, &bob(), STORAGE.0);
+    expect!["[]"].assert_eq(&left(&mut fixture, &carol()));
+    expect!["landed into main"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn deleting_role_a_rule_elsewhere_asks_for_breaks_change() {
+    let fixture = moving(&[STORAGE, ("services/.cabaret/obligations.toml", STORAGE_BLOCKS)], STORAGE.0, &[]);
+    expect!["fix obligations in services/.cabaret/obligations.toml"].assert_eq(&next_step(&fixture));
+}
+
+#[test]
+fn rule_added_for_unknown_role_breaks_change() {
+    let fixture = altering(&[], &[(".cabaret/obligations.toml", STORAGE_BLOCKS)]);
+    expect!["fix obligations in .cabaret/obligations.toml"].assert_eq(&next_step(&fixture));
+}
+
+#[test]
+fn altering_whom_a_rule_asks_to_follow_leaves_whom_it_blocks_on() {
+    let mut fixture = altering(
+        &[STORAGE, (".cabaret/obligations.toml", SCHEMA_RULE)],
+        &[(".cabaret/obligations.toml", "[[rule]]\nfiles = [\"**/*.sql\"]\nblock = \"bob@example.com\"\n")],
+    );
+    expect![[r#"[".cabaret/obligations.toml"]"#]].assert_eq(&left(&mut fixture, &carol()));
+    expect!["landed into main"].assert_eq(&land(&fixture));
 }
