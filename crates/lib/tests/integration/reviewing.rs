@@ -1,6 +1,6 @@
 //! Who a change is up for review by, and the safeguards on setting it.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt::Write};
 
 use cabaret_lib::{
     Identity, Reviewing, Scope,
@@ -236,13 +236,28 @@ fn change_narrowed_to_no_one_stays_so_through_marks() {
     expect!["none"].assert_eq(&reviewing(&fixture));
 }
 
+/// `feature`, which its lone owner is done with, on a `main` asking for as many owners as each.
 #[test]
-fn lone_owner_opens_review_by_all_where_config_asks_one() {
-    let fixture = written();
-    fixture.commit("feature", &[(".cabaret/config.toml", "minimum-owners = 1\n")]);
-    fixture.mark_all("feature");
-    fixture.endorse("feature");
-    expect!["all"].assert_eq(&reviewing(&fixture));
+fn change_has_as_many_owners_as_it_or_its_parent_asks() {
+    let mut out = String::new();
+    for (parent, own) in [(1, 1), (1, 2), (2, 1)] {
+        let config = |owners| format!("minimum-owners = {owners}\n");
+        let fixture = Fixture::new();
+        fixture.root("main", &[(".cabaret/config.toml", &config(parent))]);
+        fixture.create("feature", "main", &alice());
+        fixture.commit("feature", &[(".cabaret/config.toml", &config(own)), ("feature.txt", "feature\n")]);
+        fixture.mark_all("feature");
+        fixture.endorse("feature");
+        let left: Vec<_> =
+            fixture.cabaret.review_left(&id("feature")).unwrap().iter().map(ToString::to_string).collect();
+        writeln!(out, "main {parent}, feature {own}: up for review by {}; {left:?}", reviewing(&fixture)).unwrap();
+    }
+    expect![[r#"
+        main 1, feature 1: up for review by all; []
+        main 1, feature 2: up for review by owners; ["it has fewer owners (1) than the 2 it is to have"]
+        main 2, feature 1: up for review by owners; ["it has fewer owners (1) than the 2 it is to have"]
+    "#]]
+    .assert_eq(&out);
 }
 
 #[test]

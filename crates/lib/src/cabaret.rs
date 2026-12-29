@@ -976,7 +976,7 @@ impl Cabaret {
             }
             txn.check_owner(change_id)?;
             if reviewing == Reviewing::All {
-                let minimum = change.config()?.minimum_owners.get();
+                let minimum = change.minimum_owners()?;
                 if change.owners.len() < minimum {
                     txn.check(Safeguard::FewOwners { owners: change.owners.len(), minimum });
                 }
@@ -1002,11 +1002,11 @@ impl Cabaret {
     /// The changes waiting on `viewer`: those up for review with files they have left to review
     /// (see `review_diffs`), open or landed, since review left on a change stays due after its
     /// land, whatever has become of the change since; the open ones they own whose next step is theirs
-    /// to take; and the open ones adding a `CR` that asks them. The changes `viewer` waits on: every open one they own, since owners are to see those through, whoever they wait on,
-    /// and the open ones adding a `CR` they wrote for another to act on. And every change checked
-    /// out in this device's workspaces, archived or not, since those are still active here. Each
-    /// comes with its ancestors as context. Also how long ago this device last synced, since every
-    /// section is only as fresh as that.
+    /// to take; and the open ones adding a `CR` that asks them. The changes `viewer` waits on: every open one they own,
+    /// since owners are to see those through, whoever they wait on, and the open ones adding a `CR` they wrote for
+    /// another to act on. And every change checked out in this device's workspaces, archived or not, since those
+    /// are still active here. Each comes with its ancestors as context. Also how long ago this device last synced,
+    /// since every section is only as fresh as that.
     pub fn home(&self, viewer: &Identity) -> Result<Home> {
         let last_sync = match self.has_origin() {
             // Reloaded, since another instance may have synced since this one read config.
@@ -1374,7 +1374,7 @@ fn next_step<'txn>(
     if change.reviewing == Reviewing::Owners
         && unreviewed.is_empty()
         && change.unendorsed().is_empty()
-        && change.owners.len() < change.config()?.minimum_owners.get()
+        && change.owners.len() < change.minimum_owners()?
     {
         return Ok(Some(NextStep::AddOwners));
     }
@@ -1400,7 +1400,7 @@ fn next_step<'txn>(
         return Ok(Some(step));
     }
     // Up for review by all with too few owners only by allowing it, which landing asks again.
-    if change.owners.len() < change.config()?.minimum_owners.get() {
+    if change.owners.len() < change.minimum_owners()? {
         return Ok(Some(NextStep::AddOwners));
     }
     Ok(Some(match parents.iter().collect::<Vec<_>>().as_slice() {

@@ -8,7 +8,8 @@ use crate::error::{Error, Result};
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct SharedConfig {
-    /// How many owners a change is to have before it goes up for review by all, or lands.
+    /// How many owners a change is to have before it goes up for review by all, or lands,
+    /// unless a parent's config asks for more.
     pub minimum_owners: NonZeroUsize,
     /// When an archived change's branch is deleted, its log going to origin's archive.
     pub delete_archived_after_days: DeleteAfterDays,

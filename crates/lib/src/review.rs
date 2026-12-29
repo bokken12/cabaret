@@ -99,7 +99,7 @@ impl Change<'_> {
         if let Some(owners) = NEBTreeSet::try_from_set(self.unendorsed()) {
             safeguards.push(Safeguard::Unendorsed { owners });
         }
-        let minimum = self.config()?.minimum_owners.get();
+        let minimum = self.minimum_owners()?;
         if self.owners.len() < minimum {
             safeguards.push(Safeguard::FewOwners { owners: self.owners.len(), minimum });
         }
@@ -113,13 +113,13 @@ impl Change<'_> {
     }
 
     /// Put the change up for review by all once its owners are done with it: each has reviewed every
-    /// file and endorsed, and they are as many as the repository asks. Only from review by owners:
+    /// file and endorsed, and they are as many as it is to have. Only from review by owners:
     /// a change up for review by no one waits for an owner to endorse it. Asked only as an
     /// endorsement is made, so review never widens while nobody is acting on it.
     pub fn open_to_all(&mut self) -> Result<()> {
         if self.reviewing != Reviewing::Owners
             || !self.unendorsed().is_empty()
-            || self.owners.len() < self.config()?.minimum_owners.get()
+            || self.owners.len() < self.minimum_owners()?
         {
             return Ok(());
         }
