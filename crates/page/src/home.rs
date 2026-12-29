@@ -18,6 +18,7 @@ use crate::{
 };
 
 /// What a section says of a change it is about, in the column beside its title.
+#[derive(Clone)]
 pub struct HomeDetail {
     /// Nothing for a change the viewer owns that never lands, or one there only for its `CR`s.
     pub status: Option<HomeStatus>,
@@ -49,6 +50,7 @@ impl From<HomeStatus> for HomeDetail {
     fn from(status: HomeStatus) -> Self { Self { status: Some(status), crs: 0, urgency: None } }
 }
 
+#[derive(Clone)]
 pub enum HomeStatus {
     /// The files the viewer has left to review.
     Review { files: NonZeroUsize },
@@ -62,6 +64,7 @@ pub enum HomeStatus {
     Workspace { path: PathBuf, state: WorkspaceState },
 }
 
+#[derive(Clone)]
 pub enum WorkspaceState {
     Clean,
     /// Holding changes not yet committed.
@@ -91,6 +94,7 @@ impl From<ChangeId> for HomeKey {
 }
 
 /// A change in a home graph: one the graph is about, or an open ancestor shown as context.
+#[derive(Clone)]
 pub struct HomeNode {
     pub title: Option<String>,
     /// `None` for an ancestor shown as context.
@@ -103,6 +107,7 @@ pub struct HomeNode {
 }
 
 /// A selection of changes and their ancestors, closed under `parents`.
+#[derive(Clone)]
 pub struct HomeGraph {
     pub nodes: BTreeMap<HomeKey, HomeNode>,
 }

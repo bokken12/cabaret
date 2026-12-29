@@ -4,7 +4,7 @@ use std::{
     fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -20,6 +20,7 @@ use cabaret_types::{
     reading_order,
     safeguard::{MIN_CHOSEN_ID, Safeguard, SafeguardKind},
 };
+use gix::refs::{FullName, Target};
 use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
 use crate::{
@@ -60,6 +61,25 @@ pub struct Rebase {
 pub struct Cabaret {
     pub(crate) store: Store,
     audience: Audience,
+    homes: Arc<Mutex<Homes>>,
+}
+
+/// The sections of each viewer's home that are the same until `as_of` is not.
+#[derive(Default)]
+struct Homes {
+    as_of: HomesAsOf,
+    sections: BTreeMap<Identity, HomeSections>,
+}
+
+/// What home is read from: where the refs point, and the day, as review of what landed stops being due
+/// after so many.
+type HomesAsOf = (Vec<(FullName, Target)>, i64);
+
+#[derive(Clone)]
+struct HomeSections {
+    inbox: HomeGraph,
+    outbox: HomeGraph,
+    workspaces: Option<HomeGraph>,
 }
 
 /// Where the people a repository's pages are rendered for are.
@@ -73,7 +93,9 @@ pub enum Audience {
 }
 
 impl From<gix::ThreadSafeRepository> for Cabaret {
-    fn from(repo: gix::ThreadSafeRepository) -> Self { Self { store: repo.into(), audience: Audience::default() } }
+    fn from(repo: gix::ThreadSafeRepository) -> Self {
+        Self { store: repo.into(), audience: Audience::default(), homes: Arc::default() }
+    }
 }
 
 // TODO-someday(joel): it's a bit awkward to me how this file often mixes together metadata-level and file-level
@@ -85,7 +107,7 @@ impl From<gix::ThreadSafeRepository> for Cabaret {
 impl Cabaret {
     /// The repository holding `dir`, acting as git's committer.
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
-        Ok(Self { store: Store::open(dir)?, audience: Audience::default() })
+        Ok(Self { store: Store::open(dir)?, audience: Audience::default(), homes: Arc::default() })
     }
 
     /// The same repository acting as `actor`.
@@ -93,7 +115,7 @@ impl Cabaret {
         let Store { repo, locks, virtual_merges, .. } = &self.store;
         let store =
             Store { repo: repo.clone(), locks: locks.clone(), virtual_merges: Arc::clone(virtual_merges), actor };
-        Self { store, audience: self.audience }
+        Self { store, audience: self.audience, homes: Arc::clone(&self.homes) }
     }
 
     /// The same repository with its pages rendered for `audience`.
@@ -1004,13 +1026,54 @@ impl Cabaret {
             }),
             false => None,
         };
+        let HomeSections { inbox, outbox, workspaces } = match self.audience {
+            // What is in a workspace changes without a ref moving.
+            Audience::Here => self.read_home(viewer)?,
+            Audience::Elsewhere => self.kept_home(viewer)?,
+        };
+        Ok(Home { viewer: viewer.clone(), last_sync, inbox, outbox, workspaces })
+    }
+
+    /// [`Self::read_home`], kept until what it is read from changes.
+    fn kept_home(&self, viewer: &Identity) -> Result<HomeSections> {
+        // Before reading, so that a ref moving meanwhile has it read again next time.
+        let as_of = self.homes_as_of()?;
+        let homes = || self.homes.lock().expect("no holder panics");
+        if let Some(sections) =
+            Some(homes()).filter(|homes| homes.as_of == as_of).and_then(|homes| homes.sections.get(viewer).cloned())
+        {
+            return Ok(sections);
+        }
+        let sections = self.read_home(viewer)?;
+        let mut homes = homes();
+        if homes.as_of != as_of {
+            *homes = Homes { as_of, sections: BTreeMap::new() };
+        }
+        homes.sections.insert(viewer.clone(), sections.clone());
+        Ok(sections)
+    }
+
+    fn homes_as_of(&self) -> Result<HomesAsOf> {
+        let repo = self.store.repo.to_thread_local();
+        let mut refs = Vec::new();
+        for prefix in ["refs/heads/", "refs/remotes/origin/", "refs/cabaret/"] {
+            for reference in repo.references()?.prefixed(prefix)? {
+                let reference = reference?.detach();
+                refs.push((reference.name, reference.target));
+            }
+        }
+        Ok((refs, jiff::Timestamp::now().as_second() / (24 * 60 * 60)))
+    }
+
+    /// The sections of [`Self::home`].
+    fn read_home(&self, viewer: &Identity) -> Result<HomeSections> {
         self.store.query(|txn| {
             let mut changes = BTreeMap::new();
             for id in txn.changes()? {
                 changes.insert(id.clone(), txn.change(&id)?);
             }
             // TODO-someday(joel): a next step, the files left to review and a workspace's status are each worked out
-            // afresh for every change on every render; keep them by the refs they were read from.
+            // afresh for every change once any ref moves; keep each by the refs it was read from.
             let quiet = txn.quiet_since()?;
             let mut landed = BTreeMap::new();
             let mut inbox = BTreeMap::new();
@@ -1065,9 +1128,7 @@ impl Cabaret {
                 Audience::Elsewhere => None,
                 Audience::Here => Some(checked_out(txn, &changes)?),
             };
-            Ok(Home {
-                viewer: viewer.clone(),
-                last_sync,
+            Ok(HomeSections {
                 inbox: home_graph(&changes, &landed, inbox, &blocked),
                 outbox: home_graph(&changes, &landed, outbox, &blocked),
                 workspaces: checked_out.map(|checked_out| home_graph(&changes, &landed, checked_out, &blocked)),

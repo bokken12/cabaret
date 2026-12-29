@@ -1,7 +1,7 @@
 //! The pages as the web UI serves them: each a core page, with tags as classes, targets as
 //! links and folds as `<details>`.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, fs, sync::Arc};
 
 use cabaret_html::view::{Field, View};
 use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, safeguard::SafeguardKind};
@@ -106,6 +106,28 @@ fn home_links_each_change() {
         </details></li>
         </ul>
     "#]].assert_eq(&page(&app(&stack()), "/home?section=outbox"));
+}
+
+/// Reading home finds the `CR`s of every change, which are kept in files that tell whether it was.
+#[test]
+fn home_is_read_again_only_once_a_ref_moves() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let found = fixture.path("main/.git/cabaret/crs-v1");
+    let read = || {
+        if found.exists() {
+            fs::remove_dir_all(&found).unwrap();
+        }
+        let page = page(&app, "/home?section=outbox");
+        (found.exists(), page)
+    };
+    let (first, before) = read();
+    assert!(first);
+    assert_eq!(read(), (false, before.clone()));
+    fixture.commit("top", &[("top.txt", "top\n")]);
+    let (again, after) = read();
+    assert!(again);
+    assert_ne!(before, after);
 }
 
 #[test]
