@@ -98,7 +98,8 @@ pub fn page(people: &BTreeSet<Identity>, back: &View) -> String {
         .map(|person| escape(person.as_ref()))
         .map(|person| format!("<button name=\"viewer\" value=\"{person}\">{person}</button>"))
         .collect();
-    let entry = "<input name=\"viewer\" placeholder=\"email or github:login\" aria-label=\"Email or GitHub account\" autocomplete=\"off\" required autofocus>";
+    let entry =
+        "<input name=\"viewer\" placeholder=\"email or github:login\" aria-label=\"Email or GitHub account\" autocomplete=\"off\" required autofocus>";
     format!(
         "<main class=\"page\">\n<h1>View as someone else</h1>\n\
          <p>See pages as they do. Nothing can be changed until you stop.</p>\n\
