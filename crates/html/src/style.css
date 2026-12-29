@@ -767,6 +767,15 @@ dialog.keys kbd {
   font-family: var(--mono);
 }
 
+.welcome {
+  padding-top: 18vh;
+  text-align: center;
+}
+
+.welcome h1 {
+  margin-bottom: 1.5rem;
+}
+
 .refused {
   margin: 0.75rem 0;
   padding-left: 1.2rem;
