@@ -1,0 +1,1 @@
+A GitHub App's tokens last an hour, so a server acting as one cannot be given a fixed `GITHUB_TOKEN`. The API token now falls back to git's credential helpers, which fetching and pushing already use, so one helper that mints tokens serves all three.
