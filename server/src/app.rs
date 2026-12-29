@@ -5,6 +5,7 @@ use std::{sync::Arc, time::Duration};
 use cabaret_html::{
     KEYS, STYLE,
     action::{self, Submission},
+    ask,
     command::Host,
     markup, render,
     view::View,
@@ -240,6 +241,9 @@ impl Visit<'_> {
                 }
             }
             (&Method::GET, _) => match View::parse(path, query) {
+                Some(View::Ask(ask)) if let Ok(Some(settled)) = ask::settled(&self.cabaret, &ask) => {
+                    redirect(&settled.href())
+                }
                 Some(view) => {
                     let notice = notice(request);
                     match (self.view(&view, notice.as_deref()), notice) {

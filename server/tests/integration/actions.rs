@@ -353,7 +353,7 @@ fn which_owner_or_parent_to_remove_is_picked() {
         <h1>Remove owner of “bottom”</h1>
         <div class="picker">
         <input placeholder="filter" aria-label="Filter" autocomplete="off" autofocus>
-        <form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button name="owner" value="alice@example.com" class="picked">alice@example.com</button><button name="owner" value="bob@example.com">bob@example.com</button></form>
+        <form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button name="owner" class="choice picked" value="alice@example.com">alice@example.com</button><button name="owner" class="choice" value="bob@example.com">bob@example.com</button></form>
         </div>
         <a rel="up" href="/change?id=bottom">Cancel</a>
     "#]].assert_eq(&asked("/remove-owner?of=bottom"));
@@ -361,7 +361,7 @@ fn which_owner_or_parent_to_remove_is_picked() {
         <h1>Remove parent of “top”</h1>
         <div class="picker">
         <input placeholder="filter" aria-label="Filter" autocomplete="off" autofocus>
-        <form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="top"><input type="hidden" name="back" value="/change?id=top"><button name="parent" value="bottom" class="picked">bottom</button></form>
+        <form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="top"><input type="hidden" name="back" value="/change?id=top"><button name="parent" class="choice picked" value="bottom">bottom</button></form>
         </div>
         <a rel="up" href="/change?id=top">Cancel</a>
     "#]].assert_eq(&asked("/remove-parent?of=top"));

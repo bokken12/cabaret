@@ -1,11 +1,11 @@
 //! What pages shown in an editor offer beyond the web UI: commands of its extension, which can ask
 //! more of the user than a form can and reach the workspaces on their device.
 
-use cabaret_lib::{DiffView, Route};
+use cabaret_lib::{ChangeId, DiffView, Route};
 
 use crate::{
     markup::{self, escape},
-    view::{Ask, View},
+    view::{Ask, Toward, View},
 };
 
 /// What shows a page.
@@ -29,6 +29,8 @@ pub const ADD_PARENT: Command = command("cabaret.addParent", "!pa");
 pub const REMOVE_OWNER: Command = command("cabaret.removeOwner", "!or");
 pub const REMOVE_PARENT: Command = command("cabaret.removeParent", "!pr");
 pub const FIX_PARENTS: Command = command("cabaret.fixParents", "!pf");
+pub const STEP_UP: Command = command("cabaret.stepUp", "^");
+pub const STEP_DOWN: Command = command("cabaret.stepDown", "$");
 pub const ARCHIVE: Command = command("cabaret.toggleArchived", "!a");
 pub const LAND: Command = command("cabaret.land", "!l");
 pub const REBASE: Command = command("cabaret.rebase", "!r");
@@ -52,8 +54,8 @@ const ANYWHERE: [(&str, Command); 5] = [
     ("Refresh", command("cabaret.refresh", "R")),
     ("View as someone else", VIEW_AS),
     ("Close", command("workbench.action.closeActiveEditor", "q")),
-    ("Go to a parent", command("cabaret.stepUp", "^")),
-    ("Go to a child", command("cabaret.stepDown", "$")),
+    ("Go to a parent", STEP_UP),
+    ("Go to a child", STEP_DOWN),
 ];
 
 const ON_HOME: [(&str, Command); 3] = [
@@ -100,6 +102,8 @@ const ON_CHANGE_PAGE: [(&str, &str); 16] = [
     ("Endorse or withdraw", "!e"),
     ("Widen reviewing", "!v"),
 ];
+
+const STEPS: [(&str, &str); 2] = [("Go to a parent", STEP_UP.key), ("Go to a child", STEP_DOWN.key)];
 
 /// A button running `command`.
 pub fn button(command: Command, label: &str) -> String {
@@ -163,28 +167,34 @@ pub fn menu(view: &View, host: Host) -> String {
 
 /// The keys of the change the page is about, or of the one the cursor is on at home.
 fn browser_menu(route: Option<&Route>) -> String {
-    let create = markup::asking_link(&View::Ask(Ask::Create), "Create change");
-    let of = match route {
-        Some(Route::Home { .. }) => String::new(),
-        Some(Route::Files { change, land: None, .. }) => {
-            format!(" data-change-page=\"{}\"", escape(&View::show(change).href()))
+    let ask = |ask, label| markup::asking_link(&View::Ask(ask), label);
+    let step = |change: &ChangeId, view| {
+        let step = |toward| Ask::Step { change: change.clone(), toward, view };
+        ask(step(Toward::Parents), "Go to a parent") + &ask(step(Toward::Children), "Go to a child")
+    };
+    let on_change_page = |keys: &[(&str, &str)]| -> String {
+        let button = |(label, key)| format!("<button data-on-change data-key=\"{key}\">{label}</button>");
+        keys.iter().copied().map(button).collect()
+    };
+    let (of, keys) = match route {
+        None => (None, String::new()),
+        Some(Route::Home { .. }) => (None, on_change_page(&STEPS) + &on_change_page(&ON_CHANGE_PAGE)),
+        Some(Route::Files { change, land: None, view }) => {
+            (Some(change), step(change, Some(*view)) + &on_change_page(&ON_CHANGE_PAGE))
         }
         // The page has the other keys on what it shows, which has a button for each to remove.
         Some(Route::Show { change, land: None }) => {
-            let owner = markup::asking_link(&View::Ask(Ask::RemoveOwner(change.clone())), "Remove owner");
-            let parent = markup::asking_link(&View::Ask(Ask::RemoveParent(change.clone())), "Remove parent");
-            return format!("<menu hidden>{create}{owner}{parent}</menu>\n");
+            let remove = ask(Ask::RemoveOwner(change.clone()), "Remove owner")
+                + &ask(Ask::RemoveParent(change.clone()), "Remove parent");
+            (None, step(change, None) + &remove)
         }
         // A change as it landed is only reviewed.
-        Some(Route::Show { land: Some(_), .. } | Route::Files { land: Some(_), .. }) | None => {
-            return format!("<menu hidden>{create}</menu>\n");
-        }
+        Some(Route::Show { change, land: Some(_) }) => (None, step(change, None)),
+        Some(Route::Files { change, land: Some(_), view }) => (None, step(change, Some(*view))),
     };
-    let buttons: String = ON_CHANGE_PAGE
-        .iter()
-        .map(|(label, key)| format!("<button data-on-change data-key=\"{key}\">{label}</button>"))
-        .collect();
-    format!("<menu hidden{of}>{create}{buttons}</menu>\n")
+    let of = of.map_or_default(|change| format!(" data-change-page=\"{}\"", escape(&View::show(change).href())));
+    let create = ask(Ask::Create, "Create change");
+    format!("<menu hidden{of}>{create}{keys}</menu>\n")
 }
 
 fn editor_menu(route: &Route) -> String {

@@ -2,12 +2,12 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Cabaret, ChangeId, Identity, Result};
+use cabaret_lib::{Cabaret, ChangeId, DiffView, Identity, Result};
 
 use crate::{
     action::{Action, Submission},
     markup::{self, Choice},
-    view::{Ask, View},
+    view::{Ask, Toward, View},
 };
 
 pub fn page(cabaret: &Cabaret, ask: &Ask) -> Result<String> {
@@ -39,8 +39,40 @@ pub fn page(cabaret: &Cabaret, ask: &Ask) -> Result<String> {
                 None => markup::none("parents"),
             }
         }
+        Ask::Step { change, toward, view } => {
+            let steps = steps(cabaret, change, *toward)?;
+            let link = |to: &ChangeId| Ok((step(to, *view), cabaret.name(to)?));
+            match steps.is_empty() {
+                true => markup::none(toward.name()),
+                false => markup::pick_view(&steps.iter().map(link).collect::<Result<Vec<_>>>()?),
+            }
+        }
     };
     Ok(markup::ask(&view.title(cabaret)?, &answers, &back))
+}
+
+/// Where `ask` leads without asking, as there is nothing to choose between.
+pub fn settled(cabaret: &Cabaret, ask: &Ask) -> Result<Option<View>> {
+    let Ask::Step { change, toward, view } = ask else { return Ok(None) };
+    let steps = steps(cabaret, change, *toward)?;
+    Ok(match (steps.first(), steps.len()) {
+        (Some(only), 1) => Some(step(only, *view)),
+        _ => None,
+    })
+}
+
+fn steps(cabaret: &Cabaret, change: &ChangeId, toward: Toward) -> Result<BTreeSet<ChangeId>> {
+    match toward {
+        Toward::Parents => Ok(cabaret.snapshot(&**change)?.parents),
+        Toward::Children => cabaret.children(change),
+    }
+}
+
+fn step(to: &ChangeId, view: Option<DiffView>) -> View {
+    match view {
+        Some(view) => View::files(to.into(), view),
+        None => View::show(to),
+    }
 }
 
 fn named(cabaret: &Cabaret, changes: &BTreeSet<ChangeId>) -> Result<Vec<Choice>> {
