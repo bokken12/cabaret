@@ -272,12 +272,12 @@ fn facts(
     let Standing { viewer, workspace, behind, .. } = standing;
     let id = || page.id.clone();
     let submission = |action| self::submission(action, View::show(&page.id));
-    let button = |action, label: &str| markup::button(&submission(action), label, None);
+    let button = |action, label: &str, key| markup::button(&submission(action), label, key);
 
     // An editor deletes the workspace too.
     let archiving = |action, label: &str| match host {
         Host::Editor => command::button(command::ARCHIVE, label),
-        Host::Browser => button(action, label),
+        Host::Browser => button(action, label, Some(command::ARCHIVE.key)),
     };
     let status = match (change.archived, change.permanent) {
         (true, _) => {
@@ -290,7 +290,7 @@ fn facts(
             let (status, lasting) =
                 if permanent { ("permanent", "Make impermanent") } else { ("open", "Make permanent") };
             let archive = archiving(Action::Archive { change: id() }, "Archive");
-            let last = button(Action::SetPermanent { change: id(), permanent: !permanent }, lasting);
+            let last = button(Action::SetPermanent { change: id(), permanent: !permanent }, lasting, None);
             format!("<span class=\"badge\">{status}</span>{archive}{last}")
         }
     };
@@ -303,7 +303,7 @@ fn facts(
     let mut owners = String::new();
     for owner in &change.owners {
         let remove = submission(Action::RemoveOwner { change: id(), owner: owner.clone() });
-        owners.push_str(&markup::chip(&escape(owner.as_ref()), Some((&remove, &format!("Remove {owner}")))));
+        owners.push_str(&markup::chip(&escape(owner.as_ref()), Some((&remove, &format!("Remove {owner}"), None))));
     }
     // The form asks who; the viewer stands in until it is filled in.
     let add = submission(Action::AddOwner { change: id(), owner: viewer.clone() });
@@ -313,7 +313,7 @@ fn facts(
     let mut endorsers = String::new();
     for endorser in &change.endorsers {
         let withdraw = submission(Action::Unendorse { change: id() });
-        let own = (endorser == viewer).then_some((&withdraw, "Withdraw endorsement"));
+        let own = (endorser == viewer).then_some((&withdraw, "Withdraw endorsement", Some("!e")));
         endorsers.push_str(&markup::chip(&escape(endorser.as_ref()), own));
     }
 
@@ -322,7 +322,7 @@ fn facts(
         let remove = submission(Action::RemoveParent { change: id(), parent: parent.clone() });
         parents.push_str(&markup::chip(
             &change_link(cabaret, parent)?,
-            Some((&remove, &format!("Remove {}", cabaret.called(parent)?))),
+            Some((&remove, &format!("Remove {}", cabaret.called(parent)?), None)),
         ));
     }
     parents.push_str(&match (host, editing) {
