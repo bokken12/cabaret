@@ -161,7 +161,7 @@ fn refused_action_shows_why_and_offers_to_proceed() {
         <ul class="refused">
         <li>files left to review by: alice@example.com</li>
         </ul>
-        <div class="actions"><form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="allow" value="unreviewed"><input type="hidden" name="back" value="/change?id=feature"><button>Proceed anyway</button></form><a class="button" href="/change?id=feature">Cancel</a></div>
+        <div class="actions"><form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="allow" value="unreviewed"><input type="hidden" name="back" value="/change?id=feature"><button data-key="Enter">Proceed anyway</button></form><a class="button" data-key="Escape" href="/change?id=feature">Cancel</a></div>
         </main>
         </body>
         </html>
