@@ -5,6 +5,7 @@ use cabaret_server::{
     app::App,
     config::Config,
     http,
+    log::log,
     sync::{self, Schedule},
 };
 use clap::Parser;
@@ -28,7 +29,7 @@ fn main() -> Result<()> {
     let (schedule, woken) = Schedule::new();
     let schedule = Arc::new(schedule);
     let server = tiny_http::Server::http(config.listen)?;
-    eprintln!("serving {} on http://{}", config.repo.display(), config.listen);
+    log(format_args!("serving {} on http://{}", config.repo.display(), config.listen));
     // Whoever a server answers is not at its device, whatever they act as.
     let app = App {
         cabaret: cabaret.rendering_for(Audience::Elsewhere),

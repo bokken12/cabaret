@@ -15,6 +15,7 @@ clap = { workspace = true, features = ["env"] }
 form_urlencoded.workspace = true
 getrandom.workspace = true
 http.workspace = true
+jiff.workspace = true
 tiny_http.workspace = true
 
 [dev-dependencies]
