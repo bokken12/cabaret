@@ -10,7 +10,7 @@ use crate::auth::{Auth, Sessions};
 #[command(name = "cabaret-server", version, about = "Keeps a clone synced with origin and serves Cabaret from it")]
 pub struct Config {
     /// The clone to keep synced, which needs an origin. Forge import follows its
-    /// `cabaret.forge.sync`, with `GITHUB_TOKEN` as its credential.
+    /// `cabaret.forge.sync`, with `GITHUB_TOKEN` as its credential, or else git's own.
     #[arg(long, env = "CABARET_REPO")]
     pub repo: PathBuf,
     /// Seconds between syncs with origin.

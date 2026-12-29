@@ -22,7 +22,7 @@ All of it comes from flags or the environment, so that nothing of a deployment l
 | `CABARET_LISTEN` | Address to serve on, `127.0.0.1:8137` unless told. |
 | `CABARET_AUTH` | `local` or `github`; see below. |
 | `CABARET_GITHUB_CLIENT_ID`, `CABARET_GITHUB_CLIENT_SECRET` | The OAuth app to sign in through, for `github`. |
-| `GITHUB_TOKEN` | What forge import authenticates with, as for `cab sync`. |
+| `GITHUB_TOKEN` | What forge import authenticates with, as for `cab sync`. Leave it out to use git's credential helpers, as a GitHub App must: its tokens last an hour, and a helper can make each when asked. |
 
 What syncing exchanges with the forge is the clone's own setting: `cab config forge-sync set import` there. Whether it posts the review check is another: `cab config forge-check set true`.
 
