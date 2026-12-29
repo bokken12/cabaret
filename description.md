@@ -1,0 +1,1 @@
+Showing a page without rows, such as a review with nothing left, kept the cursor on a row of the page before. Enter clicked that row's link, which being out of the document no handler caught, so the webview itself navigated away to a blank page that hears no keys.
