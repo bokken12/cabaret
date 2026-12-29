@@ -10,6 +10,8 @@ use std::{
 
 use cabaret_lib::Cabaret;
 
+use crate::log::log;
+
 /// How syncing stands.
 #[derive(Debug, Clone, Default)]
 pub struct Status {
@@ -48,12 +50,12 @@ impl Schedule {
         let failing = match cabaret.sync() {
             Ok(synced) => {
                 for (change, reason) in synced.apart {
-                    eprintln!("sync kept {change}: {reason}");
+                    log(format_args!("sync kept {change}: {reason}"));
                 }
                 None
             }
             Err(error) => {
-                eprintln!("sync failed: {error:?}");
+                log(format_args!("sync failed: {error:?}"));
                 Some(format!("{error:?}"))
             }
         };

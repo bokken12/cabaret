@@ -8,7 +8,10 @@ use std::{
 use http::{Request, Response, StatusCode};
 use tiny_http::{Header, Server};
 
-use crate::app::{App, response};
+use crate::{
+    app::{App, response},
+    log::log,
+};
 
 /// A posted form is a few fields; anything longer is not one of ours.
 const BODY_LIMIT: u64 = 1 << 20;
@@ -41,7 +44,7 @@ pub fn serve(server: &Server, app: &App) -> ! {
         let mut request = match server.recv() {
             Ok(request) => request,
             Err(error) => {
-                eprintln!("receiving a request failed: {error}");
+                log(format_args!("receiving a request failed: {error}"));
                 continue;
             }
         };
