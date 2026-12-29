@@ -149,6 +149,9 @@ pub fn parse_link(href: String) -> napi::Result<Link> {
         (_, View::Line { change, path, line }) => Link::Line { change, path, line },
         (Some(route), View::Page(_) | View::Edit { .. }) => Link::Page { route },
         (None, View::Page(_) | View::Edit { .. }) => unreachable!("only diffs, folders and lines show no page"),
+        (_, View::Ask(_)) => {
+            Err(napi::Error::from_reason(format!("{href} is for browsers, as editors ask themselves")))?
+        }
     })
 }
 
@@ -332,7 +335,11 @@ impl CabaretJs {
     pub async fn act(&self, body: String, allow: BTreeSet<SafeguardKind>) -> napi::Result<Either<Acted, Refused>> {
         self.blocking(move |cabaret| {
             let Submission { action, back, .. } = Submission::parse(&body).ok_or("no form posts that")?;
-            attempt(action.perform(cabaret, &allow).map(|report| Acted { report, back: back.href() }))
+            attempt(
+                action
+                    .perform(cabaret, &allow)
+                    .map(|done| Acted { back: done.next(&back).href(), report: done.report }),
+            )
         })
         .await
     }

@@ -6,8 +6,8 @@ use cabaret_lib::{
 
 use crate::{
     command::{self, Context, Host},
-    markup::{Tab, change_link, escape, tabs},
-    view::View,
+    markup::{self, Tab, change_link, escape, tabs},
+    view::{Ask, View},
 };
 
 pub fn page(cabaret: &Cabaret, home: &Home, section: HomeSection, host: Host) -> Result<String> {
@@ -20,16 +20,15 @@ pub fn page(cabaret: &Cabaret, home: &Home, section: HomeSection, host: Host) ->
             showing: tab == section,
         })
         .collect();
-    let mut out = match host {
-        Host::Browser => String::new(),
+    let actions = match host {
+        // The frame around it has whom it is viewed as.
+        Host::Browser => markup::asking_link(&View::Ask(Ask::Create), "Create change"),
         Host::Editor => {
-            let create = command::button(command::CREATE_CHANGE, "Create change");
-            let view_as = command::button(command::VIEW_AS, "View as…");
-            format!(
-                "<header class=\"heading\">\n<h1>Home</h1>\n<div class=\"actions\">{create}{view_as}</div>\n</header>\n"
-            )
+            command::button(command::CREATE_CHANGE, "Create change") + &command::button(command::VIEW_AS, "View as…")
         }
     };
+    let mut out =
+        format!("<header class=\"heading\">\n<h1>Home</h1>\n<div class=\"actions\">{actions}</div>\n</header>\n");
     out.push_str(&tabs(&strip));
     let forest = home.graph(section)?.forest()?;
     if forest.is_empty() {

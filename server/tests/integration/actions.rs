@@ -6,7 +6,7 @@ use cabaret_html::{
     action::{Action, Submission},
     view::View,
 };
-use cabaret_lib::{DiffView, Reviewing, Route, safeguard::SafeguardKind};
+use cabaret_lib::{ChangeId, DiffView, Reviewing, Route, safeguard::SafeguardKind};
 use cabaret_server::app::{App, Provenance};
 use expect_test::expect;
 use http::{
@@ -248,6 +248,7 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
     let app = app(&fixture);
     let change = "/change?id=top";
     expect![[r#"
+        <div class="actions"><div class="split"><a class="button" data-key="!c" data-over href="/create-child?of=top">Create child</a><button popovertarget="others" title="Other ways to create" aria-label="Other ways to create">▾</button><div id="others" popover><a class="button" data-key="!pc" data-over href="/create-parent?of=top">Create parent</a></div></div></div>
         <div class="actions">
           <button data-key="!e">Endorse</button>
           <button data-key="!r">Rebase onto “bottom”</button></div>
@@ -297,6 +298,7 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
         .assert_eq(&done("Make permanent", &[]));
     expect!["refused, then 303 cabaret_notice=archived+%E2%80%9Ctop%E2%80%9D"].assert_eq(&done("Archive", &[]));
     expect![[r#"
+        <div class="actions"><div class="split"><a class="button" data-key="!c" data-over href="/create-child?of=top">Create child</a><button popovertarget="others" title="Other ways to create" aria-label="Other ways to create">▾</button><div id="others" popover><a class="button" data-key="!pc" data-over href="/create-parent?of=top">Create parent</a></div></div></div>
         <div class="actions"></div>
         <div class="fact" data-row><dt>Status</dt><dd><span class="badge">archived</span>
           <button data-key="!a">Unarchive</button></dd></div>
@@ -313,6 +315,30 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
         <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
     "#]].assert_eq(&controls(&app, change));
     expect!["303 cabaret_notice=unarchived+%E2%80%9Ctop%E2%80%9D"].assert_eq(&done("Unarchive", &[]));
+}
+
+/// Created changes are shown, whatever page they were asked for on.
+#[test]
+fn changes_are_created_off_trunk_and_around_another() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let created = |url: &str, title: &str| {
+        let response = post(&app, &form(get(&app, url).body(), "Create", &[("title", title)]));
+        let shown = location(&response).strip_prefix("/change?id=").unwrap();
+        let id = id(shown);
+        let titled = |ids: BTreeSet<ChangeId>| {
+            ids.iter().map(|id| app.cabaret.name(id).unwrap()).collect::<Vec<_>>().join(", ")
+        };
+        format!(
+            "{} on [{}] under [{}]",
+            app.cabaret.name(&id).unwrap(),
+            titled(fixture.snapshot(shown).parents),
+            titled(app.cabaret.children(&id).unwrap())
+        )
+    };
+    expect!["Off trunk on [main] under []"].assert_eq(&created("/create", "Off trunk"));
+    expect!["Over top on [top] under []"].assert_eq(&created("/create-child?of=top", "Over top"));
+    expect!["Under top on [bottom] under [top]"].assert_eq(&created("/create-parent?of=top", "Under top"));
 }
 
 #[test]
@@ -407,6 +433,8 @@ fn every_submission_parses_back_from_its_fields() {
         Action::RemoveOwner { change: change.clone(), owner: bob() },
         Action::SetTitle { change: change.clone(), title: Some("Title".into()) },
         Action::SetTitle { change: change.clone(), title: None },
+        Action::CreateChild { change: change.clone(), title: "A & B".into() },
+        Action::CreateParent { change: change.clone(), title: "A & B".into() },
         Action::SetDescription { change: change.clone(), description: Some("Described.\n".into()) },
         Action::SetDescription { change, description: None },
     ];
@@ -426,7 +454,7 @@ fn a_change_behind_its_parent_offers_to_rebase() {
     let app = app(&fixture);
     assert!(!get(&app, "/change?id=bottom").body().contains("Rebase"));
     let behind = get(&app, "/change?id=behind").into_body();
-    let actions = behind.lines().find(|line| line.contains("class=\"actions\"")).unwrap();
+    let actions = behind.lines().find(|line| line.starts_with("<div class=\"actions\"><span")).unwrap();
     expect![[r#"
         <div class="actions"><span class="primary">
         <form method="post" action="/act"><input type="hidden" name="action" value="rebase"><input type="hidden" name="change" value="behind"><input type="hidden" name="back" value="/change?id=behind"><button data-key="!r">Rebase onto “bottom”</button></form></span></div>"#]].assert_eq(&actions.replace("<form", "\n<form"));

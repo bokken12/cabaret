@@ -295,7 +295,7 @@ impl Visit<'_> {
         match action.perform(&self.cabaret, allow) {
             Ok(done) => {
                 self.app.schedule.hasten();
-                with_cookie(redirect(&back.href()), &leave_notice(&done))
+                with_cookie(redirect(&done.next(back).href()), &leave_notice(&done.report))
             }
             Err(Error::Refused(refused)) => {
                 let allow = allow.iter().copied().chain(refused.iter().map(SafeguardKind::from)).collect();

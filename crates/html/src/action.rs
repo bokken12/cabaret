@@ -71,6 +71,16 @@ pub enum Action {
         change: ChangeId,
         owner: Identity,
     },
+    /// Create a change titled `title` on `change`.
+    CreateChild {
+        change: ChangeId,
+        title: String,
+    },
+    /// Create a change titled `title` between `change` and its parents.
+    CreateParent {
+        change: ChangeId,
+        title: String,
+    },
     SetTitle {
         change: ChangeId,
         title: Option<String>,
@@ -89,6 +99,23 @@ pub struct Submission {
     pub back: View,
 }
 
+/// What an action came to.
+pub struct Done {
+    /// In a line, for whoever asked.
+    pub report: String,
+    /// The change it made, to be shown instead of where it was asked from.
+    pub created: Option<ChangeId>,
+}
+
+impl Done {
+    /// The view to show after, for an action asked from `back`.
+    pub fn next(&self, back: &View) -> View { self.created.as_ref().map_or_else(|| back.clone(), |id| View::show(id)) }
+}
+
+impl From<String> for Done {
+    fn from(report: String) -> Self { Self { report, created: None } }
+}
+
 impl Action {
     fn name(&self) -> &'static str {
         match self {
@@ -105,6 +132,8 @@ impl Action {
             Self::RemoveParent { .. } => "remove-parent",
             Self::AddOwner { .. } => "add-owner",
             Self::RemoveOwner { .. } => "remove-owner",
+            Self::CreateChild { .. } => "create-child",
+            Self::CreateParent { .. } => "create-parent",
             Self::SetTitle { .. } => "set-title",
             Self::SetDescription { .. } => "set-description",
         }
@@ -125,16 +154,17 @@ impl Action {
             | Self::RemoveParent { change, .. }
             | Self::AddOwner { change, .. }
             | Self::RemoveOwner { change, .. }
+            | Self::CreateChild { change, .. }
+            | Self::CreateParent { change, .. }
             | Self::SetTitle { change, .. }
             | Self::SetDescription { change, .. } => change,
         }
     }
 
-    /// Carry it out, returning what was done in a line for whoever asked.
-    pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<String> {
+    pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<Done> {
         let words = |words: Vec<String>| words.join(", ");
         let called = cabaret.called(self.change())?;
-        Ok(match self {
+        let report = match self {
             Self::Mark { change, land, tip, paths } => {
                 let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
                 let marked = cabaret.mark(ChangeAt { change, land: *land }, &pathspecs, Some(*tip))?;
@@ -204,6 +234,18 @@ impl Action {
                 cabaret.remove_owner(change, owner, allow)?;
                 format!("removed {owner} as an owner of {called}")
             }
+            Self::CreateChild { change, title } => {
+                let (id, parents) = (cabaret.generate_id()?, NEBTreeSet::new(change.clone()));
+                cabaret.create(&id, title, &parents, &cabaret.identity()?, allow)?;
+                let report = format!("created {} with parent {called}", cabaret.called(&id)?);
+                return Ok(Done { report, created: Some(id) });
+            }
+            Self::CreateParent { change, title } => {
+                let id = cabaret.generate_id()?;
+                cabaret.create_parent(&id, title, change, &cabaret.identity()?, allow)?;
+                let report = format!("created {} as parent of {called}", cabaret.called(&id)?);
+                return Ok(Done { report, created: Some(id) });
+            }
             Self::SetTitle { change, title } => {
                 cabaret.set_title(change, title.clone(), allow)?;
                 format!("set the title of {called}")
@@ -212,7 +254,8 @@ impl Action {
                 cabaret.set_description(change, description.clone())?;
                 format!("set the description of {called}")
             }
-        })
+        };
+        Ok(report.into())
     }
 }
 
@@ -234,6 +277,9 @@ impl Submission {
             Action::SetPermanent { permanent, .. } => fields.push(("permanent", permanent.to_string())),
             Action::AddParent { parent, .. } | Action::RemoveParent { parent, .. } => {
                 fields.push(("parent", parent.to_string()));
+            }
+            Action::CreateChild { title, .. } | Action::CreateParent { title, .. } => {
+                fields.push(("title", title.clone()));
             }
             Action::SetTitle { title, .. } => fields.push(("title", title.clone().unwrap_or_default())),
             Action::SetDescription { description, .. } => {
@@ -289,6 +335,8 @@ impl Submission {
             "remove-parent" => Action::RemoveParent { change, parent: one(take("parent"))?.parse().ok()? },
             "add-owner" => Action::AddOwner { change, owner: one(take("owner"))?.trim().parse().ok()? },
             "remove-owner" => Action::RemoveOwner { change, owner: one(take("owner"))?.parse().ok()? },
+            "create-child" => Action::CreateChild { change, title: text(take("title"))?? },
+            "create-parent" => Action::CreateParent { change, title: text(take("title"))?? },
             "set-title" => Action::SetTitle { change, title: text(take("title"))? },
             "set-description" => Action::SetDescription { change, description: text(take("description"))? },
             _ => return None,

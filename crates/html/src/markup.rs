@@ -178,6 +178,26 @@ pub fn asking(submission: &Submission, field: &'static str, entry: Entry<'_>, la
     )
 }
 
+/// A page asking what `asks` says, answered by `answers` or not at all, which leads to `back`.
+pub fn ask(asks: &str, answers: &str, back: &View) -> String {
+    format!(
+        "<main class=\"page\">\n<h1>{}</h1>\n{answers}\n<a rel=\"up\" href=\"{}\">Cancel</a>\n</main>\n",
+        escape(asks),
+        escape(&back.href()),
+    )
+}
+
+/// A form posting `submission` once its `field` is filled in.
+pub fn answer(submission: &Submission, field: &'static str, prompt: &str, label: &str) -> String {
+    form(submission, Some((field, Entry::Asked { prompt })), label, None, None)
+}
+
+/// [`button_link`] to a page [asking](ask) something, which opens over the one it is on.
+pub fn asking_link(view: &View, text: &str) -> String {
+    let (key, href) = (pressed_by(view.key()), escape(&view.href()));
+    format!("<a class=\"button\"{key} data-over href=\"{href}\">{}</a>", escape(text))
+}
+
 /// `hint` says what a button too terse to say it does.
 fn form(
     submission: &Submission,
