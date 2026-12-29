@@ -115,6 +115,7 @@ impl FromStr for Part {
     }
 }
 
+// CR-someday(joel): adopt stable versioning like the log
 /// What an obligations file says of its directory and all below it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
