@@ -1,0 +1,1 @@
+`cab exports` lists what syncing would write to GitHub, a line each, without writing it, so that a person or an agent can check before export is turned on. `--as` lists it for someone else, such as the server's own identity.
