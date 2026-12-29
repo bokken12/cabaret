@@ -89,13 +89,7 @@ impl ConfigCommand {
             ConfigCommand::Identity { command } => command.run(cabaret),
             ConfigCommand::Prefix { command } => command.run(cabaret),
             ConfigCommand::ForgeSync { command } => command.run(cabaret),
-<<<<<<< limit-bunkhouse-c38bemea
-            ConfigCommand::ForgeExport { command } => command.run(cabaret),
             ConfigCommand::ForgeExportLimit { command } => command.run(cabaret),
-||||||| base
-            ConfigCommand::ForgeExport { command } => command.run(cabaret),
-=======
->>>>>>> shield-overrun-p0az955v
             ConfigCommand::ForgeCheck { command } => command.run(cabaret),
             ConfigCommand::Hints { command } => command.run(cabaret),
             ConfigCommand::Pages { command } => command.run(cabaret),
