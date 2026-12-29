@@ -321,8 +321,12 @@ impl<'txn> Workspace<'txn> {
     fn update_submodules(&self, written: &gix::index::State) -> Result<()> {
         // Opened afresh, to read the index and `.gitmodules` just written.
         let repo = self.repo()?;
-        let mut outdated = Vec::new();
+        let (mut half_cloned, mut outdated) = (Vec::new(), Vec::new());
         for (path, recorded) in submodules(&repo)? {
+            if submodule::half_cloned(&repo, path.as_ref())? {
+                half_cloned.push(path);
+                continue;
+            }
             let head = match submodule::open(&repo, path.as_ref())? {
                 Some(submodule) => submodule.head()?.id().map(gix::Id::detach),
                 None => None,
@@ -334,10 +338,9 @@ impl<'txn> Workspace<'txn> {
                 outdated.push(path);
             }
         }
-        match outdated.is_empty() {
-            true => Ok(()),
-            false => submodule::update(&repo, &outdated),
-        }
+        // Unforced, git takes one already at the right commit to be checked out.
+        submodule::update(&repo, &half_cloned, true)?;
+        submodule::update(&repo, &outdated, false)
     }
 
     /// Write the paths that differ between `from`, which the files are at, and `to`, and an
@@ -639,6 +642,9 @@ fn status(repo: &Repository, tree: &Tree<'_>) -> Result<Status> {
                 status: EntryStatus::Change(Change::SubmoduleModification(submodule)),
                 ..
             } => {
+                if submodule::half_cloned(repo, rela_path.as_ref())? {
+                    continue;
+                }
                 if submodule_moved(repo, rela_path.as_ref(), &submodule)? {
                     return Ok(Status::Modified);
                 }

@@ -86,6 +86,14 @@ impl Repos {
         version + &self.git(workspace, "status --porcelain")
     }
 
+    /// Leave `lib` in `app` as cloning it does when interrupted: at its newest commit, with neither
+    /// index nor files.
+    fn interrupt_clone(&self) {
+        self.git("app/lib", "checkout --quiet main");
+        fs::remove_file(self.path("app/.git/modules/lib/index")).unwrap();
+        fs::remove_file(self.path("app/lib/version")).unwrap();
+    }
+
     fn path(&self, path: &str) -> PathBuf { self.root.join(path) }
 }
 
@@ -134,6 +142,35 @@ fn submodule_left_behind_is_not_a_local_change() {
         v2
     "#]]
     .assert_eq(&repos.state("app"));
+}
+
+#[test]
+fn half_cloned_submodule_is_not_a_local_change() {
+    let repos = Repos::new();
+    repos.interrupt_clone();
+    expect![[r#"
+        cab: main has nothing to commit
+    "#]]
+    .assert_eq(&repos.cab("app", "change commit"));
+}
+
+#[test]
+fn half_cloned_submodule_is_finished() {
+    let mut seen = String::new();
+    // Cut off at the very commit `bump` has, and at another than `other` has.
+    for change in ["bump", "other"] {
+        let repos = Repos::new();
+        repos.git("app", "branch other");
+        repos.git("app", "commit --quiet --allow-empty --message more");
+        repos.interrupt_clone();
+        let printed = repos.cab("app", &format!("workspace switch {change}"));
+        write!(seen, "{change}: {printed}{}", repos.state("app")).unwrap();
+    }
+    expect![[r#"
+        bump: v2
+        other: v1
+    "#]]
+    .assert_eq(&seen);
 }
 
 #[test]

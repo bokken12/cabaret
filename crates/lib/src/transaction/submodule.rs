@@ -19,10 +19,22 @@ pub fn open(repo: &Repository, path: &BStr) -> Result<Option<Repository>> {
     }
 }
 
+/// Whether git was interrupted between cloning the submodule at `path` and checking it out: it has
+/// neither an index nor files, so nothing in it is anyone's work.
+pub fn half_cloned(repo: &Repository, path: &BStr) -> Result<bool> {
+    let Some(submodule) = open(repo, path)? else { return Ok(false) };
+    let dir = submodule.workdir().expect("submodules have working directories");
+    Ok(!submodule.index_path().exists() && dir.read_dir()?.count() == 1)
+}
+
 /// The commit checked out in the submodule at `path`, if someone moved it there from `recorded`.
 /// One that `recorded` has moved on from is stale instead: taking that for a local change would
-/// have the next commit undo a bump. Going back to an older commit thus takes a `git add`.
+/// have the next commit undo a bump. Going back to an older commit thus takes a `git add`. Cloning
+/// leaves one at its default branch until it is checked out, so where a half-cloned one is, is nobody's choice.
 pub fn moved(repo: &Repository, path: &BStr, recorded: ObjectId) -> Result<Option<ObjectId>> {
+    if half_cloned(repo, path)? {
+        return Ok(None);
+    }
     let Some(submodule) = open(repo, path)? else { return Ok(None) };
     let Some(head) = submodule.head()?.id().map(gix::Id::detach) else { return Ok(None) };
     let stale = match submodule.has_object(recorded) {
@@ -68,12 +80,20 @@ pub fn remove(repo: &Repository, path: &BStr) -> Result<()> {
     Ok(())
 }
 
-/// Check out the submodules at `paths` as the index records them, cloning or fetching as needed.
-pub fn update(repo: &Repository, paths: &[BString]) -> Result<()> {
+/// Check out the submodules at `paths` as the index records them, cloning or fetching as needed,
+/// and over any local changes if `force`.
+pub fn update(repo: &Repository, paths: &[BString], force: bool) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
     // gix cannot update submodules yet.
     let mut command = Command::new("git");
     command.current_dir(repo.workdir().expect("workspaces have working directories"));
-    command.args(["submodule", "--quiet", "update", "--init", "--recursive", "--"]);
+    command.args(["submodule", "--quiet", "update", "--init", "--recursive"]);
+    if force {
+        command.arg("--force");
+    }
+    command.arg("--");
     for path in paths {
         command.arg(gix::path::from_bstr(path)?.as_os_str());
     }
