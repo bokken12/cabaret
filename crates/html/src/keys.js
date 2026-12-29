@@ -114,6 +114,16 @@ function help() {
   }
 }
 
+// Move to the line leading to `url`, or go there when none does.
+function goTo(url) {
+  const line = lines().find((each) => each.querySelector("a.title")?.href === url);
+  if (line === undefined) {
+    location.assign(url);
+  } else {
+    moveTo(line);
+  }
+}
+
 // This page, as forms name where to lead back to.
 const here = () => location.pathname + location.search;
 
@@ -125,6 +135,10 @@ async function openOver(link) {
     if (event.target === dialog || event.target.closest('a[rel="up"]') !== null) {
       event.preventDefault();
       dialog.close();
+    } else if (event.target.matches("a.choice")) {
+      event.preventDefault();
+      dialog.close();
+      goTo(event.target.href);
     }
   });
   try {
@@ -132,9 +146,14 @@ async function openOver(link) {
     if (!response.ok) {
       throw new Error(response.statusText);
     }
+    if (response.redirected) {
+      dialog.close();
+      goTo(response.url);
+      return;
+    }
     const page = new DOMParser().parseFromString(await response.text(), "text/html");
     dialog.replaceChildren(page.querySelector("main"));
-    for (const back of dialog.querySelectorAll('[name="back"]')) {
+    for (const back of dialog.querySelectorAll('form[action="/act"] [name="back"]')) {
       back.value = here();
     }
     dialog.querySelector('[autofocus], input:not([type="hidden"])')?.focus();
@@ -312,7 +331,7 @@ document.addEventListener("click", (event) => {
 
 // A picker's field narrows the choices below it to those holding what is typed. Enter takes the
 // one picked out, or what is typed when it matches none.
-const choices = (picker) => [...picker.querySelectorAll("button[name]:not([hidden])")];
+const choices = (picker) => [...picker.querySelectorAll(".choice:not([hidden])")];
 
 function pick(picker, choice) {
   picker.querySelector(".picked")?.classList.remove("picked");
@@ -326,8 +345,8 @@ document.addEventListener("input", (event) => {
     return;
   }
   const typed = event.target.value.trim().toLowerCase();
-  for (const choice of picker.querySelectorAll("button[name]")) {
-    choice.hidden = !`${choice.value} ${choice.textContent}`.toLowerCase().includes(typed);
+  for (const choice of picker.querySelectorAll(".choice")) {
+    choice.hidden = !`${choice.value ?? ""} ${choice.textContent}`.toLowerCase().includes(typed);
   }
   pick(picker, typed === "" ? undefined : choices(picker)[0]);
 });

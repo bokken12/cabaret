@@ -207,14 +207,35 @@ pub fn pick(submission: &Submission, field: &str, choices: &[Choice]) -> String 
         .iter()
         .enumerate()
         .map(|(index, Choice { value, label })| {
-            let picked = if index == 0 { " class=\"picked\"" } else { "" };
-            format!("<button name=\"{field}\" value=\"{}\"{picked}>{}</button>", escape(value), escape(label))
+            let picked = if index == 0 { " picked" } else { "" };
+            format!(
+                "<button name=\"{field}\" class=\"choice{picked}\" value=\"{}\">{}</button>",
+                escape(value),
+                escape(label)
+            )
         })
         .collect();
+    let form = format!("<form method=\"post\" action=\"{}\">{hidden}{choices}</form>", action::PATH);
+    picker(&form)
+}
+
+/// A choice of one of `views` to go to, by what each is called, which typing narrows down.
+pub fn pick_view(views: &[(View, String)]) -> String {
+    let views: String = views
+        .iter()
+        .enumerate()
+        .map(|(index, (view, name))| {
+            let picked = if index == 0 { " picked" } else { "" };
+            format!("<a class=\"choice{picked}\" href=\"{}\">{}</a>", escape(&view.href()), escape(name))
+        })
+        .collect();
+    picker(&format!("<nav>{views}</nav>"))
+}
+
+fn picker(choices: &str) -> String {
     format!(
         "<div class=\"picker\">\n<input placeholder=\"filter\" aria-label=\"Filter\" autocomplete=\"off\" autofocus>\n\
-         <form method=\"post\" action=\"{}\">{hidden}{choices}</form>\n</div>",
-        action::PATH,
+         {choices}\n</div>"
     )
 }
 

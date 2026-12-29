@@ -3,13 +3,13 @@
 
 use std::{collections::BTreeSet, fmt::Write, fs, sync::Arc};
 
-use cabaret_html::view::{Ask, Field, View};
+use cabaret_html::view::{Ask, Field, Toward, View};
 use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, safeguard::SafeguardKind};
 use cabaret_server::{app::App, auth::Auth, sync::Schedule};
 use expect_test::expect;
 use http::{
     Method, Request, Response,
-    header::{CONTENT_TYPE, HOST},
+    header::{CONTENT_TYPE, HOST, LOCATION},
 };
 
 use super::fixture::{Fixture, alice, bob, id, open_cabaret};
@@ -88,7 +88,7 @@ fn whole_document() {
         </header>
         <nav class="tabs"><a href="/">Inbox <span class="count none">0</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count none">0</span></a></nav>
         <p class="empty">alice@example.com is waiting on nothing</p>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="^">Go to a parent</button><button data-on-change data-key="$">Go to a child</button><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
         </main>
         </body>
         </html>
@@ -115,7 +115,7 @@ fn home_links_each_change() {
         </ul>
         </details></li>
         </ul>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="^">Go to a parent</button><button data-on-change data-key="$">Go to a child</button><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/home?section=outbox"));
 }
 
@@ -149,7 +149,7 @@ fn change_page() {
         <div class="fact" data-row><dt>Bases</dt><dd><code title="d66108685f609eb5a44d04bc0a84bf1c490ed197">d66108685f60</code></dd></div>
         </dl>
         </div>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="!or" data-over href="/remove-owner?of=bottom">Remove owner</a><a class="button" data-key="!pr" data-over href="/remove-parent?of=bottom">Remove parent</a></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=bottom&amp;to=parents">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=bottom&amp;to=children">Go to a child</a><a class="button" data-key="!or" data-over href="/remove-owner?of=bottom">Remove owner</a><a class="button" data-key="!pr" data-over href="/remove-parent?of=bottom">Remove parent</a></menu>
     "#]].assert_eq(&page(&app(&stack()), "/change?id=bottom"));
 }
 
@@ -211,7 +211,7 @@ fn files_fold_under_their_folders() {
         <li><div class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">greeting.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         <li><div class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
-        <menu hidden data-change-page="/change?id=bottom"><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
+        <menu hidden data-change-page="/change?id=bottom"><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=bottom&amp;to=parents&amp;view=review">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=bottom&amp;to=children&amp;view=review">Go to a child</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/files?change=bottom&view=review"));
 }
 
@@ -337,6 +337,8 @@ fn pages_mark_what_keys_act_on() {
         data-key="@" data-over href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
         data-key="!n" data-over href="/create"
         data-key="!n" data-over href="/create"
+        data-key="^"
+        data-key="$"
         data-key="d"
         data-key="r"
         data-key="!t"
@@ -369,6 +371,8 @@ fn pages_mark_what_keys_act_on() {
         data-key="!oa" placeholder="email or github:login" size="24" required
         data-key="!pa" href="/edit?change=bottom&amp;field=parent" title="Add parent" aria-label="Add parent"
         data-key="!n" data-over href="/create"
+        data-key="^" data-over href="/step?of=bottom&amp;to=parents"
+        data-key="$" data-over href="/step?of=bottom&amp;to=children"
         data-key="!or" data-over href="/remove-owner?of=bottom"
         data-key="!pr" data-over href="/remove-parent?of=bottom""#]]
     .assert_eq(&marked("/change?id=bottom"));
@@ -381,6 +385,8 @@ fn pages_mark_what_keys_act_on() {
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
         cursor: <div class="row file" data-row
         data-key="!n" data-over href="/create"
+        data-key="^" data-over href="/step?of=bottom&amp;to=parents&amp;view=review"
+        data-key="$" data-over href="/step?of=bottom&amp;to=children&amp;view=review"
         data-key="d"
         data-key="r"
         data-key="!t"
@@ -442,6 +448,38 @@ fn a_changes_pages_read_no_unrelated_change() {
     .assert_eq(&statuses);
 }
 
+/// Stepping asks only where there is a choice, and keeps to the kind of page stepped from.
+#[test]
+fn stepping_leads_to_the_changes_next_to_one() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let step = |query: &str| {
+        let response = get(&app, &format!("/step?{query}"));
+        match response.headers().get(LOCATION) {
+            Some(to) => to.to_str().unwrap().to_owned(),
+            None => {
+                let body = response.body();
+                body.split_once("<main class=\"page\">\n").unwrap().1.split_once("</main>").unwrap().0.to_owned()
+            }
+        }
+    };
+    expect!["/change?id=bottom"].assert_eq(&step("of=top&to=parents"));
+    expect!["/files?change=bottom&view=review"].assert_eq(&step("of=top&to=parents&view=review"));
+    expect![[r#"
+        <h1>Children of “bottom”</h1>
+        <div class="picker">
+        <input placeholder="filter" aria-label="Filter" autocomplete="off" autofocus>
+        <nav><a class="choice picked" href="/change?id=behind">behind</a><a class="choice" href="/change?id=top">top</a></nav>
+        </div>
+        <a rel="up" href="/change?id=bottom">Cancel</a>
+    "#]].assert_eq(&step("of=bottom&to=children"));
+    expect![[r#"
+        <h1>Children of “top”</h1>
+        <p class="empty">no children</p>
+        <a rel="up" href="/change?id=top">Cancel</a>
+    "#]].assert_eq(&step("of=top&to=children"));
+}
+
 /// A change's id may hold anything a branch name does, so it travels in the query.
 #[test]
 fn every_view_parses_back_from_its_url() {
@@ -473,6 +511,8 @@ fn every_view_parses_back_from_its_url() {
         View::Ask(Ask::CreateParent(change.clone())),
         View::Ask(Ask::RemoveOwner(change.clone())),
         View::Ask(Ask::RemoveParent(change.clone())),
+        View::Ask(Ask::Step { change: change.clone(), toward: Toward::Parents, view: None }),
+        View::Ask(Ask::Step { change: change.clone(), toward: Toward::Children, view: Some(DiffView::Review) }),
     ];
     let mut urls = String::new();
     for view in views {
@@ -502,6 +542,8 @@ fn every_view_parses_back_from_its_url() {
         /create-parent?of=team%2Fa%26b%3Dc%2Bd
         /remove-owner?of=team%2Fa%26b%3Dc%2Bd
         /remove-parent?of=team%2Fa%26b%3Dc%2Bd
+        /step?of=team%2Fa%26b%3Dc%2Bd&to=parents
+        /step?of=team%2Fa%26b%3Dc%2Bd&to=children&view=review
     "#]]
     .assert_eq(&urls);
     let renamed = ChangedFile::Renamed { from: path("old.rs"), path: path("new.rs") };
@@ -535,7 +577,7 @@ fn landed_change_is_read_as_it_landed() {
         <li><div class="row" data-row><a class="title" href="/change?id=behind&amp;land=COMMIT">behind</a></div></li>
         </ul>
         </section>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="!or" data-over href="/remove-owner?of=bottom">Remove owner</a><a class="button" data-key="!pr" data-over href="/remove-parent?of=bottom">Remove parent</a></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=bottom&amp;to=parents">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=bottom&amp;to=children">Go to a child</a><a class="button" data-key="!or" data-over href="/remove-owner?of=bottom">Remove owner</a><a class="button" data-key="!pr" data-over href="/remove-parent?of=bottom">Remove parent</a></menu>
     "#]]
     .assert_eq(&listed[listed.find("<section class=\"landed\">").unwrap()..]);
     expect![[r#"
@@ -561,7 +603,7 @@ fn landed_change_is_read_as_it_landed() {
         <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
         </dl>
         </div>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=behind&amp;to=parents">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=behind&amp;to=children">Go to a child</a></menu>
     "#]].assert_eq(&page("/change?id=behind&land=COMMIT"));
     expect![[r#"
         <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ Since renamed as landed</a>
@@ -575,7 +617,7 @@ fn landed_change_is_read_as_it_landed() {
         <ul class="files">
         <li><div class="row file" data-row data-cursor><span class="kind added" title="added">A</span><a class="title" href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">behind.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=behind&amp;to=parents&amp;view=diff">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=behind&amp;to=children&amp;view=diff">Go to a child</a></menu>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=diff"));
     expect![[r#"
         <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ Since renamed as landed</a>
@@ -587,7 +629,7 @@ fn landed_change_is_read_as_it_landed() {
         </header>
         <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review" aria-current="page">Review <span class="count none">0</span></a></nav>
         <p class="empty">no unreviewed files</p>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=behind&amp;to=parents&amp;view=review">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=behind&amp;to=children&amp;view=review">Go to a child</a></menu>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=review"));
     expect![[r#"
         <a class="up" rel="up" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">‹ Since renamed as landed</a>

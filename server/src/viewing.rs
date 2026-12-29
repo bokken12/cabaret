@@ -96,7 +96,7 @@ pub fn page(people: &BTreeSet<Identity>, back: &View) -> String {
     let people: String = people
         .iter()
         .map(|person| escape(person.as_ref()))
-        .map(|person| format!("<button name=\"viewer\" value=\"{person}\">{person}</button>"))
+        .map(|person| format!("<button name=\"viewer\" class=\"choice\" value=\"{person}\">{person}</button>"))
         .collect();
     let entry =
         "<input name=\"viewer\" placeholder=\"email or github:login\" aria-label=\"Email or GitHub account\" autocomplete=\"off\" required autofocus>";

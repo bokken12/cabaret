@@ -40,6 +40,20 @@ impl Field {
     pub fn name(self) -> &'static str { named(&FIELDS, self) }
 }
 
+/// Which way to step from a change to one next to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toward {
+    Parents,
+    Children,
+}
+
+const TOWARD: [(Toward, &str); 2] = [(Toward::Parents, "parents"), (Toward::Children, "children")];
+
+impl Toward {
+    /// Where it leads, as pages and URLs name it.
+    pub fn name(self) -> &'static str { named(&TOWARD, self) }
+}
+
 /// What a browser asks before acting, where an editor has pickers of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
@@ -53,6 +67,9 @@ pub enum Ask {
     RemoveOwner(ChangeId),
     /// Which parent of this change to remove.
     RemoveParent(ChangeId),
+    /// Which change next to this one to go to: to the files `view` diffs, or else to its page. Leads
+    /// straight there when there is only one.
+    Step { change: ChangeId, toward: Toward, view: Option<DiffView> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,6 +189,14 @@ impl View {
             "/create-parent" => Self::Ask(Ask::CreateParent(one(take("of"))?.parse().ok()?)),
             "/remove-owner" => Self::Ask(Ask::RemoveOwner(one(take("of"))?.parse().ok()?)),
             "/remove-parent" => Self::Ask(Ask::RemoveParent(one(take("of"))?.parse().ok()?)),
+            "/step" => Self::Ask(Ask::Step {
+                change: one(take("of"))?.parse().ok()?,
+                toward: parsed(&TOWARD, &one(take("to"))?)?,
+                view: match take("view") {
+                    view if view.is_empty() => None,
+                    view => Some(parsed(&DIFF_VIEWS, &one(view)?)?),
+                },
+            }),
             _ => return None,
         };
         params.is_empty().then_some(view)
@@ -244,6 +269,13 @@ impl View {
                 query.append_pair("of", &change.to_string());
                 "/remove-parent"
             }
+            Self::Ask(Ask::Step { change, toward, view }) => {
+                query.append_pair("of", &change.to_string()).append_pair("to", toward.name());
+                if let Some(view) = view {
+                    query.append_pair("view", named(&DIFF_VIEWS, *view));
+                }
+                "/step"
+            }
         };
         format!("{path}?{}", query.finish())
     }
@@ -262,6 +294,8 @@ impl View {
             Self::Ask(Ask::CreateParent(_)) => Some(command::CREATE_PARENT.key),
             Self::Ask(Ask::RemoveOwner(_)) => Some(command::REMOVE_OWNER.key),
             Self::Ask(Ask::RemoveParent(_)) => Some(command::REMOVE_PARENT.key),
+            Self::Ask(Ask::Step { toward: Toward::Parents, .. }) => Some(command::STEP_UP.key),
+            Self::Ask(Ask::Step { toward: Toward::Children, .. }) => Some(command::STEP_DOWN.key),
             Self::Page(Route::Home { .. } | Route::Show { .. })
             | Self::Diff { .. }
             | Self::Folder { .. }
@@ -288,6 +322,10 @@ impl View {
                 | Ask::RemoveParent(change),
             ) => Some(show(change, None)),
             Self::Page(Route::Files { change, land, .. }) => Some(show(change, *land)),
+            Self::Ask(Ask::Step { change, view, .. }) => Some(match view {
+                Some(view) => Self::files(change.into(), *view),
+                None => show(change, None),
+            }),
             Self::Diff { change, land, view, .. } | Self::Folder { change, land, view, .. } => {
                 Some(Self::Page(Route::Files { view: *view, change: change.clone(), land: *land }))
             }
@@ -310,6 +348,13 @@ impl View {
             Self::Ask(Ask::CreateChild(change)) => format!("Create child of {}", cabaret.called(change)?),
             Self::Ask(Ask::CreateParent(change)) => format!("Create parent of {}", cabaret.called(change)?),
             Self::Ask(Ask::RemoveOwner(change)) => format!("Remove owner of {}", cabaret.called(change)?),
+            Self::Ask(Ask::Step { change, toward, .. }) => {
+                let toward = match toward {
+                    Toward::Parents => "Parents",
+                    Toward::Children => "Children",
+                };
+                format!("{toward} of {}", cabaret.called(change)?)
+            }
             Self::Ask(Ask::RemoveParent(change)) => format!("Remove parent of {}", cabaret.called(change)?),
         })
     }
