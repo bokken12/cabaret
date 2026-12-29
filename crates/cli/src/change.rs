@@ -267,7 +267,7 @@ impl ParentsCommand {
                 }
             }
             ParentsCommand::Create { title, allow } => {
-                let id = ChangeId::generate();
+                let id = cabaret.generate_id()?;
                 cabaret.create_parent(&id, &title, change, &cabaret.identity()?, &BTreeSet::from_iter(allow))?;
                 println!("created {id} as parent of {change}");
             }
@@ -319,7 +319,7 @@ impl ChangeCommand {
                 println!("committed to {change}");
             }
             ChangeCommand::Create { title, id, parent, child, revert, allow } => {
-                let id = id.unwrap_or_else(ChangeId::generate);
+                let id = id.map_or_else(|| cabaret.generate_id(), Ok)?;
                 let owner = &cabaret.identity()?;
                 let allow = &BTreeSet::from_iter(allow);
                 let parents;
