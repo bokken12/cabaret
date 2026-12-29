@@ -67,9 +67,9 @@ A change needs one owner, and `minimum-owners` in `.cabaret/config.toml` asks fo
 
 An identity known only as a forge account reviews as anyone does, by the one means its forge gives it: an approval reviews every file as the commit it was made at had them, and endorses. A later commit leaves it files again. Whoever opened a pull request owes no review of it, since a forge lets nobody approve their own. So someone who has never used Cabaret meets what a change asks of them through the forge's own flow. This replaces "a forge account only endorses", which let a change pass review that a forge account had approved many commits ago.
 
-### Roles are read from the tip
+### Roles are read with the obligations that ask for them
 
-A change reads roles from its own tree, as it does obligations, and the same rule holds: whoever's review an edit to a role alters must review that edit.
+The base's obligations ask for roles as the base has them, and the tip's as the tip does, and the same rule holds: whoever's review an edit to a role alters must review that edit.
 
 ### Endorsement is permanent
 
@@ -117,9 +117,9 @@ A repository that only allows squashing can still land through Cabaret. It is a 
 
 When origin and the local branch have each gained commits, sync merges them, and a conflict leaves the change conflicted like any other merge. Cabaret does not try to tell this from a history that was rewritten, which it cannot do reliably: a rewrite done locally, or one another tool fetched first, looks the same. Whoever rewrites history with git works around Cabaret while doing it, by turning background sync off (`cab config sync-interval set 0`) and syncing by hand when the branch is as they want it. No record of what was last synced is kept for the purpose.
 
-### Obligations are read from the tip, and their edits are reviewed by those they affect
+### Obligations are read from the base and the tip, and their edits are reviewed by those they affect
 
-A change's obligations are those in its own tree. Whoever a change alters the obligations of, by adding or removing them, must review that alteration, so nobody is taken off review without seeing it. Reading from the base as well was the alternative, and was judged less clear.
+Each file a change edits, adds, deletes or moves answers to the obligations of its base and of its tip, each under its own roles, as in Iron. A moved file answers at both of its paths. So a change cannot make its own review easier by dropping a rule, joining a role or moving a file out from under one. Whoever a change alters the obligations of must besides review that alteration, so nobody is taken off review without seeing it, even by a change to no file they review.
 
 ### A change can be reverted by building its inverse
 
@@ -291,7 +291,7 @@ Review is carried across a land into a parent with parents of its own (`carry_re
 
 ### 6. Obligations that a change edits
 
-Decided: obligations are read from the tip, and whoever a change alters the obligations of reviews that alteration. Left open:
+Decided: obligations are read from the base and the tip, and whoever a change alters the obligations of reviews that alteration. Left open:
 
 - Obligations inherit down the tree, so an edit to one file, or a new `inherit = false`, can alter obligations on files far from it. "Alters the obligations of" has to be computed over what each person was asked to review at the base against the tip, not read off the lines that changed. The same goes for an edit to a role.
 

@@ -1,5 +1,5 @@
-//! Review obligations: who the obligations files at a change's tip ask to review which of its
-//! files, and what that holds up.
+//! Review obligations: who the obligations files at a change's base and tip ask to review which
+//! of its files, and what that holds up.
 
 use std::collections::BTreeSet;
 
@@ -386,4 +386,79 @@ fn ceasing_to_inherit_asks_those_named_above() {
     );
     expect![[r#"["db/.cabaret/obligations.toml"]"#]].assert_eq(&left(&mut fixture, &bob()));
     expect!["[]"].assert_eq(&left(&mut fixture, &carol()));
+}
+
+/// Bob blocks what is under `db`.
+const DATABASE_RULE: (&str, &str) =
+    (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"db/**\"]\nblock = \"bob@example.com\"\n");
+const SCHEMA: &str = "create one\ncreate two\ncreate three\ncreate four\ncreate five\n";
+
+/// As [`altering`], the edits first removing `gone`.
+fn moving(governing: &[(&str, &str)], gone: &str, edits: &[(&str, &str)]) -> Fixture {
+    let fixture = Fixture::new();
+    fixture.root("main", governing);
+    fixture.create("child", "main", &alice());
+    fixture.remove("child", &[gone]);
+    fixture.commit("child", edits);
+    fixture.mark_all("child");
+    fixture.endorse("child");
+    fixture.review_by_all("child");
+    fixture
+}
+
+#[test]
+fn removed_rule_still_asks_for_files_it_named() {
+    let mut fixture = altering(
+        &[DATABASE_RULE, ("db/schema.sql", SCHEMA)],
+        &[(DATABASE_RULE.0, ""), ("db/schema.sql", "drop\n"), ("db/new.sql", "new\n")],
+    );
+    expect![[r#"[".cabaret/obligations.toml", "db/new.sql", "db/schema.sql"]"#]].assert_eq(&left(&mut fixture, &bob()));
+}
+
+#[test]
+fn removed_follower_still_follows_files_changed_beside() {
+    let rule = "[[rule]]\nfiles = [\"db/**\"]\nfollow = \"carol@example.com\"\n";
+    let mut fixture = altering(
+        &[(".cabaret/obligations.toml", rule), ("db/schema.sql", SCHEMA)],
+        &[(".cabaret/obligations.toml", ""), ("db/schema.sql", "drop\n")],
+    );
+    expect![[r#"[".cabaret/obligations.toml", "db/schema.sql"]"#]].assert_eq(&left(&mut fixture, &carol()));
+    expect!["landed into main"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn joining_role_does_not_meet_what_it_was_asked_before() {
+    let rule = "[[rule]]\nfiles = [\"db/**\"]\nblock = \"storage\"\n";
+    let mut fixture = altering(
+        &[STORAGE, (".cabaret/obligations.toml", rule), ("db/schema.sql", SCHEMA)],
+        &[(STORAGE.0, "alice@example.com\nbob@example.com\ncarol@example.com\n"), ("db/schema.sql", "drop\n")],
+    );
+    expect!["refused: files left to review by: bob@example.com, carol@example.com"].assert_eq(&land(&fixture));
+    mark(&mut fixture, &bob(), "db/schema.sql");
+    expect!["landed into main"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn moved_file_asks_by_where_it_was() {
+    let mut fixture =
+        moving(&[DATABASE_RULE, ("db/schema.sql", SCHEMA)], "db/schema.sql", &[("src/schema.sql", SCHEMA)]);
+    expect![[r#"["src/schema.sql"]"#]].assert_eq(&left(&mut fixture, &bob()));
+    expect!["refused: files left to review by: bob@example.com"].assert_eq(&land(&fixture));
+    expect![[r#"{"src/schema.sql"}"#]].assert_eq(&mark(&mut fixture, &bob(), "src/schema.sql"));
+    expect!["landed into main"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn obligations_file_moved_away_asks_those_it_named() {
+    let rule = "[[rule]]\nfiles = [\"*.sql\"]\nblock = \"bob@example.com\"\n";
+    let mut fixture =
+        moving(&[("db/.cabaret/obligations.toml", rule)], "db/.cabaret/obligations.toml", &[("notes", rule)]);
+    expect![[r#"["notes"]"#]].assert_eq(&left(&mut fixture, &bob()));
+    expect!["refused: files left to review by: bob@example.com"].assert_eq(&land(&fixture));
+}
+
+#[test]
+fn obligations_unreadable_at_base_alone_break_nothing() {
+    let fixture = altering(&[UNKNOWN_ROLE, ("db/schema.sql", SCHEMA)], &[STORAGE, ("db/schema.sql", "drop\n")]);
+    expect!["refused: files left to review by: bob@example.com, carol@example.com"].assert_eq(&land(&fixture));
 }
