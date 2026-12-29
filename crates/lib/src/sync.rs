@@ -220,8 +220,8 @@ impl Cabaret {
     /// quiet changes to origin's archive (see [`Self::archive_quiet_logs`]), and record when it
     /// began as [`SyncedAt`].
     /// The synced branches are, of those here or held by a workspace, origin's default branch and
-    /// those of unarchived changes with a log, counting as such one whose branch on origin was
-    /// pushed past where archiving left it; any other is fetched only as `refs/remotes/origin/*`.
+    /// those of changes with a log that are open or pushed past where archiving left them; any
+    /// other is fetched only as `refs/remotes/origin/*`.
     /// Every branch here that origin has all of then goes, unless a workspace holds it. Returns the
     /// synced branches left apart from origin's, each with why, and the changes it found squashed.
     /// Syncs of a repository take turns, as one is refused the refs another moves while it fetches.
@@ -263,22 +263,18 @@ impl Cabaret {
             }
         }
         self.store.query(|txn| {
-            for change_id in txn.logs()? {
-                if !txn.logged(&change_id)?.archived {
-                    synced.insert(change_id);
-                }
-            }
-            for change_id in changes_under(&txn.repo, "refs/remotes/origin/")? {
-                if txn.reopened_on_origin(&change_id)? {
-                    synced.insert(change_id);
-                }
-            }
             // One neither here nor in a workspace is read from origin's, so has nothing to bring level.
             let mut here: BTreeSet<ChangeId> = changes_under(&txn.repo, "refs/heads/")?.into_iter().collect();
             for workspace in txn.workspaces()? {
                 here.extend(txn.workspace(workspace.to_ref())?.change().cloned());
             }
             synced.retain(|change_id| here.contains(change_id));
+            for change_id in here {
+                let logged = txn.logged(&change_id)?;
+                if logged.exists() && (!logged.archived || txn.pushed_past(&change_id)?) {
+                    synced.insert(change_id);
+                }
+            }
             Ok(())
         })?;
 

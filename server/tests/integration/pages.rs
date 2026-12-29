@@ -3,13 +3,13 @@
 
 use std::{collections::BTreeSet, fmt::Write, fs, sync::Arc};
 
-use cabaret_html::view::{Field, View};
+use cabaret_html::view::{Ask, Field, Toward, View};
 use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, safeguard::SafeguardKind};
 use cabaret_server::{app::App, auth::Auth, sync::Schedule};
 use expect_test::expect;
 use http::{
     Method, Request, Response,
-    header::{CONTENT_TYPE, HOST},
+    header::{CONTENT_TYPE, HOST, LOCATION},
 };
 
 use super::fixture::{Fixture, alice, bob, id, open_cabaret};
@@ -82,8 +82,13 @@ fn whole_document() {
         <body>
         <header class="frame"><a href="/">Cabaret</a><a class="button" data-key="@" data-over href="/view-as?back=%2Fhome%3Fsection%3Doutbox" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com">alice@example.com</a></header>
         <main class="page hints">
+        <header class="heading">
+        <h1>Home</h1>
+        <div class="actions"><a class="button" data-key="!n" data-over href="/create">Create change</a></div>
+        </header>
         <nav class="tabs"><a href="/">Inbox <span class="count none">0</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count none">0</span></a></nav>
         <p class="empty">alice@example.com is waiting on nothing</p>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="^">Go to a parent</button><button data-on-change data-key="$">Go to a child</button><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
         </main>
         </body>
         </html>
@@ -93,6 +98,10 @@ fn whole_document() {
 #[test]
 fn home_links_each_change() {
     expect![[r#"
+        <header class="heading">
+        <h1>Home</h1>
+        <div class="actions"><a class="button" data-key="!n" data-over href="/create">Create change</a></div>
+        </header>
         <nav class="tabs"><a href="/">Inbox <span class="count">3</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count">3</span></a></nav>
         <ul class="stacks">
         <li><details open><summary class="row context" data-row><a class="title" href="/change?id=main">main</a></summary>
@@ -106,6 +115,7 @@ fn home_links_each_change() {
         </ul>
         </details></li>
         </ul>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="^">Go to a parent</button><button data-on-change data-key="$">Go to a child</button><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/home?section=outbox"));
 }
 
@@ -117,6 +127,7 @@ fn change_page() {
         <div>
         <h1 data-row data-cursor>bottom<a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit title" aria-label="Edit title">✎</a></h1>
         </div>
+        <div class="actions"><div class="split"><a class="button" data-key="!c" data-over href="/create-child?of=bottom">Create child</a><button popovertarget="others" title="Other ways to create" aria-label="Other ways to create">▾</button><div id="others" popover><a class="button" data-key="!pc" data-over href="/create-parent?of=bottom">Create parent</a></div></div></div>
         </header>
         <nav class="tabs"><a href="/change?id=bottom" aria-current="page">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review">Review <span class="count">2</span></a></nav>
         <section class="next" data-row>
@@ -129,7 +140,7 @@ fn change_page() {
         <div class="prose">Says &lt;more&gt;.</div>
         </article>
         <dl class="facts">
-        <div class="fact" data-row><dt>Status</dt><dd><span class="badge">open</span><form method="post" action="/act"><input type="hidden" name="action" value="archive"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button>Archive</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-permanent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="permanent" value="true"><input type="hidden" name="back" value="/change?id=bottom"><button>Make permanent</button></form></dd></div>
+        <div class="fact" data-row><dt>Status</dt><dd><span class="badge">open</span><form method="post" action="/act"><input type="hidden" name="action" value="archive"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button data-key="!a">Archive</button></form><form method="post" action="/act"><input type="hidden" name="action" value="set-permanent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="permanent" value="true"><input type="hidden" name="back" value="/change?id=bottom"><button>Make permanent</button></form></dd></div>
         <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice"><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="none"><input type="hidden" name="back" value="/change?id=bottom"><button>none</button></form><b aria-current="true">owners</b><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="all"><input type="hidden" name="back" value="/change?id=bottom"><button data-key="!v">all</button></form></span></dd></div>
         <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="alice@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></form></span><span class="chip">bob@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="bob@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove bob@example.com" aria-label="Remove bob@example.com">×</button></form></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary><form method="post" action="/act"><input type="hidden" name="action" value="add-owner"><input type="hidden" name="change" value="bottom"><input name="owner" data-key="!oa" placeholder="email or github:login" size="24" required><input type="hidden" name="back" value="/change?id=bottom"><button>Add owner</button></form></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
@@ -138,6 +149,7 @@ fn change_page() {
         <div class="fact" data-row><dt>Bases</dt><dd><code title="d66108685f609eb5a44d04bc0a84bf1c490ed197">d66108685f60</code></dd></div>
         </dl>
         </div>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=bottom&amp;to=parents">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=bottom&amp;to=children">Go to a child</a><a class="button" data-key="!or" data-over href="/remove-owner?of=bottom">Remove owner</a><a class="button" data-key="!pr" data-over href="/remove-parent?of=bottom">Remove parent</a></menu>
     "#]].assert_eq(&page(&app(&stack()), "/change?id=bottom"));
 }
 
@@ -192,12 +204,14 @@ fn files_fold_under_their_folders() {
         <div>
         <h1>bottom</h1>
         </div>
+        <div class="actions"><div class="split"><a class="button" data-key="!c" data-over href="/create-child?of=bottom">Create child</a><button popovertarget="others" title="Other ways to create" aria-label="Other ways to create">▾</button><div id="others" popover><a class="button" data-key="!pc" data-over href="/create-parent?of=bottom">Create parent</a></div></div></div>
         </header>
         <nav class="tabs"><a href="/change?id=bottom">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page">Review <span class="count">2</span></a></nav>
         <ul class="files">
         <li><div class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">greeting.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         <li><div class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
+        <menu hidden data-change-page="/change?id=bottom"><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=bottom&amp;to=parents&amp;view=review">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=bottom&amp;to=children&amp;view=review">Go to a child</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/files?change=bottom&view=review"));
 }
 
@@ -233,6 +247,7 @@ fn diff_folds_files_and_hunks() {
         <div>
         <h1>bottom</h1>
         </div>
+        <div class="actions"><div class="split"><a class="button" data-key="!c" data-over href="/create-child?of=bottom">Create child</a><button popovertarget="others" title="Other ways to create" aria-label="Other ways to create">▾</button><div id="others" popover><a class="button" data-key="!pc" data-over href="/create-parent?of=bottom">Create parent</a></div></div></div>
         </header>
         <nav class="tabs"><a href="/change?id=bottom">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff" aria-current="page">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review">Review <span class="count">2</span></a></nav>
         <details class="diff" open>
@@ -243,6 +258,7 @@ fn diff_folds_files_and_hunks() {
         <summary class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=diff&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></summary>
         <pre class="hunk" data-row><b>@@ -1,0 +1,1 @@</b><ins>+newer</ins></pre>
         </details>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]].assert_eq(&page(&app(&stack()), "/diff?change=bottom&view=diff"));
     let one = page(&app(&stack()), "/diff?change=bottom&view=diff&path=src%2Fnew.txt");
     assert!(one.contains("+new") && !one.contains("+world"), "{one}");
@@ -317,34 +333,87 @@ fn pages_mark_what_keys_act_on() {
         }
         marks.join("\n")
     };
-    expect![[r#"data-key="@" data-over href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com""#]].assert_eq(&marked("/"));
+    expect![[r#"
+        data-key="@" data-over href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
+        data-key="!n" data-over href="/create"
+        data-key="!n" data-over href="/create"
+        data-key="^"
+        data-key="$"
+        data-key="d"
+        data-key="r"
+        data-key="!t"
+        data-key="!d"
+        data-key="!c"
+        data-key="!pc"
+        data-key="!oa"
+        data-key="!or"
+        data-key="!pa"
+        data-key="!pr"
+        data-key="!pf"
+        data-key="!l"
+        data-key="!r"
+        data-key="!a"
+        data-key="!e"
+        data-key="!v""#]].assert_eq(&marked("/"));
     expect![[r#"
         data-key="@" data-over href="/view-as?back=%2Fchange%3Fid%3Dbottom" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
         href="/">‹ Home</a>
         cursor: <h1 data-row
         data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit title" aria-label="Edit title"
+        data-key="!c" data-over href="/create-child?of=bottom"
+        data-key="!pc" data-over href="/create-parent?of=bottom"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review"
         data-key="!e"
         data-key="!d" href="/edit?change=bottom&amp;field=description" title="Edit description" aria-label="Edit description"
+        data-key="!a"
         data-key="!v"
         data-key="!oa" placeholder="email or github:login" size="24" required
-        data-key="!pa" href="/edit?change=bottom&amp;field=parent" title="Add parent" aria-label="Add parent""#]]
+        data-key="!pa" href="/edit?change=bottom&amp;field=parent" title="Add parent" aria-label="Add parent"
+        data-key="!n" data-over href="/create"
+        data-key="^" data-over href="/step?of=bottom&amp;to=parents"
+        data-key="$" data-over href="/step?of=bottom&amp;to=children"
+        data-key="!or" data-over href="/remove-owner?of=bottom"
+        data-key="!pr" data-over href="/remove-parent?of=bottom""#]]
     .assert_eq(&marked("/change?id=bottom"));
     expect![[r#"
         data-key="@" data-over href="/view-as?back=%2Ffiles%3Fchange%3Dbottom%26view%3Dreview" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
         href="/change?id=bottom">‹ bottom</a>
+        data-key="!c" data-over href="/create-child?of=bottom"
+        data-key="!pc" data-over href="/create-parent?of=bottom"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
-        cursor: <div class="row file" data-row"#]]
+        cursor: <div class="row file" data-row
+        data-key="!n" data-over href="/create"
+        data-key="^" data-over href="/step?of=bottom&amp;to=parents&amp;view=review"
+        data-key="$" data-over href="/step?of=bottom&amp;to=children&amp;view=review"
+        data-key="d"
+        data-key="r"
+        data-key="!t"
+        data-key="!d"
+        data-key="!c"
+        data-key="!pc"
+        data-key="!oa"
+        data-key="!or"
+        data-key="!pa"
+        data-key="!pr"
+        data-key="!pf"
+        data-key="!l"
+        data-key="!r"
+        data-key="!a"
+        data-key="!e"
+        data-key="!v""#]]
     .assert_eq(&marked("/files?change=bottom&view=review"));
     expect![[r#"
         data-key="@" data-over href="/view-as?back=%2Fdiff%3Fchange%3Dbottom%26view%3Dreview%26path%3Dgreeting.txt" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
         href="/files?change=bottom&amp;view=review">‹ bottom</a>
+        data-key="!c" data-over href="/create-child?of=bottom"
+        data-key="!pc" data-over href="/create-parent?of=bottom"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
         cursor: <summary class="row file" data-row
-        data-key="!m""#]]
+        data-key="!m"
+        data-key="!n" data-over href="/create""#]]
     .assert_eq(&marked("/diff?change=bottom&view=review&path=greeting.txt"));
 }
 
@@ -379,6 +448,38 @@ fn a_changes_pages_read_no_unrelated_change() {
     .assert_eq(&statuses);
 }
 
+/// Stepping asks only where there is a choice, and keeps to the kind of page stepped from.
+#[test]
+fn stepping_leads_to_the_changes_next_to_one() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let step = |query: &str| {
+        let response = get(&app, &format!("/step?{query}"));
+        match response.headers().get(LOCATION) {
+            Some(to) => to.to_str().unwrap().to_owned(),
+            None => {
+                let body = response.body();
+                body.split_once("<main class=\"page\">\n").unwrap().1.split_once("</main>").unwrap().0.to_owned()
+            }
+        }
+    };
+    expect!["/change?id=bottom"].assert_eq(&step("of=top&to=parents"));
+    expect!["/files?change=bottom&view=review"].assert_eq(&step("of=top&to=parents&view=review"));
+    expect![[r#"
+        <h1>Children of “bottom”</h1>
+        <div class="picker">
+        <input placeholder="filter" aria-label="Filter" autocomplete="off" autofocus>
+        <nav><a class="choice picked" href="/change?id=behind">behind</a><a class="choice" href="/change?id=top">top</a></nav>
+        </div>
+        <a rel="up" href="/change?id=bottom">Cancel</a>
+    "#]].assert_eq(&step("of=bottom&to=children"));
+    expect![[r#"
+        <h1>Children of “top”</h1>
+        <p class="empty">no children</p>
+        <a rel="up" href="/change?id=top">Cancel</a>
+    "#]].assert_eq(&step("of=top&to=children"));
+}
+
 /// A change's id may hold anything a branch name does, so it travels in the query.
 #[test]
 fn every_view_parses_back_from_its_url() {
@@ -405,6 +506,13 @@ fn every_view_parses_back_from_its_url() {
         View::Page(Route::Files { view: DiffView::Diff, change: change.clone(), land }),
         View::Diff { change: change.clone(), land, view: DiffView::Diff, paths: vec![path("a b/ü.rs")] },
         View::Line { change: change.clone(), path: path("a b/ü.rs"), line: 12 },
+        View::Ask(Ask::Create),
+        View::Ask(Ask::CreateChild(change.clone())),
+        View::Ask(Ask::CreateParent(change.clone())),
+        View::Ask(Ask::RemoveOwner(change.clone())),
+        View::Ask(Ask::RemoveParent(change.clone())),
+        View::Ask(Ask::Step { change: change.clone(), toward: Toward::Parents, view: None }),
+        View::Ask(Ask::Step { change: change.clone(), toward: Toward::Children, view: Some(DiffView::Review) }),
     ];
     let mut urls = String::new();
     for view in views {
@@ -429,6 +537,13 @@ fn every_view_parses_back_from_its_url() {
         /files?change=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc&view=diff
         /diff?change=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc&view=diff&path=a+b%2F%C3%BC.rs
         /line?change=team%2Fa%26b%3Dc%2Bd&path=a+b%2F%C3%BC.rs&line=12
+        /create
+        /create-child?of=team%2Fa%26b%3Dc%2Bd
+        /create-parent?of=team%2Fa%26b%3Dc%2Bd
+        /remove-owner?of=team%2Fa%26b%3Dc%2Bd
+        /remove-parent?of=team%2Fa%26b%3Dc%2Bd
+        /step?of=team%2Fa%26b%3Dc%2Bd&to=parents
+        /step?of=team%2Fa%26b%3Dc%2Bd&to=children&view=review
     "#]]
     .assert_eq(&urls);
     let renamed = ChangedFile::Renamed { from: path("old.rs"), path: path("new.rs") };
@@ -462,6 +577,7 @@ fn landed_change_is_read_as_it_landed() {
         <li><div class="row" data-row><a class="title" href="/change?id=behind&amp;land=COMMIT">behind</a></div></li>
         </ul>
         </section>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=bottom&amp;to=parents">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=bottom&amp;to=children">Go to a child</a><a class="button" data-key="!or" data-over href="/remove-owner?of=bottom">Remove owner</a><a class="button" data-key="!pr" data-over href="/remove-parent?of=bottom">Remove parent</a></menu>
     "#]]
     .assert_eq(&listed[listed.find("<section class=\"landed\">").unwrap()..]);
     expect![[r#"
@@ -487,6 +603,7 @@ fn landed_change_is_read_as_it_landed() {
         <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
         </dl>
         </div>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=behind&amp;to=parents">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=behind&amp;to=children">Go to a child</a></menu>
     "#]].assert_eq(&page("/change?id=behind&land=COMMIT"));
     expect![[r#"
         <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ Since renamed as landed</a>
@@ -500,6 +617,7 @@ fn landed_change_is_read_as_it_landed() {
         <ul class="files">
         <li><div class="row file" data-row data-cursor><span class="kind added" title="added">A</span><a class="title" href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">behind.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=behind&amp;to=parents&amp;view=diff">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=behind&amp;to=children&amp;view=diff">Go to a child</a></menu>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=diff"));
     expect![[r#"
         <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ Since renamed as landed</a>
@@ -511,6 +629,7 @@ fn landed_change_is_read_as_it_landed() {
         </header>
         <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review" aria-current="page">Review <span class="count none">0</span></a></nav>
         <p class="empty">no unreviewed files</p>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=behind&amp;to=parents&amp;view=review">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=behind&amp;to=children&amp;view=review">Go to a child</a></menu>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=review"));
     expect![[r#"
         <a class="up" rel="up" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">‹ Since renamed as landed</a>
@@ -525,5 +644,6 @@ fn landed_change_is_read_as_it_landed() {
         <summary class="row file" data-row data-cursor><span class="kind added" title="added">A</span><a class="title" href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">behind.txt</a><span class="counts"><span class="added">+1</span></span></summary>
         <pre class="hunk" data-row><b>@@ -1,0 +1,1 @@</b><ins>+behind</ins></pre>
         </details>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]].assert_eq(&page("/diff?change=behind&land=COMMIT&view=diff"));
 }

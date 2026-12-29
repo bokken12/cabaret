@@ -538,7 +538,7 @@ h1 .edit {
   anchor-name: --split;
 }
 
-.split > button:first-child {
+.split > :first-child {
   border-start-end-radius: 0;
   border-end-end-radius: 0;
 }
@@ -734,7 +734,12 @@ dialog.over > main {
   min-width: 0;
 }
 
-.picker form + form {
+.picker > input {
+  width: 100%;
+}
+
+.picker :is(form, nav):has(.choice) {
+  display: flex;
   flex-direction: column;
   gap: 0;
   max-height: 50vh;
@@ -742,22 +747,24 @@ dialog.over > main {
   overflow-y: auto;
 }
 
-.picker button[name] {
+.picker .choice {
+  padding: 0.2rem 0.6rem;
+  color: var(--text);
   flex: none;
   border: none;
   background: none;
   text-align: start;
 }
 
-.picker button[name][hidden] {
+.picker .choice[hidden] {
   display: none;
 }
 
-.picker button[name]:is(:hover, .picked) {
+.picker .choice:is(:hover, .picked) {
   background: var(--hover);
 }
 
-.picker button[name].picked {
+.picker .choice.picked {
   box-shadow: inset 2px 0 var(--primary);
 }
 

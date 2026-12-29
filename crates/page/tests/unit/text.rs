@@ -539,6 +539,7 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
     let change = |id: &str| id.parse::<ChangeId>().unwrap();
     let identity = |id: &str| Identity(id.into());
     let steps = [
+        NextStep::Unarchive,
         NextStep::AddCode,
         NextStep::ResolveConflicts { files: nebts!["a.txt".parse().unwrap(), "b.txt".parse().unwrap()] },
         NextStep::ResolveParentConflicts { parents: nebts![change("lexer")] },
@@ -570,6 +571,7 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
     }
     expect![[r#"
         owned by viewer:
+        [Accent|Next step:] [Shortcut|[!a]] [Accent|unarchive for commits made since]
         [Accent|Next step:] [Accent|add code]
         [Accent|Next step:] [Accent|resolve conflicts in a.txt, b.txt]
         [Accent|Next step:] [Shortcut|[^]] [Accent|resolve conflicts in] [ChangeId>change:lexer|lexer]
@@ -579,6 +581,7 @@ fn show_page_next_step_links_changes_and_hints_keys_viewer_may_press() {
         [Accent|Next step:] [Shortcut|[^]] [Accent|land parents] [ChangeId>change:lexer|lexer], [ChangeId>change:tokens|tokens]
         [Accent|Next step:] [Shortcut|[!l]] [Accent|land into] [ChangeId>change:lexer|lexer]
         owned by another:
+        [Accent|Next step:] [Accent|unarchive for commits made since]
         [Accent|Next step:] [Accent|add code]
         [Accent|Next step:] [Accent|resolve conflicts in a.txt, b.txt]
         [Accent|Next step:] [Shortcut|[^]] [Accent|resolve conflicts in] [ChangeId>change:lexer|lexer]

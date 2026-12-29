@@ -49,6 +49,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String) {
             id
             createdAt
             actor {
+              __typename
               login
             }
             previousTitle
@@ -58,6 +59,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String) {
             id
             createdAt
             actor {
+              __typename
               login
             }
             previousRefName
@@ -148,6 +150,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String) {
             id
             createdAt
             actor {
+              __typename
               login
             }
           }
@@ -155,6 +158,7 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String) {
             id
             createdAt
             actor {
+              __typename
               login
             }
           }

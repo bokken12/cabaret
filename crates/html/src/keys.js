@@ -3,7 +3,22 @@
 
 const lines = () => [...document.querySelectorAll("[data-row]")].filter((line) => line.checkVisibility());
 
-let cursor = document.querySelector("[data-row][data-cursor]") ?? lines()[0];
+// Where the cursor was left on this page, kept by the row's link, or else its place among the rows,
+// as an action may have taken the row away.
+const PLACE = `cursor:${location.pathname}${location.search}`;
+const titled = (line) => line?.querySelector("a.title")?.getAttribute("href");
+
+function leftAt() {
+  const { link, at } = JSON.parse(sessionStorage.getItem(PLACE)) ?? { at: -1 };
+  const shown = lines();
+  return shown.find((line) => link !== undefined && titled(line) === link) ?? shown[Math.min(at, shown.length - 1)];
+}
+
+window.addEventListener("pagehide", () => {
+  sessionStorage.setItem(PLACE, JSON.stringify({ link: titled(cursor), at: lines().indexOf(cursor) }));
+});
+
+let cursor = leftAt() ?? document.querySelector("[data-row][data-cursor]") ?? lines()[0];
 let pending = "";
 let pendingSince = 0;
 
@@ -99,14 +114,31 @@ function help() {
   }
 }
 
+// Move to the line leading to `url`, or go there when none does.
+function goTo(url) {
+  const line = lines().find((each) => each.querySelector("a.title")?.href === url);
+  if (line === undefined) {
+    location.assign(url);
+  } else {
+    moveTo(line);
+  }
+}
+
+// This page, as forms name where to lead back to.
+const here = () => location.pathname + location.search;
+
 // Show the page `link` leads to over this one, or go there if it cannot be had.
 async function openOver(link) {
   const dialog = openDialog("over");
-  dialog.ariaLabel = link.ariaLabel;
+  dialog.ariaLabel = link.ariaLabel ?? link.textContent;
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog || event.target.closest('a[rel="up"]') !== null) {
       event.preventDefault();
       dialog.close();
+    } else if (event.target.matches("a.choice")) {
+      event.preventDefault();
+      dialog.close();
+      goTo(event.target.href);
     }
   });
   try {
@@ -114,13 +146,77 @@ async function openOver(link) {
     if (!response.ok) {
       throw new Error(response.statusText);
     }
+    if (response.redirected) {
+      dialog.close();
+      goTo(response.url);
+      return;
+    }
     const page = new DOMParser().parseFromString(await response.text(), "text/html");
     dialog.replaceChildren(page.querySelector("main"));
-    dialog.querySelector("[autofocus]")?.focus();
+    for (const back of dialog.querySelectorAll('form[action="/act"] [name="back"]')) {
+      back.value = here();
+    }
+    dialog.querySelector('[autofocus], input:not([type="hidden"])')?.focus();
   } catch {
     if (dialog.open) {
       location.assign(link.href);
     }
+  }
+}
+
+// Say `text` over the page, as the page after an action says what it did.
+function say(text) {
+  document.querySelector(".notice")?.remove();
+  const notice = document.createElement("p");
+  notice.className = "notice";
+  notice.role = "status";
+  notice.textContent = text;
+  document.querySelector("main").before(notice);
+}
+
+let pressing = false;
+
+// Press what `button`'s key presses on the page of the change this one is about, or of the one the
+// cursor is on, coming back here after.
+async function pressOnChange(button) {
+  const { key } = button.dataset;
+  const page = button.closest("menu").dataset.changePage ?? cursor?.querySelector("a.title")?.href;
+  if (page === undefined || pressing) {
+    return;
+  }
+  pressing = true;
+  try {
+    const response = await fetch(page);
+    if (!response.ok) {
+      throw new Error(response.statusText);
+    }
+    const there = new DOMParser().parseFromString(await response.text(), "text/html");
+    const element = there.querySelector(`[data-key="${key}"]`);
+    if (element === null) {
+      say(`${button.textContent}: not something to do here now`);
+    } else if (element.matches("[data-over]")) {
+      await openOver(element);
+    } else if (element.matches("a")) {
+      location.assign(element.href);
+    } else {
+      const form = element.closest("form");
+      form.elements.back.value = here();
+      if (element.matches("button")) {
+        form.hidden = true;
+        document.body.appendChild(form);
+        form.requestSubmit(element);
+        form.remove();
+      } else {
+        const dialog = openDialog("over");
+        dialog.ariaLabel = button.textContent;
+        dialog.appendChild(document.createElement("main")).appendChild(form);
+        element.focus();
+      }
+    }
+  } catch {
+    location.assign(page);
+  } finally {
+    pressing = false;
   }
 }
 
@@ -155,7 +251,7 @@ document.addEventListener("keydown", (event) => {
       event.target.blur();
     } else if (event.key === "Enter" && event.shiftKey) {
       event.preventDefault();
-      event.target.form.requestSubmit();
+      event.target.form?.requestSubmit();
     }
     return;
   }
@@ -222,6 +318,10 @@ document.addEventListener("dblclick", (event) => {
 });
 
 document.addEventListener("click", (event) => {
+  if (event.target.matches("[data-on-change]")) {
+    void pressOnChange(event.target);
+    return;
+  }
   const link = event.target.closest("a[data-over]");
   if (link !== null && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
@@ -231,7 +331,7 @@ document.addEventListener("click", (event) => {
 
 // A picker's field narrows the choices below it to those holding what is typed. Enter takes the
 // one picked out, or what is typed when it matches none.
-const choices = (picker) => [...picker.querySelectorAll("button[name]:not([hidden])")];
+const choices = (picker) => [...picker.querySelectorAll(".choice:not([hidden])")];
 
 function pick(picker, choice) {
   picker.querySelector(".picked")?.classList.remove("picked");
@@ -245,8 +345,8 @@ document.addEventListener("input", (event) => {
     return;
   }
   const typed = event.target.value.trim().toLowerCase();
-  for (const choice of picker.querySelectorAll("button[name]")) {
-    choice.hidden = !choice.value.toLowerCase().includes(typed);
+  for (const choice of picker.querySelectorAll(".choice")) {
+    choice.hidden = !`${choice.value ?? ""} ${choice.textContent}`.toLowerCase().includes(typed);
   }
   pick(picker, typed === "" ? undefined : choices(picker)[0]);
 });

@@ -3,7 +3,7 @@
 use cabaret_lib::{Cabaret, DiffView, Hints, Page, Pathspec, Result, Route};
 
 use crate::{
-    change,
+    ask, change,
     command::{self, Host},
     home, markup,
     view::View,
@@ -12,6 +12,7 @@ use crate::{
 /// The page `view` opens as `cabaret` sees it, for a document of `host`'s to hold.
 pub fn page(cabaret: &Cabaret, view: &View, host: Host) -> Result<String> {
     let (page, editing) = match view {
+        View::Ask(ask) => return ask::page(cabaret, ask),
         View::Page(route) => (cabaret.page(route)?, None),
         View::Edit { change, field } => {
             (cabaret.page(&Route::Show { change: change.clone(), land: None })?, Some(*field))
@@ -37,9 +38,6 @@ pub fn page(cabaret: &Cabaret, view: &View, host: Host) -> Result<String> {
         Hints::Hidden => "",
     };
     let up = view.up().map(|up| markup::up(cabaret, &up)).transpose()?.unwrap_or_default();
-    let menu = match (host, view.route()) {
-        (Host::Editor, Some(route)) => command::menu(&route),
-        _ => String::new(),
-    };
+    let menu = command::menu(view, host);
     Ok(format!("<main class=\"page{hints}\">\n{up}{body}{menu}</main>\n"))
 }

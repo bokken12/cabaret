@@ -619,6 +619,7 @@ fn archived_change_stays_so_once_its_forge_change_closes() {
         id: "closed".parse().unwrap(),
         place: PLACE,
         author: alice(),
+        by_app: false,
         time: 20,
         actions: vec![LogAction::Archive { tip: Some(head) }],
     };

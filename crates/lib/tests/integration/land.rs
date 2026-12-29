@@ -335,6 +335,7 @@ fn forge_account_owner_reviews_by_approving_at_a_commit() {
         id: id.parse().unwrap(),
         place: PLACE,
         author: carol.clone(),
+        by_app: false,
         time,
         actions,
     };
@@ -375,6 +376,7 @@ fn forge_author_owes_no_review_of_what_they_wrote() {
         id: "opened".parse().unwrap(),
         place: PLACE,
         author: carol.clone(),
+        by_app: false,
         time: 20,
         actions: vec![
             LogAction::AddOwner { owner: carol.clone() },
@@ -391,6 +393,7 @@ fn forge_author_owes_no_review_of_what_they_wrote() {
         id: "approved".parse().unwrap(),
         place: PLACE,
         author: dave.clone(),
+        by_app: false,
         time: 30,
         actions: vec![
             LogAction::AddOwner { owner: dave.clone() },

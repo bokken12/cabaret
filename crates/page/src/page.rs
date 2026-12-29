@@ -125,6 +125,8 @@ impl Page {
 /// The first thing standing between a change and landing, in the order they must be resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NextStep {
+    /// It is archived, and its branch has since gained commits that nothing took in.
+    Unarchive,
     /// Its tip adds nothing to its base, so there is nothing to land.
     AddCode,
     /// Some parents are archived, or already an ancestor of another.
@@ -199,7 +201,8 @@ impl NextStep {
             Self::Review { reviewers } => reviewers.contains(viewer),
             Self::Endorse { owners } => owners.contains(viewer),
             Self::ResolveParentConflicts { .. } | Self::LandParents { .. } | Self::Queued { .. } => false,
-            Self::AddCode
+            Self::Unarchive
+            | Self::AddCode
             | Self::FixParents
             | Self::ResolveConflicts { .. }
             | Self::Rebase { .. }
@@ -215,6 +218,7 @@ impl NextStep {
     /// What to do, followed by the changes it is to do with.
     pub fn phrase(&self) -> (String, BTreeSet<ChangeId>) {
         match self {
+            Self::Unarchive => ("unarchive for commits made since".to_owned(), BTreeSet::new()),
             Self::AddCode => ("add code".to_owned(), BTreeSet::new()),
             Self::FixParents => ("fix parents".to_owned(), BTreeSet::new()),
             Self::ResolveConflicts { files } => (format!("resolve conflicts in {}", joined(files)), BTreeSet::new()),

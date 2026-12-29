@@ -198,19 +198,12 @@ impl<'txn> Transaction<'txn> {
         Ok(tip)
     }
 
-    /// What `change_id`'s log said of it when first asked for, but that one whose branch has been
-    /// pushed past where archiving left it is open; see [`Self::pushed_past`].
+    /// What `change_id`'s log said of it when first asked for.
     pub fn logged(&'txn self, change_id: &ChangeIdRef) -> Result<&'txn Logged> {
         if let Some(logged) = self.logs.get(change_id) {
             return Ok(logged);
         }
-        let mut logged = Logged::load(self, change_id)?;
-        if logged.archived
-            && let Some(branch) = self.branch_or_origin(change_id)?
-        {
-            logged.archived = !self.pushed_past(&logged, branch)?;
-        }
-        Ok(self.logs.insert(change_id.to_owned(), Box::new(logged)))
+        Ok(self.logs.insert(change_id.to_owned(), Box::new(Logged::load(self, change_id)?)))
     }
 
     /// `change_id` with its title, which its log tells whether or not it has a branch.
@@ -226,33 +219,28 @@ impl<'txn> Transaction<'txn> {
         change_ids.into_iter().map(|change_id| self.named(change_id)).collect()
     }
 
-    /// Whether origin's branch for the archived change `change_id` was pushed past where archiving
-    /// left it.
-    pub fn reopened_on_origin(&'txn self, change_id: &ChangeIdRef) -> Result<bool> {
+    /// Whether `change_id` is archived with work on its branch, here or on origin, that archiving did
+    /// not know of, as when someone commits while another lands: commits in neither what was archived
+    /// nor what took it in. An archive that does not say what it left is not told apart from its
+    /// branch, so is never pushed past.
+    pub fn pushed_past(&'txn self, change_id: &ChangeIdRef) -> Result<bool> {
         let logged = self.logged(change_id)?;
-        match self.origin_branch(change_id)? {
-            Some(branch) if logged.archived => self.pushed_past(logged, branch),
-            _ => Ok(false),
-        }
-    }
-
-    /// Whether `branch`, a branch of the archived change `logged`, has work on it that archiving
-    /// did not know of, as when someone commits while another lands: commits in neither what was
-    /// archived nor what took it in, here or on origin. An archive that does not say what it
-    /// left is not told apart from its branch, so is never pushed past.
-    pub fn pushed_past(&self, logged: &Logged, branch: RevisionId) -> Result<bool> {
-        let Some(left) = logged.archive_tip else { return Ok(false) };
-        if branch == left {
-            return Ok(false);
-        }
+        let Some(left) = logged.archive_tip.filter(|_| logged.archived) else { return Ok(false) };
+        let branches =
+            |id: &ChangeIdRef| -> Result<_> { Ok([self.branch(id)?, self.origin_branch(id)?].into_iter().flatten()) };
+        let mut held = vec![left];
         for parent in logged.archived_into() {
-            for parent in [self.branch(&parent)?, self.origin_branch(&parent)?].into_iter().flatten() {
-                if self.is_predecessor(branch, parent)? {
-                    return Ok(false);
+            held.extend(branches(&parent)?);
+        }
+        'branches: for branch in branches(change_id)? {
+            for &by in &held {
+                if self.is_predecessor(branch, by)? {
+                    continue 'branches;
                 }
             }
+            return Ok(true);
         }
-        Ok(!self.is_predecessor(branch, left)?)
+        Ok(false)
     }
 
     /// `workspace_id`'s workspace as committed when first asked for.

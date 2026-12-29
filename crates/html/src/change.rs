@@ -14,7 +14,7 @@ use crate::{
     command::{self, Context, Host},
     home::step,
     markup::{self, Choice, Entry, Tab, change_link, escape, id_link},
-    view::{Field, View},
+    view::{Ask, Field, View},
 };
 
 /// `page`, with `editing` open to edit where it is shown.
@@ -85,19 +85,24 @@ fn heading(page: &ChangePage, editing: Option<Field>, host: Host) -> String {
     };
     // On every tab, so that going between them leaves the tabs where they are.
     let create = match (host, land) {
+        (_, Some(_)) => None,
+        (Host::Browser, None) => Some((
+            markup::asking_link(&View::Ask(Ask::CreateChild(id.clone())), "Create child"),
+            markup::asking_link(&View::Ask(Ask::CreateParent(id.clone())), "Create parent"),
+        )),
         (Host::Editor, None) => {
             let button = match page.view() {
                 // Whose keys commit its files.
                 Some(DiffView::Workspace) => command::keyless_button,
                 _ => command::button,
             };
-            let (child, parent) =
-                (button(command::CREATE_CHILD, "Create child"), button(command::CREATE_PARENT, "Create parent"));
-            let create = command::split_button(&child, "Other ways to create", &parent);
-            format!("<div class=\"actions\">{create}</div>\n")
+            Some((button(command::CREATE_CHILD, "Create child"), button(command::CREATE_PARENT, "Create parent")))
         }
-        _ => String::new(),
     };
+    let create = create.map_or_default(|(child, parent)| {
+        let create = command::split_button(&child, "Other ways to create", &parent);
+        format!("<div class=\"actions\">{create}</div>\n")
+    });
     let mut under = String::new();
     if title.as_ref().is_some_and(|title| *title != id.to_string()) || land.is_some() {
         under.push_str(&id_link(id));
@@ -182,6 +187,9 @@ fn next(
     let taking = match next_step {
         Some(NextStep::Land { into }) => Some(land(&format!("Land into {}", cabaret.called(into)?))),
         Some(NextStep::LandAgain { into, .. }) => Some(land(&format!("Land again into {}", cabaret.called(into)?))),
+        Some(NextStep::FixParents) => {
+            Some(button(Action::FixParents { change: id.clone() }, "Fix parents", Some(command::FIX_PARENTS.key)))
+        }
         // Its tab has the key.
         Some(NextStep::Review { reviewers }) if reviewers.contains(viewer) => {
             Some(markup::button_link(&View::files(page.at(), DiffView::Review), "Review", None))
@@ -272,12 +280,12 @@ fn facts(
     let Standing { viewer, workspace, behind, .. } = standing;
     let id = || page.id.clone();
     let submission = |action| self::submission(action, View::show(&page.id));
-    let button = |action, label: &str| markup::button(&submission(action), label, None);
+    let button = |action, label: &str, key| markup::button(&submission(action), label, key);
 
     // An editor deletes the workspace too.
     let archiving = |action, label: &str| match host {
         Host::Editor => command::button(command::ARCHIVE, label),
-        Host::Browser => button(action, label),
+        Host::Browser => button(action, label, Some(command::ARCHIVE.key)),
     };
     let status = match (change.archived, change.permanent) {
         (true, _) => {
@@ -290,7 +298,7 @@ fn facts(
             let (status, lasting) =
                 if permanent { ("permanent", "Make impermanent") } else { ("open", "Make permanent") };
             let archive = archiving(Action::Archive { change: id() }, "Archive");
-            let last = button(Action::SetPermanent { change: id(), permanent: !permanent }, lasting);
+            let last = button(Action::SetPermanent { change: id(), permanent: !permanent }, lasting, None);
             format!("<span class=\"badge\">{status}</span>{archive}{last}")
         }
     };
@@ -303,7 +311,7 @@ fn facts(
     let mut owners = String::new();
     for owner in &change.owners {
         let remove = submission(Action::RemoveOwner { change: id(), owner: owner.clone() });
-        owners.push_str(&markup::chip(&escape(owner.as_ref()), Some((&remove, &format!("Remove {owner}")))));
+        owners.push_str(&markup::chip(&escape(owner.as_ref()), Some((&remove, &format!("Remove {owner}"), None))));
     }
     // The form asks who; the viewer stands in until it is filled in.
     let add = submission(Action::AddOwner { change: id(), owner: viewer.clone() });
@@ -313,7 +321,7 @@ fn facts(
     let mut endorsers = String::new();
     for endorser in &change.endorsers {
         let withdraw = submission(Action::Unendorse { change: id() });
-        let own = (endorser == viewer).then_some((&withdraw, "Withdraw endorsement"));
+        let own = (endorser == viewer).then_some((&withdraw, "Withdraw endorsement", Some("!e")));
         endorsers.push_str(&markup::chip(&escape(endorser.as_ref()), own));
     }
 
@@ -322,7 +330,7 @@ fn facts(
         let remove = submission(Action::RemoveParent { change: id(), parent: parent.clone() });
         parents.push_str(&markup::chip(
             &change_link(cabaret, parent)?,
-            Some((&remove, &format!("Remove {}", cabaret.called(parent)?))),
+            Some((&remove, &format!("Remove {}", cabaret.called(parent)?), None)),
         ));
     }
     parents.push_str(&match (host, editing) {

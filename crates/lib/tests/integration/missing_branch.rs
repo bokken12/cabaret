@@ -91,6 +91,7 @@ fn closing_what_was_merged_leaves_it_where_it_merged() {
         id: "closed-1".parse().unwrap(),
         place: PLACE,
         author: alice(),
+        by_app: false,
         time: i64::MAX / 2,
         actions: vec![LogAction::Archive { tip: None }],
     };

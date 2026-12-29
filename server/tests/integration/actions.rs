@@ -6,7 +6,7 @@ use cabaret_html::{
     action::{Action, Submission},
     view::View,
 };
-use cabaret_lib::{DiffView, Reviewing, Route, safeguard::SafeguardKind};
+use cabaret_lib::{ChangeId, DiffView, Reviewing, Route, safeguard::SafeguardKind};
 use cabaret_server::app::{App, Provenance};
 use expect_test::expect;
 use http::{
@@ -248,11 +248,12 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
     let app = app(&fixture);
     let change = "/change?id=top";
     expect![[r#"
+        <div class="actions"><div class="split"><a class="button" data-key="!c" data-over href="/create-child?of=top">Create child</a><button popovertarget="others" title="Other ways to create" aria-label="Other ways to create">▾</button><div id="others" popover><a class="button" data-key="!pc" data-over href="/create-parent?of=top">Create parent</a></div></div></div>
         <div class="actions">
           <button data-key="!e">Endorse</button>
           <button data-key="!r">Rebase onto “bottom”</button></div>
         <div class="fact" data-row><dt>Status</dt><dd><span class="badge">open</span>
-          <button>Archive</button>
+          <button data-key="!a">Archive</button>
           <button>Make permanent</button></dd></div>
         <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice"><b aria-current="true">none</b>
           <button data-key="!v">owners</button>
@@ -277,21 +278,30 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
         let notice = response.headers()[SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
         format!("{}{} {notice}", if refused { "refused, then " } else { "" }, response.status().as_u16())
     };
+    let keyed = |key: &str| {
+        let page = get(&app, change).into_body();
+        let marked = format!("<button data-key=\"{key}\"");
+        let pressed = page.split(&marked).skip(1).map(|rest| rest.split_once("</button>").unwrap().0);
+        pressed.collect::<Vec<_>>().join("\n")
+    };
     expect!["303 cabaret_notice=%E2%80%9Ctop%E2%80%9D+reviewing%3A+owners"].assert_eq(&done("owners", &[]));
     expect!["refused, then 303 cabaret_notice=added+%E2%80%9Cbehind%E2%80%9D+as+a+parent+of+%E2%80%9Ctop%E2%80%9D"]
         .assert_eq(&done("Add parent", &[("parent", "behind")]));
     expect!["303 cabaret_notice=removed+%E2%80%9Cbottom%E2%80%9D+as+a+parent+of+%E2%80%9Ctop%E2%80%9D"]
         .assert_eq(&done("Remove “bottom”", &[]));
     expect!["303 cabaret_notice=endorsed+%E2%80%9Ctop%E2%80%9D"].assert_eq(&done("Endorse", &[]));
+    // The key that endorses then withdraws.
+    expect![[r#" title="Withdraw endorsement" aria-label="Withdraw endorsement">×"#]].assert_eq(&keyed("!e"));
     expect!["303 cabaret_notice=withdrew+endorsement+of+%E2%80%9Ctop%E2%80%9D"]
         .assert_eq(&done("Withdraw endorsement", &[]));
     expect!["refused, then 303 cabaret_notice=%E2%80%9Ctop%E2%80%9D+is+now+permanent"]
         .assert_eq(&done("Make permanent", &[]));
     expect!["refused, then 303 cabaret_notice=archived+%E2%80%9Ctop%E2%80%9D"].assert_eq(&done("Archive", &[]));
     expect![[r#"
+        <div class="actions"><div class="split"><a class="button" data-key="!c" data-over href="/create-child?of=top">Create child</a><button popovertarget="others" title="Other ways to create" aria-label="Other ways to create">▾</button><div id="others" popover><a class="button" data-key="!pc" data-over href="/create-parent?of=top">Create parent</a></div></div></div>
         <div class="actions"></div>
         <div class="fact" data-row><dt>Status</dt><dd><span class="badge">archived</span>
-          <button>Unarchive</button></dd></div>
+          <button data-key="!a">Unarchive</button></dd></div>
         <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice">
           <button>none</button>
           <button>owners</button><b aria-current="true">all</b></span></dd></div>
@@ -305,6 +315,85 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
         <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
     "#]].assert_eq(&controls(&app, change));
     expect!["303 cabaret_notice=unarchived+%E2%80%9Ctop%E2%80%9D"].assert_eq(&done("Unarchive", &[]));
+}
+
+/// Created changes are shown, whatever page they were asked for on.
+#[test]
+fn changes_are_created_off_trunk_and_around_another() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let created = |url: &str, title: &str| {
+        let response = post(&app, &form(get(&app, url).body(), "Create", &[("title", title)]));
+        let shown = location(&response).strip_prefix("/change?id=").unwrap();
+        let id = id(shown);
+        let titled = |ids: BTreeSet<ChangeId>| {
+            ids.iter().map(|id| app.cabaret.name(id).unwrap()).collect::<Vec<_>>().join(", ")
+        };
+        format!(
+            "{} on [{}] under [{}]",
+            app.cabaret.name(&id).unwrap(),
+            titled(fixture.snapshot(shown).parents),
+            titled(app.cabaret.children(&id).unwrap())
+        )
+    };
+    expect!["Off trunk on [main] under []"].assert_eq(&created("/create", "Off trunk"));
+    expect!["Over top on [top] under []"].assert_eq(&created("/create-child?of=top", "Over top"));
+    expect!["Under top on [bottom] under [top]"].assert_eq(&created("/create-parent?of=top", "Under top"));
+}
+
+#[test]
+fn which_owner_or_parent_to_remove_is_picked() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let asked = |url: &str| {
+        let body = get(&app, url).into_body();
+        body.split_once("<main class=\"page\">\n").unwrap().1.split_once("</main>").unwrap().0.to_owned()
+    };
+    expect![[r#"
+        <h1>Remove owner of “bottom”</h1>
+        <div class="picker">
+        <input placeholder="filter" aria-label="Filter" autocomplete="off" autofocus>
+        <form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button name="owner" class="choice picked" value="alice@example.com">alice@example.com</button><button name="owner" class="choice" value="bob@example.com">bob@example.com</button></form>
+        </div>
+        <a rel="up" href="/change?id=bottom">Cancel</a>
+    "#]].assert_eq(&asked("/remove-owner?of=bottom"));
+    expect![[r#"
+        <h1>Remove parent of “top”</h1>
+        <div class="picker">
+        <input placeholder="filter" aria-label="Filter" autocomplete="off" autofocus>
+        <form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="top"><input type="hidden" name="back" value="/change?id=top"><button name="parent" class="choice picked" value="bottom">bottom</button></form>
+        </div>
+        <a rel="up" href="/change?id=top">Cancel</a>
+    "#]].assert_eq(&asked("/remove-parent?of=top"));
+    let allow = BTreeSet::from([SafeguardKind::BaseMoves, SafeguardKind::Parentless]);
+    fixture.cabaret.remove_parent(&id("top"), &id("bottom"), &allow).unwrap();
+    expect![[r#"
+        <h1>Remove parent of “top”</h1>
+        <p class="empty">no parents</p>
+        <a rel="up" href="/change?id=top">Cancel</a>
+    "#]].assert_eq(&asked("/remove-parent?of=top"));
+}
+
+/// Fixing is offered only while there is something to fix.
+#[test]
+fn a_change_on_an_archived_parent_offers_to_fix_it() {
+    let fixture = stack();
+    let app = app(&fixture);
+    // What a press on `change`'s page leads to, past any safeguard that refuses it.
+    let press = |change: &str, label: &str| {
+        let response = post(&app, &form(get(&app, change).body(), label, &[]));
+        match response.status().as_u16() {
+            409 => post(&app, &form(response.body(), "Proceed anyway", &[])),
+            _ => response,
+        }
+    };
+    let offered = || get(&app, "/change?id=top").body().contains("data-key=\"!pf\"");
+    assert!(!offered());
+    press("/change?id=bottom", "Archive");
+    assert!(offered());
+    assert_eq!(location(&press("/change?id=top", "Fix parents")), "/change?id=top");
+    assert_eq!(fixture.snapshot("top").parents, BTreeSet::from([id("main")]));
+    assert!(!offered());
 }
 
 #[test]
@@ -395,10 +484,13 @@ fn every_submission_parses_back_from_its_fields() {
         Action::SetPermanent { change: change.clone(), permanent: true },
         Action::AddParent { change: change.clone(), parent: id("main") },
         Action::RemoveParent { change: change.clone(), parent: id("main") },
+        Action::FixParents { change: change.clone() },
         Action::AddOwner { change: change.clone(), owner: bob() },
         Action::RemoveOwner { change: change.clone(), owner: bob() },
         Action::SetTitle { change: change.clone(), title: Some("Title".into()) },
         Action::SetTitle { change: change.clone(), title: None },
+        Action::CreateChild { change: change.clone(), title: "A & B".into() },
+        Action::CreateParent { change: change.clone(), title: "A & B".into() },
         Action::SetDescription { change: change.clone(), description: Some("Described.\n".into()) },
         Action::SetDescription { change, description: None },
     ];
@@ -418,7 +510,7 @@ fn a_change_behind_its_parent_offers_to_rebase() {
     let app = app(&fixture);
     assert!(!get(&app, "/change?id=bottom").body().contains("Rebase"));
     let behind = get(&app, "/change?id=behind").into_body();
-    let actions = behind.lines().find(|line| line.contains("class=\"actions\"")).unwrap();
+    let actions = behind.lines().find(|line| line.starts_with("<div class=\"actions\"><span")).unwrap();
     expect![[r#"
         <div class="actions"><span class="primary">
         <form method="post" action="/act"><input type="hidden" name="action" value="rebase"><input type="hidden" name="change" value="behind"><input type="hidden" name="back" value="/change?id=behind"><button data-key="!r">Rebase onto “bottom”</button></form></span></div>"#]].assert_eq(&actions.replace("<form", "\n<form"));

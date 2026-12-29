@@ -113,9 +113,9 @@ pub fn fact(label: &str, value: &str) -> String {
 }
 
 /// One of several things in a fact: `shown` as HTML, with a way to take it away, and what that is
-/// called, when `remove` is given.
-pub fn chip(shown: &str, remove: Option<(&Submission, &str)>) -> String {
-    let remove = remove.map_or_default(|(remove, hint)| form(remove, None, "×", None, Some(hint)));
+/// called and the key that presses it, when `remove` is given.
+pub fn chip(shown: &str, remove: Option<(&Submission, &str, Option<&str>)>) -> String {
+    let remove = remove.map_or_default(|(remove, hint, key)| form(remove, None, "×", key, Some(hint)));
     format!("<span class=\"chip\">{shown}{remove}</span>")
 }
 
@@ -176,6 +176,73 @@ pub fn asking(submission: &Submission, field: &'static str, entry: Entry<'_>, la
         "<details class=\"ask\"><summary title=\"{0}\" aria-label=\"{0}\">+</summary>{form}</details>",
         escape(label)
     )
+}
+
+/// A page asking what `asks` says, answered by `answers` or not at all, which leads to `back`.
+pub fn ask(asks: &str, answers: &str, back: &View) -> String {
+    format!(
+        "<main class=\"page\">\n<h1>{}</h1>\n{answers}\n<a rel=\"up\" href=\"{}\">Cancel</a>\n</main>\n",
+        escape(asks),
+        escape(&back.href()),
+    )
+}
+
+/// What a page asking which of its `kind` says when there are none.
+pub fn none(kind: &str) -> String { format!("<p class=\"empty\">no {kind}</p>") }
+
+/// A form posting `submission` once its `field` is filled in.
+pub fn answer(submission: &Submission, field: &'static str, prompt: &str, label: &str) -> String {
+    form(submission, Some((field, Entry::Asked { prompt })), label, None, None)
+}
+
+/// A choice of one of `choices` as the `field` of `submission`, which typing narrows down.
+pub fn pick(submission: &Submission, field: &str, choices: &[Choice]) -> String {
+    let hidden: String = submission
+        .fields()
+        .iter()
+        .filter(|(name, _)| *name != field)
+        .map(|(name, value)| format!("<input type=\"hidden\" name=\"{name}\" value=\"{}\">", escape(value)))
+        .collect();
+    let choices: String = choices
+        .iter()
+        .enumerate()
+        .map(|(index, Choice { value, label })| {
+            let picked = if index == 0 { " picked" } else { "" };
+            format!(
+                "<button name=\"{field}\" class=\"choice{picked}\" value=\"{}\">{}</button>",
+                escape(value),
+                escape(label)
+            )
+        })
+        .collect();
+    let form = format!("<form method=\"post\" action=\"{}\">{hidden}{choices}</form>", action::PATH);
+    picker(&form)
+}
+
+/// A choice of one of `views` to go to, by what each is called, which typing narrows down.
+pub fn pick_view(views: &[(View, String)]) -> String {
+    let views: String = views
+        .iter()
+        .enumerate()
+        .map(|(index, (view, name))| {
+            let picked = if index == 0 { " picked" } else { "" };
+            format!("<a class=\"choice{picked}\" href=\"{}\">{}</a>", escape(&view.href()), escape(name))
+        })
+        .collect();
+    picker(&format!("<nav>{views}</nav>"))
+}
+
+fn picker(choices: &str) -> String {
+    format!(
+        "<div class=\"picker\">\n<input placeholder=\"filter\" aria-label=\"Filter\" autocomplete=\"off\" autofocus>\n\
+         {choices}\n</div>"
+    )
+}
+
+/// [`button_link`] to a page [asking](ask) something, which opens over the one it is on.
+pub fn asking_link(view: &View, text: &str) -> String {
+    let (key, href) = (pressed_by(view.key()), escape(&view.href()));
+    format!("<a class=\"button\"{key} data-over href=\"{href}\">{}</a>", escape(text))
 }
 
 /// `hint` says what a button too terse to say it does.
