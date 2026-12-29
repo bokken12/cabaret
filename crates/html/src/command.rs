@@ -3,7 +3,7 @@
 
 use cabaret_lib::{DiffView, Route};
 
-use crate::markup::escape;
+use crate::{markup::escape, view::View};
 
 /// What shows a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +74,22 @@ const ON_CHANGE: [(&str, Command); 15] = [
     ("Go to workspace", GOTO_WORKSPACE),
 ];
 
+/// What a change's own page has under each key, which a browser presses there from the other pages
+/// showing the change.
+const ON_CHANGE_PAGE: [(&str, &str); 11] = [
+    ("Diff", "d"),
+    ("Review", "r"),
+    ("Edit title", "!t"),
+    ("Edit description", "!d"),
+    ("Add owner", "!oa"),
+    ("Add parent", ADD_PARENT.key),
+    ("Land", LAND.key),
+    ("Rebase", REBASE.key),
+    ("Archive or unarchive", ARCHIVE.key),
+    ("Endorse or withdraw", "!e"),
+    ("Widen reviewing", "!v"),
+];
+
 /// A button running `command`.
 pub fn button(command: Command, label: &str) -> String {
     let Command { id, key } = command;
@@ -124,9 +140,33 @@ pub fn selection(acts: &str) -> String {
     )
 }
 
-/// Every command there are keys for on the page of `route`, unseen: what the page shows of its own
-/// under the same key comes first.
-pub fn menu(route: &Route) -> String {
+/// Every key there is on the page of `route` in `host`, unseen: what the page shows of its own under
+/// the same key comes first.
+pub fn menu(route: &Route, host: Host) -> String {
+    match host {
+        Host::Browser => browser_menu(route),
+        Host::Editor => editor_menu(route),
+    }
+}
+
+/// The keys of the change the page is about, or of the one the cursor is on at home.
+fn browser_menu(route: &Route) -> String {
+    let of = match route {
+        Route::Home { .. } => String::new(),
+        Route::Files { change, land: None, .. } => {
+            format!(" data-change-page=\"{}\"", escape(&View::show(change).href()))
+        }
+        // The change's page has its own, and a change as it landed is only reviewed.
+        Route::Show { .. } | Route::Files { land: Some(_), .. } => return String::new(),
+    };
+    let buttons: String = ON_CHANGE_PAGE
+        .iter()
+        .map(|(label, key)| format!("<button data-on-change data-key=\"{key}\">{label}</button>"))
+        .collect();
+    format!("<menu hidden{of}>{buttons}</menu>\n")
+}
+
+fn editor_menu(route: &Route) -> String {
     let home = matches!(route, Route::Home { .. });
     // The workspace page's keys commit its files, and a change as it landed is only reviewed.
     let acts = match route {
@@ -175,6 +215,9 @@ mod tests {
             .chain([CREATE_CHANGE, COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED, MARK, OPEN_DIFFS])
             .filter(|Command { id, key }| !bound.contains(&(id, (*key).to_owned())))
             .collect();
+        assert!(unbound.is_empty(), "{unbound:?}");
+        let keys: BTreeSet<&str> = bound.iter().map(|(_, key)| key.as_str()).collect();
+        let unbound: Vec<_> = ON_CHANGE_PAGE.iter().filter(|(_, key)| !keys.contains(key)).collect();
         assert!(unbound.is_empty(), "{unbound:?}");
     }
 }
