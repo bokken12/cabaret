@@ -17,6 +17,7 @@
         "body": "Adds land-merge.txt.\n\nSecond paragraph.",
         "lastEditedAt": null,
         "editor": null,
+        "reviewRequests": { "nodes": [] },
         "timelineItems": {
           "pageInfo": {
             "hasNextPage": false,

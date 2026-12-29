@@ -397,6 +397,35 @@ fn asked_by_app() {
 }
 
 #[test]
+fn asked_as_code_owners() {
+    check(
+        include_str!("github_responses/asked_as_code_owners.json"),
+        &expect![[r#"
+    change asked-as-code-owners
+    PR_asked-as-code-owners at 1791258786 by github:alice
+      {"action":"unarchive"}
+      {"action":"add-owner","owner":"github:alice"}
+      {"action":"set-forge-author","author":"github:alice"}
+      {"action":"endorse","endorser":"github:alice"}
+      {"action":"set-title","title":"Asked as code owners"}
+      {"action":"add-parent","parent":"main"}
+      {"action":"set-reviewing","reviewing":"owners"}
+      {"action":"set-description","description":null}
+    RRE_bob at 1791258786 nth 1 by github:alice
+    RRE_dave at 1791258786 nth 2 by github:alice
+      {"action":"add-owner","owner":"github:dave"}
+    RRE_carol at 1791259200 by github:alice
+      {"action":"add-owner","owner":"github:carol"}
+    PRR_dave at 1791262800 by github:dave
+      {"action":"add-owner","owner":"github:dave"}
+      {"action":"mark-all","reviewer":"github:dave","revision":"1111111111111111111111111111111111111111"}
+      {"action":"endorse","endorser":"github:dave"}
+    RRE_dave_again at 1791266400 by github:alice
+"#]],
+    );
+}
+
+#[test]
 fn approval_of_lost_commit_only_endorses() {
     let response: Response = serde_json::from_str(include_str!("github_responses/asked_by_app.json")).unwrap();
     let pull_request = response.pull_request().unwrap();

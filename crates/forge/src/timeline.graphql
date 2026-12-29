@@ -18,6 +18,17 @@ query ($owner: String!, $name: String!, $number: Int!, $after: String) {
       editor {
         login
       }
+      reviewRequests(first: 100) {
+        nodes {
+          asCodeOwner
+          requestedReviewer {
+            __typename
+            ... on User {
+              login
+            }
+          }
+        }
+      }
       timelineItems(
         first: 100
         after: $after

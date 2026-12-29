@@ -1,6 +1,6 @@
 // Shows the pages the extension sends, and sends it what is pressed on them. Runs after the
 // script giving pages their keys, whose cursor it carries from one page to the next.
-/* global anchor:writable, clearSelection, cursor, extending:writable, leads, lines, moveTo, select, selectable, selected */
+/* global anchor:writable, clearSelection, cursor:writable, extending:writable, leads, lines, moveTo, select, selectable, selected */
 
 const vscode = acquireVsCodeApi();
 
@@ -39,6 +39,8 @@ function show({ link, html }) {
   shown = link;
   vscode.setState({ link });
   document.querySelector("main").outerHTML = html;
+  // Its row went with the page before, and this one may have none to move to.
+  cursor = undefined;
   const before = left.get(link);
   for (const fold of folds()) {
     fold.open = before?.closed.has(foldLeads(fold)) !== true;
