@@ -309,15 +309,15 @@ impl<'txn> Transaction<'txn> {
         Ok(())
     }
 
-    /// The time before which nothing having happened to an archived change makes it a quiet one, as
-    /// the config of the trunk has it.
+    /// The time before which a land, if not marked since, has gone quiet, as the config of the trunk
+    /// has it.
     pub fn quiet_since(&'txn self) -> Result<TimestampS> {
         let trunk = self.default_branch()?;
         let config = match self.branch_or_origin(&trunk)? {
             Some(_) => self.change(&trunk)?.config()?,
             None => SharedConfig::default(),
         };
-        Ok(jiff::Timestamp::now().as_second() - i64::from(config.quiet_days) * 24 * 60 * 60)
+        Ok(days_ago(config.quiet_days))
     }
 
     /// `change_id` and every change it lands through.
@@ -477,6 +477,9 @@ impl<'txn> Transaction<'txn> {
         Ok(maximal)
     }
 }
+
+/// The time `days` days ago.
+pub(crate) fn days_ago(days: u16) -> TimestampS { jiff::Timestamp::now().as_second() - i64::from(days) * 24 * 60 * 60 }
 
 /// The changes named by the refs under `prefix`.
 pub(crate) fn changes_under(repo: &Repository, prefix: &str) -> Result<Vec<ChangeId>> {
