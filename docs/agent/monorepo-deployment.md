@@ -151,7 +151,7 @@ Cabaret can also hold the header's policy: refusing, as a safeguard, an obligati
 ## Submodules
 
 - A submodule reads as a file holding the commit it records, as in git's diffs, so reviewing a bump is reviewing that line.
-- Whatever writes a workspace's files (adding, switching, rebasing, syncing, discarding) then checks its submodules out at the commits recorded, cloning those not yet initialised. `update = none` in a submodule's config opts it out.
+- Whatever writes a workspace's files (adding, switching, rebasing, syncing, discarding) then checks its submodules out at the commits recorded. It clones none: most go unused, and each workspace has clones of its own. `git submodule update --init <path>` gets one, which Cabaret then keeps current; `cab workspace add` says how many there are to get. `update = none` in a submodule's config opts it out.
 - A submodule at a commit someone moved it to is a local change, and committing records the bump. One the recorded commit has moved on from is stale, not changed, so that a commit never undoes a bump by accident. Going back to an older commit deliberately takes a `git add` of it first.
 - A submodule whose clone was interrupted before its first checkout is not changed either, wherever it was left, and is checked out when the workspace's files are next written.
 - Removing a workspace is refused while its submodules hold unpushed commits, since their repositories go with it.

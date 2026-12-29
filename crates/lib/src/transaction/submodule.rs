@@ -80,7 +80,7 @@ pub fn remove(repo: &Repository, path: &BStr) -> Result<()> {
     Ok(())
 }
 
-/// Check out the submodules at `paths` as the index records them, cloning or fetching as needed,
+/// Check out the submodules at `paths` as the index records them, fetching as needed,
 /// and over any local changes if `force`.
 pub fn update(repo: &Repository, paths: &[BString], force: bool) -> Result<()> {
     if paths.is_empty() {
@@ -89,7 +89,7 @@ pub fn update(repo: &Repository, paths: &[BString], force: bool) -> Result<()> {
     // gix cannot update submodules yet.
     let mut command = Command::new("git");
     command.current_dir(repo.workdir().expect("workspaces have working directories"));
-    command.args(["submodule", "--quiet", "update", "--init", "--recursive"]);
+    command.args(["submodule", "--quiet", "update", "--recursive"]);
     if force {
         command.arg("--force");
     }
@@ -100,7 +100,7 @@ pub fn update(repo: &Repository, paths: &[BString], force: bool) -> Result<()> {
     let updated = command.output()?;
     if !updated.status.success() {
         Err(format!(
-            "everything else is done, but updating submodules failed; retry with `git submodule update --init \
+            "everything else is done, but updating submodules failed; retry with `git submodule update \
              --recursive`: {}",
             String::from_utf8_lossy(&updated.stderr).trim_end()
         ))?;

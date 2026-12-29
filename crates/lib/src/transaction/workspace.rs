@@ -316,8 +316,20 @@ impl<'txn> Workspace<'txn> {
         }
     }
 
+    /// The submodules not cloned here.
+    pub fn uncloned_submodules(&self) -> Result<BTreeSet<RepoPath>> {
+        let repo = self.repo()?;
+        let mut uncloned = BTreeSet::new();
+        for submodule in repo.submodules()?.into_iter().flatten() {
+            if submodule.index_id()?.is_some() && submodule.open()?.is_none() {
+                uncloned.insert(RepoPath::from_bytes(submodule.path()?.as_ref())?);
+            }
+        }
+        Ok(uncloned)
+    }
+
     /// Check out the submodules among `written` at the commits the index now records, along with
-    /// any that were not initialised or had fallen behind.
+    /// any that had fallen behind. Which to clone is left to the user, as many go unused.
     fn update_submodules(&self, written: &gix::index::State) -> Result<()> {
         // Opened afresh, to read the index and `.gitmodules` just written.
         let repo = self.repo()?;
@@ -442,12 +454,14 @@ impl Transaction<'_> {
     }
 }
 
-/// The submodules in `repo`'s index that `.gitmodules` says where to get, with the commit recorded
-/// for each.
+/// The submodules in `repo`'s index that have been cloned, checked out now or not, with the commit
+/// recorded for each.
 fn submodules(repo: &Repository) -> Result<BTreeMap<BString, ObjectId>> {
     let mut recorded = BTreeMap::new();
     for submodule in repo.submodules()?.into_iter().flatten() {
-        if let Some(commit) = submodule.index_id()? {
+        if let Some(commit) = submodule.index_id()?
+            && submodule.open()?.is_some()
+        {
             recorded.insert(submodule.path()?, commit);
         }
     }
