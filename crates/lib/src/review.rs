@@ -140,13 +140,16 @@ impl Change<'_> {
 ///
 /// - Nothing left of the child, or nothing left of the parent: what the land brought them to review in the parent is
 ///   marked reviewed at the landed tip. Files they already had left of the parent stay left, and with them what the
-///   child did to those files.
+///   child did to those files. For one who does not own the parent, so does what the child never asked them for and
+///   they did not read there: the land may ask it of them first, by obligations only one side had.
 /// - Something left of both: what they had left of the child is marked reviewed at its tip, since they will read it as
 ///   part of the parent.
 pub fn carry_review<'txn>(child: &mut Change<'txn>, parent: &mut Change<'txn>, before: RevisionId) -> Result<()> {
     let left_of_child = child.left_to_review()?;
     let left_before = parent.at(before).left_to_review()?;
     let left_landed = parent.left_to_review()?;
+    let changed_by_child: BTreeSet<RepoPath> =
+        child.changed_files(&[])?.into_iter().map(|file| file.path().clone()).collect();
     let landed = parent.tip;
     let none = BTreeSet::new();
     let reviewers: BTreeSet<&Identity> =
@@ -155,7 +158,16 @@ pub fn carry_review<'txn>(child: &mut Change<'txn>, parent: &mut Change<'txn>, b
         let [left_of_child, left_before, left_landed] =
             [&left_of_child, &left_before, &left_landed].map(|left| left.get(reviewer).unwrap_or(&none));
         let (land, change, files) = match left_of_child.is_empty() || left_before.is_empty() {
-            true => (None, &mut *parent, left_landed - left_before),
+            true => {
+                let mut files = left_landed - left_before;
+                if !parent.reviews_every_file(reviewer) {
+                    let unread = child.unread(reviewer)?;
+                    files.retain(|file| {
+                        left_of_child.contains(file) || (changed_by_child.contains(file) && !unread.contains(file))
+                    });
+                }
+                (None, &mut *parent, files)
+            }
             false => (Some(landed), &mut *child, left_of_child.clone()),
         };
         let revision = change.tip;

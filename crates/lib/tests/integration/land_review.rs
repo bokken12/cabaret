@@ -167,6 +167,52 @@ fn review_by_obligation_is_carried() {
     expect!["[]"].assert_eq(&left(&fixture, "mid"));
 }
 
+const DATABASE_RULE: (&str, &str) =
+    (".cabaret/obligations.toml", "[[rule]]\nfiles = [\"db/**\"]\nblock = \"bob@example.com\"\n");
+
+/// Alice reviews and endorses `change`, and bob reviews what it asks of him.
+fn review_with_bob(fixture: &mut Fixture, change: &str) {
+    review(fixture, change);
+    fixture.review_by_all(change);
+    act_as(fixture, &bob());
+    fixture.mark_all(change);
+    act_as(fixture, &alice());
+}
+
+#[test]
+fn review_asked_by_rule_change_never_saw_is_left_in_parent() {
+    let mut fixture = Fixture::new();
+    fixture.root("main", &[("db/schema.sql", "create\n")]);
+    fixture.create("mid", "main", &alice());
+    fixture.commit("mid", &[("mid.txt", "mid\n")]);
+    fixture.create("child", "mid", &alice());
+    fixture.commit("child", &[("db/schema.sql", "drop\n")]);
+    review_with_bob(&mut fixture, "child");
+    fixture.commit("mid", &[DATABASE_RULE]);
+    review_with_bob(&mut fixture, "mid");
+    expect!["landed into mid"].assert_eq(&land(&fixture, "child", &[]));
+    act_as(&mut fixture, &bob());
+    expect![[r#"["db/schema.sql"]"#]].assert_eq(&left(&fixture, "mid"));
+}
+
+#[test]
+fn review_asked_by_rule_change_restores_is_left_in_parent() {
+    let mut fixture = Fixture::new();
+    fixture.root("main", &[DATABASE_RULE, ("db/schema.sql", "create\n")]);
+    fixture.create("mid", "main", &alice());
+    fixture.commit("mid", &[(DATABASE_RULE.0, "")]);
+    review_with_bob(&mut fixture, "mid");
+    fixture.commit("mid", &[("db/schema.sql", "drop\n")]);
+    review(&fixture, "mid");
+    fixture.create("child", "mid", &alice());
+    fixture.commit("child", &[DATABASE_RULE]);
+    review_with_bob(&mut fixture, "child");
+    let allow = [SafeguardKind::ParentUnreviewed];
+    expect!["landed into mid"].assert_eq(&land(&fixture, "child", &allow));
+    act_as(&mut fixture, &bob());
+    expect![[r#"["db/schema.sql"]"#]].assert_eq(&left(&fixture, "mid"));
+}
+
 #[test]
 fn nothing_is_carried_into_root() {
     let fixture = stack();
