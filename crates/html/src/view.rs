@@ -262,10 +262,10 @@ impl View {
             Self::Page(Route::Show { land: None, .. }) | Self::Ask(Ask::Create) => {
                 Some(Self::Page(Route::Home { section: HomeSection::Inbox }))
             }
-            Self::Ask(Ask::CreateChild(change) | Ask::CreateParent(change)) => Some(show(change, None)),
             Self::Page(Route::Show { change, land: Some(_) })
             | Self::Edit { change, .. }
-            | Self::Line { change, .. } => Some(show(change, None)),
+            | Self::Line { change, .. }
+            | Self::Ask(Ask::CreateChild(change) | Ask::CreateParent(change)) => Some(show(change, None)),
             Self::Page(Route::Files { change, land, .. }) => Some(show(change, *land)),
             Self::Diff { change, land, view, .. } | Self::Folder { change, land, view, .. } => {
                 Some(Self::Page(Route::Files { view: *view, change: change.clone(), land: *land }))
