@@ -62,6 +62,18 @@ pub struct ForgeChange {
     pub title: Option<String>,
     pub description: Option<String>,
     pub parents: BTreeSet<ChangeId>,
+    pub state: ForgeState,
+}
+
+/// Whether a forge change is still to be merged.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ForgeState {
+    #[default]
+    Open,
+    /// Closed without merging, from which a forge can reopen it.
+    Closed,
+    /// Merged, which is for good: more work on the change takes another forge change.
+    Merged,
 }
 
 /// A change as of one instant: where its branch points, and everything its log says of it, which
@@ -99,6 +111,9 @@ pub struct Logged {
     /// for one not archived, or whose archive did not say. One whose branch was since pushed past
     /// this is open without its log having said so.
     pub archive_tip: Option<RevisionId>,
+    /// Whether the change was last archived or unarchived by a write here, not by what happened to
+    /// a forge change of its branch, which need not be the latest.
+    pub archived_here: bool,
     pub permanent: bool,
     pub reviewing: Reviewing,
     pub owners: BTreeSet<Identity>,
@@ -158,10 +173,13 @@ impl Logged {
     /// Take in `action` of `commit`. A forge closes whatever it merges, which a permanent change
     /// stays open through.
     fn replay(&mut self, commit: &LogCommit, action: &LogAction) {
-        if commit.forge_event.is_some() && self.permanent && matches!(action, LogAction::Archive { .. }) {
-            return;
+        let by_forge = commit.forge_event.is_some();
+        if !(by_forge && self.permanent && matches!(action, LogAction::Archive { .. })) {
+            self.apply(action);
         }
-        self.apply(action);
+        if by_forge && matches!(action, LogAction::Archive { .. } | LogAction::Unarchive) {
+            self.archived_here = false;
+        }
     }
 
     fn apply(&mut self, action: &LogAction) {
@@ -174,6 +192,7 @@ impl Logged {
             }
             LogAction::Archive { tip } => {
                 self.archived = true;
+                self.archived_here = true;
                 // Not every closing of a forge change says where it left it.
                 self.archive_tip = tip.or(self.archive_tip);
             }
@@ -222,6 +241,7 @@ impl Logged {
             LogAction::SetTitle { title } => self.title.clone_from(title),
             LogAction::Unarchive => {
                 self.archived = false;
+                self.archived_here = true;
                 self.archive_tip = None;
             }
             LogAction::Unendorse { endorser } => {
@@ -390,6 +410,10 @@ impl<'txn> Change<'txn> {
                 }
                 LogAction::SetDescription { description } => forge.description = description,
                 LogAction::SetTitle { title } => forge.title = title,
+                LogAction::Land { .. } => forge.state = ForgeState::Merged,
+                // The forge closes whatever it merges, too.
+                LogAction::Archive { .. } if forge.state == ForgeState::Open => forge.state = ForgeState::Closed,
+                LogAction::Unarchive => forge.state = ForgeState::Open,
                 _ => {}
             }
         }

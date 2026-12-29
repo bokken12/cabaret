@@ -30,7 +30,7 @@ mod submodule;
 mod tree;
 mod workspace;
 
-pub use change::{Change, ForgeChange, Logged, Memos, Queue};
+pub use change::{Change, ForgeChange, ForgeState, Logged, Memos, Queue};
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
 pub use workspace::{Status, Workspace};

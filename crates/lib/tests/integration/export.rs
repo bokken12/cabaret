@@ -7,6 +7,7 @@ use cabaret_lib::{
     log::{self, EventPlace, ForgeEvent, Format, LogAction},
 };
 use expect_test::{Expect, expect};
+use nonempty_collections::NEBTreeSet;
 
 use super::fixture::{Fixture, PLACE, alice, bob, id};
 
@@ -47,14 +48,14 @@ fn opens_forge_change_once_up_for_review_with_something_to_review() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: None, title: "child", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", write: Open(ForgeFields { title: "child", parent: "main", description: None }) }]"#
         ]],
     );
     fixture.request_review("other");
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: None, title: "child", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", write: Open(ForgeFields { title: "child", parent: "main", description: None }) }]"#
         ]],
     );
 }
@@ -75,7 +76,7 @@ fn edits_made_knowing_forge_change_are_exported() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Opened on forge"), description: None, parents: {"main"} }), title: "Retitled here", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", write: Edit(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Opened on forge"), description: None, parents: {"main"}, state: Open }, ForgeFields { title: "Retitled here", parent: "main", description: None }) }]"#
         ]],
     );
     let allow = BTreeSet::from(["unfixed-parents".parse().unwrap(), "base-moves".parse().unwrap()]);
@@ -85,7 +86,7 @@ fn edits_made_knowing_forge_change_are_exported() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Opened on forge"), description: None, parents: {"main"} }), title: "Retitled here", parent: "other", description: None }]"#
+            r#"[ForgeExport { change: "child", write: Edit(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Opened on forge"), description: None, parents: {"main"}, state: Open }, ForgeFields { title: "Retitled here", parent: "other", description: None }) }]"#
         ]],
     );
 }
@@ -111,7 +112,7 @@ fn latest_forge_change_of_a_branch_is_the_one_exported_to() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(2)), title: Some("Opened again"), description: None, parents: {"other"} }), title: "Retitled here", parent: "other", description: None }]"#
+            r#"[ForgeExport { change: "child", write: Edit(ForgeChange { number: Some(ForgeChangeId(2)), title: Some("Opened again"), description: None, parents: {"other"}, state: Open }, ForgeFields { title: "Retitled here", parent: "other", description: None }) }]"#
         ]],
     );
 }
@@ -127,7 +128,7 @@ fn events_not_saying_their_forge_change_are_taken_for_the_latest() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: None, title: Some("Opened on forge"), description: None, parents: {"main"} }), title: "Retitled here", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", write: Edit(ForgeChange { number: None, title: Some("Opened on forge"), description: None, parents: {"main"}, state: Open }, ForgeFields { title: "Retitled here", parent: "main", description: None }) }]"#
         ]],
     );
 
@@ -143,7 +144,7 @@ fn events_not_saying_their_forge_change_are_taken_for_the_latest() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Retitled on forge"), description: None, parents: {"main"} }), title: "Retitled here", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", write: Edit(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Retitled on forge"), description: None, parents: {"main"}, state: Open }, ForgeFields { title: "Retitled here", parent: "main", description: None }) }]"#
         ]],
     );
 }
@@ -156,7 +157,7 @@ fn title_cleared_here_is_exported_as_change_id() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Opened on forge"), description: None, parents: {"main"} }), title: "child", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", write: Edit(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("Opened on forge"), description: None, parents: {"main"}, state: Open }, ForgeFields { title: "child", parent: "main", description: None }) }]"#
         ]],
     );
 }
@@ -192,7 +193,7 @@ fn changes_of_others_are_left_alone_unless_told_and_archived_ones_always() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: None, title: "child", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", write: Open(ForgeFields { title: "child", parent: "main", description: None }) }]"#
         ]],
     );
     fixture.archive("child");
@@ -201,9 +202,106 @@ fn changes_of_others_are_left_alone_unless_told_and_archived_ones_always() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "theirs", forge: None, title: "theirs", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "theirs", write: Open(ForgeFields { title: "theirs", parent: "main", description: None }) }]"#
         ]],
     );
+}
+
+/// `child`'s forge change having `actions` happen to it at `time`.
+fn happened(name: &str, time: i64, actions: Vec<LogAction>) -> ForgeEvent {
+    ForgeEvent { id: name.parse().unwrap(), time, actions, ..opened("") }
+}
+
+/// What exporting would do, a line each.
+fn lines(fixture: &Fixture) -> String {
+    fixture.cabaret.forge_exports().unwrap().iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")
+}
+
+fn import(fixture: &Fixture, event: ForgeEvent) {
+    fixture.cabaret.import_forge_events(&id("child"), &[event]).unwrap();
+}
+
+#[test]
+fn archiving_closes_forge_change_and_unarchiving_reopens_it() {
+    let fixture = child();
+    let tip = fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    import(&fixture, opened("child"));
+    fixture.archive("child");
+    expect!["close #1 for child"].assert_eq(&lines(&fixture));
+    import(&fixture, happened("closed", 30, vec![LogAction::Archive { tip: Some(tip) }]));
+    expect![""].assert_eq(&lines(&fixture));
+
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    expect!["reopen #1 for child"].assert_eq(&lines(&fixture));
+    fixture.cabaret.set_title(&id("child"), Some("Retitled here".into()), &BTreeSet::new()).unwrap();
+    expect![[r#"reopen #1 for child, title "child" -> "Retitled here""#]].assert_eq(&lines(&fixture));
+    import(&fixture, happened("reopened", 40, vec![LogAction::Unarchive]));
+    expect![[r#"edit #1 for child, title "child" -> "Retitled here""#]].assert_eq(&lines(&fixture));
+}
+
+#[test]
+fn change_closed_on_forge_is_not_reopened() {
+    let fixture = child();
+    let tip = fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    import(&fixture, opened("child"));
+    import(&fixture, happened("closed", 30, vec![LogAction::Archive { tip: Some(tip) }]));
+    expect![[""]].assert_eq(&lines(&fixture));
+}
+
+#[test]
+fn permanent_change_closed_on_forge_is_not_reopened() {
+    let fixture = child();
+    let tip = fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    fixture.cabaret.set_permanent(&id("child"), true, &BTreeSet::new()).unwrap();
+    import(&fixture, opened("child"));
+    import(&fixture, happened("closed", 30, vec![LogAction::Archive { tip: Some(tip) }]));
+    assert!(!fixture.snapshot("child").archived);
+    expect![[""]].assert_eq(&lines(&fixture));
+
+    fixture.archive("child");
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    expect!["reopen #1 for child"].assert_eq(&lines(&fixture));
+}
+
+/// As when a branch is merged into one base while another forge change has it into a second.
+#[test]
+fn what_happens_to_one_forge_change_of_a_branch_is_not_done_to_another() {
+    let fixture = child();
+    let tip = fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    let second = |name: &str, time, actions| ForgeEvent {
+        place: EventPlace { forge_change: ForgeChangeId(2), nth: 0 },
+        ..happened(name, time, actions)
+    };
+    import(&fixture, opened("child"));
+    import(&fixture, second("opened-second", 25, opened("child").actions));
+    import(&fixture, happened("closed", 30, vec![LogAction::Archive { tip: Some(tip) }]));
+    assert!(fixture.snapshot("child").archived);
+    expect![[""]].assert_eq(&lines(&fixture));
+
+    import(&fixture, second("closed-second", 40, vec![LogAction::Archive { tip: Some(tip) }]));
+    import(&fixture, happened("reopened", 50, vec![LogAction::Unarchive]));
+    assert!(!fixture.snapshot("child").archived);
+    expect![[""]].assert_eq(&lines(&fixture));
+}
+
+/// A merged forge change can be neither reopened nor merged again.
+#[test]
+fn work_after_merge_opens_another_forge_change() {
+    let fixture = child();
+    let base = fixture.tip("main");
+    let tip = fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    import(&fixture, opened("child"));
+    fixture.move_branch("main", tip);
+    let land = LogAction::Land { revision: tip, bases: NEBTreeSet::new(base), commit: tip, into: Some(id("main")) };
+    // The forge says it closed what it merged, after saying it merged it.
+    import(&fixture, happened("merged", 30, vec![land, LogAction::Archive { tip: Some(tip) }]));
+    import(&fixture, happened("closed", 31, vec![LogAction::Archive { tip: Some(tip) }]));
+    expect![[""]].assert_eq(&lines(&fixture));
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::from(["unfixed-parents".parse().unwrap()])).unwrap();
+    fixture.request_review("child");
+    expect![[""]].assert_eq(&lines(&fixture));
+    fixture.commit("child", &[("greeting.txt", "hey\n")]);
+    expect![[r#"open for child, title "child", base "main", description """#]].assert_eq(&lines(&fixture));
 }
 
 /// `child`'s forge change having its description set to `description`.
@@ -226,7 +324,7 @@ fn forge_change_opens_with_description() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: None, title: "child", parent: "main", description: Some("Greets less formally.") }]"#
+            r#"[ForgeExport { change: "child", write: Open(ForgeFields { title: "child", parent: "main", description: Some("Greets less formally.") }) }]"#
         ]],
     );
 }
@@ -252,14 +350,14 @@ fn description_edited_or_cleared_here_is_exported() {
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("child"), description: Some("Described on forge."), parents: {"main"} }), title: "child", parent: "main", description: Some("Described here.") }]"#
+            r#"[ForgeExport { change: "child", write: Edit(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("child"), description: Some("Described on forge."), parents: {"main"}, state: Open }, ForgeFields { title: "child", parent: "main", description: Some("Described here.") }) }]"#
         ]],
     );
     fixture.cabaret.set_description(&id("child"), None).unwrap();
     check(
         &fixture,
         &expect![[
-            r#"[ForgeExport { change: "child", forge: Some(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("child"), description: Some("Described on forge."), parents: {"main"} }), title: "child", parent: "main", description: None }]"#
+            r#"[ForgeExport { change: "child", write: Edit(ForgeChange { number: Some(ForgeChangeId(1)), title: Some("child"), description: Some("Described on forge."), parents: {"main"}, state: Open }, ForgeFields { title: "child", parent: "main", description: None }) }]"#
         ]],
     );
 }
