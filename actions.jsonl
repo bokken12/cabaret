@@ -1,2 +1,5 @@
-{"action":"remove-parent","parent":"vowel-juror-6nrnsh6k"}
-{"action":"add-parent","parent":"main"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/cabaret.rs","revision":"dfbea19a0fd79b854285d2d65bc089f193fed7cc"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/review.rs","revision":"dfbea19a0fd79b854285d2d65bc089f193fed7cc"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"dfbea19a0fd79b854285d2d65bc089f193fed7cc"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/tests/integration/reviewing.rs","revision":"dfbea19a0fd79b854285d2d65bc089f193fed7cc"}
+{"action":"mark","reviewer":"me@joel.place","file":"crates/types/src/shared_config.rs","revision":"dfbea19a0fd79b854285d2d65bc089f193fed7cc"}
