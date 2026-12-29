@@ -62,12 +62,12 @@ pub fn back(path: &str, query: &str) -> Option<View> {
     }
 }
 
-/// A form posting a [`Choice`] that leads back to `back`, its viewer entered in `entry`.
-fn form(entry: &str, back: &View, label: &str) -> String {
+/// A form posting a [`Choice`] that leads back to `back`, its viewer from one of `controls`.
+fn form(controls: &str, back: &View, submit: &str) -> String {
     let back = escape(&back.href());
     format!(
-        "<form method=\"post\" action=\"{PATH}\">{entry}<input type=\"hidden\" name=\"back\" value=\"{back}\">\
-         <button>{label}</button></form>"
+        "<form method=\"post\" action=\"{PATH}\">{controls}<input type=\"hidden\" name=\"back\" value=\"{back}\">\
+         {submit}</form>"
     )
 }
 
@@ -78,31 +78,34 @@ pub fn viewed_by(identity: &Identity, viewing: bool, back: &View) -> String {
     let (query, identity) = (escape(&query), escape(identity.as_ref()));
     let (class, says, stop) = match viewing {
         true => {
-            let stop = form("<input type=\"hidden\" name=\"viewer\" value=\"\">", back, "Stop viewing");
+            let stop =
+                form("<input type=\"hidden\" name=\"viewer\" value=\"\">", back, "<button>Stop viewing</button>");
             ("button blocked", "Viewing as ", stop)
         }
         false => ("button", "", String::new()),
     };
     let hint = format!("View as someone other than {identity}");
     format!(
-        "<a class=\"{class}\" data-key=\"@\" href=\"{PATH}?{query}\" title=\"{hint}\" aria-label=\"{hint}\">\
+        "<a class=\"{class}\" data-key=\"@\" data-over href=\"{PATH}?{query}\" title=\"{hint}\" aria-label=\"{hint}\">\
          {says}{identity}</a>{stop}"
     )
 }
 
-/// The page to choose on, suggesting `people`.
+/// The page to choose on: one of `people`, or anyone typed in full.
 pub fn page(people: &BTreeSet<Identity>, back: &View) -> String {
-    let people: String =
-        people.iter().map(|person| format!("<option value=\"{}\">", escape(person.as_ref()))).collect();
-    let entry = format!(
-        "<input name=\"viewer\" list=\"people\" placeholder=\"email\" aria-label=\"Email\" required autofocus>\
-         <datalist id=\"people\">{people}</datalist>"
-    );
+    let people: String = people
+        .iter()
+        .map(|person| escape(person.as_ref()))
+        .map(|person| format!("<button name=\"viewer\" value=\"{person}\">{person}</button>"))
+        .collect();
+    let entry =
+        "<input name=\"viewer\" placeholder=\"email\" aria-label=\"Email\" autocomplete=\"off\" required autofocus>";
     format!(
         "<main class=\"page\">\n<h1>View as someone else</h1>\n\
          <p>See pages as they do. Nothing can be changed until you stop.</p>\n\
-         <div class=\"editing\">{} <a rel=\"up\" href=\"{}\">Cancel</a></div>\n</main>\n",
-        form(&entry, back, "View"),
+         <div class=\"picker\">\n{}\n{}\n</div>\n<a rel=\"up\" href=\"{}\">Cancel</a>\n</main>\n",
+        form(entry, back, "<button>View</button>"),
+        form(&people, back, ""),
         escape(&back.href()),
     )
 }

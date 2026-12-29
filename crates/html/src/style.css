@@ -701,11 +701,64 @@ h1 .edit {
   }
 }
 
-dialog.keys {
+dialog {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
+}
+
+/* Near the top, as an editor's own pickers are, and padded within so that a click on the dialog
+   itself is one beside it. */
+dialog.over {
+  width: min(36rem, calc(100vw - 2rem));
+  margin-top: 4rem;
+  padding: 0;
+}
+
+dialog.over > main {
+  padding: 1rem;
+}
+
+.picker {
+  margin: 0.75rem 0;
+}
+
+.picker form {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.picker input {
+  flex: 1;
+  min-width: 0;
+}
+
+.picker form + form {
+  flex-direction: column;
+  gap: 0;
+  max-height: 50vh;
+  margin-top: 0.5rem;
+  overflow-y: auto;
+}
+
+.picker button[name] {
+  flex: none;
+  border: none;
+  background: none;
+  text-align: start;
+}
+
+.picker button[name][hidden] {
+  display: none;
+}
+
+.picker button[name]:is(:hover, .picked) {
+  background: var(--hover);
+}
+
+.picker button[name].picked {
+  box-shadow: inset 2px 0 var(--primary);
 }
 
 dialog.keys kbd {
