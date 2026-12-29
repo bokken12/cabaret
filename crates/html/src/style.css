@@ -538,7 +538,7 @@ h1 .edit {
   anchor-name: --split;
 }
 
-.split > button:first-child {
+.split > :first-child {
   border-start-end-radius: 0;
   border-end-end-radius: 0;
 }

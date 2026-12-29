@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, fmt::Write, fs, sync::Arc};
 
-use cabaret_html::view::{Field, View};
+use cabaret_html::view::{Ask, Field, View};
 use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, safeguard::SafeguardKind};
 use cabaret_server::{app::App, auth::Auth, sync::Schedule};
 use expect_test::expect;
@@ -82,9 +82,13 @@ fn whole_document() {
         <body>
         <header class="frame"><a href="/">Cabaret</a><a class="button" data-key="@" data-over href="/view-as?back=%2Fhome%3Fsection%3Doutbox" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com">alice@example.com</a></header>
         <main class="page hints">
+        <header class="heading">
+        <h1>Home</h1>
+        <div class="actions"><a class="button" data-key="!n" data-over href="/create">Create change</a></div>
+        </header>
         <nav class="tabs"><a href="/">Inbox <span class="count none">0</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count none">0</span></a></nav>
         <p class="empty">alice@example.com is waiting on nothing</p>
-        <menu hidden><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
         </main>
         </body>
         </html>
@@ -94,6 +98,10 @@ fn whole_document() {
 #[test]
 fn home_links_each_change() {
     expect![[r#"
+        <header class="heading">
+        <h1>Home</h1>
+        <div class="actions"><a class="button" data-key="!n" data-over href="/create">Create change</a></div>
+        </header>
         <nav class="tabs"><a href="/">Inbox <span class="count">3</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count">3</span></a></nav>
         <ul class="stacks">
         <li><details open><summary class="row context" data-row><a class="title" href="/change?id=main">main</a></summary>
@@ -107,7 +115,7 @@ fn home_links_each_change() {
         </ul>
         </details></li>
         </ul>
-        <menu hidden><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/home?section=outbox"));
 }
 
@@ -119,6 +127,7 @@ fn change_page() {
         <div>
         <h1 data-row data-cursor>bottom<a class="edit" data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit title" aria-label="Edit title">✎</a></h1>
         </div>
+        <div class="actions"><div class="split"><a class="button" data-key="!c" data-over href="/create-child?of=bottom">Create child</a><button popovertarget="others" title="Other ways to create" aria-label="Other ways to create">▾</button><div id="others" popover><a class="button" data-key="!pc" data-over href="/create-parent?of=bottom">Create parent</a></div></div></div>
         </header>
         <nav class="tabs"><a href="/change?id=bottom" aria-current="page">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review">Review <span class="count">2</span></a></nav>
         <section class="next" data-row>
@@ -140,6 +149,7 @@ fn change_page() {
         <div class="fact" data-row><dt>Bases</dt><dd><code title="d66108685f609eb5a44d04bc0a84bf1c490ed197">d66108685f60</code></dd></div>
         </dl>
         </div>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]].assert_eq(&page(&app(&stack()), "/change?id=bottom"));
 }
 
@@ -194,13 +204,14 @@ fn files_fold_under_their_folders() {
         <div>
         <h1>bottom</h1>
         </div>
+        <div class="actions"><div class="split"><a class="button" data-key="!c" data-over href="/create-child?of=bottom">Create child</a><button popovertarget="others" title="Other ways to create" aria-label="Other ways to create">▾</button><div id="others" popover><a class="button" data-key="!pc" data-over href="/create-parent?of=bottom">Create parent</a></div></div></div>
         </header>
         <nav class="tabs"><a href="/change?id=bottom">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page">Review <span class="count">2</span></a></nav>
         <ul class="files">
         <li><div class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">greeting.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         <li><div class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
-        <menu hidden data-change-page="/change?id=bottom"><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
+        <menu hidden data-change-page="/change?id=bottom"><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/files?change=bottom&view=review"));
 }
 
@@ -236,6 +247,7 @@ fn diff_folds_files_and_hunks() {
         <div>
         <h1>bottom</h1>
         </div>
+        <div class="actions"><div class="split"><a class="button" data-key="!c" data-over href="/create-child?of=bottom">Create child</a><button popovertarget="others" title="Other ways to create" aria-label="Other ways to create">▾</button><div id="others" popover><a class="button" data-key="!pc" data-over href="/create-parent?of=bottom">Create parent</a></div></div></div>
         </header>
         <nav class="tabs"><a href="/change?id=bottom">Overview</a><a data-key="d" href="/files?change=bottom&amp;view=diff" aria-current="page">Diff <span class="count">2</span></a><a data-key="r" href="/files?change=bottom&amp;view=review">Review <span class="count">2</span></a></nav>
         <details class="diff" open>
@@ -246,6 +258,7 @@ fn diff_folds_files_and_hunks() {
         <summary class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=diff&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></summary>
         <pre class="hunk" data-row><b>@@ -1,0 +1,1 @@</b><ins>+newer</ins></pre>
         </details>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]].assert_eq(&page(&app(&stack()), "/diff?change=bottom&view=diff"));
     let one = page(&app(&stack()), "/diff?change=bottom&view=diff&path=src%2Fnew.txt");
     assert!(one.contains("+new") && !one.contains("+world"), "{one}");
@@ -322,10 +335,14 @@ fn pages_mark_what_keys_act_on() {
     };
     expect![[r#"
         data-key="@" data-over href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
+        data-key="!n" data-over href="/create"
+        data-key="!n" data-over href="/create"
         data-key="d"
         data-key="r"
         data-key="!t"
         data-key="!d"
+        data-key="!c"
+        data-key="!pc"
         data-key="!oa"
         data-key="!pa"
         data-key="!l"
@@ -338,6 +355,8 @@ fn pages_mark_what_keys_act_on() {
         href="/">‹ Home</a>
         cursor: <h1 data-row
         data-key="!t" href="/edit?change=bottom&amp;field=title" title="Edit title" aria-label="Edit title"
+        data-key="!c" data-over href="/create-child?of=bottom"
+        data-key="!pc" data-over href="/create-parent?of=bottom"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review"
         data-key="!e"
@@ -345,18 +364,24 @@ fn pages_mark_what_keys_act_on() {
         data-key="!a"
         data-key="!v"
         data-key="!oa" placeholder="email or github:login" size="24" required
-        data-key="!pa" href="/edit?change=bottom&amp;field=parent" title="Add parent" aria-label="Add parent""#]]
+        data-key="!pa" href="/edit?change=bottom&amp;field=parent" title="Add parent" aria-label="Add parent"
+        data-key="!n" data-over href="/create""#]]
     .assert_eq(&marked("/change?id=bottom"));
     expect![[r#"
         data-key="@" data-over href="/view-as?back=%2Ffiles%3Fchange%3Dbottom%26view%3Dreview" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
         href="/change?id=bottom">‹ bottom</a>
+        data-key="!c" data-over href="/create-child?of=bottom"
+        data-key="!pc" data-over href="/create-parent?of=bottom"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
         cursor: <div class="row file" data-row
+        data-key="!n" data-over href="/create"
         data-key="d"
         data-key="r"
         data-key="!t"
         data-key="!d"
+        data-key="!c"
+        data-key="!pc"
         data-key="!oa"
         data-key="!pa"
         data-key="!l"
@@ -368,10 +393,13 @@ fn pages_mark_what_keys_act_on() {
     expect![[r#"
         data-key="@" data-over href="/view-as?back=%2Fdiff%3Fchange%3Dbottom%26view%3Dreview%26path%3Dgreeting.txt" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
         href="/files?change=bottom&amp;view=review">‹ bottom</a>
+        data-key="!c" data-over href="/create-child?of=bottom"
+        data-key="!pc" data-over href="/create-parent?of=bottom"
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
         cursor: <summary class="row file" data-row
-        data-key="!m""#]]
+        data-key="!m"
+        data-key="!n" data-over href="/create""#]]
     .assert_eq(&marked("/diff?change=bottom&view=review&path=greeting.txt"));
 }
 
@@ -432,6 +460,9 @@ fn every_view_parses_back_from_its_url() {
         View::Page(Route::Files { view: DiffView::Diff, change: change.clone(), land }),
         View::Diff { change: change.clone(), land, view: DiffView::Diff, paths: vec![path("a b/ü.rs")] },
         View::Line { change: change.clone(), path: path("a b/ü.rs"), line: 12 },
+        View::Ask(Ask::Create),
+        View::Ask(Ask::CreateChild(change.clone())),
+        View::Ask(Ask::CreateParent(change.clone())),
     ];
     let mut urls = String::new();
     for view in views {
@@ -456,6 +487,9 @@ fn every_view_parses_back_from_its_url() {
         /files?change=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc&view=diff
         /diff?change=team%2Fa%26b%3Dc%2Bd&land=cccccccccccccccccccccccccccccccccccccccc&view=diff&path=a+b%2F%C3%BC.rs
         /line?change=team%2Fa%26b%3Dc%2Bd&path=a+b%2F%C3%BC.rs&line=12
+        /create
+        /create-child?of=team%2Fa%26b%3Dc%2Bd
+        /create-parent?of=team%2Fa%26b%3Dc%2Bd
     "#]]
     .assert_eq(&urls);
     let renamed = ChangedFile::Renamed { from: path("old.rs"), path: path("new.rs") };
@@ -489,6 +523,7 @@ fn landed_change_is_read_as_it_landed() {
         <li><div class="row" data-row><a class="title" href="/change?id=behind&amp;land=COMMIT">behind</a></div></li>
         </ul>
         </section>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]]
     .assert_eq(&listed[listed.find("<section class=\"landed\">").unwrap()..]);
     expect![[r#"
@@ -514,6 +549,7 @@ fn landed_change_is_read_as_it_landed() {
         <div class="fact" data-row><dt>Bases</dt><dd><code title="6c7c3bfcbf6562b70911cba025cac8f993a37616">6c7c3bfcbf65</code></dd></div>
         </dl>
         </div>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]].assert_eq(&page("/change?id=behind&land=COMMIT"));
     expect![[r#"
         <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ Since renamed as landed</a>
@@ -527,6 +563,7 @@ fn landed_change_is_read_as_it_landed() {
         <ul class="files">
         <li><div class="row file" data-row data-cursor><span class="kind added" title="added">A</span><a class="title" href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">behind.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=diff"));
     expect![[r#"
         <a class="up" rel="up" href="/change?id=behind&amp;land=COMMIT">‹ Since renamed as landed</a>
@@ -538,6 +575,7 @@ fn landed_change_is_read_as_it_landed() {
         </header>
         <nav class="tabs"><a href="/change?id=behind&amp;land=COMMIT">Overview</a><a data-key="d" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">Diff <span class="count">1</span></a><a data-key="r" href="/files?change=behind&amp;land=COMMIT&amp;view=review" aria-current="page">Review <span class="count none">0</span></a></nav>
         <p class="empty">no unreviewed files</p>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=review"));
     expect![[r#"
         <a class="up" rel="up" href="/files?change=behind&amp;land=COMMIT&amp;view=diff">‹ Since renamed as landed</a>
@@ -552,5 +590,6 @@ fn landed_change_is_read_as_it_landed() {
         <summary class="row file" data-row data-cursor><span class="kind added" title="added">A</span><a class="title" href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">behind.txt</a><span class="counts"><span class="added">+1</span></span></summary>
         <pre class="hunk" data-row><b>@@ -1,0 +1,1 @@</b><ins>+behind</ins></pre>
         </details>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]].assert_eq(&page("/diff?change=behind&land=COMMIT&view=diff"));
 }

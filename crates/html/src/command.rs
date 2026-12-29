@@ -3,7 +3,10 @@
 
 use cabaret_lib::{DiffView, Route};
 
-use crate::{markup::escape, view::View};
+use crate::{
+    markup::{self, escape},
+    view::{Ask, View},
+};
 
 /// What shows a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,11 +79,13 @@ const ON_CHANGE: [(&str, Command); 15] = [
 
 /// What a change's own page has under each key, which a browser presses there from the other pages
 /// showing the change.
-const ON_CHANGE_PAGE: [(&str, &str); 11] = [
+const ON_CHANGE_PAGE: [(&str, &str); 13] = [
     ("Diff", "d"),
     ("Review", "r"),
     ("Edit title", "!t"),
     ("Edit description", "!d"),
+    ("Create child", CREATE_CHILD.key),
+    ("Create parent", CREATE_PARENT.key),
     ("Add owner", "!oa"),
     ("Add parent", ADD_PARENT.key),
     ("Land", LAND.key),
@@ -140,30 +145,34 @@ pub fn selection(acts: &str) -> String {
     )
 }
 
-/// Every key there is on the page of `route` in `host`, unseen: what the page shows of its own under
+/// Every key there is on the page of `view` in `host`, unseen: what the page shows of its own under
 /// the same key comes first.
-pub fn menu(route: &Route, host: Host) -> String {
-    match host {
-        Host::Browser => browser_menu(route),
-        Host::Editor => editor_menu(route),
+pub fn menu(view: &View, host: Host) -> String {
+    match (host, view.route()) {
+        (Host::Browser, route) => browser_menu(route.as_ref()),
+        (Host::Editor, Some(route)) => editor_menu(&route),
+        (Host::Editor, None) => String::new(),
     }
 }
 
 /// The keys of the change the page is about, or of the one the cursor is on at home.
-fn browser_menu(route: &Route) -> String {
+fn browser_menu(route: Option<&Route>) -> String {
+    let create = markup::asking_link(&View::Ask(Ask::Create), "Create change");
     let of = match route {
-        Route::Home { .. } => String::new(),
-        Route::Files { change, land: None, .. } => {
+        Some(Route::Home { .. }) => String::new(),
+        Some(Route::Files { change, land: None, .. }) => {
             format!(" data-change-page=\"{}\"", escape(&View::show(change).href()))
         }
         // The change's page has its own, and a change as it landed is only reviewed.
-        Route::Show { .. } | Route::Files { land: Some(_), .. } => return String::new(),
+        Some(Route::Show { .. } | Route::Files { land: Some(_), .. }) | None => {
+            return format!("<menu hidden>{create}</menu>\n");
+        }
     };
     let buttons: String = ON_CHANGE_PAGE
         .iter()
         .map(|(label, key)| format!("<button data-on-change data-key=\"{key}\">{label}</button>"))
         .collect();
-    format!("<menu hidden{of}>{buttons}</menu>\n")
+    format!("<menu hidden{of}>{create}{buttons}</menu>\n")
 }
 
 fn editor_menu(route: &Route) -> String {

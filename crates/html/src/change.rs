@@ -14,7 +14,7 @@ use crate::{
     command::{self, Context, Host},
     home::step,
     markup::{self, Choice, Entry, Tab, change_link, escape, id_link},
-    view::{Field, View},
+    view::{Ask, Field, View},
 };
 
 /// `page`, with `editing` open to edit where it is shown.
@@ -85,19 +85,24 @@ fn heading(page: &ChangePage, editing: Option<Field>, host: Host) -> String {
     };
     // On every tab, so that going between them leaves the tabs where they are.
     let create = match (host, land) {
+        (_, Some(_)) => None,
+        (Host::Browser, None) => Some((
+            markup::asking_link(&View::Ask(Ask::CreateChild(id.clone())), "Create child"),
+            markup::asking_link(&View::Ask(Ask::CreateParent(id.clone())), "Create parent"),
+        )),
         (Host::Editor, None) => {
             let button = match page.view() {
                 // Whose keys commit its files.
                 Some(DiffView::Workspace) => command::keyless_button,
                 _ => command::button,
             };
-            let (child, parent) =
-                (button(command::CREATE_CHILD, "Create child"), button(command::CREATE_PARENT, "Create parent"));
-            let create = command::split_button(&child, "Other ways to create", &parent);
-            format!("<div class=\"actions\">{create}</div>\n")
+            Some((button(command::CREATE_CHILD, "Create child"), button(command::CREATE_PARENT, "Create parent")))
         }
-        _ => String::new(),
     };
+    let create = create.map_or_default(|(child, parent)| {
+        let create = command::split_button(&child, "Other ways to create", &parent);
+        format!("<div class=\"actions\">{create}</div>\n")
+    });
     let mut under = String::new();
     if title.as_ref().is_some_and(|title| *title != id.to_string()) || land.is_some() {
         under.push_str(&id_link(id));

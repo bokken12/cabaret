@@ -99,10 +99,13 @@ function help() {
   }
 }
 
+// This page, as forms name where to lead back to.
+const here = () => location.pathname + location.search;
+
 // Show the page `link` leads to over this one, or go there if it cannot be had.
 async function openOver(link) {
   const dialog = openDialog("over");
-  dialog.ariaLabel = link.ariaLabel;
+  dialog.ariaLabel = link.ariaLabel ?? link.textContent;
   dialog.addEventListener("click", (event) => {
     if (event.target === dialog || event.target.closest('a[rel="up"]') !== null) {
       event.preventDefault();
@@ -116,7 +119,10 @@ async function openOver(link) {
     }
     const page = new DOMParser().parseFromString(await response.text(), "text/html");
     dialog.replaceChildren(page.querySelector("main"));
-    dialog.querySelector("[autofocus]")?.focus();
+    for (const back of dialog.querySelectorAll('[name="back"]')) {
+      back.value = here();
+    }
+    dialog.querySelector('[autofocus], input:not([type="hidden"])')?.focus();
   } catch {
     if (dialog.open) {
       location.assign(link.href);
@@ -154,11 +160,13 @@ async function pressOnChange(button) {
     const element = there.querySelector(`[data-key="${key}"]`);
     if (element === null) {
       say(`${button.textContent}: not something to do here now`);
+    } else if (element.matches("[data-over]")) {
+      await openOver(element);
     } else if (element.matches("a")) {
       location.assign(element.href);
     } else {
       const form = element.closest("form");
-      form.elements.back.value = location.pathname + location.search;
+      form.elements.back.value = here();
       if (element.matches("button")) {
         form.hidden = true;
         document.body.appendChild(form);

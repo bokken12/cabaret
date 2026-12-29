@@ -6,6 +6,8 @@ use cabaret_lib::{
 };
 use form_urlencoded::Serializer;
 
+use crate::command;
+
 const SECTIONS: [(HomeSection, &str); 3] =
     [(HomeSection::Inbox, "inbox"), (HomeSection::Outbox, "outbox"), (HomeSection::Workspaces, "workspaces")];
 
@@ -36,6 +38,17 @@ const FIELDS: [(Field, &str); 3] =
 impl Field {
     /// As forms and URLs name it.
     pub fn name(self) -> &'static str { named(&FIELDS, self) }
+}
+
+/// What a browser asks before acting, where an editor has pickers of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    /// The title of a change to create off trunk.
+    Create,
+    /// The title of a change to create as a child of this one.
+    CreateChild(ChangeId),
+    /// The title of a change to create between this one and its parents.
+    CreateParent(ChangeId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +82,7 @@ pub enum View {
         path: RepoPath,
         line: u32,
     },
+    Ask(Ask),
 }
 
 impl View {
@@ -87,12 +101,12 @@ impl View {
         Self::Diff { change: at.change.to_owned(), land: at.land, view, paths }
     }
 
-    /// The page this shows, or shows opened to edit; none for diffs and lines, which are no page of the core's.
+    /// The page this shows, or shows opened to edit; none for the rest, which are no page of the core's.
     pub fn route(&self) -> Option<Route> {
         match self {
             Self::Page(route) => Some(route.clone()),
             Self::Edit { change, .. } => Some(Route::Show { change: change.clone(), land: None }),
-            Self::Diff { .. } | Self::Folder { .. } | Self::Line { .. } => None,
+            Self::Diff { .. } | Self::Folder { .. } | Self::Line { .. } | Self::Ask(_) => None,
         }
     }
 
@@ -149,6 +163,9 @@ impl View {
                 path: one(take("path"))?.parse().ok()?,
                 line: one(take("line"))?.parse().ok()?,
             },
+            "/create" => Self::Ask(Ask::Create),
+            "/create-child" => Self::Ask(Ask::CreateChild(one(take("of"))?.parse().ok()?)),
+            "/create-parent" => Self::Ask(Ask::CreateParent(one(take("of"))?.parse().ok()?)),
             _ => return None,
         };
         params.is_empty().then_some(view)
@@ -204,6 +221,15 @@ impl View {
                     .append_pair("line", &line.to_string());
                 "/line"
             }
+            Self::Ask(Ask::Create) => return "/create".to_owned(),
+            Self::Ask(Ask::CreateChild(change)) => {
+                query.append_pair("of", &change.to_string());
+                "/create-child"
+            }
+            Self::Ask(Ask::CreateParent(change)) => {
+                query.append_pair("of", &change.to_string());
+                "/create-parent"
+            }
         };
         format!("{path}?{}", query.finish())
     }
@@ -217,6 +243,9 @@ impl View {
             Self::Edit { field: Field::Title, .. } => Some("!t"),
             Self::Edit { field: Field::Description, .. } => Some("!d"),
             Self::Edit { field: Field::Parent, .. } => Some("!pa"),
+            Self::Ask(Ask::Create) => Some(command::CREATE_CHANGE.key),
+            Self::Ask(Ask::CreateChild(_)) => Some(command::CREATE_CHILD.key),
+            Self::Ask(Ask::CreateParent(_)) => Some(command::CREATE_PARENT.key),
             Self::Page(Route::Home { .. } | Route::Show { .. })
             | Self::Diff { .. }
             | Self::Folder { .. }
@@ -230,10 +259,13 @@ impl View {
         let show = |change: &ChangeId, land| Self::Page(Route::Show { change: change.clone(), land });
         match self {
             Self::Page(Route::Home { .. }) => None,
-            Self::Page(Route::Show { land: None, .. }) => Some(Self::Page(Route::Home { section: HomeSection::Inbox })),
+            Self::Page(Route::Show { land: None, .. }) | Self::Ask(Ask::Create) => {
+                Some(Self::Page(Route::Home { section: HomeSection::Inbox }))
+            }
             Self::Page(Route::Show { change, land: Some(_) })
             | Self::Edit { change, .. }
-            | Self::Line { change, .. } => Some(show(change, None)),
+            | Self::Line { change, .. }
+            | Self::Ask(Ask::CreateChild(change) | Ask::CreateParent(change)) => Some(show(change, None)),
             Self::Page(Route::Files { change, land, .. }) => Some(show(change, *land)),
             Self::Diff { change, land, view, .. } | Self::Folder { change, land, view, .. } => {
                 Some(Self::Page(Route::Files { view: *view, change: change.clone(), land: *land }))
@@ -253,6 +285,9 @@ impl View {
             | Self::Line { change, .. }
             | Self::Diff { change, land: None, .. }
             | Self::Folder { change, land: None, .. } => cabaret.name(change)?,
+            Self::Ask(Ask::Create) => "Create change".to_owned(),
+            Self::Ask(Ask::CreateChild(change)) => format!("Create child of {}", cabaret.called(change)?),
+            Self::Ask(Ask::CreateParent(change)) => format!("Create parent of {}", cabaret.called(change)?),
         })
     }
 }
