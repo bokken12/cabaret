@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"docs/agent/forge-sync.md","revision":"7b7b85618ea51bb3f131bd693ad0450893976874"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
