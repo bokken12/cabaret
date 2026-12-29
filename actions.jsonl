@@ -1,1 +1,2 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/review.rs","revision":"7dc145d7e7c4af8cf6925d1baa5ae7073a828767"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/land_review.rs","revision":"7dc145d7e7c4af8cf6925d1baa5ae7073a828767"}
