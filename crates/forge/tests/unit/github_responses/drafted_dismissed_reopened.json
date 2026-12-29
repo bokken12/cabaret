@@ -15,6 +15,7 @@
         "body": "",
         "lastEditedAt": null,
         "editor": null,
+        "reviewRequests": { "nodes": [] },
         "timelineItems": {
           "pageInfo": {
             "hasNextPage": false,

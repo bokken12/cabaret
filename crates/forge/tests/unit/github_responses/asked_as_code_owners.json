@@ -1,0 +1,127 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "id": "PR_asked-as-code-owners",
+        "number": 1,
+        "createdAt": "2026-10-06T03:53:06Z",
+        "title": "Asked as code owners",
+        "isDraft": false,
+        "baseRefName": "main",
+        "headRefName": "asked-as-code-owners",
+        "headRefOid": "dfb588a94ecd39c50302aa2635f544d5151abb75",
+        "isCrossRepository": false,
+        "author": {
+          "__typename": "User",
+          "login": "alice"
+        },
+        "body": "",
+        "lastEditedAt": null,
+        "editor": null,
+        "reviewRequests": {
+          "nodes": [
+            {
+              "asCodeOwner": true,
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "bob"
+              }
+            },
+            {
+              "asCodeOwner": false,
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "carol"
+              }
+            },
+            {
+              "asCodeOwner": true,
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "dave"
+              }
+            },
+            {
+              "asCodeOwner": true,
+              "requestedReviewer": {
+                "__typename": "Team"
+              }
+            }
+          ]
+        },
+        "timelineItems": {
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": "Y3Vyc29y"
+          },
+          "nodes": [
+            {
+              "__typename": "ReviewRequestedEvent",
+              "id": "RRE_bob",
+              "createdAt": "2026-10-06T03:53:06Z",
+              "actor": {
+                "__typename": "User",
+                "login": "alice"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "bob"
+              }
+            },
+            {
+              "__typename": "ReviewRequestedEvent",
+              "id": "RRE_dave",
+              "createdAt": "2026-10-06T03:53:06Z",
+              "actor": {
+                "__typename": "User",
+                "login": "alice"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "dave"
+              }
+            },
+            {
+              "__typename": "ReviewRequestedEvent",
+              "id": "RRE_carol",
+              "createdAt": "2026-10-06T04:00:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "alice"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "carol"
+              }
+            },
+            {
+              "__typename": "PullRequestReview",
+              "id": "PRR_dave",
+              "submittedAt": "2026-10-06T05:00:00Z",
+              "author": {
+                "login": "dave"
+              },
+              "state": "APPROVED",
+              "commit": {
+                "oid": "1111111111111111111111111111111111111111"
+              }
+            },
+            {
+              "__typename": "ReviewRequestedEvent",
+              "id": "RRE_dave_again",
+              "createdAt": "2026-10-06T06:00:00Z",
+              "actor": {
+                "__typename": "User",
+                "login": "alice"
+              },
+              "requestedReviewer": {
+                "__typename": "User",
+                "login": "dave"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
