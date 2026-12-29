@@ -240,6 +240,7 @@ fn squash_on_forge_shows_the_change_as_the_forge_merged_it() {
         id: "merged-1".parse().unwrap(),
         place: PLACE,
         author: Identity("github:carol".into()),
+        by_app: false,
         time: i64::MAX / 2,
         actions: vec![
             LogAction::Land { revision, bases: NEBTreeSet::new(base), commit, into: Some(id("main")) },
@@ -275,6 +276,7 @@ fn change_merged_elsewhere_than_its_parent_is_in_what_it_landed_into() {
         id: "merged-1".parse().unwrap(),
         place: PLACE,
         author: Identity("github:carol".into()),
+        by_app: false,
         time: i64::MAX / 2,
         actions: vec![
             LogAction::Land { revision, bases, commit, into: Some(id("main")) },

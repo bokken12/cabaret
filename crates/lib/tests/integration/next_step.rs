@@ -250,6 +250,7 @@ fn forge_event(fixture: &Fixture, change: &str, time: i64, action: LogAction) {
         id: format!("event-{time}").parse().unwrap(),
         place: PLACE,
         author: Identity("github:merge-queue".into()),
+        by_app: false,
         time,
         actions: vec![action],
     };

@@ -87,6 +87,9 @@ pub struct ForgeEvent {
     pub place: EventPlace,
     /// Who the forge says caused the event.
     pub author: Identity,
+    /// Whether that is an app, as whatever exports for a repository may be, rather than a person.
+    /// The log does not hold it: importing weighs it, and records what came of that.
+    pub by_app: bool,
     /// When the forge says it happened.
     pub time: TimestampS,
     /// What the event does to the change.

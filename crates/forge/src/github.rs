@@ -95,8 +95,8 @@ fn description(body: &str) -> Option<String> { Some(body.replace("\r\n", "\n")).
 #[derive(Debug, Deserialize)]
 pub struct Actor {
     pub login: String,
-    /// What kind of account it is, where that was asked: of whoever opened a pull request, and
-    /// of whoever asked for a review.
+    /// What kind of account it is, where that was asked: of whoever opened, renamed, closed or
+    /// reopened a pull request or changed its base, and of whoever asked for a review.
     #[serde(rename = "__typename")]
     pub kind: Option<String>,
 }
@@ -302,7 +302,8 @@ impl Events {
         let count = self.counts.entry(time).or_default();
         let place = EventPlace { forge_change: self.forge_change, nth: *count };
         *count += 1;
-        Ok(ForgeEvent { id: id.parse()?, place, author: identity(actor), time, actions })
+        let by_app = actor.is_some_and(Actor::is_bot);
+        Ok(ForgeEvent { id: id.parse()?, place, author: identity(actor), by_app, time, actions })
     }
 }
 

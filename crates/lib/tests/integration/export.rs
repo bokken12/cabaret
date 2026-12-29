@@ -26,6 +26,7 @@ fn opened(title: &str) -> ForgeEvent {
         id: "opened".parse().unwrap(),
         place: PLACE,
         author: Identity("github:alice".into()),
+        by_app: false,
         time: 20,
         actions: vec![
             LogAction::AddOwner { owner: Identity("github:alice".into()) },
@@ -310,6 +311,7 @@ fn described(description: Option<&str>) -> ForgeEvent {
         id: "described".parse().unwrap(),
         place: PLACE,
         author: Identity("github:alice".into()),
+        by_app: false,
         time: 30,
         actions: vec![LogAction::SetDescription { description: description.map(str::to_owned) }],
     }
@@ -384,6 +386,7 @@ fn forge_change() -> Fixture {
         id: "opened".parse().unwrap(),
         place: PLACE,
         author: Identity("github:alice".into()),
+        by_app: false,
         time: 20,
         actions: vec![LogAction::SetTitle { title: Some("Greet briefly".into()) }],
     };

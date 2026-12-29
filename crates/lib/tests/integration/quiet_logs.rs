@@ -248,7 +248,14 @@ fn archive_that_does_not_say_what_it_left_stays() {
 #[test]
 fn event_without_actions_keeps_the_log_from_being_quiet() {
     let place = EventPlace { forge_change: ForgeChangeId(1), nth: 0 };
-    let comment = ForgeEvent { id: "IC_1".parse().unwrap(), place, author: alice(), time: 2000, actions: Vec::new() };
+    let comment = ForgeEvent {
+        id: "IC_1".parse().unwrap(),
+        place,
+        author: alice(),
+        by_app: false,
+        time: 2000,
+        actions: Vec::new(),
+    };
     for events in [vec![], vec![comment]] {
         let (origin, [clone]) = shared(AFTER_A_MONTH);
         archive_long_ago(&clone);

@@ -22,6 +22,8 @@ Among commits ready to fold, forge events go last, and are ordered among themsel
 
 So for a field written from both sides, the value is the latest forge event's unless a local write has seen that event, in which case the local write wins and is waiting to be pushed. Outbound sync needs no record of what was sent: push when the folded value differs from the latest forge value. A local edit made without seeing a newer forge event loses silently.
 
+What Cabaret itself did on the forge is the exception, being no news. The import that first records an app's event has the commit joining it retake what was written here since the forge last set the same thing, where the event says back any of that: an archiving, a title or a parent. So a change archived, then unarchived before its closing is imported, stays unarchived and is reopened. An app opening a pull request undoes nothing written here at all, who the change is up for review by included. GitHub says which accounts are apps, and an app doing what nothing here had said, as a merge queue does, still wins, as does any merge. The description has a rule of its own, below.
+
 ### Everyone Is the Bridge
 
 Any device whose repository sets `cabaret.forge.sync` to anything but `off` (`cab config forge-sync set import`) and has a forge credential imports during `cab sync`. It is off by default, so that one device, such as a headless `cab sync` run by a bot, can import for everyone through the logs. Identical event commits make any number of importers safe, so a solo user, a small team, and a bot are the same code. Actions the forge attributes to a person (an approval, a comment) can only be pushed by that person's own device.
@@ -88,6 +90,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - **A sync fails when the forge does.** An error from GitHub, a rate limit included, fails the whole sync before it pushes.
 - **Paging is untested.** No recorded pull request has more than one page of events.
 - **A per-repository setting** saying a dedicated bridge exists, so other devices stop polling.
+- **What a person's own token exports** is, to GitHub, that person's doing, so still undoes what was written before it was imported. Only a repository exported by an app is free of that.
 - **A renamed login** changes the identity an old event imports under.
 - **Surfacing a local edit that lost** to a forge event.
 - **Draft does not export.** Setting `reviewing: none` leaves a pull request ready for review.

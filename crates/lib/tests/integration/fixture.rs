@@ -524,6 +524,7 @@ impl Fixture {
             id: event.parse().unwrap(),
             place: PLACE,
             author: alice(),
+            by_app: false,
             time: seconds,
             actions: actions.to_vec(),
         };

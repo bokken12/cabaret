@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use cabaret_types::{
-    ChangeIdRef, ForgeChangeId, ForgeEventId, Result, RevisionId, TimestampS, TreeId,
+    ChangeId, ChangeIdRef, ForgeChangeId, ForgeEventId, Result, RevisionId, TimestampS, TreeId,
     log::{self, EventPlace, ForgeEvent, Format, LogAction, RecordedEvent},
 };
 use gix::{
@@ -323,13 +323,14 @@ fn merge_commit(
 }
 
 /// The ref edit joining those of `events` that `id`'s log does not yet hold to it, each as a
-/// commit of its own (see [`forge_commit`]) under one that takes no actions; `None` when it holds
+/// commit of its own (see [`forge_commit`]) under one join; `None` when it holds
 /// them all. The edit expects the head this read, so a concurrent write fails rather than being
 /// overwritten.
 ///
 /// The description becomes what the latest of them set it to, as no write here had seen that.
 /// One set to a text the log has held before is left alone: that is the forge saying back
-/// what was sent to it, which a write since must not lose to.
+/// what was sent to it, which a write since must not lose to. The join takes the actions that
+/// keep other such writes; see [`outlasting`].
 // TODO-someday(joel): every log has held an empty description, so one cleared on the forge
 // stays as it is here; telling that from the forge saying back takes a record of what was sent.
 pub(crate) fn import(txn: &Transaction<'_>, id: &ChangeIdRef, events: &[ForgeEvent]) -> Result<Option<RefEdit>> {
@@ -341,9 +342,11 @@ pub(crate) fn import(txn: &Transaction<'_>, id: &ChangeIdRef, events: &[ForgeEve
     };
     let held: BTreeSet<&ForgeEventId> =
         log.values().filter_map(|commit| commit.forge_event.as_ref()).map(|event| &event.id).collect();
+    let mut new: Vec<_> = events.iter().filter(|event| !held.contains(&event.id)).collect();
+    new.sort_by_key(|event| (event.time, event.place));
     let mut imported = BTreeSet::new();
     let mut set = None;
-    for event in events.iter().filter(|event| !held.contains(&event.id)) {
+    for event in &new {
         let commit = forge_commit(repo, event)?;
         imported.insert(commit);
         let description = event.actions.iter().rev().find_map(|action| match action {
@@ -363,9 +366,92 @@ pub(crate) fn import(txn: &Transaction<'_>, id: &ChangeIdRef, events: &[ForgeEve
             description = set;
         }
     }
-    let tree = write_tree(repo, "", description, None)?;
-    let parents = latest.map(RevisionId).into_iter().chain(imported).collect();
-    edit(repo, id, latest, txn.commit(tree, parents, "import\n")?.0, "cabaret: import").map(Some)
+    let before = latest.map(|head| folded(repo, head)).transpose()?.unwrap_or_default();
+    let kept = outlasting(id, &before, &new);
+    let actions = log::render(&kept)?;
+    let tree = write_tree(repo, &actions, description, None)?;
+    let revisions = kept.iter().flat_map(LogAction::revisions);
+    let parents = latest.map(RevisionId).into_iter().chain(imported).chain(revisions).collect();
+    edit(repo, id, latest, txn.commit(tree, parents, format!("import\n{actions}").as_str())?.0, "cabaret: import")
+        .map(Some)
+}
+
+/// What an action sets that exporting tells the forge, so that the forge says it back.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Exported {
+    Archived,
+    Title,
+    /// Told only by opening a forge change, which a change has once up for review.
+    Reviewing,
+    Parent(ChangeId),
+}
+
+impl Exported {
+    fn set_by(action: &LogAction) -> Option<Self> {
+        match action {
+            LogAction::Archive { .. } | LogAction::Unarchive => Some(Self::Archived),
+            LogAction::SetTitle { .. } => Some(Self::Title),
+            LogAction::SetReviewing { .. } => Some(Self::Reviewing),
+            LogAction::AddParent { parent } | LogAction::RemoveParent { parent } => Some(Self::Parent(parent.clone())),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the forge doing `event` says back `written`, an action taken on `id` here.
+fn says_back(id: &ChangeIdRef, event: &LogAction, written: &LogAction) -> bool {
+    match (event, written) {
+        // Wherever the branch was by the time the forge closed it.
+        (LogAction::Archive { .. }, LogAction::Archive { .. }) => true,
+        // An untitled change is exported under its id.
+        (LogAction::SetTitle { title: Some(title) }, LogAction::SetTitle { title: None }) => *title == id.to_string(),
+        _ => event == written,
+    }
+}
+
+/// The actions that keep what was written to the log of `id`, whose commits are `before` in fold
+/// order, from being undone by `events`, new to it and in order. An event beats whatever was
+/// written without seeing it, but one by the app exporting what the log said is no news: what was
+/// written here since the forge last set the same thing stands, where the event says back any of
+/// it, or opens the forge change. A merge is never said back, as landing waits for the forge.
+// TODO-someday(joel): a person's token exports as that person, whose own doings on the forge are
+// then not told apart, so what it exports still undoes what was written before it was imported.
+fn outlasting(id: &ChangeIdRef, before: &[LogCommit], events: &[&ForgeEvent]) -> Vec<LogAction> {
+    // What was written here since the forge last set each.
+    let mut written: BTreeMap<Exported, Vec<LogAction>> = BTreeMap::new();
+    for commit in before {
+        for action in &commit.actions {
+            let Some(exported) = Exported::set_by(action) else { continue };
+            if commit.forge_event.is_some() {
+                written.remove(&exported);
+            } else {
+                written.entry(exported).or_default().push(action.clone());
+            }
+        }
+    }
+    let mut kept = BTreeMap::new();
+    for ForgeEvent { by_app, actions, .. } in events {
+        let has = |sought: fn(&LogAction) -> bool| actions.iter().any(sought);
+        // Nothing but opening one both titles it and has it open.
+        let opens = has(|action| matches!(action, LogAction::Unarchive))
+            && has(|action| matches!(action, LogAction::SetTitle { .. }));
+        let merges = has(|action| matches!(action, LogAction::Land { .. }));
+        for action in actions {
+            let Some(exported) = Exported::set_by(action) else { continue };
+            kept.remove(&exported);
+            let ours = written.remove(&exported).unwrap_or_default();
+            let Some(last) = ours.last().filter(|_| *by_app && !merges) else { continue };
+            let said = exported != Exported::Reviewing && ours.iter().any(|ours| says_back(id, action, ours));
+            if !opens && !said {
+                continue;
+            }
+            if !says_back(id, action, last) {
+                kept.insert(exported.clone(), last.clone());
+            }
+            written.insert(exported, vec![last.clone()]);
+        }
+    }
+    kept.into_values().collect()
 }
 
 /// The edit moving `id`'s log from `previous`, its head as read, to `new`. A log read from origin's

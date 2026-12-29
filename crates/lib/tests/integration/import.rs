@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_forge::github::{PullRequest, Response, Updated};
 use cabaret_lib::{
-    DiffView, ForgeChangeId, Identity,
+    DiffView, ForgeChangeId, Identity, Reviewing, RevisionId,
     log::{EventPlace, ForgeEvent, LogAction},
 };
 use expect_test::expect;
@@ -17,6 +17,7 @@ fn renamed(event: &str, time: i64, title: &str) -> ForgeEvent {
         id: event.parse().unwrap(),
         place: PLACE,
         author: Identity("github:carol".into()),
+        by_app: false,
         time,
         actions: vec![LogAction::SetTitle { title: Some(title.into()) }],
     }
@@ -27,6 +28,7 @@ fn described(event: &str, time: i64, description: Option<&str>) -> ForgeEvent {
         id: event.parse().unwrap(),
         place: PLACE,
         author: Identity("github:carol".into()),
+        by_app: false,
         time,
         actions: vec![LogAction::SetDescription { description: description.map(str::to_owned) }],
     }
@@ -251,6 +253,7 @@ fn description_pull_request_opened_with_describes_new_log() {
         id: "opened-1".parse().unwrap(),
         place: PLACE,
         author: Identity("github:carol".into()),
+        by_app: false,
         time: 10,
         actions: vec![
             LogAction::AddParent { parent: id("main") },
@@ -280,6 +283,7 @@ fn merge_on_forge_records_land_leaving_review_to_do() {
         id: "merged-1".parse().unwrap(),
         place: PLACE,
         author: Identity("github:carol".into()),
+        by_app: false,
         time: 20,
         actions: vec![
             LogAction::Land { revision, bases: NEBTreeSet::new(base), commit, into: Some(id("main")) },
@@ -344,4 +348,158 @@ fn another_pull_request_from_branch_of_closed_one_opens_its_change() {
         fixture.snapshot("land-merge").archived
     });
     expect!["[true, false]"].assert_eq(&format!("{archived:?}"));
+}
+
+/// `event` as the app exporting for the repository causes it.
+fn by_app(id: &str, time: i64, actions: Vec<LogAction>) -> ForgeEvent {
+    let author = Identity("github:cabaret".into());
+    ForgeEvent { id: id.parse().unwrap(), place: PLACE, author, by_app: true, time, actions }
+}
+
+/// `child`'s forge change being opened for it by an app.
+fn opened_by_app() -> ForgeEvent {
+    let actions = vec![
+        LogAction::Unarchive,
+        LogAction::SetTitle { title: Some("child".into()) },
+        LogAction::AddParent { parent: id("main") },
+        LogAction::SetReviewing { reviewing: Reviewing::Owners },
+    ];
+    by_app("opened", 20, actions)
+}
+
+fn import(fixture: &Fixture, events: &[ForgeEvent]) {
+    fixture.cabaret.import_forge_events(&id("child"), events).unwrap();
+}
+
+/// What `child` says of all that exporting writes, and what exporting would do about it.
+fn standing(fixture: &Fixture) -> String {
+    let child = fixture.snapshot("child");
+    let status = if child.archived { "archived" } else { "open" };
+    let mut out = format!("{status}, {:?}, on {:?}, reviewing {}", child.title, child.parents, child.reviewing);
+    for export in fixture.cabaret.forge_exports().unwrap() {
+        write!(out, "\n{export}").unwrap();
+    }
+    out
+}
+
+fn archive(tip: RevisionId) -> LogAction { LogAction::Archive { tip: Some(tip) } }
+
+fn retitle(fixture: &Fixture, title: &str) {
+    fixture.cabaret.set_title(&id("child"), Some(title.into()), &BTreeSet::new()).unwrap();
+}
+
+fn move_onto(fixture: &Fixture, parent: &str) {
+    let allow = BTreeSet::from(["unfixed-parents".parse().unwrap(), "base-moves".parse().unwrap()]);
+    fixture.cabaret.set_parents(&id("child"), &NEBTreeSet::new(id(parent)), &allow).unwrap();
+}
+
+/// `child` with work on it, and its forge change known to be open.
+fn exported() -> (Fixture, RevisionId) {
+    let fixture = child();
+    let tip = fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    fixture.request_review("child");
+    import(&fixture, &[opened_by_app()]);
+    (fixture, tip)
+}
+
+#[test]
+fn unarchiving_outlasts_the_closing_it_did_not_see() {
+    let (fixture, tip) = exported();
+    fixture.archive("child");
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    import(&fixture, &[by_app("closed", 30, vec![archive(tip)])]);
+    expect![[r#"
+        open, Some("child"), on {"main"}, reviewing owners
+        reopen #1 for child, description "" -> "Described.""#]]
+    .assert_eq(&standing(&fixture));
+
+    // Archived again before the reopening is seen.
+    fixture.archive("child");
+    import(&fixture, &[by_app("reopened", 40, vec![LogAction::Unarchive])]);
+    expect![[r#"
+        archived, Some("child"), on {"main"}, reviewing owners
+        close #1 for child"#]]
+    .assert_eq(&standing(&fixture));
+}
+
+#[test]
+fn title_and_parent_outlast_the_edits_they_did_not_see() {
+    let (fixture, _) = exported();
+    for parent in ["one", "two"] {
+        fixture.create(parent, "main", &alice());
+    }
+    retitle(&fixture, "First");
+    move_onto(&fixture, "one");
+    retitle(&fixture, "Second");
+    move_onto(&fixture, "two");
+    let rebased = vec![LogAction::RemoveParent { parent: id("main") }, LogAction::AddParent { parent: id("one") }];
+    let renamed = vec![LogAction::SetTitle { title: Some("First".into()) }];
+    import(&fixture, &[by_app("renamed", 30, renamed), by_app("rebased", 30, rebased)]);
+    expect![[r#"
+        open, Some("Second"), on {"two"}, reviewing owners
+        edit #1 for child, title "First" -> "Second", base "one" -> "two", description "" -> "Described.""#]]
+    .assert_eq(&standing(&fixture));
+}
+
+#[test]
+fn opening_undoes_nothing_written_since() {
+    let fixture = child();
+    fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    fixture.create("one", "main", &alice());
+    retitle(&fixture, "child");
+    fixture.review_by_all("child");
+    import(&fixture, &[opened_by_app()]);
+    expect![[r#"
+        open, Some("child"), on {"main"}, reviewing all
+        edit #1 for child, description "" -> "Described.""#]]
+    .assert_eq(&standing(&fixture));
+
+    let fixture = child();
+    fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    fixture.create("one", "main", &alice());
+    fixture.request_review("child");
+    retitle(&fixture, "Second");
+    move_onto(&fixture, "one");
+    fixture.archive("child");
+    import(&fixture, &[opened_by_app()]);
+    expect![[r#"
+        archived, Some("Second"), on {"one"}, reviewing owners
+        close #1 for child"#]]
+    .assert_eq(&standing(&fixture));
+}
+
+/// Whoever closes one by hand means to, though Cabaret has said the same before.
+#[test]
+fn what_a_person_does_on_the_forge_still_wins() {
+    let (fixture, tip) = exported();
+    fixture.archive("child");
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    let closed = by_app("closed", 30, vec![archive(tip)]);
+    import(&fixture, &[ForgeEvent { by_app: false, ..closed.clone() }]);
+    expect![[r#"archived, Some("child"), on {"main"}, reviewing owners"#]].assert_eq(&standing(&fixture));
+
+    // Also just after the app did it.
+    let (fixture, tip) = exported();
+    fixture.archive("child");
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    let reopened = by_app("reopened", 40, vec![LogAction::Unarchive]);
+    let by_hand = ForgeEvent { id: "by-hand".parse().unwrap(), by_app: false, time: 50, ..closed.clone() };
+    let by_hand = ForgeEvent { actions: vec![archive(tip)], ..by_hand };
+    import(&fixture, &[closed, reopened, by_hand]);
+    expect![[r#"archived, Some("child"), on {"main"}, reviewing owners"#]].assert_eq(&standing(&fixture));
+}
+
+/// An app may do what nothing here asked for, as a merge queue closes what it merges.
+#[test]
+fn what_an_app_does_of_its_own_accord_wins() {
+    let (fixture, tip) = exported();
+    retitle(&fixture, "Retitled");
+    import(
+        &fixture,
+        &[
+            by_app("closed", 30, vec![archive(tip)]),
+            by_app("renamed", 30, vec![LogAction::SetTitle { title: Some("Tidied".into()) }]),
+        ],
+    );
+    expect![[r#"archived, Some("Tidied"), on {"main"}, reviewing owners"#]].assert_eq(&standing(&fixture));
 }
