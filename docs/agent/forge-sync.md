@@ -24,7 +24,7 @@ So for a field written from both sides, the value is the latest forge event's un
 
 ### Everyone Is the Bridge
 
-Any device whose repository sets `cabaret.forge.sync` to `import` or `import-export` (`cab config forge-sync set import`) and has a forge credential imports during `cab sync`. It is off by default, so that one device, such as a headless `cab sync` run by a bot, can import for everyone through the logs. Identical event commits make any number of importers safe, so a solo user, a small team, and a bot are the same code. Actions the forge attributes to a person (an approval, a comment) can only be pushed by that person's own device.
+Any device whose repository sets `cabaret.forge.sync` to anything but `off` (`cab config forge-sync set import`) and has a forge credential imports during `cab sync`. It is off by default, so that one device, such as a headless `cab sync` run by a bot, can import for everyone through the logs. Identical event commits make any number of importers safe, so a solo user, a small team, and a bot are the same code. Actions the forge attributes to a person (an approval, a comment) can only be pushed by that person's own device.
 
 ### Linkage
 
@@ -64,9 +64,9 @@ Every imported commit carries its forge event id. Nothing links a local write to
 - `cabaret-forge`, whose `github` module holds the GraphQL query for a pull request's history, lenient response types, and the reading of that history as events. Opening is synthesized under the pull request's own id, since GitHub keeps no event for it.
 - `github::GitHub`, the client: it lists pull requests by last update over REST, and fetches one pull request's history over GraphQL a page at a time. It uses the `curl` crate gix already builds, so it adds no dependencies and nothing is async.
 - The import in `cab sync`, after origin's logs are merged and before anything is pushed: it lists the pull requests changed since the time kept in git config as `cabaret.forge.imported` (those open, the first time), and imports the history of each that is not from a fork and is either open or already has a log. Unless `cabaret.forge.sync` asks for it, without a GitHub origin, or without a token it does nothing.
-- `Cabaret::forge_exports`, which says what exporting would do without doing it: for each open change with one parent that you own, or anyone does where the repository sets `cabaret.forge.export` to `all` (`cab config forge-export set all`), open its forge change once it is up for review, or bring that forge change's title, parent and description level with it. It compares the change with `Metadata::forge`, the fold of its forge events alone. `cab sync --dry-run` lists it.
+- `Cabaret::forge_exports`, which says what exporting would do without doing it: for each open change with one parent, open its forge change once it is up for review, or bring that forge change's title, parent and description level with it. Those are your changes alone under `import-export`, and otherwise everyone's, being the most that turning export on could do. It compares the change with `Metadata::forge`, the fold of its forge events alone. `cab sync --dry-run` lists it.
 - `Cabaret::review_left`, the safeguards on review that landing checks, for whoever asks; `Cabaret::review_check`, which words them as a commit status; and the posting in `cab sync`, last of all.
-- The export in `cab sync`, after pushing: it carries out `forge_exports` against GitHub, opening a pull request or editing its title, base and body. It is off unless the repository sets `cabaret.forge.sync` to `import-export` (`cab config forge-sync set import-export`), since it writes where people who do not use Cabaret will see.
+- The export in `cab sync`, after pushing: it carries out `forge_exports` against GitHub, opening a pull request or editing its title, base and body. It is off unless the repository sets `cabaret.forge.sync` to `import-export`, for a device exporting its owner's changes, or `import-export-all`, for one exporting everyone's, since it writes where people who do not use Cabaret will see.
 
 ## Remaining
 

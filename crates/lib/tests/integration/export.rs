@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    ForgeChangeId, ForgeExporting, Identity, Scope,
+    ForgeChangeId, ForgeSyncing, Identity, Scope,
     log::{self, EventPlace, ForgeEvent, Format, LogAction},
 };
 use expect_test::{Expect, expect};
@@ -188,6 +188,7 @@ fn changes_of_others_are_left_alone_unless_told_and_archived_ones_always() {
         .cabaret
         .set_reviewing(&id("theirs"), cabaret_lib::Reviewing::Owners, &BTreeSet::from(["non-owner".parse().unwrap()]))
         .unwrap();
+    fixture.cabaret.set_config(Scope::Local, &ForgeSyncing::ImportExport).unwrap();
     check(
         &fixture,
         &expect![[
@@ -196,7 +197,7 @@ fn changes_of_others_are_left_alone_unless_told_and_archived_ones_always() {
     );
     fixture.archive("child");
     check(&fixture, &expect!["[]"]);
-    fixture.cabaret.set_config(Scope::Local, &ForgeExporting::All).unwrap();
+    fixture.cabaret.set_config(Scope::Local, &ForgeSyncing::ImportExportAll).unwrap();
     check(
         &fixture,
         &expect![[

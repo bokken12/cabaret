@@ -25,7 +25,7 @@ All of it comes from flags or the environment, so that nothing of a deployment l
 | `CABARET_GITHUB_CLIENT_ID`, `CABARET_GITHUB_CLIENT_SECRET` | The OAuth app to sign in through, for `github`. |
 | `GITHUB_TOKEN` | What forge import authenticates with, as for `cab sync`. Leave it out to use git's credential helpers, as a GitHub App must: its tokens last an hour, and a helper can make each when asked. |
 
-What syncing exchanges with the forge is the clone's own setting: `cab config forge-sync set import` there. To export for everyone it also needs `cab config forge-export set all`, which `/exports` shows the effect of before `forge-sync` is `import-export`. Whether it posts the review check is another: `cab config forge-check set true`.
+What syncing exchanges with the forge is the clone's own setting: `cab config forge-sync set import` there. `import-export-all` also exports everyone's changes; `/exports` shows what that would do before it is set. Whether it posts the review check is another: `cab config forge-check set true`.
 
 ## Who Is Asking
 
