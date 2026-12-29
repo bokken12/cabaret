@@ -24,6 +24,9 @@ fn location(response: &Response<String>) -> Option<&str> {
     response.headers().get(LOCATION).map(|location| location.to_str().unwrap())
 }
 
+/// Whether `response` is the page strangers are met with.
+fn welcomed(response: &Response<String>) -> bool { response.body().contains("Sign in with GitHub") }
+
 /// A stand-in for GitHub that grants the code `code-of-<login>` to `<login>`, and the server on
 /// `fixture` that signs in through it.
 fn signing_in(fixture: &Fixture) -> App {
@@ -92,9 +95,18 @@ impl Browser {
         self.request(app, Method::POST, url, body)
     }
 
-    /// Open `url` and sign in as `login` when sent to, returning where that leads back to.
+    /// Open `url` and press the button there to sign in.
+    fn press_sign_in(&mut self, app: &App, url: &str) -> Response<String> {
+        let page = self.get(app, url).into_body();
+        let (_, back) = page.split_once(r#"name="back" value=""#).unwrap();
+        let back = back.split_once('"').unwrap().0.replace("&amp;", "&");
+        let body: String = form_urlencoded::Serializer::new(String::new()).append_pair("back", &back).finish();
+        self.post(app, "/sign-in", &body)
+    }
+
+    /// Open `url` and sign in there as `login`, returning where that leads back to.
     fn sign_in(&mut self, app: &App, url: &str, login: &str) -> String {
-        let sent = self.get(app, url);
+        let sent = self.press_sign_in(app, url);
         assert_eq!(sent.status(), 303);
         let (_, state) = location(&sent).unwrap().split_once("&state=").unwrap();
         let back = self.get(app, &format!("/sign-in?code=code-of-{login}&state={state}"));
@@ -118,11 +130,19 @@ fn two_owners() -> Fixture {
 }
 
 #[test]
-fn stranger_is_sent_to_github_and_back_to_where_they_were_headed() {
+fn stranger_is_welcomed_then_sent_to_github_and_back_to_where_they_were_headed() {
     let fixture = two_owners();
     let app = signing_in(&fixture);
     let mut browser = Browser::default();
-    let sent = browser.get(&app, "/change?id=danas");
+    let welcome = browser.get(&app, "/change?id=danas");
+    assert_eq!((welcome.status().as_u16(), welcome.headers().get(SET_COOKIE)), (200, None));
+    expect![[r#"
+         class="page welcome">
+        <h1>Cabaret</h1>
+        <p>Code review that keeps track of what you have read, and of what is waiting on you.</p>
+        <form class="primary" method="post" action="/sign-in"><input type="hidden" name="back" value="/change?id=danas"><button>Sign in with GitHub</button></form>
+    "#]].assert_eq(welcome.body().split_once("<main").unwrap().1.split_once("</main>").unwrap().0);
+    let sent = browser.press_sign_in(&app, "/change?id=danas");
     let authorize = location(&sent).unwrap();
     let (url, state) = authorize.split_once("&state=").unwrap();
     assert!(url.ends_with("/login/oauth/authorize?client_id=id"), "{url}");
@@ -189,7 +209,7 @@ fn sign_in_must_end_in_the_browser_that_started_it() {
         r#"400 <p class="empty">that sign-in did not start in this browser; open Cabaret again to start one</p>"#
     ]]
     .assert_eq(&failure(browser.get(&app, "/sign-in?code=code-of-dana&state=guessed")));
-    let sent = browser.get(&app, "/");
+    let sent = browser.press_sign_in(&app, "/");
     let (_, state) = location(&sent).unwrap().split_once("&state=").unwrap();
     expect![[
         r#"400 <p class="empty">that sign-in did not start in this browser; open Cabaret again to start one</p>"#
@@ -200,10 +220,22 @@ fn sign_in_must_end_in_the_browser_that_started_it() {
     assert_eq!(browser.get(&app, "/sign-in?code=code-of-dana").status(), 400);
     assert_eq!(browser.get(&app, "/favicon.ico").status(), 404);
     // Still a stranger, to pages and to actions.
-    assert_eq!(browser.get(&app, "/").status(), 303);
+    assert!(welcomed(&browser.get(&app, "/")));
     assert_eq!(browser.post(&app, "/act", "").status(), 401);
     let guessing = Request::get("/").header(HOST, "cabaret.example").header(COOKIE, "cabaret_session=guessed");
-    assert!(location(&app.respond(&guessing.body(String::new()).unwrap())).is_some());
+    assert!(welcomed(&app.respond(&guessing.body(String::new()).unwrap())));
+}
+
+#[test]
+fn only_this_sites_own_button_starts_a_sign_in() {
+    let fixture = two_owners();
+    let app = signing_in(&fixture);
+    let status = |body: &str| Browser::default().post(&app, "/sign-in", body).status().as_u16();
+    assert_eq!(status("back=https%3A%2F%2Fexample.com%2F"), 400);
+    assert_eq!(status(""), 400);
+    let elsewhere = request(Method::POST, "/sign-in").header("Sec-Fetch-Site", "cross-site");
+    let elsewhere = app.respond(&elsewhere.body("back=%2F".to_owned()).unwrap());
+    assert_eq!((elsewhere.status().as_u16(), elsewhere.headers().get(SET_COOKIE)), (403, None));
 }
 
 #[test]
@@ -212,7 +244,8 @@ fn sign_ins_started_side_by_side_each_end_where_they_were_headed() {
     let app = signing_in(&fixture);
     let mut browser = Browser::default();
     let state = |sent: Response<String>| location(&sent).unwrap().split_once("&state=").unwrap().1.to_owned();
-    let (home, change) = (state(browser.get(&app, "/")), state(browser.get(&app, "/change?id=danas")));
+    let (home, change) =
+        (state(browser.press_sign_in(&app, "/")), state(browser.press_sign_in(&app, "/change?id=danas")));
     let mut back = |state: &str| {
         let back = browser.get(&app, &format!("/sign-in?code=code-of-dana&state={state}"));
         location(&back).unwrap().to_owned()
@@ -233,7 +266,7 @@ fn signing_out_makes_a_stranger_again() {
     assert_eq!(browser.0, []);
     // The key it held is no longer one, whoever still holds it.
     browser.0 = held;
-    assert!(location(&browser.get(&app, "/")).unwrap().contains("/login/oauth/authorize"));
+    assert!(welcomed(&browser.get(&app, "/")));
 }
 
 #[test]

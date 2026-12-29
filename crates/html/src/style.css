@@ -767,6 +767,16 @@ dialog.keys kbd {
   font-family: var(--mono);
 }
 
+.welcome {
+  padding-top: 18vh;
+  text-align: center;
+}
+
+.welcome p {
+  margin: 0.5rem 0 1.5rem;
+  color: var(--muted);
+}
+
 .refused {
   margin: 0.75rem 0;
   padding-left: 1.2rem;

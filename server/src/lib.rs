@@ -9,3 +9,4 @@ pub mod http;
 pub mod log;
 pub mod sync;
 pub mod viewing;
+mod welcome;

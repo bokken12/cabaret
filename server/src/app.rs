@@ -19,7 +19,7 @@ use crate::{
     auth::{self, Auth, Sessions, Visitor},
     document,
     sync::Schedule,
-    viewing,
+    viewing, welcome,
 };
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -96,7 +96,8 @@ fn notice(request: &Request<String>) -> Option<String> {
     Some(text.into_owned())
 }
 
-/// Where GitHub sends back whoever signed in there: the callback URL its OAuth app is given.
+/// Where a stranger posts to be sent to GitHub, and where GitHub sends them back signed in: the
+/// callback URL its OAuth app is given.
 pub const SIGN_IN: &str = "/sign-in";
 const SIGN_OUT: &str = "/sign-out";
 
@@ -132,6 +133,20 @@ impl App {
                 Self::sign_in(sessions, request)
                     .unwrap_or_else(|error| stranger(StatusCode::BAD_REQUEST, &format!("{error:?}")))
             }
+            // A page opened before signing in elsewhere in the browser still has the button.
+            (Visitor::Stranger(sessions) | Visitor::SignedIn(sessions, _), &Method::POST, SIGN_IN) => {
+                match (Provenance::of(request.headers()), welcome::parse(request.body())) {
+                    (Provenance::Elsewhere, _) => {
+                        stranger(StatusCode::FORBIDDEN, "that form was posted from another site")
+                    }
+                    (Provenance::Here, None) => stranger(StatusCode::BAD_REQUEST, "no form here posts that"),
+                    (Provenance::Here, Some(back)) => {
+                        let state = auth::secret();
+                        let signing_in = auth::set_cookie(&auth::signing_in(&state), &back.href(), SIGNING_IN);
+                        with_cookie(redirect(&sessions.app.authorize_url(&state)), &signing_in)
+                    }
+                }
+            }
             (Visitor::SignedIn(sessions, _), &Method::POST, SIGN_OUT) => match Provenance::of(request.headers()) {
                 Provenance::Here => {
                     let signed_out = with_cookie(redirect("/"), &sessions.sign_out(cookies(request)));
@@ -139,12 +154,12 @@ impl App {
                 }
                 Provenance::Elsewhere => stranger(StatusCode::FORBIDDEN, "that form was posted from another site"),
             },
-            (Visitor::Stranger(sessions), &Method::GET, _) => {
+            (Visitor::Stranger(_), &Method::GET, _) => {
                 match View::parse(path, query).or_else(|| viewing::back(path, query)) {
-                    Some(view) => {
-                        let state = auth::secret();
-                        let signing_in = auth::set_cookie(&auth::signing_in(&state), &view.href(), SIGNING_IN);
-                        with_cookie(redirect(&sessions.app.authorize_url(&state)), &signing_in)
+                    Some(back) => {
+                        let body = welcome::page(&back);
+                        let document = document::document("Sign in", None, &self.schedule.status(), &body);
+                        response(StatusCode::OK, HTML, document)
                     }
                     None => stranger(StatusCode::NOT_FOUND, "no such page"),
                 }
