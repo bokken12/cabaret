@@ -298,6 +298,8 @@ pub struct Memos {
     pub(super) merge_bases: Mutex<BTreeMap<[RevisionId; 2], BTreeSet<RevisionId>>>,
     /// What the log ending at each commit folds to.
     logs: Mutex<BTreeMap<ObjectId, Logged>>,
+    /// The conflict markers a tip holds, by it and its bases.
+    conflicts: Mutex<BTreeMap<(RevisionId, BTreeSet<RevisionId>), BTreeSet<ConflictMarker>>>,
 }
 
 impl<'txn> Change<'txn> {
@@ -735,9 +737,15 @@ impl<'txn> Change<'txn> {
         if self.is_root() {
             return Ok(BTreeSet::new());
         }
-        let txn = self.txn;
+        let bases: BTreeSet<RevisionId> = self.bases()?.into();
+        let Transaction { repo, memos: Memos { conflicts, .. }, .. } = self.txn;
+        let key = (self.tip, bases.clone());
+        let kept = conflicts.lock().expect("no holder panics").get(&key).cloned();
+        if let Some(kept) = kept {
+            return Ok(kept);
+        }
         let mut written: Option<BTreeSet<RepoPath>> = None;
-        for base in self.bases()? {
+        for base in bases {
             let changed = self.changed_files_between(base, self.tip, &[])?.into_iter().map(|file| file.path().clone());
             written = Some(match written {
                 Some(written) => changed.filter(|path| written.contains(path)).collect(),
@@ -745,8 +753,8 @@ impl<'txn> Change<'txn> {
             });
         }
 
-        let tip = txn.repo.find_commit(self.tip.0)?.tree()?;
-        let mut conflicts = BTreeSet::new();
+        let tip = repo.find_commit(self.tip.0)?.tree()?;
+        let mut found = BTreeSet::new();
         for path in written.expect("a change has a base") {
             // A deleted file holds nothing.
             let Some(entry) = tree::entry(&tip, path.as_bstr())? else { continue };
@@ -756,9 +764,10 @@ impl<'txn> Change<'txn> {
             }
             let object = entry.object()?;
             let opening = (1..).zip(object.data.lines()).filter(|(_, line)| opens_conflict(line));
-            conflicts.extend(opening.map(|(line, _)| ConflictMarker { path: path.clone(), line }));
+            found.extend(opening.map(|(line, _)| ConflictMarker { path: path.clone(), line }));
         }
-        Ok(conflicts)
+        conflicts.lock().expect("no holder panics").insert(key, found.clone());
+        Ok(found)
     }
 
     /// The files [`Self::conflicts`] are in.
