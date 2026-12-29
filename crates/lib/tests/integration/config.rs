@@ -1,10 +1,11 @@
 //! Settings live in git config: writing one rewrites the scope's file, and the writer reads the
 //! new value back without reopening.
 
-use cabaret_lib::{Hints, Identity, Scope, SyncInterval};
-use expect_test::expect;
+use cabaret_lib::{Hints, Identity, Prefix, Scope, SyncInterval};
+use expect_test::{Expect, expect};
+use jiff::{Timestamp, tz::TimeZone};
 
-use super::fixture::{Fixture, bob};
+use super::fixture::{Fixture, bob, id};
 
 #[test]
 fn set_setting_is_written_to_local_config_and_read_back() {
@@ -144,4 +145,38 @@ fn sync_interval_parses_as_seconds_with_zero_never() {
         ]
     "#]]
     .assert_debug_eq(&parsed);
+}
+
+/// `template` applied to `walnut-ember` on 2026-09-24 at 15:04:05 UTC, or why it cannot be.
+fn check_prefix(template: &str, expected: &Expect) {
+    let now = "2026-09-24T15:04:05Z".parse::<Timestamp>().unwrap().to_zoned_datetime(TimeZone::UTC);
+    let applied = template.parse::<Prefix>().and_then(|prefix| prefix.apply(&id("walnut-ember"), &now));
+    expected.assert_eq(&match applied {
+        Ok(id) => id.to_string(),
+        Err(error) => format!("{error:?}"),
+    });
+}
+
+#[test]
+fn prefix_goes_before_id() {
+    check_prefix("", &expect!["walnut-ember"]);
+    check_prefix("joel-", &expect!["joel-walnut-ember"]);
+    check_prefix("joel/", &expect!["joel/walnut-ember"]);
+}
+
+#[test]
+fn prefix_escapes_expand_to_creation_time() { check_prefix("joel/%Y%m%d-", &expect!["joel/20260924-walnut-ember"]); }
+
+#[test]
+fn prefix_that_cannot_begin_an_id_is_refused() {
+    check_prefix("%H:%M-", &expect![[r#""%H:%M-" cannot prefix a change id: Reference name contains invalid byte: ":""#]]);
+    check_prefix("%J-", &expect![[r#""%J-" cannot prefix a change id: strftime formatting failed: found unrecognized specifier directive `J`"#]]);
+}
+
+#[test]
+fn generated_ids_take_the_configured_prefix() {
+    let mut fixture = Fixture::new();
+    assert!(!fixture.cabaret.generate_id().unwrap().to_string().contains('/'));
+    fixture.cabaret.set_config(Scope::Local, &"alice/".parse::<Prefix>().unwrap()).unwrap();
+    assert!(fixture.cabaret.generate_id().unwrap().to_string().starts_with("alice/"));
 }
