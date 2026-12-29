@@ -1,0 +1,1 @@
+On home in a browser, `V` and shift-click select changes, and `!r`, `!l`, `!a`, `!e` and `!v` then act on each, in the order the editor goes through them. It stops at the first refused or left with conflicts, saying what was done before. Proceeding past a refusal goes on with the changes left, and allows only what refused that one change.
