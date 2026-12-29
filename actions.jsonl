@@ -1,2 +1,10 @@
-{"action":"remove-parent","parent":"impotency-whomever-82y2wbbd"}
-{"action":"add-parent","parent":"main"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/action.rs","revision":"14ee7c2a02a6734ca801856587f7707d898f0872"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/ask.rs","revision":"14ee7c2a02a6734ca801856587f7707d898f0872"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/change.rs","revision":"14ee7c2a02a6734ca801856587f7707d898f0872"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/command.rs","revision":"14ee7c2a02a6734ca801856587f7707d898f0872"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/keys.js","revision":"14ee7c2a02a6734ca801856587f7707d898f0872"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/markup.rs","revision":"14ee7c2a02a6734ca801856587f7707d898f0872"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/style.css","revision":"14ee7c2a02a6734ca801856587f7707d898f0872"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/view.rs","revision":"14ee7c2a02a6734ca801856587f7707d898f0872"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/actions.rs","revision":"14ee7c2a02a6734ca801856587f7707d898f0872"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/pages.rs","revision":"14ee7c2a02a6734ca801856587f7707d898f0872"}
