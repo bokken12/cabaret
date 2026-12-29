@@ -707,6 +707,16 @@ impl<'txn> Change<'txn> {
         Ok(text?.parse::<SharedConfig>().map_err(|error| format!("{CONFIG_FILE}: {error:?}"))?)
     }
 
+    /// How many owners the change is to have: as many as its own config asks for, or a parent's if
+    /// more, as what it lands into has a say that it cannot edit away.
+    pub fn minimum_owners(&self) -> Result<usize> {
+        let mut minimum = self.config()?.minimum_owners;
+        for parent in &self.parents {
+            minimum = minimum.max(self.txn.change(parent)?.config()?.minimum_owners);
+        }
+        Ok(minimum.get())
+    }
+
     /// The conflict markers its tip holds, as a conflicting [`Self::merge`] commits them until
     /// resolved, among the files that differ from every one of its bases: a conflict in a file taken
     /// whole from a parent is that parent's to resolve. A root is never conflicted, since landing

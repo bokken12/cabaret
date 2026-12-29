@@ -207,7 +207,7 @@ follow = "dave@example.com"
 - A file must satisfy every rule that matches it, from its own directory's file and each one above. `inherit = false` leaves out those above.
 - While `1 of storage` is unmet the change is on every member's home, and leaves the others' once one has reviewed.
 - A rule that waits for time to pass is left out for now.
-- The minimum number of owners is set once for the repository.
+- The minimum number of owners is set once for the repository. A change has as many as its own config asks for or any parent's, whichever is more, so it can raise the number it lands under and not lower it.
 
 ### Repository-wide settings live in a root config file
 
