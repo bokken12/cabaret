@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use cabaret_config::{ForgeCheck, ForgeCursor, ForgeExporting, ForgeSyncing, Scope, SyncedAt};
+use cabaret_config::{ForgeCheck, ForgeCursor, ForgeExportLimit, ForgeExporting, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Error, ForgeChangeId, Landing, Result, Reviewing, RevisionId,
@@ -121,6 +121,31 @@ pub struct Synced {
     // TODO-someday(joel): landing such a change from here is to be a safeguard, once landing
     // asks a repository that allows no merge commits for a squash.
     pub squashed: BTreeSet<ChangeId>,
+    /// The exports it held back, if it did.
+    pub held: Option<HeldExports>,
+}
+
+/// Exports too many for one sync to make, so that it makes none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldExports {
+    pub pending: usize,
+    pub limit: ForgeExportLimit,
+}
+
+impl fmt::Display for HeldExports {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { pending, limit } = self;
+        write!(
+            f,
+            "exports pending: {pending}, over the limit of {limit} a sync, so none are made; forge-export-limit sets it"
+        )
+    }
+}
+
+/// What exporting did.
+enum Exporting {
+    Done { opened: bool },
+    Held(HeldExports),
 }
 
 /// What importing learned the forge had made of the changes imported.
@@ -300,14 +325,20 @@ impl Cabaret {
             }
         }
         // A forge change opened just now is known of at once, so that landing goes through it.
-        if self.export_forge()? {
-            squashed.extend(self.import_forge()?.squashed);
-        }
+        let held = match self.export_forge()? {
+            Exporting::Held(held) => Some(held),
+            Exporting::Done { opened } => {
+                if opened {
+                    squashed.extend(self.import_forge()?.squashed);
+                }
+                None
+            }
+        };
         self.post_review_checks()?;
         self.archive_quiet_logs()?;
         cabaret_config::set(&repo, Scope::Local, &started)?;
         maintain(&repo)?;
-        Ok(Synced { apart, squashed })
+        Ok(Synced { apart, squashed, held })
     }
 
     /// What the review check says of `change_id`'s forge change, whose head is `head`: whether
@@ -430,23 +461,33 @@ impl Cabaret {
     /// Tell origin's forge what changes here say that their forge changes do not; see
     /// [`Self::forge_exports`]. Runs after pushing, since a forge change needs its branch on
     /// origin, and only where the repository has asked for it: unlike importing, it writes where
-    /// people who have never heard of Cabaret will see. Returns whether it opened a forge change.
-    fn export_forge(&self) -> Result<bool> {
+    /// people who have never heard of Cabaret will see.
+    fn export_forge(&self) -> Result<Exporting> {
         let repo = self.reloaded()?;
         match forge_syncing(&repo)? {
-            ForgeSyncing::Off | ForgeSyncing::Import => return Ok(false),
+            ForgeSyncing::Off | ForgeSyncing::Import => return Ok(Exporting::Done { opened: false }),
             ForgeSyncing::ImportExport => {}
         }
-        let Some(github) = github(&repo)? else { return Ok(false) };
+        let Some(github) = github(&repo)? else { return Ok(Exporting::Done { opened: false }) };
+        let exports = self.forge_exports()?;
+        if let Some(held) = self.held_exports(&exports)? {
+            return Ok(Exporting::Held(held));
+        }
         let mut opened = false;
-        for export in self.forge_exports()? {
+        for export in exports {
             let written = write_export(&github, &export);
             if let Some(outcome) = written.as_ref().map(|number| *number).transpose() {
                 (self.on_export)(&Exported { export: &export, outcome });
             }
             opened |= written?.is_some() && export.forge.is_none();
         }
-        Ok(opened)
+        Ok(Exporting::Done { opened })
+    }
+
+    /// Whether a sync would hold `exports` back, being more than [`ForgeExportLimit`].
+    pub fn held_exports(&self, exports: &[ForgeExport]) -> Result<Option<HeldExports>> {
+        let limit = cabaret_config::get::<ForgeExportLimit>(&self.reloaded()?)?.unwrap_or_default();
+        Ok((exports.len() > limit.0).then_some(HeldExports { pending: exports.len(), limit }))
     }
 
     /// The repository as it now is on disk: config is otherwise read as of opening, and an

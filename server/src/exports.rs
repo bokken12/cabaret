@@ -7,7 +7,7 @@ use std::{
 };
 
 use cabaret_html::markup::{escape, id_link};
-use cabaret_lib::{Edit, Exported, ForgeChangeId, ForgeExport};
+use cabaret_lib::{Edit, Exported, ForgeChangeId, ForgeExport, HeldExports};
 use jiff::Timestamp;
 
 use crate::log::log;
@@ -72,8 +72,9 @@ impl Exports {
     }
 
     /// The page of them, latest first, under those `pending`: what the next sync would write were it
-    /// to export.
-    pub fn page(&self, pending: &[ForgeExport]) -> String {
+    /// to export, unless they are `held`.
+    pub fn page(&self, pending: &[ForgeExport], held: Option<HeldExports>) -> String {
+        let held = held.map_or_default(|held| format!("<p class=\"blocked\">{held}</p>\n"));
         let pending: String = pending.iter().map(|export| item("", export, None, "")).collect();
         let recent: String = self
             .records()
@@ -89,7 +90,7 @@ impl Exports {
             })
             .collect();
         format!(
-            "<main class=\"page\">\n<h1>Exports</h1>\n{}{}</main>\n",
+            "<main class=\"page\">\n<h1>Exports</h1>\n{held}{}{}</main>\n",
             section("Pending, if exporting", "nothing", &pending),
             section("Latest since the server started", "none", &recent),
         )

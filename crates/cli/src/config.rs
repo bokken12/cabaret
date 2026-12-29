@@ -1,6 +1,6 @@
 use cabaret_lib::{
-    Cabaret, ForgeCheck, ForgeExporting, ForgeSyncing, Hints, Identity, PageFormat, Prefix, Result, Scope, Setting,
-    SyncInterval,
+    Cabaret, ForgeCheck, ForgeExportLimit, ForgeExporting, ForgeSyncing, Hints, Identity, PageFormat, Prefix, Result,
+    Scope, Setting, SyncInterval,
 };
 use clap::Subcommand;
 
@@ -40,6 +40,12 @@ pub enum ConfigCommand {
     ForgeExport {
         #[command(subcommand)]
         command: SettingCommand<ForgeExporting>,
+    },
+    /// The most pull requests one sync may open or edit; one that would do more does none. 10
+    /// unless set.
+    ForgeExportLimit {
+        #[command(subcommand)]
+        command: SettingCommand<ForgeExportLimit>,
     },
     /// Whether syncing posts the review check on each of origin's pull requests: whether its
     /// review lets its change land. False unless set: one device posts for everyone.
@@ -89,6 +95,7 @@ impl ConfigCommand {
             ConfigCommand::Prefix { command } => command.run(cabaret),
             ConfigCommand::ForgeSync { command } => command.run(cabaret),
             ConfigCommand::ForgeExport { command } => command.run(cabaret),
+            ConfigCommand::ForgeExportLimit { command } => command.run(cabaret),
             ConfigCommand::ForgeCheck { command } => command.run(cabaret),
             ConfigCommand::Hints { command } => command.run(cabaret),
             ConfigCommand::Pages { command } => command.run(cabaret),

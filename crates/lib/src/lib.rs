@@ -9,7 +9,7 @@ mod workspace;
 
 pub use cabaret::{Audience, Cabaret, Place, Rebase};
 pub use cabaret_config::{
-    ForgeCheck, ForgeExporting, ForgeSyncing, Hints, PageFormat, Prefix, Scope, Setting, SyncInterval,
+    ForgeCheck, ForgeExportLimit, ForgeExporting, ForgeSyncing, Hints, PageFormat, Prefix, Scope, Setting, SyncInterval,
 };
 pub use cabaret_forge::github::{CommitStatus, StatusState};
 pub use cabaret_page::{
@@ -24,6 +24,6 @@ pub use cabaret_types::{
     WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
 pub use gix;
-pub use sync::{Edit, Exported, ForgeExport, ForgeMerge, Synced};
+pub use sync::{Edit, Exported, ForgeExport, ForgeMerge, HeldExports, Synced};
 pub use transaction::ForgeChange;
 pub use workspace::Prune;

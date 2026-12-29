@@ -270,7 +270,9 @@ impl Visit<'_> {
     /// The document of what syncing has exported, and has yet to.
     fn exports(&self) -> Result<String> {
         let App { cabaret, exports, .. } = self.app;
-        self.document("Exports", &exports.page(&cabaret.forge_exports()?), &home())
+        let pending = cabaret.forge_exports()?;
+        let held = cabaret.held_exports(&pending)?;
+        self.document("Exports", &exports.page(&pending, held), &home())
     }
 
     /// The document to choose on whom to view as, leading back to `back`.

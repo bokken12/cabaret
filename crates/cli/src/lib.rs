@@ -70,8 +70,13 @@ pub fn run() -> Result<()> {
         Command::Change { command } => command.run(&cabaret()?)?,
         Command::Config { command } => command.run(cabaret()?)?,
         Command::Sync { dry_run: true } => {
-            for export in cabaret()?.forge_exports()? {
+            let cabaret = cabaret()?;
+            let exports = cabaret.forge_exports()?;
+            for export in &exports {
                 println!("{export}");
+            }
+            if let Some(held) = cabaret.held_exports(&exports)? {
+                eprintln!("cab: {held}");
             }
         }
         Command::Sync { dry_run: false } => {
@@ -79,6 +84,9 @@ pub fn run() -> Result<()> {
             let synced = ignoring_sigpipe(|| cabaret.sync())?;
             for (change, reason) in synced.apart {
                 println!("kept {change}: {reason}");
+            }
+            if let Some(held) = synced.held {
+                println!("{held}");
             }
             for change in synced.squashed {
                 println!(

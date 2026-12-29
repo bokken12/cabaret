@@ -1,6 +1,6 @@
 //! The page of what syncing has written to the forge.
 
-use cabaret_lib::{Error, Exported, ForgeChange, ForgeChangeId, ForgeExport};
+use cabaret_lib::{Error, Exported, ForgeChange, ForgeChangeId, ForgeExport, ForgeExportLimit, Scope};
 use cabaret_server::app::App;
 use expect_test::expect;
 
@@ -21,7 +21,7 @@ fn page(app: &App) -> String {
 
 #[test]
 fn shows_pending_exports_over_past_ones() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
     fixture.root("main", &[("greeting.txt", "hello\n")]);
     let app = app(&fixture);
     expect![[r#"
@@ -39,6 +39,7 @@ fn shows_pending_exports_over_past_ones() {
     fixture.request_review("child");
     let exports = fixture.cabaret.forge_exports().unwrap();
     let [open] = &exports[..] else { panic!("{exports:?}") };
+    fixture.cabaret.set_config(Scope::Local, &ForgeExportLimit(0)).unwrap();
     app.exports.record(&Exported { export: open, outcome: Ok(ForgeChangeId(1)) });
     let edit = ForgeExport {
         forge: Some(ForgeChange {
@@ -53,6 +54,7 @@ fn shows_pending_exports_over_past_ones() {
     app.exports.record(&Exported { export: &edit, outcome: Err(&refusal) });
     expect![[r#"
         <h1>Exports</h1>
+        <p class="blocked">exports pending: 1, over the limit of 0 a sync, so none are made; forge-export-limit sets it</p>
         <h2>Pending, if exporting</h2>
         <ul>
         <li><p>open for <a class="id" href="/change?id=child">child</a></p>

@@ -52,6 +52,9 @@ impl Schedule {
                 for (change, reason) in synced.apart {
                     log(format_args!("sync kept {change}: {reason}"));
                 }
+                if let Some(held) = synced.held {
+                    log(held);
+                }
                 None
             }
             Err(error) => {

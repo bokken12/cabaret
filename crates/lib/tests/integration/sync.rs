@@ -500,7 +500,7 @@ fn leaves_branches_origin_rewrote_under_unpushed_commits() {
     // However often it syncs, as an editor does in the background.
     for _ in 0..2 {
         let kept = clone.cabaret.sync().unwrap();
-        expect![[r#"Synced { apart: {"child": "origin rewrote its history, and this branch has commits origin never had; fix it with git"}, squashed: {} }"#]]
+        expect![[r#"Synced { apart: {"child": "origin rewrote its history, and this branch has commits origin never had; fix it with git"}, squashed: {}, held: None }"#]]
         .assert_eq(&format!("{kept:?}"));
         assert_eq!(clone.tip("child"), ours);
         assert_eq!(origin.tip("child"), theirs);
@@ -529,7 +529,7 @@ fn reports_branches_origin_refuses_and_pushes_rest() {
     clone.commit("child", &[("child.txt", "child\n")]);
     clone.cabaret.set_title(&id("child"), Some("Retitled".into()), &BTreeSet::new()).unwrap();
     let kept = clone.cabaret.sync().unwrap();
-    expect![[r#"Synced { apart: {"main": "origin refused it: [remote rejected] (hook declined)"}, squashed: {} }"#]]
+    expect![[r#"Synced { apart: {"main": "origin refused it: [remote rejected] (hook declined)"}, squashed: {}, held: None }"#]]
         .assert_eq(&format!("{kept:?}"));
     assert_eq!(origin.tip("main"), before);
     assert_eq!(origin.tip("child"), clone.tip("child"));
@@ -650,7 +650,7 @@ fn leaves_workspace_with_uncommitted_changes_behind_origin() {
     let before = clone.tip("child");
     origin.commit("child", &[("child.txt", "child\n")]);
     let kept = clone.cabaret.sync().unwrap();
-    expect![[r#"Synced { apart: {"child": "behind origin: workspace main has uncommitted changes"}, squashed: {} }"#]]
+    expect![[r#"Synced { apart: {"child": "behind origin: workspace main has uncommitted changes"}, squashed: {}, held: None }"#]]
         .assert_eq(&format!("{kept:?}"));
     assert_eq!(clone.tip("child"), before);
     expect![[r#"

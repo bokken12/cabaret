@@ -31,4 +31,10 @@ fn lists_what_syncing_would_write() {
         open for some-feature, title "Say \"hi\"", base "main", description "Two\nlines."
     "#]]
     .assert_eq(&cab(&["sync", "--dry-run"]));
+    cab(&["config", "forge-export-limit", "set", "0"]);
+    expect![[r#"
+        open for some-feature, title "Say \"hi\"", base "main", description "Two\nlines."
+        cab: exports pending: 1, over the limit of 0 a sync, so none are made; forge-export-limit sets it
+    "#]]
+    .assert_eq(&cab(&["sync", "--dry-run"]));
 }

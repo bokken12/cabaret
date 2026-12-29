@@ -3,6 +3,7 @@
 
 mod forge_check;
 mod forge_cursor;
+mod forge_export_limit;
 mod forge_exporting;
 mod forge_syncing;
 mod hints;
@@ -15,6 +16,7 @@ mod synced_at;
 
 pub use forge_check::ForgeCheck;
 pub use forge_cursor::ForgeCursor;
+pub use forge_export_limit::ForgeExportLimit;
 pub use forge_exporting::ForgeExporting;
 pub use forge_syncing::ForgeSyncing;
 pub use hints::Hints;
