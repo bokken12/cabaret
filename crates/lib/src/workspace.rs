@@ -5,7 +5,7 @@ use std::{
 };
 
 use cabaret_types::{
-    ChangeId, ChangeIdRef, Result, WorkspaceId, WorkspaceIdRef,
+    ChangeId, ChangeIdRef, RepoPath, Result, WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
 };
 use gix::bstr::ByteSlice;
@@ -95,6 +95,11 @@ impl Cabaret {
 
     pub fn workspace_path(&self, workspace_id: WorkspaceIdRef<'_>) -> Result<PathBuf> {
         self.store.query(|txn| Ok(txn.workspace(workspace_id)?.path().to_owned()))
+    }
+
+    /// The submodules `workspace_id` has no clone of, which are left to the user to ask for.
+    pub fn uncloned_submodules(&self, workspace_id: WorkspaceIdRef<'_>) -> Result<BTreeSet<RepoPath>> {
+        self.store.query(|txn| txn.workspace(workspace_id)?.uncloned_submodules())
     }
 
     /// Create a workspace holding `change_id` at `path`, or the default location, and return

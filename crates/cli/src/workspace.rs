@@ -50,6 +50,10 @@ impl WorkspaceCommand {
             WorkspaceCommand::Add { change, path } => {
                 let path = cabaret.workspace_add(&change, path)?;
                 println!("{}", path.display());
+                let uncloned = cabaret.uncloned_submodules(cabaret.workspace_at(&path)?.to_ref())?.len();
+                if uncloned > 0 {
+                    eprintln!("submodules not cloned: {uncloned}; get one with `git submodule update --init <path>`");
+                }
             }
             WorkspaceCommand::Switch { switch_to, change, path, allow } => {
                 let workspace = match named(cabaret, change, path)? {

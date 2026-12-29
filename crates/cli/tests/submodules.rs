@@ -98,9 +98,25 @@ impl Repos {
 }
 
 #[test]
-fn new_workspace_has_its_submodules() {
+fn new_workspace_leaves_submodules_to_be_asked_for() {
     let repos = Repos::new();
-    repos.cab("app", "workspace add bump");
+    expect![[r#"
+        <root>/app-bump
+        submodules not cloned: 1; get one with `git submodule update --init <path>`
+    "#]]
+    .assert_eq(&repos.cab("app", "workspace add bump"));
+    expect![[r#"
+        no lib
+    "#]]
+    .assert_eq(&repos.state("app-bump"));
+    repos.cab("app-bump", "change discard .");
+    repos.cab("app-bump", "workspace switch drop");
+    repos.cab("app-bump", "workspace switch bump");
+    expect![[r#"
+        no lib
+    "#]]
+    .assert_eq(&repos.state("app-bump"));
+    repos.git("app-bump", "submodule --quiet update --init lib");
     expect![[r#"
         v2
     "#]]
@@ -215,6 +231,7 @@ fn rebase_moves_submodule_with_its_parent() {
     let repos = Repos::new();
     repos.cab("app", "change create mine --id mine --allow short-id --parent main");
     repos.cab("app", "workspace add mine");
+    repos.git("app-mine", "submodule --quiet update --init");
     fs::write(repos.path("app-mine/mine.txt"), "mine\n").unwrap();
     repos.cab("app-mine", "change commit");
     repos.git("app", "merge --quiet --ff-only bump");
@@ -248,6 +265,7 @@ fn work_in_a_submodule_is_kept() {
 fn removing_a_workspace_guards_unpushed_submodule_commits() {
     let repos = Repos::new();
     repos.cab("app", "workspace add bump");
+    repos.git("app-bump", "submodule --quiet update --init");
     repos.release("app-bump/lib", "v3");
     repos.cab("app-bump", "change commit");
     expect![[r#"
@@ -261,23 +279,30 @@ fn removing_a_workspace_guards_unpushed_submodule_commits() {
 #[test]
 fn unreachable_submodule_is_retried() {
     let repos = Repos::new();
+    repos.release("lib", "v3");
+    let released = repos.git("lib", "rev-parse v3");
+    repos.git("app", "switch --quiet --create ahead");
+    repos.git("app", &format!("update-index --cacheinfo 160000,{},lib", released.trim()));
+    repos.git("app", "commit --quiet --message ahead");
+    repos.git("app", "switch --quiet main");
     fs::rename(repos.path("lib"), repos.path("away")).unwrap();
     expect![[r#"
-        cab: everything else is done, but updating submodules failed; retry with `git submodule update --init --recursive`: fatal: repository '<root>/lib' does not exist
-        fatal: clone of '<root>/lib' into submodule path '<root>/app-bump/lib' failed
-        Failed to clone 'lib'. Retry scheduled
-        fatal: repository '<root>/lib' does not exist
-        fatal: clone of '<root>/lib' into submodule path '<root>/app-bump/lib' failed
-        Failed to clone 'lib' a second time, aborting
-    "#]].assert_eq(&repos.cab("app", "workspace add bump"));
-    expect![[r#"
-        no lib
-    "#]]
-    .assert_eq(&repos.state("app-bump"));
+        cab: everything else is done, but updating submodules failed; retry with `git submodule update --recursive`: fatal: '<root>/lib' does not appear to be a git repository
+        fatal: Could not read from remote repository.
+
+        Please make sure you have the correct access rights
+        and the repository exists.
+        fatal: '<root>/lib' does not appear to be a git repository
+        fatal: Could not read from remote repository.
+
+        Please make sure you have the correct access rights
+        and the repository exists.
+        fatal: Fetched in submodule path 'lib', but it did not contain <v3>. Direct fetching of that commit failed.
+    "#]].assert_eq(&repos.cab("app", "workspace switch ahead").replace(released.trim(), "<v3>"));
     fs::rename(repos.path("away"), repos.path("lib")).unwrap();
-    repos.cab("app-bump", "change discard .");
+    repos.cab("app", "change discard .");
     expect![[r#"
-        v2
+        v3
     "#]]
-    .assert_eq(&repos.state("app-bump"));
+    .assert_eq(&repos.state("app"));
 }
