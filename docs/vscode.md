@@ -42,6 +42,4 @@ VSCode has a few unusual features that could blend between these. E.g., it has a
 
 ### Decision
 
-Ultimately, I think that I care more about the in-editor native feel than making the Cabaret extension super pretty. Especially when its predominant view would be of diffs, which in the web I'd just want to open up Shiki to recreate VSCode to view, but would lose the user's settings in the process.
-
-I believe we could augment this somewhat by equipping the Cabaret extension with a sidebar element. This should ideally not be required for use, but could be e.g. status/info adjacent to whatever currently has your focus, and would have more freedom in its layout.
+After some experimentation with text buffers, they ultimately felt too clunky to force on users as the main Cabaret UI. Most Cabaret pages are therefore HTML, inserting native VSCode pages for diffs and similar where appropriate.
