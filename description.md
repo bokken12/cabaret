@@ -1,0 +1,1 @@
+Nobody waits on the review of a draft, and what the check said of one read as a demand: that its author had yet to endorse it. So a draft gets no check until it is ready. One that already has the check keeps it level, so that marking it ready again brings back nothing stale.
