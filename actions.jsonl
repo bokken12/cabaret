@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"server/tests/integration/pages.rs","revision":"62faaccdf8bd129fede4584ad924ebdc82419ba5"}
+{"action":"land","revision":"62faaccdf8bd129fede4584ad924ebdc82419ba5","bases":["8ae0c5f3fece17ab2889310c081ec91d1e20dc68"],"commit":"b68fb5aa9898fe5cea60b3f035e9de2d9f55bb68","into":"main"}
+{"action":"archive","tip":"62faaccdf8bd129fede4584ad924ebdc82419ba5"}
