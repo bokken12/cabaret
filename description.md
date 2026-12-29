@@ -1,0 +1,3 @@
+GitHub shows the edit history of a pull request's body to people but not to apps, so a server acting as an app could not import a repository where any had been edited.
+
+The body is now read as it stands, with when and by whom it was last edited. That last edit is one event, whose id is made from the pull request's and the time. Descriptions logs already hold are left alone, as importing sets none that a log has held before.
