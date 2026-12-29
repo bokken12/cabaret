@@ -139,7 +139,6 @@ fn stranger_is_welcomed_then_sent_to_github_and_back_to_where_they_were_headed()
     expect![[r#"
          class="page welcome">
         <h1>Cabaret</h1>
-        <p>Code review that keeps track of what you have read, and of what is waiting on you.</p>
         <form class="primary" method="post" action="/sign-in"><input type="hidden" name="back" value="/change?id=danas"><button>Sign in with GitHub</button></form>
     "#]].assert_eq(welcome.body().split_once("<main").unwrap().1.split_once("</main>").unwrap().0);
     let sent = browser.press_sign_in(&app, "/change?id=danas");
