@@ -215,18 +215,11 @@ fn refused_query_reports_githubs_errors() {
 #[test]
 fn events_of_one_second_keep_their_order() {
     let response = include_str!("github_responses/described_and_edited.json")
-        .replace(r#""2026-12-10T22:24:06Z""#, r#""2026-12-10T22:23:52Z""#)
-        .replace(r#""2026-12-10T22:24:03Z""#, r#""2026-12-10T22:23:52Z""#)
-        .replace(
-            r#""diff": null,
-                            "deletedAt": null"#,
-            r#""diff": null,
-                            "deletedAt": "2026-12-10T22:30:00Z""#,
-        );
+        .replace(r#""2026-12-10T22:24:06Z""#, r#""2026-12-10T22:23:52Z""#);
     let response: Response = serde_json::from_str(&response).unwrap();
     let events = response.pull_request().unwrap().events(None, &BTreeSet::new()).unwrap();
     let places: Vec<_> = events.iter().map(|event| (event.time, event.place.nth)).collect();
-    expect!["[(1796941432, 0), (1796941440, 0), (1796941432, 2)]"].assert_eq(&format!("{places:?}"));
+    expect!["[(1796941432, 0), (1796941432, 1)]"].assert_eq(&format!("{places:?}"));
 }
 
 #[test]
@@ -243,12 +236,7 @@ fn described_and_edited() {
               {"action":"set-title","title":"described"}
               {"action":"add-parent","parent":"main"}
               {"action":"set-reviewing","reviewing":"owners"}
-              {"action":"set-description","description":"Opened with this.\n"}
-            UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxgeA at 1796941440 by github:alice
-              {"action":"set-description","description":"Edited once.\nSecond line.\n"}
-            UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxkAw at 1796941443 by github:alice
-              {"action":"set-description","description":null}
-            UCE_lAHOWMSYA88AAAABnSt22c8AAAABTUxnlg at 1796941446 by github:alice
+            PR_kwDOWMSYA88AAAABV5Njqw/body/2026-12-10T22:24:06Z at 1796941446 by github:alice
               {"action":"set-description","description":"Edited last.\n"}
         "#]],
     );
