@@ -74,7 +74,7 @@ What should signify an inline comment needing to be addressed?
 
 - Iron uses "CR"
 
-honestly I kind of like "TODO"? It's longer, but feels more universally acknowledged - and in general I prefer to avoid acronyms?
+I'd kind of like "TODO" as universally understood, but I'm not sure about XTODO, so for now I'm sticking with CR/XCR.
 
 ## The landing page
 
