@@ -1,0 +1,1 @@
+`!or` and `!pr` ask which owner or parent of a change to remove, as the editor does, from a list that typing narrows. `!pf` fixes a change's parents, which its page also offers as a button when that is its next step.
