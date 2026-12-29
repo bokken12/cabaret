@@ -59,17 +59,9 @@ fn refusal(what: &str, why: &[String], again: &str, back: &View) -> String {
     format!(
         "<main class=\"page\">\n<h1>{}</h1>\n<ul class=\"refused\">\n{why}</ul>\n\
          <div class=\"actions\">{}{}</div>\n</main>\n",
-<<<<<<< overcoat-refined-ffbc8bgs
         escape(what),
         again,
-        button_link(back, "Cancel", None),
-||||||| base
-        button(again, "Proceed anyway", None),
-        button_link(&again.back, "Cancel", None),
-=======
-        button(again, "Proceed anyway", None),
-        button_link(&again.back, "Cancel", Some("Escape")),
->>>>>>> main
+        button_link(back, "Cancel", Some("Escape")),
     )
 }
 
