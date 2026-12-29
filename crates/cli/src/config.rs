@@ -1,5 +1,5 @@
 use cabaret_lib::{
-    Cabaret, ForgeCheck, ForgeExportLimit, ForgeExporting, ForgeSyncing, Hints, Identity, PageFormat, Prefix, Result,
+    Cabaret, ForgeCheck, ForgeExportLimit, ForgeSyncing, Hints, Identity, PageFormat, Prefix, Result,
     Scope, Setting, SyncInterval,
 };
 use clap::Subcommand;
@@ -29,17 +29,12 @@ pub enum ConfigCommand {
         command: SettingCommand<PageFormat>,
     },
     /// What syncing exchanges with origin's forge: off; import, reading its pull requests into
-    /// changes' logs; or import-export, also opening and editing pull requests to match your
-    /// changes. Off unless set: one device can import for everyone, through the logs.
+    /// changes' logs; import-export, also opening and editing pull requests to match your changes;
+    /// or import-export-all, to match everyone's. Off unless set: one device can import for
+    /// everyone, through the logs.
     ForgeSync {
         #[command(subcommand)]
         command: SettingCommand<ForgeSyncing>,
-    },
-    /// Whose changes syncing exports, where forge-sync is import-export: yours, or all, for one
-    /// device exporting for everyone. Yours unless set.
-    ForgeExport {
-        #[command(subcommand)]
-        command: SettingCommand<ForgeExporting>,
     },
     /// The most pull requests one sync may open or edit; one that would do more does none. 10
     /// unless set.
@@ -94,8 +89,13 @@ impl ConfigCommand {
             ConfigCommand::Identity { command } => command.run(cabaret),
             ConfigCommand::Prefix { command } => command.run(cabaret),
             ConfigCommand::ForgeSync { command } => command.run(cabaret),
+<<<<<<< limit-bunkhouse-c38bemea
             ConfigCommand::ForgeExport { command } => command.run(cabaret),
             ConfigCommand::ForgeExportLimit { command } => command.run(cabaret),
+||||||| base
+            ConfigCommand::ForgeExport { command } => command.run(cabaret),
+=======
+>>>>>>> shield-overrun-p0az955v
             ConfigCommand::ForgeCheck { command } => command.run(cabaret),
             ConfigCommand::Hints { command } => command.run(cabaret),
             ConfigCommand::Pages { command } => command.run(cabaret),

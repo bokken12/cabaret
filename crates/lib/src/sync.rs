@@ -6,7 +6,7 @@ use std::{
     thread,
 };
 
-use cabaret_config::{ForgeCheck, ForgeCursor, ForgeExportLimit, ForgeExporting, ForgeSyncing, Scope, SyncedAt};
+use cabaret_config::{ForgeCheck, ForgeCursor, ForgeExportLimit, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
 use cabaret_types::{
     ChangeId, ChangeIdRef, Error, ForgeChangeId, Landing, Result, Reviewing, RevisionId,
@@ -466,7 +466,7 @@ impl Cabaret {
         let repo = self.reloaded()?;
         match forge_syncing(&repo)? {
             ForgeSyncing::Off | ForgeSyncing::Import => return Ok(Exporting::Done { opened: false }),
-            ForgeSyncing::ImportExport => {}
+            ForgeSyncing::ImportExport | ForgeSyncing::ImportExportAll => {}
         }
         let Some(github) = github(&repo)? else { return Ok(Exporting::Done { opened: false }) };
         let exports = self.forge_exports()?;
@@ -557,17 +557,18 @@ impl Cabaret {
         })
     }
 
-    /// What exporting would do: for each open change that lands into one parent, and is
-    /// yours unless the repository asks for all, as [`ForgeExporting`], open
-    /// its forge change once it is up for review, or bring that forge change's title, parent and
-    /// description level with it. A forge event folds after every write that did not see it, so a change
-    /// differs from its forge change only by writes made knowing what the forge had.
+    /// What exporting would do: for each open change that lands into one parent, open its forge
+    /// change once it is up for review, or bring that forge change's title, parent and description
+    /// level with it. Only your changes where that is all the repository exports; where it exports
+    /// nothing, everyone's, being the most it could. A forge event folds after every write that did
+    /// not see it, so a change differs from its forge change only by writes made knowing what the
+    /// forge had.
     pub fn forge_exports(&self) -> Result<Vec<ForgeExport>> {
-        let exporting = cabaret_config::get::<ForgeExporting>(&self.reloaded()?)?.unwrap_or_default();
+        let syncing = forge_syncing(&self.reloaded()?)?;
         self.store.query(|txn| {
-            let you = match exporting {
-                ForgeExporting::Yours => Some(txn.identity()?),
-                ForgeExporting::All => None,
+            let you = match syncing {
+                ForgeSyncing::ImportExport => Some(txn.identity()?),
+                ForgeSyncing::Off | ForgeSyncing::Import | ForgeSyncing::ImportExportAll => None,
             };
             let mut exports = Vec::new();
             for change_id in txn.changes()? {
