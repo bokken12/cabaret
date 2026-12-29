@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/types/src/safeguard.rs","revision":"32c4e7c31e064a350d4edfafcef066a934fcdddd"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
