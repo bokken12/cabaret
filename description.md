@@ -1,0 +1,1 @@
+Coming back to a page in the browser, or having acted from it, puts the cursor on the row it was left on, or on the one that took its place, rather than back at the top.
