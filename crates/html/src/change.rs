@@ -307,7 +307,7 @@ fn facts(
     }
     // The form asks who; the viewer stands in until it is filled in.
     let add = submission(Action::AddOwner { change: id(), owner: viewer.clone() });
-    let asked = Entry::Asked { prompt: "email" };
+    let asked = Entry::Asked { prompt: "email or github:login" };
     owners.push_str(&markup::asking(&add, "owner", asked, "Add owner", "!oa"));
 
     let mut endorsers = String::new();

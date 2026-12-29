@@ -307,7 +307,7 @@ fn viewing_as_someone_else_shows_their_pages_and_changes_nothing() {
         <h1>View as someone else</h1>
         <p>See pages as they do. Nothing can be changed until you stop.</p>
         <div class="picker">
-        <form method="post" action="/view-as"><input name="viewer" placeholder="email" aria-label="Email" autocomplete="off" required autofocus><input type="hidden" name="back" value="/change?id=alices"><button>View</button></form>
+        <form method="post" action="/view-as"><input name="viewer" placeholder="email or github:login" aria-label="Email or GitHub account" autocomplete="off" required autofocus><input type="hidden" name="back" value="/change?id=alices"><button>View</button></form>
         <form method="post" action="/view-as"><button name="viewer" value="alice@example.com">alice@example.com</button><input type="hidden" name="back" value="/change?id=alices"></form>
         </div>
         <a rel="up" href="/change?id=alices">Cancel</a>
