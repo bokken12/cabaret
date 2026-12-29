@@ -793,6 +793,7 @@ pub struct Head {
     pub head_ref_name: String,
     /// Whether the head branch lives in a fork rather than beside the base.
     pub is_cross_repository: bool,
+    pub is_draft: bool,
     pub commit: RevisionId,
     /// `None` when nothing has been posted on `commit`.
     pub status: Option<CommitStatus>,
@@ -822,6 +823,7 @@ struct OpenPullRequests {
 struct OpenPullRequest {
     head_ref_name: String,
     is_cross_repository: bool,
+    is_draft: bool,
     commits: HeadCommits,
 }
 
@@ -878,6 +880,7 @@ impl Response<Open> {
             Ok(Head {
                 head_ref_name: pull_request.head_ref_name,
                 is_cross_repository: pull_request.is_cross_repository,
+                is_draft: pull_request.is_draft,
                 commit: head.commit.oid,
                 status: head.commit.status.and_then(|statuses| statuses.context).and_then(Posted::status),
             })

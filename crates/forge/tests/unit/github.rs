@@ -337,10 +337,10 @@ fn heads_of_open_pull_requests() {
     let (heads, page) = response.heads().unwrap();
     let heads = heads.iter().fold(String::new(), |heads, head| heads + &format!("{head:?}\n"));
     expect![[r#"
-        Head { head_ref_name: "never-checked", is_cross_repository: false, commit: RevisionId(Sha1(1111111111111111111111111111111111111111)), status: None }
-        Head { head_ref_name: "checked-by-others", is_cross_repository: false, commit: RevisionId(Sha1(2222222222222222222222222222222222222222)), status: None }
-        Head { head_ref_name: "waiting", is_cross_repository: false, commit: RevisionId(Sha1(3333333333333333333333333333333333333333)), status: Some(CommitStatus { state: Pending, description: "owners not yet endorsed: github:bob" }) }
-        Head { head_ref_name: "from-a-fork", is_cross_repository: true, commit: RevisionId(Sha1(4444444444444444444444444444444444444444)), status: None }
+        Head { head_ref_name: "never-checked", is_cross_repository: false, is_draft: true, commit: RevisionId(Sha1(1111111111111111111111111111111111111111)), status: None }
+        Head { head_ref_name: "checked-by-others", is_cross_repository: false, is_draft: false, commit: RevisionId(Sha1(2222222222222222222222222222222222222222)), status: None }
+        Head { head_ref_name: "waiting", is_cross_repository: false, is_draft: false, commit: RevisionId(Sha1(3333333333333333333333333333333333333333)), status: Some(CommitStatus { state: Pending, description: "owners not yet endorsed: github:bob" }) }
+        Head { head_ref_name: "from-a-fork", is_cross_repository: true, is_draft: false, commit: RevisionId(Sha1(4444444444444444444444444444444444444444)), status: None }
     "#]]
     .assert_eq(&heads);
     assert!(page.has_next_page);
