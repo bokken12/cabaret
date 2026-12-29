@@ -1,0 +1,3 @@
+{"action":"set-title","title":"A change needs one owner unless config asks for more"}
+{"action":"add-parent","parent":"main"}
+{"action":"add-owner","owner":"me@joel.place"}
