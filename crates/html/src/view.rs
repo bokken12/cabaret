@@ -20,14 +20,18 @@ fn parsed<T: Copy>(names: &[(T, &'static str)], name: &str) -> Option<T> {
     names.iter().find(|(_, named)| *named == name).map(|(value, _)| *value)
 }
 
-/// Text of a change that its page opens to edit where it shows it.
+/// What of a change its page opens to edit where it shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Title,
     Description,
+    /// Another parent, yet to be chosen: the changes there are to choose from take reading them all, so
+    /// a page has them only once asked.
+    Parent,
 }
 
-const FIELDS: [(Field, &str); 2] = [(Field::Title, "title"), (Field::Description, "description")];
+const FIELDS: [(Field, &str); 3] =
+    [(Field::Title, "title"), (Field::Description, "description"), (Field::Parent, "parent")];
 
 impl Field {
     /// As forms and URLs name it.
@@ -212,6 +216,7 @@ impl View {
             Self::Page(Route::Files { view: DiffView::Workspace, .. }) => Some("w"),
             Self::Edit { field: Field::Title, .. } => Some("!t"),
             Self::Edit { field: Field::Description, .. } => Some("!d"),
+            Self::Edit { field: Field::Parent, .. } => Some("!pa"),
             Self::Page(Route::Home { .. } | Route::Show { .. })
             | Self::Diff { .. }
             | Self::Folder { .. }

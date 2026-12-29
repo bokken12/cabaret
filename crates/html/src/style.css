@@ -590,7 +590,7 @@ h1 .edit {
   color: var(--on-primary);
 }
 
-.ask > summary {
+:is(.ask > summary, .add) {
   padding: 0 0.5em;
   border-radius: 1em;
   color: var(--muted);
@@ -598,7 +598,7 @@ h1 .edit {
   list-style: none;
 }
 
-.ask > summary:hover {
+:is(.ask > summary, .add):hover {
   background: var(--hover);
   color: var(--text);
 }
@@ -621,7 +621,7 @@ h1 .edit {
   display: contents;
 }
 
-.editing :is(input:not([type="hidden"]), textarea) {
+.editing :is(input:not([type="hidden"]), select, textarea) {
   display: block;
   width: 100%;
   margin-bottom: 0.5rem;

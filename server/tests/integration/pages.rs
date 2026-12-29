@@ -1,7 +1,7 @@
 //! The pages as the web UI serves them: each a core page, with tags as classes, targets as
 //! links and folds as `<details>`.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, fmt::Write, fs, sync::Arc};
 
 use cabaret_html::view::{Field, View};
 use cabaret_lib::{Audience, ChangedFile, DiffView, HomeSection, Route, safeguard::SafeguardKind};
@@ -132,7 +132,7 @@ fn change_page() {
         <div class="fact" data-row><dt>Reviewing</dt><dd><span class="choice"><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="none"><input type="hidden" name="back" value="/change?id=bottom"><button>none</button></form><b aria-current="true">owners</b><form method="post" action="/act"><input type="hidden" name="action" value="set-reviewing"><input type="hidden" name="change" value="bottom"><input type="hidden" name="reviewing" value="all"><input type="hidden" name="back" value="/change?id=bottom"><button data-key="!v">all</button></form></span></dd></div>
         <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="alice@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></form></span><span class="chip">bob@example.com<form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="owner" value="bob@example.com"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove bob@example.com" aria-label="Remove bob@example.com">×</button></form></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary><form method="post" action="/act"><input type="hidden" name="action" value="add-owner"><input type="hidden" name="change" value="bottom"><input name="owner" data-key="!oa" placeholder="email" size="24" required><input type="hidden" name="back" value="/change?id=bottom"><button>Add owner</button></form></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
-        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a href="/change?id=main">main</a><form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="parent" value="main"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove main" aria-label="Remove main">×</button></form></span><details class="ask"><summary title="Add parent" aria-label="Add parent">+</summary><form method="post" action="/act"><input type="hidden" name="action" value="add-parent"><input type="hidden" name="change" value="bottom"><select name="parent" data-key="!pa" required><option value="" selected disabled>change</option><option value="behind">behind</option><option value="top">top</option></select><input type="hidden" name="back" value="/change?id=bottom"><button>Add parent</button></form></details></dd></div>
+        <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a href="/change?id=main">main</a><form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="bottom"><input type="hidden" name="parent" value="main"><input type="hidden" name="back" value="/change?id=bottom"><button title="Remove main" aria-label="Remove main">×</button></form></span><a class="add" data-key="!pa" href="/edit?change=bottom&amp;field=parent" title="Add parent" aria-label="Add parent">+</a></dd></div>
         <div class="fact" data-row><dt>Tip</dt><dd><code title="5ba0304fbde0984969fdab5fabe37e4f365f1ff9">5ba0304fbde0</code></dd></div>
         <div class="fact" data-row><dt>Bases</dt><dd><code title="d66108685f609eb5a44d04bc0a84bf1c490ed197">d66108685f60</code></dd></div>
         </dl>
@@ -328,7 +328,7 @@ fn pages_mark_what_keys_act_on() {
         data-key="!d" href="/edit?change=bottom&amp;field=description" title="Edit description" aria-label="Edit description"
         data-key="!v"
         data-key="!oa" placeholder="email" size="24" required
-        data-key="!pa" required"#]]
+        data-key="!pa" href="/edit?change=bottom&amp;field=parent" title="Add parent" aria-label="Add parent""#]]
     .assert_eq(&marked("/change?id=bottom"));
     expect![[r#"
         data-key="@" href="/view-as?back=%2Ffiles%3Fchange%3Dbottom%26view%3Dreview" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
@@ -347,6 +347,36 @@ fn pages_mark_what_keys_act_on() {
     .assert_eq(&marked("/diff?change=bottom&view=review&path=greeting.txt"));
 }
 
+/// With thousands of changes, a page of one that read the others would be slow, so those it has no
+/// need of are made unreadable.
+#[test]
+fn a_changes_pages_read_no_unrelated_change() {
+    let fixture = stack();
+    let app = app(&fixture);
+    fs::write(fixture.path("main/.git/refs/cabaret/changes/behind"), "1".repeat(40)).unwrap();
+    let mut statuses = String::new();
+    for url in [
+        "/change?id=top",
+        "/files?change=top&view=diff",
+        "/files?change=top&view=review",
+        "/diff?change=bottom&view=diff",
+        "/edit?change=top&field=title",
+        "/edit?change=top&field=parent",
+        "/",
+    ] {
+        writeln!(statuses, "{} {url}", get(&app, url).status().as_u16()).unwrap();
+    }
+    expect![[r#"
+        200 /change?id=top
+        200 /files?change=top&view=diff
+        200 /files?change=top&view=review
+        200 /diff?change=bottom&view=diff
+        200 /edit?change=top&field=title
+        500 /edit?change=top&field=parent
+        500 /
+    "#]].assert_eq(&statuses);
+}
+
 /// A change's id may hold anything a branch name does, so it travels in the query.
 #[test]
 fn every_view_parses_back_from_its_url() {
@@ -360,6 +390,7 @@ fn every_view_parses_back_from_its_url() {
         View::Page(Route::Show { change: change.clone(), land: None }),
         View::Page(Route::Files { view: DiffView::Workspace, change: change.clone(), land: None }),
         View::Edit { change: change.clone(), field: Field::Description },
+        View::Edit { change: change.clone(), field: Field::Parent },
         View::Diff { change: change.clone(), land: None, view: DiffView::Review, paths: vec![] },
         View::Diff {
             change: change.clone(),
@@ -388,6 +419,7 @@ fn every_view_parses_back_from_its_url() {
         /change?id=team%2Fa%26b%3Dc%2Bd
         /files?change=team%2Fa%26b%3Dc%2Bd&view=workspace
         /edit?change=team%2Fa%26b%3Dc%2Bd&field=description
+        /edit?change=team%2Fa%26b%3Dc%2Bd&field=parent
         /diff?change=team%2Fa%26b%3Dc%2Bd&view=review
         /diff?change=team%2Fa%26b%3Dc%2Bd&view=diff&path=a+b%2F%C3%BC.rs&path=c%3F.rs
         /folder?change=team%2Fa%26b%3Dc%2Bd&view=diff&path=a+b

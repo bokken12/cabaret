@@ -101,6 +101,12 @@ pub fn edit(view: &View, field: Field) -> String {
     format!("<a class=\"edit\"{key} href=\"{href}\" title=\"Edit {field}\" aria-label=\"Edit {field}\">✎</a>")
 }
 
+/// A link opening `view` to add what `label` says.
+pub fn add(view: &View, label: &str) -> String {
+    let (key, href, label) = (pressed_by(view.key()), escape(&view.href()), escape(label));
+    format!("<a class=\"add\"{key} href=\"{href}\" title=\"{label}\" aria-label=\"{label}\">+</a>")
+}
+
 /// A fact about a change: `label`, and `value` as HTML.
 pub fn fact(label: &str, value: &str) -> String {
     format!("<div class=\"fact\" data-row><dt>{}</dt><dd>{value}</dd></div>\n", escape(label))
@@ -154,10 +160,10 @@ pub fn button(submission: &Submission, label: &str, key: Option<&str>) -> String
     form(submission, None, label, key, None)
 }
 
-/// A form posting `submission` with its `field` open to edit, in place of what it edits; saving
-/// and cancelling both lead back to where it was shown.
-pub fn editor(submission: &Submission, field: &'static str, entry: Entry<'_>) -> String {
-    let form = form(submission, Some((field, entry)), "Save", None, None);
+/// A form posting `submission` by a button saying `label`, with its `field` open to edit, in place of what it edits;
+/// posting and cancelling both lead back to where it was shown.
+pub fn editor(submission: &Submission, field: Field, entry: Entry<'_>, label: &str) -> String {
+    let form = form(submission, Some((field.name(), entry)), label, None, None);
     let back = escape(&submission.back.href());
     format!("<div class=\"editing\">{form} <a href=\"{back}\">Cancel</a></div>\n")
 }
@@ -200,7 +206,7 @@ fn form(
                     .collect();
                 write!(
                     out,
-                    "<select name=\"{name}\"{field_key} required>\
+                    "<select name=\"{name}\"{field_key} required autofocus>\
                      <option value=\"\" selected disabled>{prompt}</option>{choices}</select>"
                 )
             }
