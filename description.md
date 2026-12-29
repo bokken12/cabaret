@@ -1,0 +1,1 @@
+A repository of a thousand open pull requests wants more statuses the first time than GitHub takes in an hour, and being refused failed the whole sync. A sync now posts at most eight, correcting what is wrong before filling in what is missing, and leaves the rest to later syncs. Being rate limited ends the posting, not the sync.
