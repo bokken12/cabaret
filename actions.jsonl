@@ -1,1 +1,13 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/archive.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/cabaret.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/store.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/pushed_past.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/quiet_logs.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/page.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/src/text.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/page/tests/unit/text.rs","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/open-questions.md","revision":"b293a58c480f96fabd742e2a8e3d84fcdcc99ce9"}
