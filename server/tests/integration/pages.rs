@@ -84,6 +84,7 @@ fn whole_document() {
         <main class="page hints">
         <nav class="tabs"><a href="/">Inbox <span class="count none">0</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count none">0</span></a></nav>
         <p class="empty">alice@example.com is waiting on nothing</p>
+        <menu hidden><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
         </main>
         </body>
         </html>
@@ -106,6 +107,7 @@ fn home_links_each_change() {
         </ul>
         </details></li>
         </ul>
+        <menu hidden><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/home?section=outbox"));
 }
 
@@ -198,6 +200,7 @@ fn files_fold_under_their_folders() {
         <li><div class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">greeting.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         <li><div class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
+        <menu hidden data-change-page="/change?id=bottom"><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/files?change=bottom&view=review"));
 }
 
@@ -317,7 +320,19 @@ fn pages_mark_what_keys_act_on() {
         }
         marks.join("\n")
     };
-    expect![[r#"data-key="@" data-over href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com""#]].assert_eq(&marked("/"));
+    expect![[r#"
+        data-key="@" data-over href="/view-as?back=%2F" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
+        data-key="d"
+        data-key="r"
+        data-key="!t"
+        data-key="!d"
+        data-key="!oa"
+        data-key="!pa"
+        data-key="!l"
+        data-key="!r"
+        data-key="!a"
+        data-key="!e"
+        data-key="!v""#]].assert_eq(&marked("/"));
     expect![[r#"
         data-key="@" data-over href="/view-as?back=%2Fchange%3Fid%3Dbottom" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
         href="/">‹ Home</a>
@@ -337,7 +352,18 @@ fn pages_mark_what_keys_act_on() {
         href="/change?id=bottom">‹ bottom</a>
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
-        cursor: <div class="row file" data-row"#]]
+        cursor: <div class="row file" data-row
+        data-key="d"
+        data-key="r"
+        data-key="!t"
+        data-key="!d"
+        data-key="!oa"
+        data-key="!pa"
+        data-key="!l"
+        data-key="!r"
+        data-key="!a"
+        data-key="!e"
+        data-key="!v""#]]
     .assert_eq(&marked("/files?change=bottom&view=review"));
     expect![[r#"
         data-key="@" data-over href="/view-as?back=%2Fdiff%3Fchange%3Dbottom%26view%3Dreview%26path%3Dgreeting.txt" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"

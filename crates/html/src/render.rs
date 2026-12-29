@@ -37,9 +37,6 @@ pub fn page(cabaret: &Cabaret, view: &View, host: Host) -> Result<String> {
         Hints::Hidden => "",
     };
     let up = view.up().map(|up| markup::up(cabaret, &up)).transpose()?.unwrap_or_default();
-    let menu = match (host, view.route()) {
-        (Host::Editor, Some(route)) => command::menu(&route),
-        _ => String::new(),
-    };
+    let menu = view.route().map_or_default(|route| command::menu(&route, host));
     Ok(format!("<main class=\"page{hints}\">\n{up}{body}{menu}</main>\n"))
 }

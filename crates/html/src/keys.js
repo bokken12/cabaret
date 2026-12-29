@@ -124,6 +124,60 @@ async function openOver(link) {
   }
 }
 
+// Say `text` over the page, as the page after an action says what it did.
+function say(text) {
+  document.querySelector(".notice")?.remove();
+  const notice = document.createElement("p");
+  notice.className = "notice";
+  notice.role = "status";
+  notice.textContent = text;
+  document.querySelector("main").before(notice);
+}
+
+let pressing = false;
+
+// Press what `button`'s key presses on the page of the change this one is about, or of the one the
+// cursor is on, coming back here after.
+async function pressOnChange(button) {
+  const { key } = button.dataset;
+  const page = button.closest("menu").dataset.changePage ?? cursor?.querySelector("a.title")?.href;
+  if (page === undefined || pressing) {
+    return;
+  }
+  pressing = true;
+  try {
+    const response = await fetch(page);
+    if (!response.ok) {
+      throw new Error(response.statusText);
+    }
+    const there = new DOMParser().parseFromString(await response.text(), "text/html");
+    const element = there.querySelector(`[data-key="${key}"]`);
+    if (element === null) {
+      say(`${button.textContent}: not something to do here now`);
+    } else if (element.matches("a")) {
+      location.assign(element.href);
+    } else {
+      const form = element.closest("form");
+      form.elements.back.value = location.pathname + location.search;
+      if (element.matches("button")) {
+        form.hidden = true;
+        document.body.appendChild(form);
+        form.requestSubmit(element);
+        form.remove();
+      } else {
+        const dialog = openDialog("over");
+        dialog.ariaLabel = button.textContent;
+        dialog.appendChild(document.createElement("main")).appendChild(form);
+        element.focus();
+      }
+    }
+  } catch {
+    location.assign(page);
+  } finally {
+    pressing = false;
+  }
+}
+
 function stepOut() {
   document.querySelector('a[rel="up"]')?.click();
 }
@@ -222,6 +276,10 @@ document.addEventListener("dblclick", (event) => {
 });
 
 document.addEventListener("click", (event) => {
+  if (event.target.matches("[data-on-change]")) {
+    void pressOnChange(event.target);
+    return;
+  }
   const link = event.target.closest("a[data-over]");
   if (link !== null && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     event.preventDefault();
