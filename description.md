@@ -1,0 +1,1 @@
+On a file's diff, `^` and `$` go to the file above or below it in the same view of the change, as they do in the editor, and say so at either end.
