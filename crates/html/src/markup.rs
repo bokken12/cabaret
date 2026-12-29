@@ -36,33 +36,37 @@ pub fn message(text: &str) -> String {
     format!("<main class=\"page\">\n<p class=\"empty\">{}</p>\n</main>\n", escape(text))
 }
 
-/// Why an action was refused, offering it `again` with that allowed.
-pub fn refused(why: &[String], again: &Submission) -> String {
-    refusal("Refused", why, &button(again, "Proceed anyway", None), &again.back)
+/// A dialog over the page `again` leads back to: why its action was refused, offering it with that allowed.
+pub fn refused(cabaret: &Cabaret, why: &[String], again: &Submission) -> Result<String> {
+    refusal(cabaret, &again.action, why, &button(again, PROCEED, None), &again.back)
 }
 
-/// Why `action` was refused among others, offering to go on from it with that allowed.
+/// [`refused`] for `action` among others, offering to go on from it.
 pub fn refused_among(cabaret: &Cabaret, action: &Action, why: &[String], again: &Sequence) -> Result<String> {
-    let what = format!("Refused: {} {}", action.name().replace('-', " "), cabaret.called(action.change())?);
     let hidden: String = again
         .fields()
         .iter()
         .map(|(name, value)| format!("<input type=\"hidden\" name=\"{name}\" value=\"{}\">", escape(value)))
         .collect();
     let again_form =
-        format!("<form method=\"post\" action=\"{}\">{hidden}<button>Proceed anyway</button></form>", sequence::PATH);
-    Ok(refusal(&what, why, &again_form, &again.back))
+        format!("<form method=\"post\" action=\"{}\">{hidden}<button>{PROCEED}</button></form>", sequence::PATH);
+    refusal(cabaret, action, why, &again_form, &again.back)
 }
 
-fn refusal(what: &str, why: &[String], again: &str, back: &View) -> String {
+const PROCEED: &str = "Proceed anyway";
+
+fn refusal(cabaret: &Cabaret, action: &Action, why: &[String], again: &str, back: &View) -> Result<String> {
+    let does = action.name().replace('-', " ");
+    let (initial, rest) = does.split_at(1);
+    let asks = format!("{}{rest} {} anyway?", initial.to_uppercase(), cabaret.called(action.change())?);
     let why: String = why.iter().map(|why| format!("<li>{}</li>\n", escape(why))).collect();
-    format!(
-        "<main class=\"page\">\n<h1>{}</h1>\n<ul class=\"refused\">\n{why}</ul>\n\
-         <div class=\"actions\">{}{}</div>\n</main>\n",
-        escape(what),
-        again,
-        button_link(back, "Cancel", Some("Escape")),
-    )
+    Ok(format!(
+        "<dialog class=\"over refusal\" aria-labelledby=\"refusal\" open>\n<div>\n<h1 id=\"refusal\">{}</h1>\n\
+         <ul>\n{why}</ul>\n<div class=\"actions\"><span class=\"primary\">{again}</span>\
+         <a class=\"button\" rel=\"up\" href=\"{}\">Cancel</a></div>\n</div>\n</dialog>\n",
+        escape(&asks),
+        escape(&back.href()),
+    ))
 }
 
 /// What the action that led to a page did, said over it.
