@@ -1,0 +1,1 @@
+Home offers to create a change off trunk and a change's pages to create one on it or under it, as buttons and as `!n`, `!c` and `!pc`, which are the editor's keys. Each asks for the title over the page it is pressed on, then shows the change made.
