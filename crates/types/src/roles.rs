@@ -29,7 +29,7 @@ impl fmt::Display for RoleName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
 }
 
-/// A person, or everyone in a role, told apart by the `@` only an email has.
+/// A person, or everyone in a role, told apart by the `@` of an email or the `github:` of a forge account.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Member {
     Person(Identity),
@@ -41,9 +41,9 @@ impl FromStr for Member {
 
     fn from_str(member: &str) -> std::result::Result<Self, String> {
         if member.contains(char::is_whitespace) {
-            return Err(format!("{member:?} is neither an email nor a role"));
+            return Err(format!("{member:?} is neither a person nor a role"));
         }
-        match member.contains('@') {
+        match member.contains('@') || member.starts_with("github:") {
             true => member.parse().map(Self::Person).map_err(|error: Error| format!("{error:?}")),
             false => member.parse().map(Self::Role),
         }
