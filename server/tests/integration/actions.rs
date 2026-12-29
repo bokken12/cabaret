@@ -365,8 +365,13 @@ fn which_owner_or_parent_to_remove_is_picked() {
         </div>
         <a rel="up" href="/change?id=top">Cancel</a>
     "#]].assert_eq(&asked("/remove-parent?of=top"));
-    fixture.cabaret.remove_parent(&id("top"), &id("bottom"), &BTreeSet::from([SafeguardKind::BaseMoves])).unwrap();
-    expect![].assert_eq(&asked("/remove-parent?of=top"));
+    let allow = BTreeSet::from([SafeguardKind::BaseMoves, SafeguardKind::Parentless]);
+    fixture.cabaret.remove_parent(&id("top"), &id("bottom"), &allow).unwrap();
+    expect![[r#"
+        <h1>Remove parent of “top”</h1>
+        <p class="empty">no parents</p>
+        <a rel="up" href="/change?id=top">Cancel</a>
+    "#]].assert_eq(&asked("/remove-parent?of=top"));
 }
 
 /// Fixing is offered only while there is something to fix.
