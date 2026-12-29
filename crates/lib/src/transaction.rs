@@ -433,6 +433,11 @@ impl<'txn> Transaction<'txn> {
     /// The best common ancestors of `one` and `two`, none when they share no history. There are
     /// several when each has merged the same revisions apart from the other.
     pub fn merge_bases(&self, one: RevisionId, two: RevisionId) -> Result<BTreeSet<RevisionId>> {
+        let key = [one.min(two), one.max(two)];
+        let kept = self.memos.merge_bases.lock().expect("no holder panics").get(&key).cloned();
+        if let Some(kept) = kept {
+            return Ok(kept);
+        }
         let commit_graph = match self.commit_graph.get() {
             Some(opened) => opened,
             None => {
@@ -442,7 +447,9 @@ impl<'txn> Transaction<'txn> {
         };
         let mut graph = self.repo.revision_graph(commit_graph.as_ref());
         let bases = self.repo.merge_bases_many_with_graph(one, &[two.0], &mut graph)?;
-        Ok(bases.into_iter().map(|id| RevisionId(id.detach())).collect())
+        let bases: BTreeSet<_> = bases.into_iter().map(|id| RevisionId(id.detach())).collect();
+        self.memos.merge_bases.lock().expect("no holder panics").insert(key, bases.clone());
+        Ok(bases)
     }
 
     pub fn is_predecessor(&self, predecessor: RevisionId, successor: RevisionId) -> Result<bool> {

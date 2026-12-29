@@ -282,6 +282,8 @@ pub struct Memos {
     virtual_merges: Mutex<BTreeMap<[LabeledRevision; 2], RevisionId>>,
     /// The files that differ from one tree to another.
     changed_files: Mutex<BTreeMap<[TreeId; 2], Vec<ChangedFile>>>,
+    /// The merge bases of two revisions, the lesser first as they are the same either way around.
+    pub(super) merge_bases: Mutex<BTreeMap<[RevisionId; 2], BTreeSet<RevisionId>>>,
 }
 
 impl<'txn> Change<'txn> {
