@@ -111,4 +111,14 @@ cabaret.mark
     }
     assert.match(lastAction(), /"action":"mark".*"file":"src\/c\.txt"/);
   });
+
+  test("a page without rows has no cursor to step in from", async () => {
+    // Nothing reports the page's script having shown each page.
+    const shown = () => setTimeout(500);
+    await openPage("cabaret:/home/outbox");
+    await shown();
+    await openPage("cabaret:/review/feature");
+    await shown();
+    assert.equal(await transcript(["cabaret.stepIn"]), "cabaret.stepIn\n  > page feature\n");
+  });
 });
