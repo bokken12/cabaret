@@ -26,7 +26,13 @@ enum Command {
     /// Only origin's default branch and those of open changes with logs are exchanged; the rest
     /// are fetched as refs/remotes/origin/*. A branch origin has all of is then deleted here, unless
     /// a workspace holds it.
-    Sync,
+    Sync {
+        /// Only list what syncing would write to the forge, a line each: the pull requests it would
+        /// open, and the fields of others it would edit. This goes by what the last sync brought,
+        /// takes forge-sync to be import-export whatever it is, and leaves out what would be pushed.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Show your open changes as a stack graph.
     Home {
         /// Identity to view as; defaults to git's user.email.
@@ -63,7 +69,12 @@ pub fn run() -> Result<()> {
     match cli.command {
         Command::Change { command } => command.run(&cabaret()?)?,
         Command::Config { command } => command.run(cabaret()?)?,
-        Command::Sync => {
+        Command::Sync { dry_run: true } => {
+            for export in cabaret()?.forge_exports()? {
+                println!("{export}");
+            }
+        }
+        Command::Sync { dry_run: false } => {
             let cabaret = cabaret()?;
             let synced = ignoring_sigpipe(|| cabaret.sync())?;
             for (change, reason) in synced.apart {
