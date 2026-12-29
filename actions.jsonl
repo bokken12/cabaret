@@ -1,1 +1,13 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/config.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/src/lib.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/cli/tests/sync_dry_run.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/config/src/forge_export_limit.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/config/src/lib.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/lib.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/sync.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/sync.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/forge-sync.md","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/app.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/exports.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/src/sync.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"server/tests/integration/exports.rs","revision":"a9b9e4f865d55a750a388806e750444a296b113a"}
