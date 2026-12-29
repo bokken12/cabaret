@@ -187,9 +187,35 @@ pub fn ask(asks: &str, answers: &str, back: &View) -> String {
     )
 }
 
+/// What a page asking which of its `kind` says when there are none.
+pub fn none(kind: &str) -> String { format!("<p class=\"empty\">no {kind}</p>") }
+
 /// A form posting `submission` once its `field` is filled in.
 pub fn answer(submission: &Submission, field: &'static str, prompt: &str, label: &str) -> String {
     form(submission, Some((field, Entry::Asked { prompt })), label, None, None)
+}
+
+/// A choice of one of `choices` as the `field` of `submission`, which typing narrows down.
+pub fn pick(submission: &Submission, field: &str, choices: &[Choice]) -> String {
+    let hidden: String = submission
+        .fields()
+        .iter()
+        .filter(|(name, _)| *name != field)
+        .map(|(name, value)| format!("<input type=\"hidden\" name=\"{name}\" value=\"{}\">", escape(value)))
+        .collect();
+    let choices: String = choices
+        .iter()
+        .enumerate()
+        .map(|(index, Choice { value, label })| {
+            let picked = if index == 0 { " class=\"picked\"" } else { "" };
+            format!("<button name=\"{field}\" value=\"{}\"{picked}>{}</button>", escape(value), escape(label))
+        })
+        .collect();
+    format!(
+        "<div class=\"picker\">\n<input placeholder=\"filter\" aria-label=\"Filter\" autocomplete=\"off\" autofocus>\n\
+         <form method=\"post\" action=\"{}\">{hidden}{choices}</form>\n</div>",
+        action::PATH,
+    )
 }
 
 /// [`button_link`] to a page [asking](ask) something, which opens over the one it is on.

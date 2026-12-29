@@ -217,7 +217,7 @@ document.addEventListener("keydown", (event) => {
       event.target.blur();
     } else if (event.key === "Enter" && event.shiftKey) {
       event.preventDefault();
-      event.target.form.requestSubmit();
+      event.target.form?.requestSubmit();
     }
     return;
   }
@@ -312,7 +312,7 @@ document.addEventListener("input", (event) => {
   }
   const typed = event.target.value.trim().toLowerCase();
   for (const choice of picker.querySelectorAll("button[name]")) {
-    choice.hidden = !choice.value.toLowerCase().includes(typed);
+    choice.hidden = !`${choice.value} ${choice.textContent}`.toLowerCase().includes(typed);
   }
   pick(picker, typed === "" ? undefined : choices(picker)[0]);
 });

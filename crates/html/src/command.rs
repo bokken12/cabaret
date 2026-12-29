@@ -26,6 +26,9 @@ pub struct Command {
 const fn command(id: &'static str, key: &'static str) -> Command { Command { id, key } }
 
 pub const ADD_PARENT: Command = command("cabaret.addParent", "!pa");
+pub const REMOVE_OWNER: Command = command("cabaret.removeOwner", "!or");
+pub const REMOVE_PARENT: Command = command("cabaret.removeParent", "!pr");
+pub const FIX_PARENTS: Command = command("cabaret.fixParents", "!pf");
 pub const ARCHIVE: Command = command("cabaret.toggleArchived", "!a");
 pub const LAND: Command = command("cabaret.land", "!l");
 pub const REBASE: Command = command("cabaret.rebase", "!r");
@@ -63,10 +66,10 @@ const ON_CHANGE: [(&str, Command); 15] = [
     ("Create child", CREATE_CHILD),
     ("Create parent", CREATE_PARENT),
     ("Add owner", command("cabaret.addOwner", "!oa")),
-    ("Remove owner", command("cabaret.removeOwner", "!or")),
+    ("Remove owner", REMOVE_OWNER),
     ("Add parent", ADD_PARENT),
-    ("Remove parent", command("cabaret.removeParent", "!pr")),
-    ("Fix parents", command("cabaret.fixParents", "!pf")),
+    ("Remove parent", REMOVE_PARENT),
+    ("Fix parents", FIX_PARENTS),
     ("Land", LAND),
     ("Rebase", REBASE),
     ("Archive or unarchive", ARCHIVE),
@@ -79,7 +82,7 @@ const ON_CHANGE: [(&str, Command); 15] = [
 
 /// What a change's own page has under each key, which a browser presses there from the other pages
 /// showing the change.
-const ON_CHANGE_PAGE: [(&str, &str); 13] = [
+const ON_CHANGE_PAGE: [(&str, &str); 16] = [
     ("Diff", "d"),
     ("Review", "r"),
     ("Edit title", "!t"),
@@ -87,7 +90,10 @@ const ON_CHANGE_PAGE: [(&str, &str); 13] = [
     ("Create child", CREATE_CHILD.key),
     ("Create parent", CREATE_PARENT.key),
     ("Add owner", "!oa"),
+    ("Remove owner", REMOVE_OWNER.key),
     ("Add parent", ADD_PARENT.key),
+    ("Remove parent", REMOVE_PARENT.key),
+    ("Fix parents", FIX_PARENTS.key),
     ("Land", LAND.key),
     ("Rebase", REBASE.key),
     ("Archive or unarchive", ARCHIVE.key),
@@ -163,8 +169,14 @@ fn browser_menu(route: Option<&Route>) -> String {
         Some(Route::Files { change, land: None, .. }) => {
             format!(" data-change-page=\"{}\"", escape(&View::show(change).href()))
         }
-        // The change's page has its own, and a change as it landed is only reviewed.
-        Some(Route::Show { .. } | Route::Files { land: Some(_), .. }) | None => {
+        // The page has the other keys on what it shows, which has a button for each to remove.
+        Some(Route::Show { change, land: None }) => {
+            let owner = markup::asking_link(&View::Ask(Ask::RemoveOwner(change.clone())), "Remove owner");
+            let parent = markup::asking_link(&View::Ask(Ask::RemoveParent(change.clone())), "Remove parent");
+            return format!("<menu hidden>{create}{owner}{parent}</menu>\n");
+        }
+        // A change as it landed is only reviewed.
+        Some(Route::Show { land: Some(_), .. } | Route::Files { land: Some(_), .. }) | None => {
             return format!("<menu hidden>{create}</menu>\n");
         }
     };

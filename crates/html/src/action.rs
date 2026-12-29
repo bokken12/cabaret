@@ -63,6 +63,10 @@ pub enum Action {
         change: ChangeId,
         parent: ChangeId,
     },
+    /// Replace its archived parents with their own, and drop those that others are on.
+    FixParents {
+        change: ChangeId,
+    },
     AddOwner {
         change: ChangeId,
         owner: Identity,
@@ -130,6 +134,7 @@ impl Action {
             Self::SetPermanent { .. } => "set-permanent",
             Self::AddParent { .. } => "add-parent",
             Self::RemoveParent { .. } => "remove-parent",
+            Self::FixParents { .. } => "fix-parents",
             Self::AddOwner { .. } => "add-owner",
             Self::RemoveOwner { .. } => "remove-owner",
             Self::CreateChild { .. } => "create-child",
@@ -152,6 +157,7 @@ impl Action {
             | Self::SetPermanent { change, .. }
             | Self::AddParent { change, .. }
             | Self::RemoveParent { change, .. }
+            | Self::FixParents { change }
             | Self::AddOwner { change, .. }
             | Self::RemoveOwner { change, .. }
             | Self::CreateChild { change, .. }
@@ -226,6 +232,12 @@ impl Action {
                 cabaret.remove_parent(change, parent, allow)?;
                 format!("removed {} as a parent of {called}", cabaret.called(parent)?)
             }
+            Self::FixParents { change } => {
+                cabaret.fix_parents(change, allow)?;
+                let parents = cabaret.snapshot(&**change)?.parents;
+                let parents = parents.iter().map(|parent| cabaret.called(parent)).collect::<Result<_>>()?;
+                format!("parents of {called} are now {}", words(parents))
+            }
             Self::AddOwner { change, owner } => {
                 cabaret.add_owner(change, owner)?;
                 format!("added {owner} as an owner of {called}")
@@ -288,6 +300,7 @@ impl Submission {
             Action::Endorse { .. }
             | Action::Unendorse { .. }
             | Action::Rebase { .. }
+            | Action::FixParents { .. }
             | Action::Land { .. }
             | Action::Archive { .. }
             | Action::Unarchive { .. } => {}
@@ -333,6 +346,7 @@ impl Submission {
             "set-permanent" => Action::SetPermanent { change, permanent: one(take("permanent"))?.parse().ok()? },
             "add-parent" => Action::AddParent { change, parent: one(take("parent"))?.trim().parse().ok()? },
             "remove-parent" => Action::RemoveParent { change, parent: one(take("parent"))?.parse().ok()? },
+            "fix-parents" => Action::FixParents { change },
             "add-owner" => Action::AddOwner { change, owner: one(take("owner"))?.trim().parse().ok()? },
             "remove-owner" => Action::RemoveOwner { change, owner: one(take("owner"))?.parse().ok()? },
             "create-child" => Action::CreateChild { change, title: text(take("title"))?? },

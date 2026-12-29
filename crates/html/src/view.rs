@@ -49,6 +49,10 @@ pub enum Ask {
     CreateChild(ChangeId),
     /// The title of a change to create between this one and its parents.
     CreateParent(ChangeId),
+    /// Which owner of this change to remove.
+    RemoveOwner(ChangeId),
+    /// Which parent of this change to remove.
+    RemoveParent(ChangeId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,6 +170,8 @@ impl View {
             "/create" => Self::Ask(Ask::Create),
             "/create-child" => Self::Ask(Ask::CreateChild(one(take("of"))?.parse().ok()?)),
             "/create-parent" => Self::Ask(Ask::CreateParent(one(take("of"))?.parse().ok()?)),
+            "/remove-owner" => Self::Ask(Ask::RemoveOwner(one(take("of"))?.parse().ok()?)),
+            "/remove-parent" => Self::Ask(Ask::RemoveParent(one(take("of"))?.parse().ok()?)),
             _ => return None,
         };
         params.is_empty().then_some(view)
@@ -230,6 +236,14 @@ impl View {
                 query.append_pair("of", &change.to_string());
                 "/create-parent"
             }
+            Self::Ask(Ask::RemoveOwner(change)) => {
+                query.append_pair("of", &change.to_string());
+                "/remove-owner"
+            }
+            Self::Ask(Ask::RemoveParent(change)) => {
+                query.append_pair("of", &change.to_string());
+                "/remove-parent"
+            }
         };
         format!("{path}?{}", query.finish())
     }
@@ -246,6 +260,8 @@ impl View {
             Self::Ask(Ask::Create) => Some(command::CREATE_CHANGE.key),
             Self::Ask(Ask::CreateChild(_)) => Some(command::CREATE_CHILD.key),
             Self::Ask(Ask::CreateParent(_)) => Some(command::CREATE_PARENT.key),
+            Self::Ask(Ask::RemoveOwner(_)) => Some(command::REMOVE_OWNER.key),
+            Self::Ask(Ask::RemoveParent(_)) => Some(command::REMOVE_PARENT.key),
             Self::Page(Route::Home { .. } | Route::Show { .. })
             | Self::Diff { .. }
             | Self::Folder { .. }
@@ -265,7 +281,12 @@ impl View {
             Self::Page(Route::Show { change, land: Some(_) })
             | Self::Edit { change, .. }
             | Self::Line { change, .. }
-            | Self::Ask(Ask::CreateChild(change) | Ask::CreateParent(change)) => Some(show(change, None)),
+            | Self::Ask(
+                Ask::CreateChild(change)
+                | Ask::CreateParent(change)
+                | Ask::RemoveOwner(change)
+                | Ask::RemoveParent(change),
+            ) => Some(show(change, None)),
             Self::Page(Route::Files { change, land, .. }) => Some(show(change, *land)),
             Self::Diff { change, land, view, .. } | Self::Folder { change, land, view, .. } => {
                 Some(Self::Page(Route::Files { view: *view, change: change.clone(), land: *land }))
@@ -288,6 +309,8 @@ impl View {
             Self::Ask(Ask::Create) => "Create change".to_owned(),
             Self::Ask(Ask::CreateChild(change)) => format!("Create child of {}", cabaret.called(change)?),
             Self::Ask(Ask::CreateParent(change)) => format!("Create parent of {}", cabaret.called(change)?),
+            Self::Ask(Ask::RemoveOwner(change)) => format!("Remove owner of {}", cabaret.called(change)?),
+            Self::Ask(Ask::RemoveParent(change)) => format!("Remove parent of {}", cabaret.called(change)?),
         })
     }
 }
