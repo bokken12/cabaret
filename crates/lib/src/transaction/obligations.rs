@@ -1,9 +1,9 @@
-//! Whom the obligations files of a change's tip ask to review it.
+//! Whom obligations files ask to review a change.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use cabaret_types::{
-    ChangedFile, Demand, Error, Identity, Obligations, Part, RepoPath, Result, Role, RoleName, Roles, Rule,
+    ChangedFile, Demand, Error, Identity, Obligations, Part, RepoPath, Result, RevisionId, Role, RoleName, Roles, Rule,
 };
 
 use super::{Change, tree::text};
@@ -32,62 +32,38 @@ impl Change<'_> {
         Ok(roles(&tip, &mut BTreeMap::new())?.unwrap_or_default())
     }
 
-    /// Whose review the obligations files at this change's tip still ask for, of the files it
-    /// changes against its base. A file is governed by the obligations file of its directory and
-    /// of each directory above, up to one that does not inherit. Whoever the change alters the
-    /// obligations of is asked besides to review the files that do so; see [`Self::altered`].
-    /// Whoever has nothing left to read of a file, by their marks, has reviewed it.
+    /// Whose review obligations files still ask for, of the files this change changes against its
+    /// base. Those of the base ask as well as those of the tip, each under its own roles, so that a
+    /// change cannot edit away who reviews it, and a moved file answers to where it was as well as
+    /// to where it is. A file is governed by the obligations file of its directory and of each
+    /// directory above, up to one that does not inherit. Whoever the change alters the obligations
+    /// of is asked besides to review the files that do so; see [`Self::altered`]. Whoever has
+    /// nothing left to read of a file, by their marks, has reviewed it.
     // TODO-someday(joel): cache by tip, bases and marks; home asks this of every change up for
     // review by all.
     pub fn asked(&self) -> Result<Asked> {
-        let tip = self.txn().repo.find_commit(self.tip.0)?.tree()?;
+        let tree = |revision: RevisionId| Ok::<_, Error>(self.txn().repo.find_commit(revision.0)?.tree()?);
+        let files = self.changed_files(&[])?;
         let mut asked = Asked::default();
-        let mut obligations: BTreeMap<Option<RepoPath>, Option<Obligations>> = BTreeMap::new();
-        let mut governed = Vec::new();
-        let mut governing = Vec::new();
-        for file in self.changed_files(&[])? {
-            if governs(file.path()) {
-                governing.push(file.path().clone());
-            }
-            let mut directory = directory(file.path());
-            loop {
-                if !obligations.contains_key(&directory) {
-                    let path = obligations_file(directory.as_ref());
-                    let read = match text(&tip, &path)?.map(|text| text?.parse::<Obligations>()) {
-                        Some(Err(error)) => {
-                            asked.broken.insert(path, format!("{error:?}"));
-                            None
-                        }
-                        Some(Ok(read)) => Some(read),
-                        None => None,
-                    };
-                    obligations.insert(directory.clone(), read);
-                }
-                let inherits = obligations[&directory].as_ref().is_none_or(|obligations| obligations.inherit);
-                governed.push((file.path().clone(), directory.clone()));
-                match directory {
-                    Some(inner) if inherits => directory = self::directory(&inner),
-                    _ => break,
-                }
-            }
-        }
-        let mut applying = Vec::new();
-        for (path, directory) in &governed {
-            for rule in obligations[directory].iter().flat_map(|obligations| &obligations.rules) {
-                if rule.applies_to(directory.as_ref(), path)? {
-                    applying.push((path, directory, rule));
-                }
-            }
+        let tip = Rules::read(tree(self.tip)?, &files, &mut asked.broken)?;
+        // What cannot be read at the base is not this change's to fix.
+        let base = Rules::read(tree(self.base()?)?, &files, &mut BTreeMap::new())?;
+        let governing: Vec<_> = files
+            .iter()
+            .flat_map(|file| {
+                held_at(file).filter(|path| governs(path)).map(|path| Governing { path, file: file.path() })
+            })
+            .collect();
+        if tip.applying.is_empty() && base.applying.is_empty() && governing.is_empty() {
+            return Ok(asked);
         }
 
-        if !(applying.is_empty() && governing.is_empty())
-            && let Some(roles) = roles(&tip, &mut asked.broken)?
-        {
-            let mut left = BTreeMap::new();
-            for reviewer in self.reviewers() {
-                left.insert(reviewer, self.unread(reviewer)?);
-            }
-            let altered = self.altered(&tip, &roles, &governing)?;
+        let mut left = BTreeMap::new();
+        for reviewer in self.reviewers() {
+            left.insert(reviewer, self.unread(reviewer)?);
+        }
+        if let Some(roles) = &tip.roles {
+            let altered = self.altered(&tip.tree, roles, &governing)?;
             for (altered, level) in [(altered.block, &mut asked.block), (altered.follow, &mut asked.follow)] {
                 for (person, mut files) in altered {
                     files.retain(|file| left.get(&person).is_none_or(|left| left.contains(file)));
@@ -96,25 +72,32 @@ impl Change<'_> {
                     }
                 }
             }
-            for (path, directory, rule) in applying {
+        }
+        for (side, broken) in [(&tip, Some(&mut asked.broken)), (&base, None)] {
+            let mut unmeetable = BTreeMap::new();
+            let Some(roles) = &side.roles else { continue };
+            for (file, directory, rule) in side.applying() {
                 let reviewed: BTreeSet<Identity> = left
                     .iter()
-                    .filter(|(_, left)| !left.contains(path))
+                    .filter(|(_, left)| !left.contains(file))
                     .map(|(reviewer, _)| (*reviewer).clone())
                     .collect();
                 for (demand, level) in [(&rule.block, &mut asked.block), (&rule.follow, &mut asked.follow)] {
                     let Some(demand) = demand else { continue };
-                    match demand.asked(&roles, &reviewed) {
+                    match demand.asked(roles, &reviewed) {
                         Ok(people) => {
                             for person in people.into_iter().flatten() {
-                                level.entry(person).or_default().insert(path.clone());
+                                level.entry(person).or_default().insert(file.clone());
                             }
                         }
                         Err(error) => {
-                            asked.broken.insert(obligations_file(directory.as_ref()), format!("{error:?}"));
+                            unmeetable.insert(obligations_file(directory), format!("{error:?}"));
                         }
                     }
                 }
+            }
+            if let Some(broken) = broken {
+                broken.extend(unmeetable);
             }
         }
         Ok(asked)
@@ -147,8 +130,8 @@ impl Change<'_> {
         Ok(stale)
     }
 
-    /// Whom the change alters the obligations of, each with the files among `governing`, the
-    /// obligations and role files it changes, that do so; all of them, reviewed or not.
+    /// Whom the change alters the obligations of, each with the files that do so among those
+    /// `governing`; all of them, reviewed or not.
     ///
     /// - A role file alters whoever is in different roles at the tip, as `roles` has them, than at the base. A land
     ///   waits for them when any obligations file of the tip or the base asks a role they gained or lost to block; they
@@ -160,7 +143,7 @@ impl Change<'_> {
     ///   name, likewise.
     ///
     /// A file that cannot be read, on either side, names nobody.
-    fn altered(&self, tip: &gix::Tree<'_>, roles: &Roles, governing: &[RepoPath]) -> Result<Asked> {
+    fn altered(&self, tip: &gix::Tree<'_>, roles: &Roles, governing: &[Governing<'_>]) -> Result<Asked> {
         let mut altered = Asked::default();
         if governing.is_empty() {
             return Ok(altered);
@@ -172,7 +155,7 @@ impl Change<'_> {
         };
         let inherits = |obligations: &Option<Obligations>| obligations.as_ref().is_none_or(|read| read.inherit);
         let (role_files, obligations_files): (Vec<_>, Vec<_>) =
-            governing.iter().partition(|file| file.as_ref().starts_with(ROLES_DIRECTORY));
+            governing.iter().partition(|governing| governing.path.as_ref().starts_with(ROLES_DIRECTORY));
 
         let (before, after) = (base_roles.held(), roles.held());
         let mut used = RolesUsed::default();
@@ -191,17 +174,20 @@ impl Change<'_> {
             } else {
                 continue;
             };
-            asked.entry((*person).clone()).or_default().extend(role_files.iter().copied().cloned());
+            asked
+                .entry((*person).clone())
+                .or_default()
+                .extend(role_files.iter().map(|governing| governing.file.clone()));
         }
-        for file in obligations_files {
-            let (before, after) = (read(&base, file)?, read(tip, file)?);
+        for Governing { path, file } in obligations_files {
+            let (before, after) = (read(&base, path)?, read(tip, path)?);
             let mut differing = Vec::new();
             let (named_before, named_after) = (named(before.as_ref(), &base_roles), named(after.as_ref(), roles));
             differing.extend(named_before.iter().filter(|naming| !named_after.contains(naming)));
             differing.extend(named_after.iter().filter(|naming| !named_before.contains(naming)));
             let mut above = Vec::new();
             if inherits(&before) != inherits(&after) {
-                let mut directory = directory(file).and_then(|kept| self::directory(&kept));
+                let mut directory = directory(path).and_then(|kept| self::directory(&kept));
                 while let Some(inner) = directory {
                     directory = self::directory(&inner);
                     let read = read(tip, &obligations_file(directory.as_ref()))?;
@@ -215,7 +201,7 @@ impl Change<'_> {
             let named_above: Vec<_> = above.iter().flat_map(|above| named(above.as_ref(), roles)).collect();
             for (person, blocks, _) in differing.into_iter().chain(&named_above) {
                 let asked = if *blocks { &mut altered.block } else { &mut altered.follow };
-                asked.entry(person.clone()).or_default().insert(file.clone());
+                asked.entry(person.clone()).or_default().insert((*file).clone());
             }
         }
         for (person, files) in &altered.block {
@@ -225,6 +211,84 @@ impl Change<'_> {
         }
         altered.follow.retain(|_, files| !files.is_empty());
         Ok(altered)
+    }
+}
+
+/// An obligations or role file a change edits, adds, deletes, or moves to or from `path`, and the
+/// changed `file` review of that is review of.
+struct Governing<'a> {
+    path: &'a RepoPath,
+    file: &'a RepoPath,
+}
+
+/// The paths a changed file is held at, on either side: a move leaves the one it was at, where a
+/// copy does not.
+fn held_at(file: &ChangedFile) -> impl Iterator<Item = &RepoPath> {
+    let from = match file {
+        ChangedFile::Renamed { from, .. } => Some(from),
+        ChangedFile::Added { .. }
+        | ChangedFile::Deleted { .. }
+        | ChangedFile::Modified { .. }
+        | ChangedFile::Copied { .. } => None,
+    };
+    from.into_iter().chain([file.path()])
+}
+
+/// What the obligations files of one side of a change ask of the files it changes.
+struct Rules<'repo> {
+    tree: gix::Tree<'repo>,
+    /// `None` when they cannot be read.
+    roles: Option<Roles>,
+    /// Those of each directory at or above a changed file, `None` for one with none that can be read.
+    obligations: BTreeMap<Option<RepoPath>, Option<Obligations>>,
+    /// Each changed file with a directory whose obligations file has a rule for it, and which rule.
+    applying: BTreeSet<(RepoPath, Option<RepoPath>, usize)>,
+}
+
+impl<'repo> Rules<'repo> {
+    /// Those of `tree` for `files`, with what cannot be read, and why, added to `broken`.
+    fn read(tree: gix::Tree<'repo>, files: &[ChangedFile], broken: &mut BTreeMap<RepoPath, String>) -> Result<Self> {
+        let mut obligations = BTreeMap::new();
+        let mut applying = BTreeSet::new();
+        for (file, path) in files.iter().flat_map(|file| held_at(file).map(move |path| (file.path(), path))) {
+            let mut directory = directory(path);
+            loop {
+                if !obligations.contains_key(&directory) {
+                    let kept = obligations_file(directory.as_ref());
+                    let read = match text(&tree, &kept)?.map(|text| text?.parse::<Obligations>()) {
+                        Some(Err(error)) => {
+                            broken.insert(kept, format!("{error:?}"));
+                            None
+                        }
+                        Some(Ok(read)) => Some(read),
+                        None => None,
+                    };
+                    obligations.insert(directory.clone(), read);
+                }
+                let read = obligations[&directory].as_ref();
+                for (index, rule) in read.iter().flat_map(|read| &read.rules).enumerate() {
+                    if rule.applies_to(directory.as_ref(), path)? {
+                        applying.insert((file.clone(), directory.clone(), index));
+                    }
+                }
+                match &directory {
+                    Some(inner) if read.is_none_or(|read| read.inherit) => directory = self::directory(inner),
+                    _ => break,
+                }
+            }
+        }
+        // Roles matter only to a rule, or to a change of who is in them.
+        let needed = !applying.is_empty() || files.iter().flat_map(held_at).any(governs);
+        let roles = if needed { roles(&tree, broken)? } else { None };
+        Ok(Self { tree, roles, obligations, applying })
+    }
+
+    /// Each rule with the changed file it applies to and the directory whose obligations file has it.
+    fn applying(&self) -> impl Iterator<Item = (&RepoPath, Option<&RepoPath>, &Rule)> {
+        self.applying.iter().map(|(file, directory, index)| {
+            let read = self.obligations[directory].as_ref().expect("a file with rules was read");
+            (file, directory.as_ref(), &read.rules[*index])
+        })
     }
 }
 
