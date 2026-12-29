@@ -5,8 +5,8 @@ use std::{
 };
 
 use cabaret_types::{
-    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, NamedChange, RepoPath, Result, RevisionId,
-    SharedConfig, TimestampS, TreeId, WorkspaceId, WorkspaceIdRef,
+    Actor, ChangeId, ChangeIdRef, Error, FileVersion, Identity, NamedChange, RepoPath, Result, RevisionId, TimestampS,
+    TreeId, WorkspaceId, WorkspaceIdRef,
     safeguard::{Safeguard, SafeguardKind},
 };
 use elsa::{FrozenBTreeMap, FrozenVec};
@@ -30,7 +30,7 @@ mod submodule;
 mod tree;
 mod workspace;
 
-pub use change::{Change, Landed, Logged, Memos, Queue};
+pub use change::{Change, Logged, Memos, Queue};
 pub use store::{ChangeOp, Store};
 pub use tree::pathspec_search;
 pub use workspace::{Status, Workspace};
@@ -307,17 +307,6 @@ impl<'txn> Transaction<'txn> {
             self.repo.reference(change_id.branch_ref(), tip.0, PreviousValue::MustNotExist, "cabaret: check out")?;
         }
         Ok(())
-    }
-
-    /// The time before which a land, if not marked since, has gone quiet, as the config of the trunk
-    /// has it.
-    pub fn quiet_since(&'txn self) -> Result<TimestampS> {
-        let trunk = self.default_branch()?;
-        let config = match self.branch_or_origin(&trunk)? {
-            Some(_) => self.change(&trunk)?.config()?,
-            None => SharedConfig::default(),
-        };
-        Ok(days_ago(config.quiet_days))
     }
 
     /// `change_id` and every change it lands through.
