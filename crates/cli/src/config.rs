@@ -1,6 +1,6 @@
 use cabaret_lib::{
-    Cabaret, ForgeCheck, ForgeExportLimit, ForgeSyncing, Hints, Identity, PageFormat, Prefix, Result,
-    Scope, Setting, SyncInterval,
+    Cabaret, ForgeCheck, ForgeExportLimit, ForgeSyncing, Hints, Identity, PageFormat, Prefix, Result, Scope, Setting,
+    SyncInterval,
 };
 use clap::Subcommand;
 
