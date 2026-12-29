@@ -2,7 +2,7 @@
 
 ## Logs
 
-Cabaret has no central server/coordinator, and so all shared state must live within git. However, shared git state is liable to produce conflicts, and Cabaret seeks never to expose to the user conflicts in its internal state. This means any shared state must have an automatic merging strategy.
+Cabaret requires no central server/coordinator (it may choose to set up a dedicated bridge to sync with a forge, but this is just a special case of a client), and so all shared state must live within git. However, shared git state is liable to produce conflicts, and Cabaret seeks never to expose to the user conflicts in its internal state. This means any shared state must have an automatic merging strategy.
 
 The most common such strategy is an append-only log, where the operations are associative and we can merge via union. The canonical example of this is each change's log, which orders actions by the commit graph of which writes saw which, falling back to "last write wins" by commit time between writes that did not see each other.
 
