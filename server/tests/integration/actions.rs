@@ -160,14 +160,21 @@ fn refused_action_shows_why_and_offers_to_proceed() {
     let app = app(&fixture);
     let refused = post(&app, &form(get(&app, "/change?id=feature").body(), "Endorse", &[]));
     assert_eq!(refused.status(), 409);
-    let (_, shown) = refused.body().split_once("<main class=\"page\">\n").unwrap();
+    // Over the page it was asked from.
+    let page = get(&app, "/change?id=feature").into_body();
+    let (page, _) = page.split_once("</main>").unwrap();
+    let shown = refused.body().strip_prefix(page).unwrap();
     expect![[r#"
-        <h1>Refused</h1>
-        <ul class="refused">
+        </main>
+        <dialog class="over refusal" aria-labelledby="refusal" open>
+        <div>
+        <h1 id="refusal">Endorse “feature” anyway?</h1>
+        <ul>
         <li>files left to review by: alice@example.com</li>
         </ul>
-        <div class="actions"><form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="allow" value="unreviewed"><input type="hidden" name="back" value="/change?id=feature"><button>Proceed anyway</button></form><a class="button" data-key="Escape" href="/change?id=feature">Cancel</a></div>
-        </main>
+        <div class="actions"><span class="primary"><form method="post" action="/act"><input type="hidden" name="action" value="endorse"><input type="hidden" name="change" value="feature"><input type="hidden" name="allow" value="unreviewed"><input type="hidden" name="back" value="/change?id=feature"><button>Proceed anyway</button></form></span><a class="button" rel="up" href="/change?id=feature">Cancel</a></div>
+        </div>
+        </dialog>
         </body>
         </html>
     "#]]
@@ -406,9 +413,9 @@ fn run(app: &App, body: &str) -> (String, Option<String>) {
     let response = app.respond(&request(Method::POST, "/act-each").body(body.to_owned()).unwrap());
     if response.status() == 409 {
         let body = response.body();
-        let main = body.split_once("<header class=\"frame\">").unwrap().1.split_once("</header>\n").unwrap().1;
-        let shown = main.split_once("<form").unwrap().0.to_owned();
-        return (shown, Some(form(body, "Proceed anyway", &[])));
+        let notice = body.lines().find(|line| line.starts_with("<p class=\"notice\"")).unwrap_or_default();
+        let dialog = body.split_once("<dialog").unwrap().1.split_once("<form").unwrap().0;
+        return (format!("{notice}\n<dialog{dialog}"), Some(form(body, "Proceed anyway", &[])));
     }
     let notice = response.headers().get(SET_COOKIE).map(|cookie| cookie.to_str().unwrap().split(';').next().unwrap());
     (format!("{} {}", response.status().as_u16(), notice.unwrap_or(response.body())), None)
@@ -440,21 +447,24 @@ fn a_sequence_goes_on_from_the_change_refused() {
     let app = app(&fixture);
     let (refused, again) = run(&app, "each=toggle-endorsed&change=one&change=two&back=%2F");
     expect![[r#"
-        <main class="page">
-        <h1>Refused: endorse “one”</h1>
-        <ul class="refused">
+
+        <dialog class="over refusal" aria-labelledby="refusal" open>
+        <div>
+        <h1 id="refusal">Endorse “one” anyway?</h1>
+        <ul>
         <li>files left to review by: alice@example.com</li>
         </ul>
-        <div class="actions">"#]].assert_eq(&refused);
+        <div class="actions"><span class="primary">"#]].assert_eq(&refused);
     let (refused, again) = run(&app, &again.unwrap());
     expect![[r#"
         <p class="notice" role="status">endorsed “one”</p>
-        <main class="page">
-        <h1>Refused: endorse “two”</h1>
-        <ul class="refused">
+        <dialog class="over refusal" aria-labelledby="refusal" open>
+        <div>
+        <h1 id="refusal">Endorse “two” anyway?</h1>
+        <ul>
         <li>files left to review by: alice@example.com</li>
         </ul>
-        <div class="actions">"#]].assert_eq(&refused);
+        <div class="actions"><span class="primary">"#]].assert_eq(&refused);
     expect!["303 cabaret_notice=endorsed+%E2%80%9Ctwo%E2%80%9D"].assert_eq(&run(&app, &again.unwrap()).0);
 }
 
@@ -715,6 +725,7 @@ fn a_refusal_names_changes_by_title() {
     fixture.cabaret.set_title(&id("top"), Some("Top it off".into()), &BTreeSet::new()).unwrap();
     let app = app(&fixture);
     let refused = post(&app, &form(get(&app, "/change?id=bottom").body(), "Archive", &[]));
-    let why = refused.body().lines().find(|line| line.starts_with("<li>")).unwrap();
+    let (_, dialog) = refused.body().split_once("<dialog").unwrap();
+    let why = dialog.lines().find(|line| line.starts_with("<li>")).unwrap();
     expect!["<li>children still landing into it: “Follow up”, “Top it off”</li>"].assert_eq(why);
 }

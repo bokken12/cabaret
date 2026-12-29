@@ -247,7 +247,7 @@ impl Visit<'_> {
                 }
                 Some(view) => {
                     let notice = notice(request);
-                    match (self.view(&view, notice.as_deref()), notice) {
+                    match (self.view(&view, notice.as_deref(), ""), notice) {
                         // Shown once: the page having it, the browser is told to forget it.
                         (Ok(body), Some(_)) => with_cookie(
                             response(StatusCode::OK, HTML, body),
@@ -314,9 +314,11 @@ impl Visit<'_> {
             Err(Error::Refused(refused)) => {
                 let allow = allow.iter().copied().chain(refused.iter().map(SafeguardKind::from)).collect();
                 let again = Submission { action: action.clone(), allow, back: back.clone() };
-                let body = markup::refused(&refused.iter().map(ToString::to_string).collect::<Vec<_>>(), &again);
-                let body = self.document("Refused", &body, back).unwrap_or(body);
-                response(StatusCode::CONFLICT, HTML, body)
+                let why: Vec<String> = refused.iter().map(ToString::to_string).collect();
+                match markup::refused(&self.cabaret, &why, &again).and_then(|asks| self.view(back, None, &asks)) {
+                    Ok(body) => response(StatusCode::CONFLICT, HTML, body),
+                    Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
+                }
             }
             Err(error) => self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{error:?}")),
         }
@@ -345,18 +347,16 @@ impl Visit<'_> {
                 })
             }
             End::Refused { action, why, again } => {
-                markup::refused_among(&self.cabaret, &action, &why, &again).map(Some)
+                let notice = Some(&*done).filter(|done| !done.is_empty());
+                markup::refused_among(&self.cabaret, &action, &why, &again)
+                    .and_then(|asks| self.view(&sequence.back, notice, &asks))
+                    .map(Some)
             }
             End::Failed(error) => Err(error),
         };
         match ended {
             Ok(None) => with_cookie(redirect(&sequence.back.href()), &leave_notice(&done)),
-            Ok(Some(refused)) => {
-                let said = if done.is_empty() { String::new() } else { markup::notice(&done) };
-                let body = said + &refused;
-                let body = self.document("Refused", &body, &sequence.back).unwrap_or(body);
-                response(StatusCode::CONFLICT, HTML, body)
-            }
+            Ok(Some(refused)) => response(StatusCode::CONFLICT, HTML, refused),
             Err(error) => {
                 let done = if done.is_empty() { done } else { format!("{done}; then ") };
                 self.message(StatusCode::INTERNAL_SERVER_ERROR, &format!("{done}{error:?}"))
@@ -364,10 +364,11 @@ impl Visit<'_> {
         }
     }
 
-    /// The document of `view`, under `notice` of what led to it.
-    fn view(&self, view: &View, notice: Option<&str>) -> Result<String> {
+    /// The document of `view`, under `notice` of what led to it and any dialog `over` it.
+    fn view(&self, view: &View, notice: Option<&str>, over: &str) -> Result<String> {
         let mut body = notice.map_or_default(markup::notice);
         body.push_str(&render::page(&self.cabaret, view, Host::Browser)?);
+        body.push_str(over);
         self.document(&view.title(&self.cabaret)?, &body, view)
     }
 

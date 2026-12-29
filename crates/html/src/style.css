@@ -749,7 +749,14 @@ dialog.over {
   padding: 0;
 }
 
-dialog.over > main {
+/* Shown by the page itself, so over it even before a script makes it modal. */
+dialog.refusal {
+  position: fixed;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+dialog.over > * {
   padding: 1rem;
 }
 
@@ -816,7 +823,7 @@ dialog.keys kbd {
   margin-bottom: 1.5rem;
 }
 
-.refused {
+.refusal ul {
   margin: 0.75rem 0;
   padding-left: 1.2rem;
   list-style: disc;

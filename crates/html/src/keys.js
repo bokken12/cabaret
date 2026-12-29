@@ -1,6 +1,13 @@
 // Keyboard navigation over a page. The page says what each key does, as `data-key` on the element
 // it acts on; this only moves a cursor over the lines and presses them.
 
+// What the page asks before an action refused goes ahead. The page is otherwise the one the action
+// was asked from, so goes by its address, which also keeps a reload from asking again.
+const refusal = document.querySelector("dialog.refusal");
+if (refusal !== null) {
+  history.replaceState(null, "", refusal.querySelector('a[rel="up"]').href);
+}
+
 const lines = () => [...document.querySelectorAll("[data-row]")].filter((line) => line.checkVisibility());
 
 // Where a row leads, which is what it is known by.
@@ -77,13 +84,23 @@ function press(element) {
   }
 }
 
-// A dialog over the page, gone once closed.
+// Show `dialog` over the page, gone once closed, as by a click beside it or on its way out.
+function showOver(dialog) {
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog || event.target.closest('a[rel="up"]') !== null) {
+      event.preventDefault();
+      dialog.close();
+    }
+  });
+  dialog.showModal();
+}
+
 function openDialog(name) {
   const dialog = document.createElement("dialog");
   dialog.className = name;
   document.body.appendChild(dialog);
-  dialog.addEventListener("close", () => dialog.remove());
-  dialog.showModal();
+  showOver(dialog);
   return dialog;
 }
 
@@ -134,10 +151,7 @@ async function openOver(link) {
   const dialog = openDialog("over");
   dialog.ariaLabel = link.ariaLabel ?? link.textContent;
   dialog.addEventListener("click", (event) => {
-    if (event.target === dialog || event.target.closest('a[rel="up"]') !== null) {
-      event.preventDefault();
-      dialog.close();
-    } else if (event.target.matches("a.choice")) {
+    if (event.target.matches("a.choice")) {
       event.preventDefault();
       dialog.close();
       goTo(event.target.href);
@@ -475,6 +489,12 @@ document.addEventListener(
 );
 
 moveTo(cursor);
+
+if (refusal !== null) {
+  // One already open cannot be made modal.
+  refusal.open = false;
+  showOver(refusal);
+}
 
 // What is pressed on a row acts where the cursor is.
 document.addEventListener("pointerdown", (event) => moveTo(event.target.closest("[data-row]") ?? undefined));
