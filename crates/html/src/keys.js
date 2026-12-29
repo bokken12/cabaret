@@ -3,19 +3,21 @@
 
 const lines = () => [...document.querySelectorAll("[data-row]")].filter((line) => line.checkVisibility());
 
+// Where a row leads, which is what it is known by.
+const leads = (row) => row?.querySelector("a")?.getAttribute("href") ?? undefined;
+
 // Where the cursor was left on this page, kept by the row's link, or else its place among the rows,
 // as an action may have taken the row away.
 const PLACE = `cursor:${location.pathname}${location.search}`;
-const titled = (line) => line?.querySelector("a.title")?.getAttribute("href");
 
 function leftAt() {
   const { link, at } = JSON.parse(sessionStorage.getItem(PLACE)) ?? { at: -1 };
   const shown = lines();
-  return shown.find((line) => link !== undefined && titled(line) === link) ?? shown[Math.min(at, shown.length - 1)];
+  return shown.find((line) => link !== undefined && leads(line) === link) ?? shown[Math.min(at, shown.length - 1)];
 }
 
 window.addEventListener("pagehide", () => {
-  sessionStorage.setItem(PLACE, JSON.stringify({ link: titled(cursor), at: lines().indexOf(cursor) }));
+  sessionStorage.setItem(PLACE, JSON.stringify({ link: leads(cursor), at: lines().indexOf(cursor) }));
 });
 
 let cursor = leftAt() ?? document.querySelector("[data-row][data-cursor]") ?? lines()[0];
@@ -231,8 +233,17 @@ const fixed = {
   ArrowUp: () => step(-1),
   gg: () => moveTo(lines()[0]),
   G: () => moveTo(lines().at(-1)),
-  Enter: () => cursor?.querySelector("a")?.click(),
-  Escape: stepOut,
+  Enter: () => {
+    const open = document.querySelector(".selection:not([hidden]) [data-opens]");
+    (open ?? cursor?.querySelector("a"))?.click();
+  },
+  Escape: () => {
+    if (selected.size === 0 && !extending) {
+      stepOut();
+    } else {
+      clearSelection();
+    }
+  },
   R: () => location.reload(),
   "?": help,
 };
@@ -293,6 +304,139 @@ document.addEventListener("keydown", (event) => {
     press(element);
   } else {
     fixed[key]?.();
+  }
+});
+
+// The changes or files selected, to act on together.
+let selected = new Set();
+// The row a selection runs from when extended.
+let anchor;
+// Whether the selection follows the cursor.
+let extending = false;
+
+// Rows shown as context are not the section's to act on.
+const selectable = (row) => row.matches(":is(.stacks, .files) .row:not(.context)");
+
+function select(rows) {
+  for (const row of selected) {
+    row.classList.remove("selected");
+  }
+  selected = new Set(rows);
+  for (const row of selected) {
+    row.classList.add("selected");
+  }
+  const bar = document.querySelector(".selection");
+  if (bar !== null) {
+    bar.hidden = selected.size === 0;
+    bar.querySelector("b").textContent = `${selected.size} selected`;
+  }
+  document.dispatchEvent(new Event("selection"));
+}
+
+function selectTo(row) {
+  const rows = lines();
+  const [from, to] = [rows.indexOf(anchor), rows.indexOf(row)].sort((a, b) => a - b);
+  select(rows.slice(Math.max(from, 0), to + 1).filter(selectable));
+}
+
+function clearSelection() {
+  extending = false;
+  anchor = undefined;
+  select([]);
+}
+
+document.addEventListener("cursor", () => {
+  if (extending) {
+    selectTo(cursor);
+  }
+});
+
+// Before the cursor comes to what is pressed, which is not to extend the selection there, and whose
+// own button is not to act on a selection it is no part of.
+document.addEventListener(
+  "pointerdown",
+  ({ target, shiftKey }) => {
+    extending = false;
+    // Only from a cursor the reader can see.
+    if (shiftKey && root.classList.contains("keyboard")) {
+      anchor ??= cursor;
+    }
+    const row = target.closest("button")?.closest("[data-row]") ?? null;
+    if (row !== null && !selected.has(row)) {
+      clearSelection();
+    }
+  },
+  true,
+);
+
+// As lists do, shift selects up to a row.
+document.addEventListener(
+  "click",
+  (event) => {
+    const row = event.target.closest(":is(.stacks, .files) [data-row]");
+    if (row === null || !event.shiftKey || document.querySelector(".selection") === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    anchor ??= row;
+    selectTo(row);
+  },
+  true,
+);
+
+document.addEventListener("click", ({ target }) => {
+  switch (target.closest("[data-selection]")?.dataset.selection) {
+    case "extend":
+      anchor = cursor;
+      extending = true;
+      selectTo(cursor);
+      break;
+    case "clear":
+      clearSelection();
+      break;
+    case "open":
+      openSelected();
+      break;
+  }
+});
+
+// The rows of the files selected, those of a folder standing for it, or else of what the cursor is on.
+function selectedFiles() {
+  const rows = selected.size === 0 ? [cursor] : [...selected];
+  const files = rows.flatMap((row) =>
+    row?.matches(".folder") ? [...row.parentElement.querySelectorAll(".row.file")] : [row],
+  );
+  return [...new Set(files)].filter((row) => row?.matches(".row.file"));
+}
+
+const paths = (file) => new URL(file.querySelector("a.title").href).searchParams.getAll("path");
+
+// Show the diffs of the files selected all at once.
+function openSelected() {
+  const files = selectedFiles();
+  const url = new URL(files[0].querySelector("a.title").href);
+  for (const path of files.slice(1).flatMap(paths)) {
+    url.searchParams.append("path", path);
+  }
+  location.assign(url);
+}
+
+// A form about files is posted with those selected.
+document.addEventListener("submit", (event) => {
+  if (!event.target.matches("[data-of-files]")) {
+    return;
+  }
+  const files = selectedFiles();
+  if (files.length === 0) {
+    event.preventDefault();
+    return;
+  }
+  event.target.querySelectorAll('[name="path"]').forEach((path) => path.remove());
+  for (const path of new Set(files.flatMap((file) => paths(file).slice(-1)))) {
+    const field = document.createElement("input");
+    Object.assign(field, { type: "hidden", name: "path", value: path });
+    event.target.appendChild(field);
   }
 });
 

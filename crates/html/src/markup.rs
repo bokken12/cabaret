@@ -190,6 +190,12 @@ pub fn ask(asks: &str, answers: &str, back: &View) -> String {
 /// What a page asking which of its `kind` says when there are none.
 pub fn none(kind: &str) -> String { format!("<p class=\"empty\">no {kind}</p>") }
 
+/// A button posting `submission` about the files selected in place of its own, or else about what the
+/// cursor is on.
+pub fn of_files(submission: &Submission, label: &str, key: &str) -> String {
+    button(submission, label, Some(key)).replacen("<form", "<form data-of-files", 1)
+}
+
 /// A form posting `submission` once its `field` is filled in.
 pub fn answer(submission: &Submission, field: &'static str, prompt: &str, label: &str) -> String {
     form(submission, Some((field, Entry::Asked { prompt })), label, None, None)

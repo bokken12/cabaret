@@ -34,10 +34,7 @@ pub fn page(cabaret: &Cabaret, page: &ChangePage, editing: Option<Field>, host: 
                     }
                     _ => String::new(),
                 };
-                let selection = match host {
-                    Host::Browser => String::new(),
-                    Host::Editor => command::selection(&on_selected(*view)),
-                };
+                let selection = command::selection(&on_selected(page, *view, &files[0].0, host));
                 format!(
                     "{all}<ul class=\"files\">\n{}</ul>\n{selection}",
                     entries(page, *view, "", &tree.entries(), first, host)
@@ -53,10 +50,23 @@ pub fn page(cabaret: &Cabaret, page: &ChangePage, editing: Option<Field>, host: 
 }
 
 /// Buttons for what an editor does with the files selected.
-fn on_selected(view: DiffView) -> String {
-    let open = command::keyless_button(command::OPEN_DIFFS, "Open diffs");
+fn on_selected(page: &ChangePage, view: DiffView, any: &ChangedFile, host: Host) -> String {
+    let open = command::open_selected(host);
     match view {
-        DiffView::Review => open + &command::button(command::MARK, "Mark reviewed"),
+        DiffView::Review => {
+            open + &match host {
+                Host::Browser => {
+                    // The page's script says which when it is pressed.
+                    let mark = marking(page, any);
+                    markup::of_files(
+                        &submission(mark, View::files(page.at(), view)),
+                        "Mark reviewed",
+                        command::MARK.key,
+                    )
+                }
+                Host::Editor => command::button(command::MARK, "Mark reviewed"),
+            }
+        }
         DiffView::Workspace => {
             open + &command::button(command::COMMIT_SELECTED, "Commit")
                 + &command::button(command::DISCARD_SELECTED, "Discard")
@@ -571,9 +581,12 @@ fn counts(counts: LineCounts) -> String {
 /// the review view offers it.
 fn mark(page: &ChangePage, view: DiffView, file: &ChangedFile, back: View) -> String {
     let DiffView::Review = view else { return String::new() };
+    markup::button(&submission(marking(page, file), back), "Mark reviewed", Some("!m"))
+}
+
+fn marking(page: &ChangePage, file: &ChangedFile) -> Action {
     let paths = NEBTreeSet::new(file.path().clone());
-    let mark = Action::Mark { change: page.id.clone(), land: page.land, tip: page.tip, paths };
-    markup::button(&submission(mark, back), "Mark reviewed", Some("!m"))
+    Action::Mark { change: page.id.clone(), land: page.land, tip: page.tip, paths }
 }
 
 fn diffs(cabaret: &Cabaret, page: &ChangePage, view: DiffView, files: &[(ChangedFile, Hunks)]) -> Result<String> {

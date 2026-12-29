@@ -88,14 +88,18 @@ fn left_to_review(fixture: &Fixture) -> Vec<String> {
         .collect()
 }
 
+/// The files listed offer it only once selected.
 #[test]
-fn files_are_marked_from_their_diffs_alone() {
+fn files_are_marked_from_their_diffs_or_a_selection() {
     let fixture = feature();
     let app = app(&fixture);
     let shown = get(&app, "/diff?change=feature&view=review&path=one.txt").into_body();
     expect!["action=mark&change=feature&tip=TIP&path=one.txt&back=%2Fdiff%3Fchange%3Dfeature%26view%3Dreview%26path%3Dsrc%252Ftwo.txt"].assert_eq(&form(&shown, "Mark reviewed", &[]).replace(&fixture.tip("feature").to_string(), "TIP"));
+    let listed = get(&app, "/files?change=feature&view=review").into_body();
+    let (files, selection) = listed.split_once("<div class=\"selection actions\" hidden>").unwrap();
+    assert!(!files.contains("<form"), "{files}");
+    assert_eq!(selection.matches("<form").count(), 1, "{selection}");
     for url in [
-        "/files?change=feature&view=review",
         "/files?change=feature&view=diff",
         "/diff?change=feature&view=diff&path=one.txt",
     ] {
