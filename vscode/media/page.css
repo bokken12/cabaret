@@ -85,11 +85,6 @@ textarea {
   background: var(--vscode-list-inactiveSelectionBackground);
 }
 
-/* Rows are selected whole, not their text. */
-:is(.stacks, .files) {
-  user-select: none;
-}
-
 :is(.stacks, .files) .row.selected {
   background: var(--vscode-list-activeSelectionBackground);
 }
@@ -98,26 +93,6 @@ textarea {
   color: var(--vscode-list-activeSelectionForeground);
 }
 
-/* Room for what floats over the end of the page. */
-body {
-  padding-bottom: 5rem;
-}
-
 .selection {
-  position: fixed;
-  bottom: 1rem;
-  left: 50%;
-  z-index: 3;
-  width: max-content;
-  max-width: calc(100vw - 2rem);
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
   box-shadow: 0 2px 8px var(--vscode-widget-shadow);
-  transform: translateX(-50%);
-}
-
-.selection[hidden] {
-  display: none;
 }

@@ -111,6 +111,14 @@ pub fn button(command: Command, label: &str) -> String {
     format!("<button data-command=\"{id}\" data-key=\"{key}\">{}</button>", escape(label))
 }
 
+/// A button showing the diffs of the files selected, which enter presses too while any are.
+pub fn open_selected(host: Host) -> String {
+    match host {
+        Host::Browser => "<button data-selection=\"open\" data-opens>Open diffs</button>".to_owned(),
+        Host::Editor => format!("<button data-command=\"{}\" data-opens>Open diffs</button>", OPEN_DIFFS.id),
+    }
+}
+
 /// A button running `command` where its key means something else.
 pub fn keyless_button(command: Command, label: &str) -> String {
     format!("<button data-command=\"{}\">{}</button>", command.id, escape(label))

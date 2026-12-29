@@ -211,6 +211,8 @@ fn files_fold_under_their_folders() {
         <li><div class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">greeting.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         <li><div class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
+        <menu hidden><button data-selection="extend" data-key="V">Select from the cursor on</button></menu>
+        <div class="selection actions" hidden><b></b><button data-selection="open" data-opens>Open diffs</button><form data-of-files method="post" action="/act"><input type="hidden" name="action" value="mark"><input type="hidden" name="change" value="bottom"><input type="hidden" name="tip" value="5ba0304fbde0984969fdab5fabe37e4f365f1ff9"><input type="hidden" name="path" value="greeting.txt"><input type="hidden" name="back" value="/files?change=bottom&amp;view=review"><button data-key="!m">Mark reviewed</button></form><button data-selection="clear">Clear</button></div>
         <menu hidden data-change-page="/change?id=bottom"><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=bottom&amp;to=parents&amp;view=review">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=bottom&amp;to=children&amp;view=review">Go to a child</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/files?change=bottom&view=review"));
 }
@@ -385,6 +387,8 @@ fn pages_mark_what_keys_act_on() {
         data-key="d" href="/files?change=bottom&amp;view=diff"
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
         cursor: <div class="row file" data-row
+        data-key="V"
+        data-key="!m"
         data-key="!n" data-over href="/create"
         data-key="^" data-over href="/step?of=bottom&amp;to=parents&amp;view=review"
         data-key="$" data-over href="/step?of=bottom&amp;to=children&amp;view=review"
@@ -620,6 +624,8 @@ fn landed_change_is_read_as_it_landed() {
         <ul class="files">
         <li><div class="row file" data-row data-cursor><span class="kind added" title="added">A</span><a class="title" href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">behind.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
+        <menu hidden><button data-selection="extend" data-key="V">Select from the cursor on</button></menu>
+        <div class="selection actions" hidden><b></b><button data-selection="open" data-opens>Open diffs</button><button data-selection="clear">Clear</button></div>
         <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="^" data-over href="/step?of=behind&amp;to=parents&amp;view=diff">Go to a parent</a><a class="button" data-key="$" data-over href="/step?of=behind&amp;to=children&amp;view=diff">Go to a child</a></menu>
     "#]].assert_eq(&page("/files?change=behind&land=COMMIT&view=diff"));
     expect![[r#"
