@@ -111,6 +111,9 @@ pub struct Logged {
     /// for one not archived, or whose archive did not say. One whose branch was since pushed past
     /// this is open without its log having said so.
     pub archive_tip: Option<RevisionId>,
+    /// Whether the change was last archived or unarchived by a write here, not by what happened to
+    /// a forge change of its branch, which need not be the latest.
+    pub archived_here: bool,
     pub permanent: bool,
     pub reviewing: Reviewing,
     pub owners: BTreeSet<Identity>,
@@ -170,10 +173,13 @@ impl Logged {
     /// Take in `action` of `commit`. A forge closes whatever it merges, which a permanent change
     /// stays open through.
     fn replay(&mut self, commit: &LogCommit, action: &LogAction) {
-        if commit.forge_event.is_some() && self.permanent && matches!(action, LogAction::Archive { .. }) {
-            return;
+        let by_forge = commit.forge_event.is_some();
+        if !(by_forge && self.permanent && matches!(action, LogAction::Archive { .. })) {
+            self.apply(action);
         }
-        self.apply(action);
+        if by_forge && matches!(action, LogAction::Archive { .. } | LogAction::Unarchive) {
+            self.archived_here = false;
+        }
     }
 
     fn apply(&mut self, action: &LogAction) {
@@ -186,6 +192,7 @@ impl Logged {
             }
             LogAction::Archive { tip } => {
                 self.archived = true;
+                self.archived_here = true;
                 // Not every closing of a forge change says where it left it.
                 self.archive_tip = tip.or(self.archive_tip);
             }
@@ -234,6 +241,7 @@ impl Logged {
             LogAction::SetTitle { title } => self.title.clone_from(title),
             LogAction::Unarchive => {
                 self.archived = false;
+                self.archived_here = true;
                 self.archive_tip = None;
             }
             LogAction::Unendorse { endorser } => {

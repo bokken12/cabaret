@@ -604,14 +604,14 @@ impl Cabaret {
         })
     }
 
-    /// What exporting would do: close the forge change of each archived change, and for each open
-    /// change that lands into one parent, open its forge change once it is up for review, or bring
-    /// that forge change's title, parent and description level with it, reopening it if closed.
-    /// One merged is done with, so that more work on its change opens another. A permanent change
-    /// stays open when the forge closes its forge change, so that is left closed. Only your changes
-    /// where that is all the repository exports; where it exports nothing, everyone's, being the
-    /// most it could. A forge event folds after every write that did not see it, so a change differs
-    /// from its forge change only by writes made knowing what the forge had.
+    /// What exporting would do: close the forge change of each change archived here, and for each
+    /// open change that lands into one parent, open its forge change once it is up for review, or
+    /// bring that forge change's title, parent and description level with it, reopening it if
+    /// closed and the change was unarchived here. One merged is done with, so that more work on its
+    /// change opens another. Only your changes where that is all the repository exports; where it
+    /// exports nothing, everyone's, being the most it could. A forge event folds after every write
+    /// that did not see it, so a change differs from its forge change only by writes made knowing
+    /// what the forge had, or by what happened to another forge change of its branch.
     pub fn forge_exports(&self) -> Result<Vec<ForgeExport>> {
         let syncing = forge_syncing(&self.reloaded()?)?;
         self.store.query(|txn| {
@@ -627,7 +627,7 @@ impl Cabaret {
                 }
                 let forge = change.forge()?.filter(|forge| forge.state != ForgeState::Merged);
                 if change.archived {
-                    if let Some(forge) = forge.filter(|forge| forge.state == ForgeState::Open) {
+                    if let Some(forge) = forge.filter(|forge| forge.state == ForgeState::Open && change.archived_here) {
                         exports.push(ForgeExport { change: change_id, write: ForgeWrite::Close(forge) });
                     }
                     continue;
@@ -648,7 +648,7 @@ impl Cabaret {
                     }
                     Some(forge) => {
                         let behind = match forge.state {
-                            ForgeState::Closed => !change.permanent,
+                            ForgeState::Closed => change.archived_here,
                             _ => {
                                 forge.title.as_ref() != Some(&fields.title)
                                     || forge.parents != change.parents

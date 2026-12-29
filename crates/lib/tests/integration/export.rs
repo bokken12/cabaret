@@ -257,6 +257,31 @@ fn permanent_change_closed_on_forge_is_not_reopened() {
     import(&fixture, happened("closed", 30, vec![LogAction::Archive { tip: Some(tip) }]));
     assert!(!fixture.snapshot("child").archived);
     expect![[""]].assert_eq(&lines(&fixture));
+
+    fixture.archive("child");
+    fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
+    expect!["reopen #1 for child"].assert_eq(&lines(&fixture));
+}
+
+/// As when a branch is merged into one base while another forge change has it into a second.
+#[test]
+fn what_happens_to_one_forge_change_of_a_branch_is_not_done_to_another() {
+    let fixture = child();
+    let tip = fixture.commit("child", &[("greeting.txt", "hi\n")]);
+    let second = |name: &str, time, actions| ForgeEvent {
+        place: EventPlace { forge_change: ForgeChangeId(2), nth: 0 },
+        ..happened(name, time, actions)
+    };
+    import(&fixture, opened("child"));
+    import(&fixture, second("opened-second", 25, opened("child").actions));
+    import(&fixture, happened("closed", 30, vec![LogAction::Archive { tip: Some(tip) }]));
+    assert!(fixture.snapshot("child").archived);
+    expect![[""]].assert_eq(&lines(&fixture));
+
+    import(&fixture, second("closed-second", 40, vec![LogAction::Archive { tip: Some(tip) }]));
+    import(&fixture, happened("reopened", 50, vec![LogAction::Unarchive]));
+    assert!(!fixture.snapshot("child").archived);
+    expect![[""]].assert_eq(&lines(&fixture));
 }
 
 /// A merged forge change can be neither reopened nor merged again.
