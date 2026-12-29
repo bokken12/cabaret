@@ -342,6 +342,61 @@ fn changes_are_created_off_trunk_and_around_another() {
 }
 
 #[test]
+fn which_owner_or_parent_to_remove_is_picked() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let asked = |url: &str| {
+        let body = get(&app, url).into_body();
+        body.split_once("<main class=\"page\">\n").unwrap().1.split_once("</main>").unwrap().0.to_owned()
+    };
+    expect![[r#"
+        <h1>Remove owner of “bottom”</h1>
+        <div class="picker">
+        <input placeholder="filter" aria-label="Filter" autocomplete="off" autofocus>
+        <form method="post" action="/act"><input type="hidden" name="action" value="remove-owner"><input type="hidden" name="change" value="bottom"><input type="hidden" name="back" value="/change?id=bottom"><button name="owner" value="alice@example.com" class="picked">alice@example.com</button><button name="owner" value="bob@example.com">bob@example.com</button></form>
+        </div>
+        <a rel="up" href="/change?id=bottom">Cancel</a>
+    "#]].assert_eq(&asked("/remove-owner?of=bottom"));
+    expect![[r#"
+        <h1>Remove parent of “top”</h1>
+        <div class="picker">
+        <input placeholder="filter" aria-label="Filter" autocomplete="off" autofocus>
+        <form method="post" action="/act"><input type="hidden" name="action" value="remove-parent"><input type="hidden" name="change" value="top"><input type="hidden" name="back" value="/change?id=top"><button name="parent" value="bottom" class="picked">bottom</button></form>
+        </div>
+        <a rel="up" href="/change?id=top">Cancel</a>
+    "#]].assert_eq(&asked("/remove-parent?of=top"));
+    let allow = BTreeSet::from([SafeguardKind::BaseMoves, SafeguardKind::Parentless]);
+    fixture.cabaret.remove_parent(&id("top"), &id("bottom"), &allow).unwrap();
+    expect![[r#"
+        <h1>Remove parent of “top”</h1>
+        <p class="empty">no parents</p>
+        <a rel="up" href="/change?id=top">Cancel</a>
+    "#]].assert_eq(&asked("/remove-parent?of=top"));
+}
+
+/// Fixing is offered only while there is something to fix.
+#[test]
+fn a_change_on_an_archived_parent_offers_to_fix_it() {
+    let fixture = stack();
+    let app = app(&fixture);
+    // What a press on `change`'s page leads to, past any safeguard that refuses it.
+    let press = |change: &str, label: &str| {
+        let response = post(&app, &form(get(&app, change).body(), label, &[]));
+        match response.status().as_u16() {
+            409 => post(&app, &form(response.body(), "Proceed anyway", &[])),
+            _ => response,
+        }
+    };
+    let offered = || get(&app, "/change?id=top").body().contains("data-key=\"!pf\"");
+    assert!(!offered());
+    press("/change?id=bottom", "Archive");
+    assert!(offered());
+    assert_eq!(location(&press("/change?id=top", "Fix parents")), "/change?id=top");
+    assert_eq!(fixture.snapshot("top").parents, BTreeSet::from([id("main")]));
+    assert!(!offered());
+}
+
+#[test]
 fn title_and_description_are_set_and_cleared() {
     let fixture = feature();
     let app = app(&fixture);
@@ -429,6 +484,7 @@ fn every_submission_parses_back_from_its_fields() {
         Action::SetPermanent { change: change.clone(), permanent: true },
         Action::AddParent { change: change.clone(), parent: id("main") },
         Action::RemoveParent { change: change.clone(), parent: id("main") },
+        Action::FixParents { change: change.clone() },
         Action::AddOwner { change: change.clone(), owner: bob() },
         Action::RemoveOwner { change: change.clone(), owner: bob() },
         Action::SetTitle { change: change.clone(), title: Some("Title".into()) },

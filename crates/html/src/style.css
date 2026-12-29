@@ -734,7 +734,11 @@ dialog.over > main {
   min-width: 0;
 }
 
-.picker form + form {
+.picker > input {
+  width: 100%;
+}
+
+.picker form:has(button[name]) {
   flex-direction: column;
   gap: 0;
   max-height: 50vh;

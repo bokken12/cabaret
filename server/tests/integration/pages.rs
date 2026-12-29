@@ -88,7 +88,7 @@ fn whole_document() {
         </header>
         <nav class="tabs"><a href="/">Inbox <span class="count none">0</span></a><a href="/home?section=outbox" aria-current="page">Outbox <span class="count none">0</span></a></nav>
         <p class="empty">alice@example.com is waiting on nothing</p>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
         </main>
         </body>
         </html>
@@ -115,7 +115,7 @@ fn home_links_each_change() {
         </ul>
         </details></li>
         </ul>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/home?section=outbox"));
 }
 
@@ -149,7 +149,7 @@ fn change_page() {
         <div class="fact" data-row><dt>Bases</dt><dd><code title="d66108685f609eb5a44d04bc0a84bf1c490ed197">d66108685f60</code></dd></div>
         </dl>
         </div>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="!or" data-over href="/remove-owner?of=bottom">Remove owner</a><a class="button" data-key="!pr" data-over href="/remove-parent?of=bottom">Remove parent</a></menu>
     "#]].assert_eq(&page(&app(&stack()), "/change?id=bottom"));
 }
 
@@ -211,7 +211,7 @@ fn files_fold_under_their_folders() {
         <li><div class="row file" data-row data-cursor><span class="kind modified" title="modified">M</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=greeting.txt">greeting.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         <li><div class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></div></li>
         </ul>
-        <menu hidden data-change-page="/change?id=bottom"><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
+        <menu hidden data-change-page="/change?id=bottom"><a class="button" data-key="!n" data-over href="/create">Create change</a><button data-on-change data-key="d">Diff</button><button data-on-change data-key="r">Review</button><button data-on-change data-key="!t">Edit title</button><button data-on-change data-key="!d">Edit description</button><button data-on-change data-key="!c">Create child</button><button data-on-change data-key="!pc">Create parent</button><button data-on-change data-key="!oa">Add owner</button><button data-on-change data-key="!or">Remove owner</button><button data-on-change data-key="!pa">Add parent</button><button data-on-change data-key="!pr">Remove parent</button><button data-on-change data-key="!pf">Fix parents</button><button data-on-change data-key="!l">Land</button><button data-on-change data-key="!r">Rebase</button><button data-on-change data-key="!a">Archive or unarchive</button><button data-on-change data-key="!e">Endorse or withdraw</button><button data-on-change data-key="!v">Widen reviewing</button></menu>
     "#]].assert_eq(&page(&app(&stack()), "/files?change=bottom&view=review"));
 }
 
@@ -344,7 +344,10 @@ fn pages_mark_what_keys_act_on() {
         data-key="!c"
         data-key="!pc"
         data-key="!oa"
+        data-key="!or"
         data-key="!pa"
+        data-key="!pr"
+        data-key="!pf"
         data-key="!l"
         data-key="!r"
         data-key="!a"
@@ -365,7 +368,9 @@ fn pages_mark_what_keys_act_on() {
         data-key="!v"
         data-key="!oa" placeholder="email or github:login" size="24" required
         data-key="!pa" href="/edit?change=bottom&amp;field=parent" title="Add parent" aria-label="Add parent"
-        data-key="!n" data-over href="/create""#]]
+        data-key="!n" data-over href="/create"
+        data-key="!or" data-over href="/remove-owner?of=bottom"
+        data-key="!pr" data-over href="/remove-parent?of=bottom""#]]
     .assert_eq(&marked("/change?id=bottom"));
     expect![[r#"
         data-key="@" data-over href="/view-as?back=%2Ffiles%3Fchange%3Dbottom%26view%3Dreview" title="View as someone other than alice@example.com" aria-label="View as someone other than alice@example.com"
@@ -383,7 +388,10 @@ fn pages_mark_what_keys_act_on() {
         data-key="!c"
         data-key="!pc"
         data-key="!oa"
+        data-key="!or"
         data-key="!pa"
+        data-key="!pr"
+        data-key="!pf"
         data-key="!l"
         data-key="!r"
         data-key="!a"
@@ -463,6 +471,8 @@ fn every_view_parses_back_from_its_url() {
         View::Ask(Ask::Create),
         View::Ask(Ask::CreateChild(change.clone())),
         View::Ask(Ask::CreateParent(change.clone())),
+        View::Ask(Ask::RemoveOwner(change.clone())),
+        View::Ask(Ask::RemoveParent(change.clone())),
     ];
     let mut urls = String::new();
     for view in views {
@@ -490,6 +500,8 @@ fn every_view_parses_back_from_its_url() {
         /create
         /create-child?of=team%2Fa%26b%3Dc%2Bd
         /create-parent?of=team%2Fa%26b%3Dc%2Bd
+        /remove-owner?of=team%2Fa%26b%3Dc%2Bd
+        /remove-parent?of=team%2Fa%26b%3Dc%2Bd
     "#]]
     .assert_eq(&urls);
     let renamed = ChangedFile::Renamed { from: path("old.rs"), path: path("new.rs") };
@@ -523,7 +535,7 @@ fn landed_change_is_read_as_it_landed() {
         <li><div class="row" data-row><a class="title" href="/change?id=behind&amp;land=COMMIT">behind</a></div></li>
         </ul>
         </section>
-        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
+        <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a><a class="button" data-key="!or" data-over href="/remove-owner?of=bottom">Remove owner</a><a class="button" data-key="!pr" data-over href="/remove-parent?of=bottom">Remove parent</a></menu>
     "#]]
     .assert_eq(&listed[listed.find("<section class=\"landed\">").unwrap()..]);
     expect![[r#"

@@ -187,6 +187,9 @@ fn next(
     let taking = match next_step {
         Some(NextStep::Land { into }) => Some(land(&format!("Land into {}", cabaret.called(into)?))),
         Some(NextStep::LandAgain { into, .. }) => Some(land(&format!("Land again into {}", cabaret.called(into)?))),
+        Some(NextStep::FixParents) => {
+            Some(button(Action::FixParents { change: id.clone() }, "Fix parents", Some(command::FIX_PARENTS.key)))
+        }
         // Its tab has the key.
         Some(NextStep::Review { reviewers }) if reviewers.contains(viewer) => {
             Some(markup::button_link(&View::files(page.at(), DiffView::Review), "Review", None))
