@@ -139,10 +139,22 @@ pub struct Logged {
 }
 
 impl Logged {
-    /// What `id`'s log folds to. The description is the head's file whatever a forge event set it
-    /// to along the way.
-    pub(crate) fn load(repo: &Repository, id: &ChangeIdRef) -> Result<Self> {
+    /// What `id`'s log folds to.
+    pub(crate) fn load(txn: &Transaction<'_>, id: &ChangeIdRef) -> Result<Self> {
+        let Transaction { repo, memos: Memos { logs, .. }, .. } = txn;
         let Some(head) = log::head(repo, id)? else { return Ok(Self::default()) };
+        let kept = logs.lock().expect("no holder panics").get(&head).cloned();
+        if let Some(kept) = kept {
+            return Ok(kept);
+        }
+        let logged = Self::folded(repo, head)?;
+        logs.lock().expect("no holder panics").insert(head, logged.clone());
+        Ok(logged)
+    }
+
+    /// What the log ending at `head` folds to. The description is the head's file whatever a forge
+    /// event set it to along the way.
+    fn folded(repo: &Repository, head: ObjectId) -> Result<Self> {
         let mut logged = Self { head: Some(head), ..Self::default() };
         for commit in log::folded(repo, head)? {
             for action in &commit.actions {
@@ -284,6 +296,8 @@ pub struct Memos {
     changed_files: Mutex<BTreeMap<[TreeId; 2], Vec<ChangedFile>>>,
     /// The merge bases of two revisions, the lesser first as they are the same either way around.
     pub(super) merge_bases: Mutex<BTreeMap<[RevisionId; 2], BTreeSet<RevisionId>>>,
+    /// What the log ending at each commit folds to.
+    logs: Mutex<BTreeMap<ObjectId, Logged>>,
 }
 
 impl<'txn> Change<'txn> {

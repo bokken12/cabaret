@@ -204,7 +204,7 @@ impl<'txn> Transaction<'txn> {
         if let Some(logged) = self.logs.get(change_id) {
             return Ok(logged);
         }
-        let mut logged = Logged::load(&self.repo, change_id)?;
+        let mut logged = Logged::load(self, change_id)?;
         if logged.archived
             && let Some(branch) = self.branch_or_origin(change_id)?
         {
