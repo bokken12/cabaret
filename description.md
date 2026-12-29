@@ -1,0 +1,1 @@
+On a change's page in a browser, `!a` archives or unarchives, and `!e` withdraws an endorsement as well as giving one, as both keys do in the editor.
