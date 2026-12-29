@@ -1,0 +1,3 @@
+Whatever wrote the files of a workspace also cloned every submodule it lacked. A repository may have dozens of which most people use none, each workspace clones its own, and syncing in the background is a poor time for a long download that may fail.
+
+Now only submodules already cloned in a workspace are kept at the commits recorded. `git submodule update --init <path>` gets another, and `cab workspace add` says how many there are to get.
