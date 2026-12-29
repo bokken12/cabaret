@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use cabaret_lib::{Actor, Cabaret, Identity, Result};
+use cabaret_lib::{Cabaret, Identity, Result};
 use clap::{Parser, Subcommand, ValueHint};
 
 pub mod args;
@@ -32,9 +32,6 @@ enum Command {
         /// takes forge-sync to be import-export whatever it is, and leaves out what would be pushed.
         #[arg(long)]
         dry_run: bool,
-        /// Identity to list that for; defaults to git's user.email.
-        #[arg(long = "as", requires = "dry_run")]
-        syncer: Option<Identity>,
     },
     /// Show your open changes as a stack graph.
     Home {
@@ -72,16 +69,12 @@ pub fn run() -> Result<()> {
     match cli.command {
         Command::Change { command } => command.run(&cabaret()?)?,
         Command::Config { command } => command.run(cabaret()?)?,
-        Command::Sync { dry_run: true, syncer } => {
-            let mut cabaret = cabaret()?;
-            if let Some(syncer) = syncer {
-                cabaret = cabaret.acting_as(Actor::Viewer(syncer));
-            }
-            for export in cabaret.forge_exports()? {
+        Command::Sync { dry_run: true } => {
+            for export in cabaret()?.forge_exports()? {
                 println!("{export}");
             }
         }
-        Command::Sync { dry_run: false, .. } => {
+        Command::Sync { dry_run: false } => {
             let cabaret = cabaret()?;
             let synced = ignoring_sigpipe(|| cabaret.sync())?;
             for (change, reason) in synced.apart {

@@ -12,7 +12,7 @@ fn run(dir: &tempfile::TempDir, program: &str, args: &[&str]) -> String {
 }
 
 #[test]
-fn lists_what_syncing_as_someone_would_write() {
+fn lists_what_syncing_would_write() {
     let dir = tempfile::tempdir().unwrap();
     let git = |args: &[&str]| run(&dir, "git", args);
     let cab = |args: &[&str]| run(&dir, env!("CARGO_BIN_EXE_cab"), args);
@@ -31,5 +31,4 @@ fn lists_what_syncing_as_someone_would_write() {
         open for some-feature, title "Say \"hi\"", base "main", description "Two\nlines."
     "#]]
     .assert_eq(&cab(&["sync", "--dry-run"]));
-    expect![""].assert_eq(&cab(&["sync", "--dry-run", "--as", "bob@example.com"]));
 }
