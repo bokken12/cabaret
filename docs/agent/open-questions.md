@@ -36,7 +36,7 @@ A forge account is its own identity and is not mapped to an email, by the forge'
 
 ### There are no aliases
 
-An identity is one email, and nothing declares that another identity counts as you. The two uses aliases had are met otherwise:
+An identity is one email or one forge account, and nothing declares that another identity counts as you. The two uses aliases had are met otherwise:
 
 - **An agent** is a separate person. It adds its human as an owner when a change is ready for them, as a direct report would, and that is what puts the change on their home. A person has no oversight of their agent that they would not have of a colleague.
 - **A forge account.** Someone who opened a pull request on the forge and wants to operate the change from Cabaret adds their email as a second owner. People are expected to work mostly on one side, so nothing more is planned for those on both.
@@ -127,7 +127,7 @@ A command takes a landed change, archived or not, and creates the change that un
 
 ### Obligations are independent of `CODEOWNERS`
 
-Cabaret neither reads nor writes `CODEOWNERS`, which is one flat file with no roles and no hierarchy. A reviewer the forge requests, by `CODEOWNERS` or by hand, becomes an owner as a forge account. Obligations name emails and roles, never forge accounts, so the two systems do not feed each other.
+Cabaret neither reads nor writes `CODEOWNERS`, which is one flat file with no roles and no hierarchy. A reviewer the forge requests, by `CODEOWNERS` or by hand, becomes an owner as a forge account. Obligations may name forge accounts, as anything that names a person may, but the two systems do not feed each other.
 
 ### Committing is deliberate, and everything committed is pushed
 
@@ -179,7 +179,7 @@ No repair is attempted. Each child merges with the parent that now holds the squ
 
 Both live in a `.cabaret/` directory, and obligations are TOML. Should that prove too hidden, a visible file beside the code is the alternative.
 
-Each role is a file of its own at the root, `.cabaret/roles/<name>`, holding one member per line, each an email or another role. A name with no `@` is a role, and a role that reaches itself is an error.
+Each role is a file of its own at the root, `.cabaret/roles/<name>`, holding one member per line, each an email, a forge account such as `github:alice`, or another role. A name with neither an `@` nor `github:` is a role, and a role that reaches itself is an error.
 
 ```
 alice@example.com
@@ -202,7 +202,7 @@ follow = "dave@example.com"
 
 - A rule applies to the files its patterns match, relative to the directory holding the file.
 - `block` must be satisfied before a land. `follow` asks for review without holding the land, and stays due after it.
-- An expression names emails and roles. `2 of storage` is two members and a bare name is one; `|` is or, `&` is and.
+- An expression names people and roles. `2 of storage` is two members and a bare name is one; `|` is or, `&` is and.
 - A person does their part by marking the file reviewed at its current revision, as an owner does. An owner who is a member counts.
 - A file must satisfy every rule that matches it, from its own directory's file and each one above. `inherit = false` leaves out those above.
 - While `1 of storage` is unmet the change is on every member's home, and leaves the others' once one has reviewed.

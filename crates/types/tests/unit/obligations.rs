@@ -13,7 +13,7 @@ inherit = false
 [[rule]]
 files = ["**/*.sql", "schema/**"]
 block = "1 of storage | 3 of infra & alice@example.com"
-follow = "dave@example.com"
+follow = "dave@example.com | github:erin"
 
 [[rule]]
 files = ["**"]
@@ -95,6 +95,15 @@ follow = "storage"
                                         ),
                                     ],
                                 ),
+                                Alternative(
+                                    [
+                                        Person(
+                                            Identity(
+                                                "github:erin",
+                                            ),
+                                        ),
+                                    ],
+                                ),
                             ],
                         ),
                     ),
@@ -168,7 +177,7 @@ fn malformed_obligations_file_is_refused() {
             "[[rule]]\nfiles = [\"**\"]\nblock = \"2 of alice@example.com\"",
             "[[rule]]\nfiles = [\"**\"]\nblock = \"storage |\"",
             "[[rule]]\nfiles = [\"**\"]\nblock = \"(storage | infra) & alice@example.com\"",
-            "[[rule]]\nfiles = [\"**\"]\nblock = \"github:alice\"",
+            "[[rule]]\nfiles = [\"**\"]\nblock = \"2 of github:alice\"",
         ],
         &expect![[r#"
             TOML parse error at line 1, column 1
@@ -211,7 +220,7 @@ fn malformed_obligations_file_is_refused() {
               |
             3 | block = "storage |"
               |         ^^^^^^^^^^^
-            "" is neither an email, a role, nor `N of` a role
+            "" is neither a person, a role, nor `N of` a role
 
             TOML parse error at line 3, column 9
               |
@@ -221,8 +230,8 @@ fn malformed_obligations_file_is_refused() {
 
             TOML parse error at line 3, column 9
               |
-            3 | block = "github:alice"
-              |         ^^^^^^^^^^^^^^
+            3 | block = "2 of github:alice"
+              |         ^^^^^^^^^^^^^^^^^^^
             "github:alice" cannot name a role
 
         "#]],

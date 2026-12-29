@@ -23,7 +23,7 @@ pub struct Demand(pub NEVec<Alternative>);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Alternative(pub NEVec<Part>);
 
-/// An email, or `N of` a role, a bare role being one of it.
+/// A person, or `N of` a role, a bare role being one of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
     Person(Identity),
@@ -110,7 +110,7 @@ impl FromStr for Part {
                 count: count.parse().map_err(|_| format!("{count:?} is not a number of reviewers"))?,
                 role: role.parse()?,
             }),
-            _ => Err(format!("{part:?} is neither an email, a role, nor `N of` a role")),
+            _ => Err(format!("{part:?} is neither a person, a role, nor `N of` a role")),
         }
     }
 }

@@ -76,7 +76,7 @@ Every imported commit carries its forge event id. Nothing links a local write to
 
 ## Open Questions
 
-- **Obligations name emails, approvals come from logins.** Until a person's identities are linked (`monorepo-deployment.md`), a `github:<login>` approval meets only what names that login.
+- **Obligations naming emails miss approvals from logins.** Until a person's identities are linked (`monorepo-deployment.md`), a `github:<login>` approval meets only what names that login.
 - **A change exported with a person's own token** has them as its forge author, so they owe no review of it, where a change they kept to Cabaret would ask them.
 - **Events imported before these rules** stay as they were recorded: importing skips an event the log holds.
 - **Base changes do not strictly replace parents.** An event can only remove the old base and add the new one, so a parent added only in Cabaret survives.

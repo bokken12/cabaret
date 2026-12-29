@@ -21,11 +21,19 @@ fn role_naming_role_holds_its_people() {
             ("infra", "carol@example.com\nstorage\n"),
             ("everyone", "infra\nstorage\ndave@example.com\n"),
             ("nobody", ""),
+            ("contractors", "github:erin\n"),
         ],
         &expect![[r#"
             Ok(
                 Roles(
                     {
+                        RoleName(
+                            "contractors",
+                        ): {
+                            Identity(
+                                "github:erin",
+                            ),
+                        },
                         RoleName(
                             "everyone",
                         ): {
@@ -105,15 +113,7 @@ fn malformed_member_is_refused() {
         &[("storage", "alice@example.com # lead\n")],
         &expect![[r#"
         Err(
-            "alice@example.com # lead" is neither an email nor a role,
-        )
-    "#]],
-    );
-    check(
-        &[("storage", "github:alice\n")],
-        &expect![[r#"
-        Err(
-            "github:alice" cannot name a role,
+            "alice@example.com # lead" is neither a person nor a role,
         )
     "#]],
     );

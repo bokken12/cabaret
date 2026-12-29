@@ -233,6 +233,18 @@ fn rule_naming_unknown_role_breaks_change_naming_its_file() {
 }
 
 #[test]
+fn forge_account_is_obliged_like_anyone() {
+    let rule = "[[rule]]\nfiles = [\"db/**\"]\nblock = \"github:dana | storage\"\n";
+    let mut fixture = governed(&[STORAGE, (".cabaret/obligations.toml", rule)]);
+    let dana = Identity("github:dana".to_owned());
+    expect![[r#"["db/schema.sql"]"#]].assert_eq(&left(&mut fixture, &dana));
+    expect!["refused: files left to review by: bob@example.com, carol@example.com, github:dana"]
+        .assert_eq(&land(&fixture));
+    mark(&mut fixture, &dana, "db/schema.sql");
+    expect!["landed into main"].assert_eq(&land(&fixture));
+}
+
+#[test]
 fn rule_asking_more_than_role_holds_breaks_change() {
     let fixture = governed(&[
         STORAGE,
@@ -248,7 +260,7 @@ fn malformed_role_file_breaks_change_naming_it() {
         Next step: fix obligations in .cabaret/roles/storage
 
         .cabaret/roles/storage:
-        "not a member" is neither an email nor a role
+        "not a member" is neither a person nor a role
 
         (no description)
     "#]]
