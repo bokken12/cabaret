@@ -26,7 +26,7 @@ The one exception here is the trunk branch which has no parents, but the trunk i
 
 ## Uniformity
 
-Since conflicts are automatically committed, to minimize further conflicts on those conflicts, it is important that in the distributed system, if two people independently encounter the same conflict, they generate the same automatic conflict-containing tree. This means that we cannot allow users to specify their own conflict styles or merge drivers, but must impose a uniform style, at least per repository. Diff3 is likely the best default.
+Since conflicts are automatically committed, to minimize further conflicts on those conflicts, it is important that in the distributed system, if two people independently encounter the same conflict, they generate the same automatic conflict-containing tree. This means that we cannot allow users to specify their own conflict styles or merge drivers, but must impose a uniform style, at least per repository (e.g. via `.gitattributes`). Diff3 is likely the best default.
 
 ## Non-Textual
 
