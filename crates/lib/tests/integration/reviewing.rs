@@ -150,6 +150,7 @@ fn last_owners_approval_on_forge_opens_review_by_all() {
         id: "approved".parse().unwrap(),
         place: PLACE,
         author: carol.clone(),
+        by_app: false,
         time: 20,
         actions: vec![
             LogAction::MarkAll { reviewer: carol.clone(), revision: fixture.tip("feature") },

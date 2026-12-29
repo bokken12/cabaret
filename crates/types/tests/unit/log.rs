@@ -335,6 +335,7 @@ fn event_renders_as_latest_format_stores_it() {
         id: "RTE_lADO".parse().unwrap(),
         place: EventPlace { forge_change: ForgeChangeId(12), nth: 1 },
         author: Identity("github:alice".into()),
+        by_app: false,
         time: 10,
         actions: Vec::new(),
     };

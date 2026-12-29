@@ -26,6 +26,7 @@ fn mark_all(fixture: &Fixture, time: i64, revision: RevisionId) {
         id: format!("review-{time}").parse().unwrap(),
         place: PLACE,
         author: Identity("github:bob".into()),
+        by_app: false,
         time,
         actions: vec![LogAction::MarkAll { reviewer: bob(), revision }],
     };
