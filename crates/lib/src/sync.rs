@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fmt,
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
     thread,
@@ -35,6 +36,59 @@ pub struct ForgeExport {
     pub title: String,
     pub parent: ChangeId,
     pub description: Option<String>,
+}
+
+/// A field of a forge change that an export writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    pub field: &'static str,
+    /// What the forge had; `None` in a forge change being opened.
+    pub from: Option<String>,
+    pub to: String,
+}
+
+impl ForgeExport {
+    /// The fields it alters.
+    pub fn edits(&self) -> Vec<Edit> {
+        let Self { forge, title, parent, description, .. } = self;
+        let forge = forge.as_ref();
+        let or_blank = |text: &Option<String>| text.clone().unwrap_or_default();
+        let bases = |forge: &ForgeChange| forge.parents.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        let fields = [
+            Edit { field: "title", from: forge.map(|forge| or_blank(&forge.title)), to: title.clone() },
+            Edit { field: "base", from: forge.map(bases), to: parent.to_string() },
+            Edit {
+                field: "description",
+                from: forge.map(|forge| or_blank(&forge.description)),
+                to: or_blank(description),
+            },
+        ];
+        fields.into_iter().filter(|edit| edit.from.as_ref() != Some(&edit.to)).collect()
+    }
+
+    /// What it does to its change's forge change, `number` being that once written.
+    pub fn verb(&self, number: Option<ForgeChangeId>) -> String {
+        let (verb, known) = match &self.forge {
+            Some(forge) => ("edit", forge.number),
+            None => ("open", None),
+        };
+        number.or(known).map_or_else(|| format!("{verb} for"), |number| format!("{verb} #{number} for"))
+    }
+}
+
+/// In a line, whatever its description holds.
+impl fmt::Display for ForgeExport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.verb(None), self.change)?;
+        for Edit { field, from, to } in self.edits() {
+            write!(f, ", {field} ")?;
+            if let Some(from) = from {
+                write!(f, "{from:?} -> ")?;
+            }
+            write!(f, "{to:?}")?;
+        }
+        Ok(())
+    }
 }
 
 /// An attempt to write to the forge.

@@ -22,6 +22,6 @@ pub use cabaret_types::{
     WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
 pub use gix;
-pub use sync::{Exported, ForgeExport, ForgeMerge, Synced};
+pub use sync::{Edit, Exported, ForgeExport, ForgeMerge, Synced};
 pub use transaction::ForgeChange;
 pub use workspace::Prune;
