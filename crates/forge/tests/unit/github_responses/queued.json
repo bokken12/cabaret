@@ -15,14 +15,8 @@
           "login": "alice"
         },
         "body": "",
-        "includesCreatedEdit": false,
-        "userContentEdits": {
-          "pageInfo": {
-            "hasNextPage": false,
-            "endCursor": null
-          },
-          "nodes": []
-        },
+        "lastEditedAt": null,
+        "editor": null,
         "timelineItems": {
           "pageInfo": {
             "hasNextPage": false,
