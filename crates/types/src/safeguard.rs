@@ -60,6 +60,9 @@ pub enum Safeguard {
     /// The id chosen for a new change is so short that another device may well choose it too, and
     /// changes with one id have their logs merged.
     ShortId { id: ChangeId },
+    /// The parent's obligations or role files have changed since the change last took it in, so whom
+    /// landing should wait for is unknown until it is rebased.
+    StaleObligations { parent: NamedChange, files: NEBTreeSet<RepoPath> },
     /// A workspace has changes not yet committed, which deleting it would forget.
     Uncommitted { workspace: WorkspaceId },
     /// Owners have not endorsed the change, so it is not ready to land.
@@ -110,6 +113,9 @@ impl fmt::Display for Safeguard {
             Self::RemovesOthers { owners } => write!(f, "{} would no longer own it", joined(owners)),
             Self::ShortId { id } => {
                 write!(f, "{id} is under {MIN_CHOSEN_ID} characters, so may be chosen twice; leave it to be generated")
+            }
+            Self::StaleObligations { parent, files } => {
+                write!(f, "{parent} has since changed obligations in {}; rebase first", joined(files))
             }
             Self::Uncommitted { workspace } => write!(f, "workspace {workspace} has uncommitted changes"),
             Self::Unendorsed { owners } => write!(f, "owners not yet endorsed: {}", joined(owners)),

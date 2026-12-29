@@ -772,7 +772,7 @@ impl<'txn> Change<'txn> {
         Ok(files.into_iter().map(|file| FileDiff::new(file, base, saved)).collect())
     }
 
-    fn changed_files_between(
+    pub(super) fn changed_files_between(
         &self,
         base: RevisionId,
         tip: RevisionId,
