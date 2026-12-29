@@ -238,7 +238,8 @@ fn forge_account_is_obliged_like_anyone() {
     let mut fixture = governed(&[STORAGE, (".cabaret/obligations.toml", rule)]);
     let dana = Identity("github:dana".to_owned());
     expect![[r#"["db/schema.sql"]"#]].assert_eq(&left(&mut fixture, &dana));
-    expect!["refused: files left to review by: bob@example.com, carol@example.com, github:dana"].assert_eq(&land(&fixture));
+    expect!["refused: files left to review by: bob@example.com, carol@example.com, github:dana"]
+        .assert_eq(&land(&fixture));
     mark(&mut fixture, &dana, "db/schema.sql");
     expect!["landed into main"].assert_eq(&land(&fixture));
 }

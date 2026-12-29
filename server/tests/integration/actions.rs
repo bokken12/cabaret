@@ -259,7 +259,7 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
           <button>all</button></span></dd></div>
         <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com
           <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary>
-          <input name="owner" data-key="!oa" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
+          <input name="owner" data-key="!oa" placeholder="email or github:login" size="24" required><button>Add owner</button></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
         <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a href="/change?id=bottom">bottom</a>
           <button title="Remove “bottom”" aria-label="Remove “bottom”">×</button></span><a class="add" data-key="!pa" href="/edit?change=top&amp;field=parent" title="Add parent" aria-label="Add parent">+</a></dd></div>
@@ -297,7 +297,7 @@ fn what_a_change_page_shows_is_changed_where_it_stands() {
           <button>owners</button><b aria-current="true">all</b></span></dd></div>
         <div class="fact" data-row><dt>Owners</dt><dd><span class="chip">alice@example.com
           <button title="Remove alice@example.com" aria-label="Remove alice@example.com">×</button></span><details class="ask"><summary title="Add owner" aria-label="Add owner">+</summary>
-          <input name="owner" data-key="!oa" placeholder="email" size="24" required><button>Add owner</button></details></dd></div>
+          <input name="owner" data-key="!oa" placeholder="email or github:login" size="24" required><button>Add owner</button></details></dd></div>
         <div class="fact" data-row><dt>Endorsed by</dt><dd><span class="empty">none</span></dd></div>
         <div class="fact" data-row><dt>Parents</dt><dd><span class="chip"><a href="/change?id=behind">behind</a>
           <button title="Remove “behind”" aria-label="Remove “behind”">×</button></span><a class="add" data-key="!pa" href="/edit?change=top&amp;field=parent" title="Add parent" aria-label="Add parent">+</a></dd></div>
