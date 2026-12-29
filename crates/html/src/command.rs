@@ -116,6 +116,11 @@ pub fn keyless_button(command: Command, label: &str) -> String {
     format!("<button data-command=\"{}\">{}</button>", command.id, escape(label))
 }
 
+/// An unseen button whose key only `says` why there is nothing for it to do.
+pub fn saying(command: Command, says: &str) -> String {
+    format!("<button data-says data-key=\"{}\">{}</button>", command.key, escape(says))
+}
+
 /// `main`, a button, with the rarer `others` in a menu that opens beside it, which says they are
 /// `label`. A page holds one at most.
 pub fn split_button(main: &str, label: &str, others: &str) -> String {

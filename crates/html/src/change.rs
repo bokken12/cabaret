@@ -11,7 +11,7 @@ use nonempty_collections::NEBTreeSet;
 
 use crate::{
     action::{Action, Submission},
-    command::{self, Context, Host},
+    command::{self, Command, Context, Host},
     home::step,
     markup::{self, Choice, Entry, Tab, change_link, escape, id_link},
     view::{Ask, Field, View},
@@ -577,14 +577,12 @@ fn mark(page: &ChangePage, view: DiffView, file: &ChangedFile, back: View) -> St
 }
 
 fn diffs(cabaret: &Cabaret, page: &ChangePage, view: DiffView, files: &[(ChangedFile, Hunks)]) -> Result<String> {
-    // Marking a file leads on to the next left to review, as the editor does.
-    let review = match view {
-        DiffView::Review if files.len() < page.counts.review => cabaret.view_files(page.at(), view, &[])?,
-        _ => Vec::new(),
-    };
+    let all = cabaret.view_files(page.at(), view, &[])?;
+    // Marking a file leads on to the next left to review, as the editor does, unless they are all here.
     let after = |file: &ChangedFile| {
-        let next = review.iter().position(|listed| listed == file).and_then(|at| review.get(at + 1));
-        match next.or_else(|| review.iter().find(|listed| *listed != file)) {
+        let left = if files.len() < all.len() { &all[..] } else { &[] };
+        let next = left.iter().position(|listed| listed == file).and_then(|at| left.get(at + 1));
+        match next.or_else(|| left.iter().find(|listed| *listed != file)) {
             Some(next) => View::diff(page.at(), view, [next]),
             None => View::files(page.at(), view),
         }
@@ -619,5 +617,25 @@ fn diffs(cabaret: &Cabaret, page: &ChangePage, view: DiffView, files: &[(Changed
         }
         out.push_str("</details>\n");
     }
+    out.push_str(&beside(page, view, &all, files));
     Ok(out)
+}
+
+/// The keys to the files before and after those `shown` among `all` that the view has.
+fn beside(page: &ChangePage, view: DiffView, all: &[ChangedFile], shown: &[(ChangedFile, Hunks)]) -> String {
+    let is_shown = |file: &ChangedFile| shown.iter().any(|(shown, _)| shown == file);
+    let (Some(first), Some(last)) = (all.iter().position(is_shown), all.iter().rposition(is_shown)) else {
+        return String::new();
+    };
+    let step = |command: Command, file: Option<&ChangedFile>, edge: &ChangedFile, end: &str| match file {
+        Some(file) => markup::button_link(
+            &View::diff(page.at(), view, [file]),
+            &format!("Go to {}", file.path()),
+            Some(command.key),
+        ),
+        None => command::saying(command, &format!("{} is the {end} file", edge.path())),
+    };
+    let before = step(command::STEP_UP, first.checked_sub(1).map(|at| &all[at]), &all[first], "first");
+    let after = step(command::STEP_DOWN, all.get(last + 1), &all[last], "last");
+    format!("<menu hidden>{before}{after}</menu>\n")
 }

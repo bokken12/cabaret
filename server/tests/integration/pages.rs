@@ -258,6 +258,7 @@ fn diff_folds_files_and_hunks() {
         <summary class="row file" data-row><span class="kind added" title="added">A</span><a class="title" href="/diff?change=bottom&amp;view=diff&amp;path=src%2Fnew.txt">src/new.txt</a><span class="counts"><span class="added">+1</span></span></summary>
         <pre class="hunk" data-row><b>@@ -1,0 +1,1 @@</b><ins>+newer</ins></pre>
         </details>
+        <menu hidden><button data-says data-key="^">greeting.txt is the first file</button><button data-says data-key="$">src/new.txt is the last file</button></menu>
         <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]].assert_eq(&page(&app(&stack()), "/diff?change=bottom&view=diff"));
     let one = page(&app(&stack()), "/diff?change=bottom&view=diff&path=src%2Fnew.txt");
@@ -413,6 +414,8 @@ fn pages_mark_what_keys_act_on() {
         data-key="r" href="/files?change=bottom&amp;view=review" aria-current="page"
         cursor: <summary class="row file" data-row
         data-key="!m"
+        data-key="^"
+        data-key="$" href="/diff?change=bottom&amp;view=review&amp;path=src%2Fnew.txt"
         data-key="!n" data-over href="/create""#]]
     .assert_eq(&marked("/diff?change=bottom&view=review&path=greeting.txt"));
 }
@@ -644,6 +647,7 @@ fn landed_change_is_read_as_it_landed() {
         <summary class="row file" data-row data-cursor><span class="kind added" title="added">A</span><a class="title" href="/diff?change=behind&amp;land=COMMIT&amp;view=diff&amp;path=behind.txt">behind.txt</a><span class="counts"><span class="added">+1</span></span></summary>
         <pre class="hunk" data-row><b>@@ -1,0 +1,1 @@</b><ins>+behind</ins></pre>
         </details>
+        <menu hidden><button data-says data-key="^">behind.txt is the first file</button><button data-says data-key="$">behind.txt is the last file</button></menu>
         <menu hidden><a class="button" data-key="!n" data-over href="/create">Create change</a></menu>
     "#]].assert_eq(&page("/diff?change=behind&land=COMMIT&view=diff"));
 }
