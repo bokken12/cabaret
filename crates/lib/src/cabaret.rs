@@ -26,6 +26,7 @@ use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 use crate::{
     crs,
     review::carry_review,
+    sync::Exported,
     transaction::{Change, ChangeOp, Queue, Status, Store, Transaction, pathspec_search},
 };
 
@@ -61,7 +62,11 @@ pub struct Rebase {
 pub struct Cabaret {
     pub(crate) store: Store,
     audience: Audience,
+    pub(crate) on_export: OnExport,
 }
+
+/// Told of each write to the forge as it is made, or fails.
+type OnExport = Arc<dyn Fn(&Exported<'_>) + Send + Sync>;
 
 /// Where the people a repository's pages are rendered for are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -73,8 +78,12 @@ pub enum Audience {
     Elsewhere,
 }
 
+impl From<Store> for Cabaret {
+    fn from(store: Store) -> Self { Self { store, audience: Audience::default(), on_export: Arc::new(|_| ()) } }
+}
+
 impl From<gix::ThreadSafeRepository> for Cabaret {
-    fn from(repo: gix::ThreadSafeRepository) -> Self { Self { store: repo.into(), audience: Audience::default() } }
+    fn from(repo: gix::ThreadSafeRepository) -> Self { Self::from(Store::from(repo)) }
 }
 
 // TODO-someday(joel): it's a bit awkward to me how this file often mixes together metadata-level and file-level
@@ -85,20 +94,23 @@ impl From<gix::ThreadSafeRepository> for Cabaret {
 // 3. Other cleaning that allows this file to be more readable/skimmable?
 impl Cabaret {
     /// The repository holding `dir`, acting as git's committer.
-    pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
-        Ok(Self { store: Store::open(dir)?, audience: Audience::default() })
-    }
+    pub fn open(dir: impl AsRef<Path>) -> Result<Self> { Ok(Store::open(dir)?.into()) }
 
     /// The same repository acting as `actor`.
     pub fn acting_as(&self, actor: Actor) -> Self {
         let Store { repo, locks, memos, .. } = &self.store;
         let store = Store { repo: repo.clone(), locks: locks.clone(), memos: Arc::clone(memos), actor };
-        Self { store, audience: self.audience }
+        Self { store, audience: self.audience, on_export: Arc::clone(&self.on_export) }
     }
 
     /// The same repository with its pages rendered for `audience`.
     pub fn rendering_for(&self, audience: Audience) -> Self {
         Self { audience, ..self.acting_as(self.store.actor.clone()) }
+    }
+
+    /// The same repository telling `on_export` of each write to the forge, whoever it then acts as.
+    pub fn telling_exports(self, on_export: impl Fn(&Exported<'_>) + Send + Sync + 'static) -> Self {
+        Self { on_export: Arc::new(on_export), ..self }
     }
 
     /// A new repository at `dir`, made if need be, empty or cloned from `from`. An empty

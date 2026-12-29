@@ -4,6 +4,7 @@ use cabaret_lib::{Audience, Cabaret, Result};
 use cabaret_server::{
     app::App,
     config::Config,
+    exports::Exports,
     http,
     log::log,
     sync::{self, Schedule},
@@ -22,7 +23,11 @@ impl Drop for AbortOnUnwind {
 
 fn main() -> Result<()> {
     let config = Config::parse();
-    let cabaret = Cabaret::open(&config.repo)?;
+    let exports = Arc::new(Exports::default());
+    let cabaret = Cabaret::open(&config.repo)?.telling_exports({
+        let exports = Arc::clone(&exports);
+        move |exported| exports.record(exported)
+    });
     if !cabaret.has_origin() {
         Err(format!("{} has no origin to sync with", config.repo.display()))?;
     }
@@ -34,6 +39,7 @@ fn main() -> Result<()> {
     let app = App {
         cabaret: cabaret.rendering_for(Audience::Elsewhere),
         schedule: Arc::clone(&schedule),
+        exports,
         auth: config.auth(),
     };
     thread::scope(|scope| {

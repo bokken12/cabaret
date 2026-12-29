@@ -8,7 +8,7 @@ use std::{
 use cabaret_config::{ForgeCheck, ForgeCursor, ForgeSyncing, Scope, SyncedAt};
 use cabaret_forge::github::{CommitStatus, GitHub, Head, Merge, Merged, PullRequest, StatusState, Updated};
 use cabaret_types::{
-    ChangeId, ChangeIdRef, ForgeChangeId, Landing, Result, Reviewing, RevisionId,
+    ChangeId, ChangeIdRef, Error, ForgeChangeId, Identity, Landing, Result, Reviewing, RevisionId,
     log::{ForgeEvent, LogAction},
     safeguard::{Safeguard, SafeguardKind},
 };
@@ -22,28 +22,29 @@ use gix::{
 use crate::{
     cabaret::{Cabaret, land_message},
     review::carry_review,
-    transaction::{Change, ChangeOp, Status, archive, changes_under, peeled},
+    transaction::{Change, ChangeOp, ForgeChange, Status, archive, changes_under, peeled},
 };
-
-/// Which forge change an export writes to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExportTo {
-    /// None yet, so it opens one.
-    New,
-    Number(ForgeChangeId),
-    /// One whose number the log does not say, to be found by its branch.
-    Unnumbered,
-}
 
 /// A forge change as its change says it should be, where it is not yet so. An untitled change
 /// titles it by its id, as forge changes cannot go untitled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForgeExport {
     pub change: ChangeId,
-    pub to: ExportTo,
+    /// The forge change as the log has it, which the export edits; `None` when it opens one.
+    pub forge: Option<ForgeChange>,
     pub title: String,
     pub parent: ChangeId,
     pub description: Option<String>,
+}
+
+/// An attempt to write to the forge.
+#[derive(Debug)]
+pub struct Exported<'a> {
+    /// Whose change was exported, being who synced.
+    pub by: Identity,
+    pub export: &'a ForgeExport,
+    /// The forge change written to, or why none was.
+    pub outcome: std::result::Result<ForgeChangeId, &'a Error>,
 }
 
 /// What landing a change that has a forge change asks of the forge: to merge it into `parent`
@@ -385,24 +386,14 @@ impl Cabaret {
             ForgeSyncing::ImportExport => {}
         }
         let Some(github) = github(&repo)? else { return Ok(false) };
+        let you = self.identity()?;
         let mut opened = false;
-        for ForgeExport { change, to, title, parent, description } in self.forge_exports()? {
-            let (head, base) = (change.to_string(), parent.to_string());
-            let number = match to {
-                // Another device may have opened it since the last import.
-                ExportTo::New => {
-                    if github.find(&head, true)?.is_none() {
-                        github.open(&head, &base, &title, description.as_deref())?;
-                        opened = true;
-                    }
-                    continue;
-                }
-                ExportTo::Number(number) => number,
-                ExportTo::Unnumbered => github
-                    .find(&head, false)?
-                    .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?,
-            };
-            github.edit(number, &title, &base, description.as_deref().unwrap_or(""))?;
+        for export in self.forge_exports()? {
+            let written = write_export(&github, &export);
+            if let Some(outcome) = written.as_ref().map(|number| *number).transpose() {
+                (self.on_export)(&Exported { by: you.clone(), export: &export, outcome });
+            }
+            opened |= written?.is_some() && export.forge.is_none();
         }
         Ok(opened)
     }
@@ -505,8 +496,7 @@ impl Cabaret {
                 };
                 if behind {
                     exports.push(ForgeExport {
-                        to: forge
-                            .map_or(ExportTo::New, |forge| forge.number.map_or(ExportTo::Unnumbered, ExportTo::Number)),
+                        forge,
                         title,
                         parent: parent.clone(),
                         description: change.description.clone(),
@@ -616,6 +606,27 @@ fn concurrently<T: Sync, U: Send>(items: &[T], fetch: impl Fn(&T) -> Result<U> +
 
 fn forge_syncing(repo: &gix::Repository) -> Result<ForgeSyncing> {
     Ok(cabaret_config::get::<ForgeSyncing>(repo)?.unwrap_or_default())
+}
+
+/// Carry out `export`, returning the forge change written to; `None` when there was nothing to
+/// write, another device having opened it since the last import.
+fn write_export(github: &GitHub, export: &ForgeExport) -> Result<Option<ForgeChangeId>> {
+    let ForgeExport { change, forge, title, parent, description } = export;
+    let (head, base) = (change.to_string(), parent.to_string());
+    let Some(forge) = forge else {
+        return match github.find(&head, true)? {
+            Some(_) => Ok(None),
+            None => github.open(&head, &base, title, description.as_deref()).map(Some),
+        };
+    };
+    let number = match forge.number {
+        Some(number) => number,
+        None => github
+            .find(&head, false)?
+            .ok_or_else(|| format!("{change} has a forge change that GitHub does not list"))?,
+    };
+    github.edit(number, title, &base, description.as_deref().unwrap_or(""))?;
+    Ok(Some(number))
 }
 
 /// Origin's repository on GitHub; `None` when origin is not there, or nothing here authenticates
