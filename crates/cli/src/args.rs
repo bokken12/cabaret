@@ -17,16 +17,18 @@ pub fn reviewing() -> impl TypedValueParser<Value = Reviewing> {
     PossibleValuesParser::new(Reviewing::VARIANTS).map(|name| name.parse().expect("only reviewing states are possible"))
 }
 
-/// What to rebase onto, and so which changes to rebase.
+/// Which changes a command acts on.
 #[derive(Debug, Clone)]
-pub enum Onto {
-    /// One change, onto this parent of it.
-    Parent(ChangeId),
+pub enum Changes {
+    One(ChangeId),
     /// `after..through`: every change after `after` up to `through`.
-    Range { after: ChangeId, through: ChangeId },
+    Range {
+        after: ChangeId,
+        through: ChangeId,
+    },
 }
 
-impl FromStr for Onto {
+impl FromStr for Changes {
     type Err = String;
 
     /// No change's id holds `..`, as no git ref's name may.
@@ -34,7 +36,7 @@ impl FromStr for Onto {
         let change = |id: &str| id.parse::<ChangeId>().map_err(|error| format!("'{id}' is not a change: {error}"));
         Ok(match spec.split_once("..") {
             Some((after, through)) => Self::Range { after: change(after)?, through: change(through)? },
-            None => Self::Parent(change(spec)?),
+            None => Self::One(change(spec)?),
         })
     }
 }

@@ -20,6 +20,8 @@ The exception is a change's forge author, who owes no review of what they opened
 
 A land never fast-forwards, into the trunk or into any other parent. The merge commit's message carries the change's title and description. `git log --first-parent` is then the list of changes for anyone without Cabaret, bisecting by first parent tests one change at a time, and a landed change has one hash to name and revert.
 
+A stack landed together lands children into their parents first, so that it reaches the trunk, and any merge queue there, as few times as it can: once where it has one lowest change. The trunk's first parents then list the stack and not each change of it, whose merges are along the second parent. Landing the lowest change first would list each, and was turned down for having to wait on a queue between them.
+
 The commit's message is the title, then the description, then a `Change: <id>` trailer. The change's log records the commit as its land.
 
 ### Blocking obligations are advisory
