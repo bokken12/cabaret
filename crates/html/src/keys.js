@@ -176,13 +176,36 @@ function say(text) {
   document.querySelector("main").before(notice);
 }
 
+// Do `each` to the changes selected, coming back here after.
+function actOnEach(each) {
+  const links = [...selected].map((row) => new URL(row.querySelector("a.title").href).searchParams);
+  // A change as it landed is only reviewed.
+  const changes = links.filter((link) => !link.has("land")).map((link) => link.get("id"));
+  if (changes.length === 0) {
+    say("no change selected is still to act on");
+    return;
+  }
+  const form = document.createElement("form");
+  Object.assign(form, { method: "post", action: "/act-each", hidden: true });
+  for (const [name, value] of [["each", each], ...changes.map((change) => ["change", change]), ["back", here()]]) {
+    form.appendChild(Object.assign(document.createElement("input"), { name, value }));
+  }
+  document.body.appendChild(form);
+  form.submit();
+  form.remove();
+}
+
 let pressing = false;
 
 // Press what `button`'s key presses on the page of the change this one is about, or of the one the
 // cursor is on, coming back here after.
 async function pressOnChange(button) {
-  const { key } = button.dataset;
-  const page = button.closest("menu").dataset.changePage ?? cursor?.querySelector("a.title")?.href;
+  const { key, each } = button.dataset;
+  if (each !== undefined && selected.size > 0) {
+    actOnEach(each);
+    return;
+  }
+  const page = button.closest("menu")?.dataset.changePage ?? cursor?.querySelector("a.title")?.href;
   if (page === undefined || pressing) {
     return;
   }

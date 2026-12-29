@@ -82,7 +82,7 @@ pub enum End {
     Refused {
         action: Action,
         why: Vec<String>,
-        again: Sequence,
+        again: Box<Sequence>,
     },
     Failed(Error),
 }
@@ -115,7 +115,7 @@ impl Sequence {
                 Err(Error::Refused(refused)) => {
                     let kinds = allow.into_iter().chain(refused.iter().map(SafeguardKind::from)).collect();
                     let allow = NEBTreeSet::try_from_set(kinds).expect("something refused it");
-                    let again = Self { changes, allow: Some((change, allow)), ..self.clone() };
+                    let again = Box::new(Self { changes, allow: Some((change, allow)), ..self.clone() });
                     return Ok(End::Refused { action, why: refused.iter().map(ToString::to_string).collect(), again });
                 }
                 Err(error) => return Err(error),
@@ -124,8 +124,8 @@ impl Sequence {
         Ok(End::Complete)
     }
 
-    /// Which of the changes `left` to go to: parents first, so that each has its parents as they will be.
-    /// Archiving goes the other way, as a change with open children is not to be, after unarchiving.
+    /// Which of the changes `left` to go to: parents first. Archiving goes children first instead, once
+    /// all there are to unarchive have been, as safeguards refuse to archive a change with open children.
     fn next(&self, cabaret: &Cabaret, left: &NEBTreeSet<ChangeId>) -> Result<ChangeId> {
         if self.each == Each::Land {
             return cabaret.next_to_land(left);

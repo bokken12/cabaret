@@ -35,11 +35,7 @@ pub fn page(cabaret: &Cabaret, home: &Home, section: HomeSection, host: Host) ->
         out.push_str(&format!("<p class=\"empty\">{}</p>\n", escape(&home.nothing(section))));
     } else {
         out.push_str(&stacks(cabaret, &forest, "stacks", host)?);
-        if host == Host::Editor {
-            let acts =
-                [("Rebase", command::REBASE), ("Land", command::LAND), ("Archive or unarchive", command::ARCHIVE)];
-            out.push_str(&command::selection(&acts.map(|(label, act)| command::button(act, label)).concat()));
-        }
+        out.push_str(&command::selection(&command::on_changes_selected(host)));
     }
     if let Some(freshness) = home.freshness() {
         out.push_str(&format!("<footer class=\"freshness\">{}</footer>\n", escape(&freshness)));

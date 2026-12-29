@@ -1,6 +1,6 @@
 //! Actions: the forms pages offer, posted as a browser posts them.
 
-use std::{collections::BTreeSet, fmt::Write};
+use std::collections::BTreeSet;
 
 use cabaret_html::{
     action::{Action, Submission},
@@ -420,16 +420,7 @@ fn several_changes_are_archived_and_unarchived_together() {
     let fixture = stack();
     let app = app(&fixture);
     let body = "each=toggle-archived&change=bottom&change=top&change=behind&back=%2F";
-    let mut out = String::new();
-    let mut next = Some(body.to_owned());
-    while let Some(body) = next {
-        let (shown, again) = run(&app, &body);
-        writeln!(out, "{shown}").unwrap();
-        next = again;
-    }
-    expect![[r#"
-        303 cabaret_notice=archived+%E2%80%9Ctop%E2%80%9D%3B+archived+%E2%80%9Cbehind%E2%80%9D%3B+archived+%E2%80%9Cbottom%E2%80%9D
-    "#]].assert_eq(&out);
+    expect!["303 cabaret_notice=archived+%E2%80%9Ctop%E2%80%9D%3B+archived+%E2%80%9Cbehind%E2%80%9D%3B+archived+%E2%80%9Cbottom%E2%80%9D"].assert_eq(&run(&app, body).0);
     for change in ["bottom", "top", "behind"] {
         assert!(fixture.snapshot(change).archived, "{change}");
     }

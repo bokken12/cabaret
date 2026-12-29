@@ -5,6 +5,7 @@ use cabaret_lib::{ChangeId, DiffView, Route};
 
 use crate::{
     markup::{self, escape},
+    sequence::Each,
     view::{Ask, Toward, View},
 };
 
@@ -105,6 +106,34 @@ const ON_CHANGE_PAGE: [(&str, &str); 16] = [
 
 const STEPS: [(&str, &str); 2] = [("Go to a parent", STEP_UP.key), ("Go to a child", STEP_DOWN.key)];
 
+/// What keys do to each change selected at home.
+const ON_EACH: [(&str, Each); 5] = [
+    (REBASE.key, Each::Rebase),
+    (LAND.key, Each::Land),
+    (ARCHIVE.key, Each::ToggleArchived),
+    ("!e", Each::ToggleEndorsed),
+    ("!v", Each::WidenReviewing),
+];
+
+/// A button doing `each` to the changes selected, or else what `key` does to the one the cursor is on.
+fn each_button(label: &str, key: &str, each: Each) -> String {
+    format!("<button data-on-change data-each=\"{}\" data-key=\"{key}\">{label}</button>", each.name())
+}
+
+/// What to do with the changes selected at home.
+pub fn on_changes_selected(host: Host) -> String {
+    let acts = [
+        ("Rebase", REBASE, Each::Rebase),
+        ("Land", LAND, Each::Land),
+        ("Archive or unarchive", ARCHIVE, Each::ToggleArchived),
+    ];
+    let act = |(label, command, each): (&str, Command, Each)| match host {
+        Host::Browser => each_button(label, command.key, each),
+        Host::Editor => button(command, label),
+    };
+    acts.map(act).concat()
+}
+
 /// A button running `command`.
 pub fn button(command: Command, label: &str) -> String {
     let Command { id, key } = command;
@@ -185,9 +214,14 @@ fn browser_menu(route: Option<&Route>) -> String {
         let step = |toward| Ask::Step { change: change.clone(), toward, view };
         ask(step(Toward::Parents), "Go to a parent") + &ask(step(Toward::Children), "Go to a child")
     };
+    // At home these act on every change selected instead, where any are.
+    let home = matches!(route, Some(Route::Home { .. }));
     let on_change_page = |keys: &[(&str, &str)]| -> String {
-        let button = |(label, key)| format!("<button data-on-change data-key=\"{key}\">{label}</button>");
-        keys.iter().copied().map(button).collect()
+        let button = |&(label, key): &(&str, &str)| match ON_EACH.iter().find(|(on_each, _)| home && *on_each == key) {
+            Some((_, each)) => each_button(label, key, *each),
+            None => format!("<button data-on-change data-key=\"{key}\">{label}</button>"),
+        };
+        keys.iter().map(button).collect()
     };
     let (of, keys) = match route {
         None => (None, String::new()),
