@@ -674,6 +674,39 @@ h1 .edit {
   background: color-mix(in srgb, var(--deleted) 15%, transparent);
 }
 
+/* Rows are selected whole, not their text. */
+:is(.stacks, .files) {
+  user-select: none;
+}
+
+:is(.stacks, .files) .row.selected {
+  background: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+/* Room for what floats over the end of the page. */
+body:has(.selection) {
+  padding-bottom: 5rem;
+}
+
+.selection {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  z-index: 3;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+  transform: translateX(-50%);
+}
+
+.selection[hidden] {
+  display: none;
+}
+
 /* What an action did, said in passing from a corner as an editor does: it leaves by itself,
    and waits while pointed at. */
 .notice {

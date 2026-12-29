@@ -1,6 +1,6 @@
 // Shows the pages the extension sends, and sends it what is pressed on them. Runs after the
 // script giving pages their keys, whose cursor it carries from one page to the next.
-/* global cursor, fixed, lines, moveTo, root */
+/* global anchor:writable, clearSelection, cursor, extending:writable, leads, lines, moveTo, select, selectable, selected */
 
 const vscode = acquireVsCodeApi();
 
@@ -9,46 +9,8 @@ let shown;
 /** How each page was left, by its link: the cursor's row and the closed folds by where they lead. */
 const left = new Map();
 
-const leads = (row) => row?.querySelector("a")?.getAttribute("href") ?? undefined;
 const folds = () => [...document.querySelectorAll("details:not(.ask)")];
 const foldLeads = (fold) => leads(fold.querySelector("summary"));
-
-/** The changes or files selected, to act on together. */
-let selected = new Set();
-/** The row a selection runs from when extended. */
-let anchor;
-/** Whether the selection follows the cursor. */
-let extending = false;
-
-/** Rows shown as context are not the section's to act on. */
-const selectable = (row) => row.matches(":is(.stacks, .files) .row:not(.context)");
-
-function select(rows) {
-  for (const row of selected) {
-    row.classList.remove("selected");
-  }
-  selected = new Set(rows);
-  for (const row of selected) {
-    row.classList.add("selected");
-  }
-  const bar = document.querySelector(".selection");
-  if (bar !== null) {
-    bar.hidden = selected.size === 0;
-    bar.querySelector("b").textContent = `${selected.size} selected`;
-  }
-}
-
-function selectTo(row) {
-  const rows = lines();
-  const [from, to] = [rows.indexOf(anchor), rows.indexOf(row)].sort((a, b) => a - b);
-  select(rows.slice(Math.max(from, 0), to + 1).filter(selectable));
-}
-
-function clearSelection() {
-  extending = false;
-  anchor = undefined;
-  select([]);
-}
 
 /** Tell the extension what its commands are to act on. */
 function tell() {
@@ -100,49 +62,21 @@ window.addEventListener("message", ({ data }) => {
   }
 });
 
-document.addEventListener("cursor", () => {
-  if (extending) {
-    selectTo(cursor);
-  }
-  tell();
-});
+document.addEventListener("cursor", tell);
+document.addEventListener("selection", tell);
 
-// Before the cursor comes to what is pressed, which is not to extend the selection there, and whose
-// own button is not to act on a selection it is no part of.
-document.addEventListener(
-  "pointerdown",
-  ({ target, shiftKey }) => {
-    extending = false;
-    // Only from a cursor the reader can see.
-    if (shiftKey && root.classList.contains("keyboard")) {
-      anchor ??= cursor;
-    }
-    const row = target.closest("button")?.closest("[data-row]") ?? null;
-    if (row !== null && !selected.has(row)) {
-      clearSelection();
-    }
-  },
-  true,
-);
-
-// As lists do: shift selects up to a row, and the platform's modifier adds or removes one.
+// As lists do, the platform's modifier adds or removes a row.
 document.addEventListener(
   "click",
   (event) => {
     const row = event.target.closest(":is(.stacks, .files) [data-row]");
-    if (row === null || !(event.shiftKey || event.metaKey || event.ctrlKey)) {
+    if (row === null || event.shiftKey || !(event.metaKey || event.ctrlKey)) {
       return;
     }
     event.preventDefault();
     event.stopPropagation();
-    if (event.shiftKey) {
-      anchor ??= row;
-      selectTo(row);
-    } else {
-      anchor = row;
-      select([...selected.symmetricDifference(new Set([row]))].filter(selectable));
-    }
-    tell();
+    anchor = row;
+    select([...selected.symmetricDifference(new Set([row]))].filter(selectable));
   },
   true,
 );
@@ -151,40 +85,6 @@ document.addEventListener(
 document.addEventListener("contextmenu", (event) => {
   if (selected.size > 0 && !selected.has(event.target.closest("[data-row]"))) {
     clearSelection();
-    tell();
-  }
-});
-
-const { Enter: followCursor, Escape: leavePage } = fixed;
-fixed.Enter = () => {
-  const open = document.querySelector('.selection:not([hidden]) [data-command="cabaret.stepIn"]');
-  if (open === null) {
-    followCursor();
-  } else {
-    open.click();
-  }
-};
-fixed.Escape = () => {
-  if (selected.size === 0 && !extending) {
-    leavePage();
-    return;
-  }
-  clearSelection();
-  tell();
-};
-
-document.addEventListener("click", ({ target }) => {
-  switch (target.closest("[data-selection]")?.dataset.selection) {
-    case "extend":
-      anchor = cursor;
-      extending = true;
-      selectTo(cursor);
-      tell();
-      break;
-    case "clear":
-      clearSelection();
-      tell();
-      break;
   }
 });
 
