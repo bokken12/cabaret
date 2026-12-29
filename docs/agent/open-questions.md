@@ -234,7 +234,7 @@ Merging a forge edit three ways, against the body last exported, would lose noth
 
 ### Review of an altered obligation is at the level of the obligation
 
-Someone whose obligation a change adds or removes reviews that alteration as the obligation asked: one who was to follow follows it, and the change does not wait for them; one whose review was blocking blocks it.
+What an altered rule asks for, before and after, is asked of the file that alters it: a rule that blocks on one of a role is removed by review from one of them, and one that asks to follow holds nothing up. Whoever could have let any edit through can so let the rule go, and someone who has left holds up nothing. Everyone else a rule starts or stops naming follows the alteration, so nobody is taken off review without being shown it. Waiting on each person named was the alternative, and asked all of a large role to approve what any one of them could.
 
 ### Landing weighs every obligation, whatever the stage
 
@@ -274,7 +274,7 @@ The next step depends on who is looking. Review and endorsement that are the vie
 
 ### A role edit is weighed by how the role is used
 
-Whoever an edit to a role file adds or removes reviews it at the level the role is asked at, found by reading the obligations files of the tree: blocking if any rule blocks on the role, following otherwise. Role edits are rare and obligations files few, so the scan is affordable.
+An edit to a role file alters every rule that asks for the role, so what each asks for, with the members before and after, is asked of the edit. Joining a role is thus reviewed by those already in it. The rules are found by reading the obligations files of the tree, which also finds any left asking what the role can no longer give. Role edits are rare and obligations files few, so the scan is affordable.
 
 ### What was exported to the forge is recorded
 

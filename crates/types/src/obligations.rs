@@ -135,7 +135,7 @@ impl FromStr for Obligations {
     fn from_str(text: &str) -> Result<Self> { Ok(toml::from_str(text)?) }
 }
 
-#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "StoredRule")]
 pub struct Rule {
     /// Matched from the directory of the obligations file, `*` staying within a directory and
@@ -148,6 +148,13 @@ pub struct Rule {
 }
 
 impl Rule {
+    /// This rule as one for each of its demands.
+    pub fn split(self) -> impl Iterator<Item = Self> {
+        let Self { files, block, follow } = self;
+        let block = block.map(|block| Self { files: files.clone(), block: Some(block), follow: None });
+        block.into_iter().chain(follow.map(|follow| Self { files, block: None, follow: Some(follow) }))
+    }
+
     /// Whether this rule, in the obligations file of `directory` (the root when `None`),
     /// applies to the file at `path`.
     pub fn applies_to(&self, directory: Option<&RepoPath>, path: &RepoPath) -> Result<bool> {
