@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use cabaret_lib::{Cabaret, Identity, Result};
+use cabaret_lib::{Actor, Cabaret, Identity, Result};
 use clap::{Parser, Subcommand, ValueHint};
 
 pub mod args;
@@ -27,6 +27,14 @@ enum Command {
     /// are fetched as refs/remotes/origin/*. A branch origin has all of is then deleted here, unless
     /// a workspace holds it.
     Sync,
+    /// List what syncing would write to the forge, a line each, without writing it: the pull
+    /// requests it would open, and the fields of others it would edit, from what the forge has.
+    /// This goes by what the last sync brought, and is the same whether or not syncing exports.
+    Exports {
+        /// Identity whose changes would be exported; defaults to git's user.email.
+        #[arg(long = "as")]
+        syncer: Option<Identity>,
+    },
     /// Show your open changes as a stack graph.
     Home {
         /// Identity to view as; defaults to git's user.email.
@@ -73,6 +81,15 @@ pub fn run() -> Result<()> {
                 println!(
                     "squashed {change}: the forge landed it without its history, so whatever was built on it meets its work again when rebasing"
                 );
+            }
+        }
+        Command::Exports { syncer } => {
+            let mut cabaret = cabaret()?;
+            if let Some(syncer) = syncer {
+                cabaret = cabaret.acting_as(Actor::Viewer(syncer));
+            }
+            for export in cabaret.forge_exports()? {
+                println!("{export}");
             }
         }
         Command::Home { viewer } => {
