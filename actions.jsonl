@@ -1,1 +1,1 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"85f6eaf47b4b9144bcce10cc0a6c19dbdcb15020"}
