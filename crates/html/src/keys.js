@@ -3,7 +3,22 @@
 
 const lines = () => [...document.querySelectorAll("[data-row]")].filter((line) => line.checkVisibility());
 
-let cursor = document.querySelector("[data-row][data-cursor]") ?? lines()[0];
+// Where the cursor was left on this page, kept by the row's link, or else its place among the rows,
+// as an action may have taken the row away.
+const PLACE = `cursor:${location.pathname}${location.search}`;
+const titled = (line) => line?.querySelector("a.title")?.getAttribute("href");
+
+function leftAt() {
+  const { link, at } = JSON.parse(sessionStorage.getItem(PLACE)) ?? { at: -1 };
+  const shown = lines();
+  return shown.find((line) => link !== undefined && titled(line) === link) ?? shown[Math.min(at, shown.length - 1)];
+}
+
+window.addEventListener("pagehide", () => {
+  sessionStorage.setItem(PLACE, JSON.stringify({ link: titled(cursor), at: lines().indexOf(cursor) }));
+});
+
+let cursor = leftAt() ?? document.querySelector("[data-row][data-cursor]") ?? lines()[0];
 let pending = "";
 let pendingSince = 0;
 
