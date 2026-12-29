@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    ForgeChangeId, Identity,
+    ForgeChangeId, ForgeExporting, Identity, Scope,
     log::{self, EventPlace, ForgeEvent, Format, LogAction},
 };
 use expect_test::{Expect, expect};
@@ -178,8 +178,8 @@ fn edit_made_before_seeing_forge_change_loses_to_it() {
 }
 
 #[test]
-fn changes_of_others_or_archived_are_left_alone() {
-    let fixture = child();
+fn changes_of_others_are_left_alone_unless_told_and_archived_ones_always() {
+    let mut fixture = child();
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
     fixture.request_review("child");
     fixture.create("theirs", "main", &bob());
@@ -196,6 +196,13 @@ fn changes_of_others_or_archived_are_left_alone() {
     );
     fixture.archive("child");
     check(&fixture, &expect!["[]"]);
+    fixture.cabaret.set_config(Scope::Local, &ForgeExporting::All).unwrap();
+    check(
+        &fixture,
+        &expect![[
+            r#"[ForgeExport { change: "theirs", forge: None, title: "theirs", parent: "main", description: None }]"#
+        ]],
+    );
 }
 
 /// `child`'s forge change having its description set to `description`.

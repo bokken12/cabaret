@@ -7,7 +7,7 @@ use std::{
 };
 
 use cabaret_html::markup::{escape, id_link};
-use cabaret_lib::{Edit, Exported, ForgeChangeId, ForgeExport, Identity};
+use cabaret_lib::{Edit, Exported, ForgeChangeId, ForgeExport};
 use jiff::Timestamp;
 
 use crate::log::log;
@@ -21,7 +21,6 @@ const KEPT: usize = 500;
 /// An [`Exported`] of the past.
 struct Record {
     at: Timestamp,
-    by: Identity,
     export: ForgeExport,
     outcome: Result<ForgeChangeId, String>,
 }
@@ -58,41 +57,40 @@ impl Exports {
     fn records(&self) -> MutexGuard<'_, VecDeque<Record>> { self.0.lock().expect("no holder panics") }
 
     /// Log `exported`, and keep it for the page.
-    pub fn record(&self, Exported { by, export, outcome }: &Exported<'_>) {
+    pub fn record(&self, Exported { export, outcome }: &Exported<'_>) {
         let outcome = outcome.map_err(|error| format!("{error:?}"));
         let came = match &outcome {
             Ok(number) => format!("wrote #{number}"),
             Err(why) => format!("failed: {why}"),
         };
-        log(format_args!("export by {by} {came}: {export}"));
+        log(format_args!("export {came}: {export}"));
         let mut records = self.records();
         if records.len() == KEPT {
             records.pop_front();
         }
-        records.push_back(Record { at: Timestamp::now(), by: by.clone(), export: (*export).clone(), outcome });
+        records.push_back(Record { at: Timestamp::now(), export: (*export).clone(), outcome });
     }
 
-    /// The page of them, latest first, under those `pending`: what the next sync would write as
-    /// `syncer` were it to export.
-    pub fn page(&self, syncer: &Identity, pending: &[ForgeExport]) -> String {
+    /// The page of them, latest first, under those `pending`: what the next sync would write were it
+    /// to export.
+    pub fn page(&self, pending: &[ForgeExport]) -> String {
         let pending: String = pending.iter().map(|export| item("", export, None, "")).collect();
         let recent: String = self
             .records()
             .iter()
             .rev()
-            .map(|Record { at, by, export, outcome }| {
+            .map(|Record { at, export, outcome }| {
                 let failed = outcome
                     .as_ref()
                     .err()
                     .map_or_default(|why| format!(" <span class=\"blocked\">failed: {}</span>", escape(why)));
                 let at = at.strftime("%Y-%m-%d %H:%M:%SZ");
-                let after = format!(" by {}{failed}", escape(by.as_ref()));
-                item(&format!("<time>{at}</time> "), export, outcome.as_ref().ok().copied(), &after)
+                item(&format!("<time>{at}</time> "), export, outcome.as_ref().ok().copied(), &failed)
             })
             .collect();
         format!(
             "<main class=\"page\">\n<h1>Exports</h1>\n{}{}</main>\n",
-            section(&format!("Pending for {}, if exporting", escape(syncer.as_ref())), "nothing", &pending),
+            section("Pending, if exporting", "nothing", &pending),
             section("Latest since the server started", "none", &recent),
         )
     }

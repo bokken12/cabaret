@@ -1,5 +1,6 @@
 use cabaret_lib::{
-    Cabaret, ForgeCheck, ForgeSyncing, Hints, Identity, PageFormat, Prefix, Result, Scope, Setting, SyncInterval,
+    Cabaret, ForgeCheck, ForgeExporting, ForgeSyncing, Hints, Identity, PageFormat, Prefix, Result, Scope, Setting,
+    SyncInterval,
 };
 use clap::Subcommand;
 
@@ -33,6 +34,12 @@ pub enum ConfigCommand {
     ForgeSync {
         #[command(subcommand)]
         command: SettingCommand<ForgeSyncing>,
+    },
+    /// Whose changes syncing exports, where forge-sync is import-export: yours, or all, for one
+    /// device exporting for everyone. Yours unless set.
+    ForgeExport {
+        #[command(subcommand)]
+        command: SettingCommand<ForgeExporting>,
     },
     /// Whether syncing posts the review check on each of origin's pull requests: whether its
     /// review lets its change land. False unless set: one device posts for everyone.
@@ -81,6 +88,7 @@ impl ConfigCommand {
             ConfigCommand::Identity { command } => command.run(cabaret),
             ConfigCommand::Prefix { command } => command.run(cabaret),
             ConfigCommand::ForgeSync { command } => command.run(cabaret),
+            ConfigCommand::ForgeExport { command } => command.run(cabaret),
             ConfigCommand::ForgeCheck { command } => command.run(cabaret),
             ConfigCommand::Hints { command } => command.run(cabaret),
             ConfigCommand::Pages { command } => command.run(cabaret),
