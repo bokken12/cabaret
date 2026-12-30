@@ -1,4 +1,4 @@
-import { type ChangeId } from "@cabaret/node";
+import { type ChangeId, type Route } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import {
@@ -26,12 +26,10 @@ import { updatePageContext } from "./pageContext.js";
 import { registerPerspective } from "./perspective.js";
 import { onChange, parentForNewChange } from "./pickChange.js";
 import { syncPeriodically, watchRepository } from "./repository.js";
-import { HOME, type Location, parseRoute, SCHEME } from "./routes.js";
+import { HOME, type Location } from "./routes.js";
 import { action, plannedSequence, sequencedAction } from "./sequence.js";
-import { type Pages, PreferredPages } from "./pages.js";
+import { Pages } from "./pages.js";
 import { command, reporting, viewedCabaret } from "./session.js";
-import { inPageLanguage, TextPages } from "./textPages.js";
-import { WebPages } from "./webPages.js";
 import { gotoWorkspace, openInWorkspace, takeHandoff } from "./workspaces.js";
 
 export function activate(context: vscode.ExtensionContext) {
@@ -43,34 +41,17 @@ export function activate(context: vscode.ExtensionContext) {
       syncPeriodically(),
     );
   };
-  const text = new TextPages(rendering);
-  const html = new WebPages(context.extensionUri, rendering);
-  const pages: Pages = new PreferredPages({ html, text });
+  const pages: Pages = new Pages(context.extensionUri, rendering);
   const problems = new CrProblems();
   const highlights = new CrHighlights(problems.onDidFind);
-  for (const document of vscode.workspace.textDocuments) {
-    void inPageLanguage(document);
-  }
   context.subscriptions.push(
-    text,
     problems,
     highlights,
-    html.register(),
+    pages.register(),
     new vscode.Disposable(() => watching?.dispose()),
-    vscode.workspace.registerTextDocumentContentProvider(SCHEME, text),
-    vscode.languages.registerDocumentLinkProvider({ scheme: SCHEME }, text),
-    vscode.languages.registerFoldingRangeProvider({ scheme: SCHEME }, text),
     vscode.workspace.registerTextDocumentContentProvider(BLOB_SCHEME, new BlobProvider()),
     vscode.workspace.registerFileSystemProvider(DESCRIPTION_SCHEME, new DescriptionProvider(), {
       isCaseSensitive: true,
-    }),
-    // Pages restored with the window or opened by a link skip `open`.
-    vscode.workspace.onDidOpenTextDocument(inPageLanguage),
-    vscode.window.onDidChangeVisibleTextEditors((editors) => {
-      for (const editor of editors) {
-        text.decorate(editor);
-      }
-      void reporting(() => text.refreshArrivals(editors));
     }),
     // Coming back to the window, as from a terminal, is when changes made outside it show up.
     vscode.window.onDidChangeWindowState(({ focused }) => {
@@ -84,27 +65,10 @@ export function activate(context: vscode.ExtensionContext) {
       void reporting(() => pages.refreshOpen());
       void problems.refresh();
     }),
-    vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
-      if (textEditor.document.uri.scheme === SCHEME) {
-        text.rememberSelection(textEditor);
-      }
-    }),
-    // A re-rendered page needs its new lines painted too.
-    vscode.workspace.onDidChangeTextDocument(({ document }) => {
-      if (document.uri.scheme === SCHEME) {
-        for (const editor of vscode.window.visibleTextEditors) {
-          if (editor.document === document) {
-            text.decorate(editor);
-          }
-        }
-      }
-    }),
     // A switch updates the active editor and the tab model separately, so recompute on either.
-    vscode.window.onDidChangeActiveTextEditor(() => updatePageContext(pages)),
-    vscode.window.tabGroups.onDidChangeTabs(() => updatePageContext(pages)),
-    vscode.commands.registerCommand("cabaret.openPage", (uri: string) =>
-      reporting(() => pages.open(parseRoute(vscode.Uri.parse(uri)))),
-    ),
+    vscode.window.onDidChangeActiveTextEditor(() => updatePageContext()),
+    vscode.window.tabGroups.onDidChangeTabs(() => updatePageContext()),
+    vscode.commands.registerCommand("cabaret.openPage", (route: Route) => reporting(() => pages.open(route))),
     vscode.commands.registerCommand("cabaret.openLine", (change: ChangeId, location: Location) =>
       reporting(() => openInWorkspace(context, viewedCabaret(), change, location)),
     ),
@@ -149,13 +113,12 @@ export function activate(context: vscode.ExtensionContext) {
     plannedSequence("cabaret.deleteWorkspace", pages, planDeleteWorkspaces),
     command("cabaret.gotoWorkspace", (cabaret) => gotoWorkspace(context, cabaret, pages)),
   );
-  updatePageContext(pages);
+  updatePageContext();
   // Leaderkey scans `leaderkey.overrides.*` contributions when it activates, which can precede
   // this extension registering its own; a rescan picks the bindings up either way.
   if (vscode.extensions.getExtension("JimmyZJX.leaderkey") !== undefined) {
     void vscode.commands.executeCommand("leaderkey.refreshConfigs").then(undefined, () => undefined);
   }
-  void reporting(() => text.revive());
   problems.start();
   void reporting(() => takeHandoff(context, pages));
 }

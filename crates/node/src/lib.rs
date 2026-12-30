@@ -13,8 +13,8 @@ use std::{
 use cabaret_html::{action::Submission, command::Host, markup, render, view::View};
 use cabaret_lib::{
     Actor, Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, DiffView, Error,
-    Identity, Landing, PageFormat, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Roles, Route,
-    SyncInterval, Text, ViewDiff, WorkspaceId, safeguard::SafeguardKind,
+    Identity, Landing, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Roles, Route, SyncInterval, ViewDiff,
+    WorkspaceId, safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
@@ -299,18 +299,6 @@ impl CabaretJs {
     #[napi]
     pub async fn children(&self, change: ChangeId) -> napi::Result<BTreeSet<ChangeId>> {
         self.blocking(move |cabaret| cabaret.children(&change)).await
-    }
-
-    /// The page `route` names drawn as text, as this instance's identity sees it.
-    #[napi]
-    pub async fn page(&self, route: Route) -> napi::Result<Text> {
-        self.blocking(move |cabaret| cabaret.page_text(&route)).await
-    }
-
-    /// How git config asks for pages to be shown.
-    #[napi(ts_return_type = "'html' | 'text'")]
-    pub fn page_format(&self) -> napi::Result<String> {
-        Ok(self.cabaret.config::<PageFormat>()?.unwrap_or_default().to_string())
     }
 
     /// The page `link` leads to as HTML, as this instance's identity sees it. A failure is shown in

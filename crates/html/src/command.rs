@@ -16,8 +16,8 @@ pub enum Host {
     Editor,
 }
 
-/// A command of the extension, acting on what the page or its cursor is about, under the key the
-/// extension's manifest binds it to on text pages.
+/// A command of the extension, acting on what the page or its cursor is about, and the key that runs
+/// it from the page.
 #[derive(Debug, Clone, Copy)]
 pub struct Command {
     pub id: &'static str,
@@ -262,7 +262,7 @@ fn editor_menu(route: &Route) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
 
@@ -280,22 +280,34 @@ mod tests {
     }
 
     #[test]
-    fn keys_are_those_the_extension_binds() {
+    fn commands_are_those_the_extension_has() {
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("../../../vscode/package.json")).expect("the manifest is JSON");
-        let bindings = manifest["contributes"]["keybindings"].as_array().expect("the manifest binds keys");
-        let bound: BTreeSet<(&str, String)> = bindings
+        let listed = |what: &str| manifest["contributes"][what].as_array().expect("the manifest lists them").clone();
+        let command = |entry: &serde_json::Value| entry["command"].as_str().expect("each names a command").to_owned();
+        let declared: BTreeSet<String> = listed("commands").iter().map(command).collect();
+        let offered: BTreeMap<&str, &str> = ANYWHERE
             .iter()
-            .map(|binding| (binding["command"].as_str().unwrap(), typed(binding["key"].as_str().unwrap())))
-            .collect();
-        let offered = ANYWHERE.iter().chain(&ON_HOME).chain(&ON_CHANGE).map(|(_, command)| *command);
-        let unbound: Vec<_> = offered
+            .chain(&ON_HOME)
+            .chain(&ON_CHANGE)
+            .map(|(_, command)| *command)
             .chain([CREATE_CHANGE, COMMIT_ALL, COMMIT_SELECTED, DISCARD_SELECTED, MARK, OPEN_DIFFS])
-            .filter(|Command { id, key }| !bound.contains(&(id, (*key).to_owned())))
+            .map(|Command { id, key }| (id, key))
             .collect();
-        assert!(unbound.is_empty(), "{unbound:?}");
-        let keys: BTreeSet<&str> = bound.iter().map(|(_, key)| key.as_str()).collect();
-        let unbound: Vec<_> = ON_CHANGE_PAGE.iter().filter(|(_, key)| !keys.contains(key)).collect();
-        assert!(unbound.is_empty(), "{unbound:?}");
+        let unknown: Vec<_> =
+            offered.keys().filter(|id| id.starts_with("cabaret.") && !declared.contains(**id)).collect();
+        assert!(unknown.is_empty(), "{unknown:?}");
+
+        // Under the same keys where the manifest binds them on file diffs.
+        for binding in listed("keybindings") {
+            if let Some(key) = offered.get(&*command(&binding)) {
+                assert_eq!(*key, typed(binding["key"].as_str().expect("each has a key")), "{binding}");
+            }
+        }
+
+        // And under the same keys as in a browser, but for those both have from the page itself.
+        let keys: BTreeSet<&str> = offered.into_values().collect();
+        let browser_only: Vec<_> = ON_CHANGE_PAGE.iter().filter(|(_, key)| !keys.contains(key)).collect();
+        assert_eq!(browser_only, [&("Edit title", "!t"), &("Edit description", "!d")]);
     }
 }

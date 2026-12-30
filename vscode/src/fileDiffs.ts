@@ -8,7 +8,7 @@ import {
 } from "@cabaret/node";
 import * as vscode from "vscode";
 
-import { type ChangeAt, isDiffView, SCHEME } from "./routes.js";
+import { type ChangeAt, isDiffView } from "./routes.js";
 import { openCabaret, words } from "./session.js";
 
 export const BLOB_SCHEME = "cabaret-blob";
@@ -109,20 +109,18 @@ export function focusedFileDiff(): FileDiff | undefined {
   return focused?.diff;
 }
 
-/** Whether a tab shows one of our pages, file diffs or multi-file diffs. */
-function isCabaretTab(tab: vscode.Tab): boolean {
-  const input = tab.input;
-  return (input instanceof vscode.TabInputText && input.uri.scheme === SCHEME) || tabFileDiffs(tab).length > 0;
-}
-
 /**
- * `open` something, then close the cabaret tab it was opened from unless it was reopened: moving
+ * `open` something, then close the file diff it was opened from unless it was reopened: moving
  * around cabaret replaces the view, as in a browser, rather than piling up tabs.
  */
 export async function replacingActive(open: () => Promise<void>): Promise<void> {
   const from = vscode.window.tabGroups.activeTabGroup.activeTab;
   await open();
-  if (from !== undefined && isCabaretTab(from) && from !== vscode.window.tabGroups.activeTabGroup.activeTab) {
+  if (
+    from !== undefined &&
+    tabFileDiffs(from).length > 0 &&
+    from !== vscode.window.tabGroups.activeTabGroup.activeTab
+  ) {
     await vscode.window.tabGroups.close(from);
   }
 }

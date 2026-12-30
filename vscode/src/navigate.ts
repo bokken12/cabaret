@@ -10,7 +10,7 @@ import {
   tabFileDiffs,
 } from "./fileDiffs.js";
 import { activeLand } from "./pageContext.js";
-import { type ActivePage, type Pages } from "./pages.js";
+import { type Page, type Pages } from "./pages.js";
 import { activeChange, changeItems } from "./pickChange.js";
 import { type CommittedView, enclosing, pageKind } from "./routes.js";
 import { words } from "./session.js";
@@ -69,9 +69,8 @@ async function stepFile(cabaret: Cabaret, filesDiff: FilesDiff, direction: Direc
 }
 
 /**
- * Step from the change the active page is about to one of its parents or children: on the home
- * page by moving the cursor onto its row, or opening it when it is not drawn there; on a change's
- * page by opening the same kind of page for it, as it now is. On a file diff, step between the
+ * Step from the change the active page is about to one of its parents or children, as it now is,
+ * opening the same kind of page for it as a change's page is. On a file diff, step between the
  * change's files.
  */
 export async function step(cabaret: Cabaret, pages: Pages, direction: Direction): Promise<void> {
@@ -102,11 +101,8 @@ export async function step(cabaret: Cabaret, pages: Pages, direction: Direction)
   if (to === undefined) {
     return;
   }
-  if (page.route.kind !== "Home") {
-    await pages.open({ ...page.route, change: to, land: undefined });
-  } else if (!page.reveal(to)) {
-    await pages.open({ kind: "Show", change: to });
-  }
+  const { route } = page;
+  await pages.open(route.kind === "Home" ? { kind: "Show", change: to } : { ...route, change: to, land: undefined });
 }
 
 /**
@@ -120,7 +116,7 @@ export async function stepIn(context: vscode.ExtensionContext, cabaret: Cabaret,
     return;
   }
   const page = pages.active();
-  await (page?.selecting ? diffSelected(cabaret, page) : page?.follow(cabaret));
+  await (page?.selecting ? diffSelected(cabaret, page) : page?.follow());
 }
 
 /** Escape: out one scope, a file diff into the view it came from. */
@@ -139,7 +135,7 @@ export async function stepOut(pages: Pages): Promise<void> {
 }
 
 /** Enter over a selection on a view's page: the selected files side by side in a multi-file diff. */
-async function diffSelected(cabaret: Cabaret, page: ActivePage): Promise<void> {
+async function diffSelected(cabaret: Cabaret, page: Page): Promise<void> {
   const { route } = page;
   if (route.kind !== "Files") {
     throw new Error(`the ${pageKind(route)} page lists no files to diff`);
@@ -175,7 +171,7 @@ async function markFiles(cabaret: Cabaret, pages: Pages, { view, change, land, p
 }
 
 /** `! m` on a diff or review page: record the selected files as reviewed up to the change's tip. */
-async function markSelected(cabaret: Cabaret, pages: Pages, page: ActivePage): Promise<void> {
+async function markSelected(cabaret: Cabaret, pages: Pages, page: Page): Promise<void> {
   const { route } = page;
   if (route.kind !== "Files" || route.view === "workspace") {
     throw new Error(`the ${pageKind(route)} page lists nothing to review`);

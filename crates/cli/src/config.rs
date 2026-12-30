@@ -1,6 +1,4 @@
-use cabaret_lib::{
-    Cabaret, ForgeCheck, ForgeSyncing, Hints, Identity, PageFormat, Prefix, Result, Scope, Setting, SyncInterval,
-};
+use cabaret_lib::{Cabaret, ForgeCheck, ForgeSyncing, Hints, Identity, Prefix, Result, Scope, Setting, SyncInterval};
 use clap::Subcommand;
 
 #[derive(Subcommand)]
@@ -20,12 +18,6 @@ pub enum ConfigCommand {
     Hints {
         #[command(subcommand)]
         command: SettingCommand<Hints>,
-    },
-    /// How VS Code shows pages: html, laid out as on the web; or text, in a buffer the editor's own
-    /// keys work in. Html unless set; windows already open take it up once reloaded.
-    Pages {
-        #[command(subcommand)]
-        command: SettingCommand<PageFormat>,
     },
     /// What syncing exchanges with origin's forge: off; import, reading its pull requests into
     /// changes' logs; import-export, also opening and editing pull requests to match your changes;
@@ -84,7 +76,6 @@ impl ConfigCommand {
             ConfigCommand::ForgeSync { command } => command.run(cabaret),
             ConfigCommand::ForgeCheck { command } => command.run(cabaret),
             ConfigCommand::Hints { command } => command.run(cabaret),
-            ConfigCommand::Pages { command } => command.run(cabaret),
             ConfigCommand::SyncInterval { command } => command.run(cabaret),
         }
     }

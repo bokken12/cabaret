@@ -17,7 +17,6 @@ use crate::{
 
 /// What a piece of text is, for frontends to style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(string_enum))]
 pub enum Tag {
     Archived,
     /// Something that keeps a change from landing until its owners fix it.
@@ -38,7 +37,6 @@ pub enum Tag {
 
 /// Where a piece of text leads.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind"))]
 pub enum Target {
     /// `change` as it now is, or as the land that the commit `land` made left it.
     Change {
@@ -65,7 +63,6 @@ pub enum Target {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Segment {
     pub text: String,
     pub tag: Option<Tag>,
@@ -82,7 +79,6 @@ impl Segment {
 
 /// A targeted segment under the cursor takes precedence over the line's own target.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Line {
     pub segments: Vec<Segment>,
     pub target: Option<Target>,
@@ -101,14 +97,12 @@ impl Line {
 
 /// Lines `start + 1..=end` may fold away under line `start`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Fold {
     pub start: u32,
     pub end: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Text {
     pub lines: Vec<Line>,
     /// Sorted by start; folds nest or stay disjoint.
@@ -121,7 +115,6 @@ pub struct Text {
 /// Lines `start..=end` draw `tabs` as text, for a frontend with tabs of its own to show in
 /// their place.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Tabs {
     pub start: u32,
     pub end: u32,
@@ -135,7 +128,6 @@ impl Tabs {
 /// One tab of a [`Text::strip`]: `showing` for the page it heads, `muted` when it leads to
 /// nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Tab {
     pub text: String,
     pub showing: bool,
