@@ -1,11 +1,12 @@
-//! What the web UI can do: each a form posted to [`PATH`], parsed into a [`Submission`], which
-//! writes back the fields it parses from so that a form and its reading cannot drift apart.
+//! What pages and an editor's commands can do. On a page each is a form posted to [`PATH`], parsed
+//! into a [`Submission`], which writes back the fields it parses from so that a form and its reading
+//! cannot drift apart.
 
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, Identity, Landing, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId,
-    safeguard::SafeguardKind,
+    Cabaret, ChangeAt, ChangeId, Identity, Landing, Pathspec, Rebase, RepoPath, RepoPaths, Result, Reviewing,
+    RevisionId, safeguard::SafeguardKind,
 };
 use nonempty_collections::NEBTreeSet;
 use strum::Display;
@@ -15,9 +16,7 @@ use crate::view::View;
 /// Where actions are posted.
 pub const PATH: &str = "/act";
 
-/// One call into the core about `change`, as whoever submitted it. What frontends share is the
-/// core's methods; this names those a form may post, only so that one can be written into a page
-/// and read back.
+/// One call into the core about `change`, as whoever submitted it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action {
     pub change: ChangeId,
@@ -27,6 +26,7 @@ pub struct Action {
 /// What is done to an [`Action`]'s change, displayed as forms name it.
 #[derive(Debug, Clone, PartialEq, Eq, Display)]
 #[strum(serialize_all = "kebab-case")]
+#[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind", object_to_js = false))]
 pub enum ActionKind {
     /// Mark `paths` reviewed up to `tip`, the tip the reader was shown, so that commits arriving
     /// since are left to review: of the change as it now is, or as the land that the commit
@@ -34,7 +34,7 @@ pub enum ActionKind {
     Mark {
         land: Option<RevisionId>,
         tip: RevisionId,
-        paths: NEBTreeSet<RepoPath>,
+        paths: RepoPaths,
     },
     Endorse,
     Unendorse,
@@ -89,6 +89,7 @@ pub struct Submission {
 }
 
 /// What an action came to.
+#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Done {
     /// In a line, for whoever asked.
     pub report: String,
@@ -108,13 +109,22 @@ impl From<String> for Done {
 }
 
 impl Action {
+    /// What it does, said as a command: "Rebase “Title”".
+    pub fn command(&self, cabaret: &Cabaret) -> Result<String> {
+        let words = self.kind.to_string().replace('-', " ");
+        let (initial, rest) = words.split_at(1);
+        // Those of more than a verb act on something of the change's.
+        let of = if rest.contains(' ') { " of" } else { "" };
+        Ok(format!("{}{rest}{of} {}", initial.to_uppercase(), cabaret.called(&self.change)?))
+    }
+
     pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<Done> {
         let Self { change, kind } = self;
         let words = |words: Vec<String>| words.join(", ");
         let called = cabaret.called(change)?;
         let report = match kind {
             ActionKind::Mark { land, tip, paths } => {
-                let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
+                let pathspecs: Vec<Pathspec> = paths.0.iter().map(Pathspec::literal).collect();
                 let marked = cabaret.mark(ChangeAt { change, land: *land }, &pathspecs, Some(*tip))?;
                 format!("marked {} of {called} reviewed", words(marked.iter().map(ToString::to_string).collect()))
             }
@@ -226,7 +236,7 @@ impl Submission {
             ActionKind::Mark { land, tip, paths } => {
                 fields.extend(land.map(|land| ("land", land.to_string())));
                 fields.push(("tip", tip.to_string()));
-                fields.extend(paths.iter().map(|path| ("path", path.to_string())));
+                fields.extend(paths.0.iter().map(|path| ("path", path.to_string())));
             }
             ActionKind::AddOwner { owner } | ActionKind::RemoveOwner { owner } => {
                 fields.push(("owner", owner.to_string()));
@@ -277,9 +287,9 @@ impl Submission {
                     land => Some(one(land)?.parse().ok()?),
                 },
                 tip: one(take("tip"))?.parse().ok()?,
-                paths: NEBTreeSet::try_from_set(
+                paths: RepoPaths(NEBTreeSet::try_from_set(
                     take("path").iter().map(|path| path.parse().ok()).collect::<Option<BTreeSet<RepoPath>>>()?,
-                )?,
+                )?),
             },
             "endorse" => ActionKind::Endorse,
             "unendorse" => ActionKind::Unendorse,

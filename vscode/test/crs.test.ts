@@ -5,6 +5,7 @@ import { type PlacedCr } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import { crStyle, Inheritance } from "../src/crStyles.js";
+import { feature } from "./fixture.js";
 
 suite("CRs", () => {
   test("saved CRs asking the user are problems until resolved", async () => {
@@ -49,7 +50,7 @@ suite("CRs", () => {
     const file = join(folder, "src/crs.txt");
     writeFileSync(file, "first\n// CR: second\n");
     try {
-      await vscode.commands.executeCommand("cabaret.openLine", "feature", {
+      await vscode.commands.executeCommand("cabaret.openLine", feature, {
         kind: "file",
         path: "src/crs.txt",
         line: 1,

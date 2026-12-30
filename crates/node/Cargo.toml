@@ -21,6 +21,7 @@ napi = [
   "dep:napi-build",
   "dep:napi-derive",
   "dep:nonempty-collections",
+  "cabaret-html/napi",
   "cabaret-lib/napi",
 ]
 

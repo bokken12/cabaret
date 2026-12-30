@@ -1,4 +1,4 @@
-import { type Cabaret, type ChangeId, type Route } from "@cabaret/node";
+import { type Cabaret, type ChangeId } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import { type Pages } from "./pages.js";
@@ -11,12 +11,12 @@ export type Step = { report: string; complete: boolean };
 /**
  * The step to run on each change of a sequence, the order to go through them when not parents
  * first, or which to go to next of those left where that depends on the steps before, and what to
- * do once every step completed.
+ * do once every step completed. A step gives nothing when the user backed out of it.
  */
 export type Plan = {
   order?: ChangeId[];
   next?: (left: Set<ChangeId>) => Promise<ChangeId>;
-  step: (change: ChangeId) => Promise<Step>;
+  step: (change: ChangeId) => Promise<Step | undefined>;
   finish?: () => Promise<void>;
 };
 
@@ -31,7 +31,7 @@ export function notify(report: string): void {
 export function sequencedAction(
   name: string,
   pages: Pages,
-  run: (cabaret: Cabaret, change: ChangeId) => Promise<Step>,
+  run: (cabaret: Cabaret, change: ChangeId) => Promise<Step | undefined>,
 ): vscode.Disposable {
   return plannedSequence(name, pages, async (cabaret) => ({ step: (change) => run(cabaret, change) }));
 }
@@ -62,10 +62,12 @@ export function plannedSequence(
       while (left.size > 0) {
         const [first] = left;
         const change = planned.next === undefined ? first! : await planned.next(left);
-        const { report, complete } = await planned.step(change);
-        notify(report);
-        left.delete(change);
-        if (!complete) {
+        const done = await planned.step(change);
+        if (done !== undefined) {
+          notify(done.report);
+          left.delete(change);
+        }
+        if (!done?.complete) {
           if (left.size > 0) {
             notify(`stopped before ${await calledAll(cabaret, left)}`);
           }
@@ -80,13 +82,13 @@ export function plannedSequence(
   });
 }
 
-/** What an action did, and the page its result is on when not the active one. */
-export type Outcome = string | { report: string; show: Route };
+/** What an action did, and the change it made, if any. */
+export type Outcome = { report: string; created?: ChangeId };
 
 /**
  * `!` then a key: `run` acts on the change the active page is about, found by `subject`, and says
  * what it did, or nothing when the user backed out; the page is then re-rendered to show the
- * result, or the page `run` names is opened instead.
+ * result, or that of the change `run` created is opened instead.
  */
 export function action(
   name: string,
@@ -103,8 +105,8 @@ export function action(
     if (outcome === undefined) {
       return;
     }
-    const { report, show } = typeof outcome === "string" ? { report: outcome, show: undefined } : outcome;
+    const { report, created } = outcome;
     notify(report);
-    await (show === undefined ? pages.refreshOpen() : pages.open(show));
+    await (created === undefined ? pages.refreshOpen() : pages.open({ kind: "Show", change: created }));
   });
 }

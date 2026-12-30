@@ -10,11 +10,16 @@ use std::{
     sync::Arc,
 };
 
-use cabaret_html::{action::Submission, command::Host, markup, render, view::View};
+use cabaret_html::{
+    action::{Action, ActionKind, Done, Submission},
+    command::Host,
+    markup, render,
+    view::View,
+};
 use cabaret_lib::{
     Actor, Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, DiffView, Error,
-    Identity, Landing, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId, Roles, Route, SyncInterval, ViewDiff,
-    WorkspaceId, safeguard::SafeguardKind,
+    Identity, Pathspec, RepoPath, Result, Reviewing, RevisionId, Roles, Route, SyncInterval, ViewDiff, WorkspaceId,
+    safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
 use napi_derive::napi;
@@ -70,9 +75,10 @@ pub struct Safeguard {
     pub message: String,
 }
 
-/// The safeguards that refused an action.
+/// The safeguards that refused to `command`.
 #[napi(object, object_from_js = false)]
 pub struct Refused {
+    pub command: String,
     pub safeguards: Vec<Safeguard>,
 }
 
@@ -173,8 +179,8 @@ pub struct Acted {
     pub back: String,
 }
 
-/// Refusals as a value to present, other failures as the errors they are.
-fn attempt<T>(result: Result<T>) -> Result<Either<T, Refused>> {
+/// Refusals to `command` as a value to present, other failures as the errors they are.
+fn attempt<T>(command: impl FnOnce() -> Result<String>, result: Result<T>) -> Result<Either<T, Refused>> {
     match result {
         Ok(done) => Ok(Either::A(done)),
         Err(Error::Refused(refused)) => {
@@ -182,7 +188,7 @@ fn attempt<T>(result: Result<T>) -> Result<Either<T, Refused>> {
                 kind: SafeguardKind::from(&safeguard),
                 message: safeguard.to_string(),
             };
-            Ok(Either::B(Refused { safeguards: refused.into_iter().map(present).collect() }))
+            Ok(Either::B(Refused { command: command()?, safeguards: refused.into_iter().map(present).collect() }))
         }
         Err(error) => Err(error),
     }
@@ -323,11 +329,26 @@ impl CabaretJs {
     pub async fn act(&self, body: String, allow: BTreeSet<SafeguardKind>) -> napi::Result<Either<Acted, Refused>> {
         self.blocking(move |cabaret| {
             let Submission { action, back, .. } = Submission::parse(&body).ok_or("no form posts that")?;
+            let done = action.perform(cabaret, &allow);
             attempt(
-                action
-                    .perform(cabaret, &allow)
-                    .map(|done| Acted { back: done.next(&back).href(), report: done.report }),
+                || action.command(cabaret),
+                done.map(|done| Acted { back: done.next(&back).href(), report: done.report }),
             )
+        })
+        .await
+    }
+
+    /// Do `kind` to `change`, with the safeguards in `allow` allowed.
+    #[napi]
+    pub async fn perform(
+        &self,
+        change: ChangeId,
+        kind: ActionKind,
+        allow: BTreeSet<SafeguardKind>,
+    ) -> napi::Result<Either<Done, Refused>> {
+        self.blocking(move |cabaret| {
+            let action = Action { change, kind };
+            attempt(|| action.command(cabaret), action.perform(cabaret, &allow))
         })
         .await
     }
@@ -382,8 +403,11 @@ impl CabaretJs {
         change: ChangeId,
         allow: BTreeSet<SafeguardKind>,
     ) -> napi::Result<Either<(), Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.workspace_remove(cabaret.workspace_of(&change)?.to_ref(), &allow)))
-            .await
+        self.blocking(move |cabaret| {
+            let removed = cabaret.workspace_remove(cabaret.workspace_of(&change)?.to_ref(), &allow);
+            attempt(|| Ok(format!("Delete the workspace holding {}", cabaret.called(&change)?)), removed)
+        })
+        .await
     }
 
     /// Seconds between background syncs with origin, or `None` for never.
@@ -420,7 +444,8 @@ impl CabaretJs {
     ) -> napi::Result<Either<(), Refused>> {
         self.blocking(move |cabaret| {
             let current = cabaret.workspace_current()?.ok_or("not opened inside a workspace")?;
-            attempt(cabaret.workspace_switch(current.to_ref(), &change, &allow))
+            let switched = cabaret.workspace_switch(current.to_ref(), &change, &allow);
+            attempt(|| Ok(format!("Check {} out here", cabaret.called(&change)?)), switched)
         })
         .await
     }
@@ -435,7 +460,11 @@ impl CabaretJs {
         allow: BTreeSet<SafeguardKind>,
     ) -> napi::Result<Either<RevisionId, Refused>> {
         let pathspecs: Vec<Pathspec> = files.iter().flat_map(ChangedFile::paths).map(Pathspec::literal).collect();
-        self.blocking(move |cabaret| attempt(cabaret.commit(&change, &pathspecs, &allow))).await
+        self.blocking(move |cabaret| {
+            let committed = cabaret.commit(&change, &pathspecs, &allow);
+            attempt(|| Ok(format!("Commit to {}", cabaret.called(&change)?)), committed)
+        })
+        .await
     }
 
     /// Discard `files` of `change`'s workspace diff, or all of it when empty. Both sides of a
@@ -446,129 +475,17 @@ impl CabaretJs {
         self.blocking(move |cabaret| cabaret.discard(&change, &pathspecs)).await
     }
 
-    /// Create a change titled `title` on `parent`, owned by git's user.email, returning its id:
-    /// `id`, or a generated one when none is called for.
-    #[napi]
-    pub async fn create(
-        &self,
-        title: String,
-        parent: ChangeId,
-        allow: BTreeSet<SafeguardKind>,
-        id: Option<ChangeId>,
-    ) -> napi::Result<Either<ChangeId, Refused>> {
-        self.blocking(move |cabaret| {
-            let id = id.map_or_else(|| cabaret.generate_id(), Ok)?;
-            let parents = NEBTreeSet::new(parent);
-            attempt(cabaret.create(&id, &title, &parents, &cabaret.identity()?, &allow).map(|()| id))
-        })
-        .await
-    }
-
-    /// Create a change titled `title` as a parent of `child`, owned by git's user.email, returning its id.
-    #[napi]
-    pub async fn create_parent(
-        &self,
-        title: String,
-        child: ChangeId,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<ChangeId, Refused>> {
-        self.blocking(move |cabaret| {
-            let id = cabaret.generate_id()?;
-            attempt(cabaret.create_parent(&id, &title, &child, &cabaret.identity()?, &allow).map(|()| id))
-        })
-        .await
-    }
-
-    #[napi]
-    pub async fn add_owner(&self, change: ChangeId, owner: Identity) -> napi::Result<()> {
-        self.blocking(move |cabaret| cabaret.add_owner(&change, &owner)).await
-    }
-
-    #[napi]
-    pub async fn remove_owner(
-        &self,
-        change: ChangeId,
-        owner: Identity,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<(), Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.remove_owner(&change, &owner, &allow))).await
-    }
-
-    #[napi]
-    pub async fn add_parent(
-        &self,
-        change: ChangeId,
-        parent: ChangeId,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<(), Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.add_parent(&change, &parent, &allow))).await
-    }
-
-    #[napi]
-    pub async fn remove_parent(
-        &self,
-        change: ChangeId,
-        parent: ChangeId,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<(), Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.remove_parent(&change, &parent, &allow))).await
-    }
-
-    #[napi]
-    pub async fn fix_parents(
-        &self,
-        change: ChangeId,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<(), Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.fix_parents(&change, &allow))).await
-    }
-
-    /// Record that git's user.email has reviewed `files` of `change` up to `head`, defaulting to
-    /// its tip: of the change as it now is, or as the land that the commit `land` made left it.
-    #[napi]
-    pub async fn mark(
-        &self,
-        change: ChangeId,
-        files: Vec<RepoPath>,
-        head: Option<RevisionId>,
-        land: Option<RevisionId>,
-    ) -> napi::Result<()> {
-        let pathspecs: Vec<Pathspec> = files.iter().map(Pathspec::literal).collect();
-        self.blocking(move |cabaret| cabaret.mark(ChangeAt { change: &change, land }, &pathspecs, head).map(drop)).await
-    }
-
-    #[napi]
-    pub async fn endorse(&self, change: ChangeId, allow: BTreeSet<SafeguardKind>) -> napi::Result<Either<(), Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.endorse(&change, &allow))).await
-    }
-
-    #[napi]
-    pub async fn unendorse(&self, change: ChangeId) -> napi::Result<()> {
-        self.blocking(move |cabaret| cabaret.unendorse(&change)).await
-    }
-
     #[napi]
     pub async fn widen_reviewing(
         &self,
         change: ChangeId,
         allow: BTreeSet<SafeguardKind>,
     ) -> napi::Result<Either<Reviewing, Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.widen_reviewing(&change, &allow))).await
-    }
-
-    #[napi]
-    pub async fn set_title(
-        &self,
-        change: ChangeId,
-        title: Option<String>,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<(), Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.set_title(&change, title, &allow))).await
-    }
-
-    #[napi]
-    pub async fn set_description(&self, change: ChangeId, description: Option<String>) -> napi::Result<()> {
-        self.blocking(move |cabaret| cabaret.set_description(&change, description)).await
+        self.blocking(move |cabaret| {
+            let widened = cabaret.widen_reviewing(&change, &allow);
+            attempt(|| Ok(format!("Widen review of {}", cabaret.called(&change)?)), widened)
+        })
+        .await
     }
 
     #[napi]
@@ -582,38 +499,5 @@ impl CabaretJs {
             cabaret.next_to_land(&NEBTreeSet::try_from_set(changes).ok_or("there are no changes to land")?)
         })
         .await
-    }
-
-    #[napi]
-    pub async fn land(
-        &self,
-        change: ChangeId,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<Landing, Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.land(&change, &allow))).await
-    }
-
-    #[napi]
-    pub async fn archive(&self, change: ChangeId, allow: BTreeSet<SafeguardKind>) -> napi::Result<Either<(), Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.archive(&change, &allow))).await
-    }
-
-    #[napi]
-    pub async fn unarchive(
-        &self,
-        change: ChangeId,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<(), Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.unarchive(&change, &allow))).await
-    }
-
-    #[napi]
-    pub async fn rebase(
-        &self,
-        change: ChangeId,
-        onto: Option<ChangeId>,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<Rebase, Refused>> {
-        self.blocking(move |cabaret| attempt(cabaret.rebase(&change, onto.as_deref(), &allow))).await
     }
 }

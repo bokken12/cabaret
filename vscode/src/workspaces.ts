@@ -1,4 +1,4 @@
-import { type Cabaret, type ChangeId, type SafeguardKind } from "@cabaret/node";
+import { type Cabaret, type ChangeId } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import { type FileDiff, focusedFileDiff } from "./fileDiffs.js";
@@ -105,11 +105,8 @@ async function workspaceFor(
       if (!placement.switchable) {
         return { kind: "Elsewhere", path: await cabaret.workspaceAdd(change) };
       }
-      const switching = (allow: Set<SafeguardKind>) => cabaret.workspaceSwitch(change, allow);
-      if ((await despite(`Check ${called} out here`, "Check Out Anyway", switching)) === undefined) {
-        return undefined;
-      }
-      return { kind: "Here" };
+      const switched = await despite((allow) => cabaret.workspaceSwitch(change, allow));
+      return switched && { kind: "Here" };
     }
   }
 }

@@ -25,8 +25,8 @@ type Message =
   | { kind: "cursor"; link?: string; selected: string[] }
   | { kind: "follow"; link: string }
   | { kind: "command"; command: string }
-  /** The button called `label` posted `body`. */
-  | { kind: "submit"; label: string; body: string };
+  /** A form posted `body`. */
+  | { kind: "submit"; body: string };
 
 /** What the page's script keeps for the page to be shown again once the window reloads. */
 type State = { link: string };
@@ -155,13 +155,13 @@ export class Page {
         await vscode.commands.executeCommand(message.command);
         break;
       case "submit":
-        await this.submit(message.label, message.body);
+        await this.submit(message.body);
         break;
     }
   }
 
-  private async submit(label: string, body: string): Promise<void> {
-    const acted = await despite(label, "Proceed Anyway", (allow) => viewedCabaret().act(body, allow));
+  private async submit(body: string): Promise<void> {
+    const acted = await despite((allow) => viewedCabaret().act(body, allow));
     if (acted !== undefined) {
       vscode.window.showInformationMessage(`Cabaret: ${acted.done.report}`);
       await this.go(acted.done.back);

@@ -6,11 +6,9 @@ import {
   addParent,
   createChild,
   createParent,
-  fixParents,
   planDeleteWorkspaces,
   planLand,
   planToggleArchived,
-  rebase,
   removeOwner,
   removeParent,
   toggleEndorsed,
@@ -29,7 +27,7 @@ import { syncPeriodically, watchRepository } from "./repository.js";
 import { HOME, type Location } from "./routes.js";
 import { action, plannedSequence, sequencedAction } from "./sequence.js";
 import { Pages } from "./pages.js";
-import { command, reporting, viewedCabaret } from "./session.js";
+import { command, perform, reporting, viewedCabaret } from "./session.js";
 import { gotoWorkspace, openInWorkspace, takeHandoff } from "./workspaces.js";
 
 export function activate(context: vscode.ExtensionContext) {
@@ -79,7 +77,7 @@ export function activate(context: vscode.ExtensionContext) {
     command("cabaret.review", (cabaret) => switchView(cabaret, pages, "review")),
     onChange("cabaret.workspaceDiff", pages, (_, change) => pages.open({ kind: "Files", view: "workspace", change })),
     command("cabaret.showCrs", () => problems.show()),
-    onChange("cabaret.editTitle", pages, (cabaret, change) => editTitle(cabaret, pages, change)),
+    action("cabaret.editTitle", pages, editTitle),
     onChange("cabaret.editDescription", pages, (_, change) => editDescription(change)),
     command("cabaret.stepIn", (cabaret) => stepIn(context, cabaret, pages)),
     command("cabaret.stepOut", () => stepOut(pages)),
@@ -97,9 +95,9 @@ export function activate(context: vscode.ExtensionContext) {
     action("cabaret.removeOwner", pages, removeOwner),
     action("cabaret.addParent", pages, addParent),
     action("cabaret.removeParent", pages, removeParent),
-    action("cabaret.fixParents", pages, fixParents),
+    action("cabaret.fixParents", pages, (cabaret, change) => perform(cabaret, change, { kind: "FixParents" })),
     plannedSequence("cabaret.land", pages, planLand),
-    sequencedAction("cabaret.rebase", pages, rebase),
+    sequencedAction("cabaret.rebase", pages, (cabaret, change) => perform(cabaret, change, { kind: "Rebase" })),
     plannedSequence("cabaret.toggleArchived", pages, planToggleArchived),
     sequencedAction("cabaret.toggleEndorsed", pages, toggleEndorsed),
     sequencedAction("cabaret.widenReviewing", pages, widenReviewing),

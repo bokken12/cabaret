@@ -7,7 +7,7 @@ use cabaret_html::{
     sequence::{Each, Sequence},
     view::View,
 };
-use cabaret_lib::{ChangeId, DiffView, HomeSection, Reviewing, Route, safeguard::SafeguardKind};
+use cabaret_lib::{ChangeId, DiffView, HomeSection, RepoPaths, Reviewing, Route, safeguard::SafeguardKind};
 use cabaret_server::app::{App, Provenance};
 use expect_test::expect;
 use http::{
@@ -567,8 +567,12 @@ fn every_submission_parses_back_from_its_fields() {
         (id("team/feature"), View::Page(Route::Files { view: DiffView::Review, change: id("x"), land: None }));
     let tip = "1234567890123456789012345678901234567890".parse().unwrap();
     let kinds = [
-        ActionKind::Mark { land: None, tip, paths: nebts!["a b.rs".parse().unwrap(), "c&d.rs".parse().unwrap()] },
-        ActionKind::Mark { land: Some(tip), tip, paths: nebts!["a".parse().unwrap()] },
+        ActionKind::Mark {
+            land: None,
+            tip,
+            paths: RepoPaths(nebts!["a b.rs".parse().unwrap(), "c&d.rs".parse().unwrap()]),
+        },
+        ActionKind::Mark { land: Some(tip), tip, paths: RepoPaths(nebts!["a".parse().unwrap()]) },
         ActionKind::Endorse,
         ActionKind::Unendorse,
         ActionKind::Rebase,

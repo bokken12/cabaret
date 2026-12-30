@@ -108,13 +108,7 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("submit", (event) => {
   event.preventDefault();
-  const { target: form, submitter } = event;
-  const button = submitter ?? form.querySelector("button");
-  vscode.postMessage({
-    kind: "submit",
-    label: button.ariaLabel ?? button.textContent,
-    body: new URLSearchParams(new FormData(form)).toString(),
-  });
+  vscode.postMessage({ kind: "submit", body: new URLSearchParams(new FormData(event.target)).toString() });
 });
 
 vscode.postMessage({ kind: "ready" });

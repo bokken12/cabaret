@@ -50,7 +50,7 @@ pub use named_change::NamedChange;
 pub use obligations::{Alternative, Demand, Obligations, Part, Rule};
 pub use pathspec::Pathspec;
 pub use reading_order::reading_order;
-pub use repo_path::RepoPath;
+pub use repo_path::{RepoPath, RepoPaths};
 pub use reviewing::Reviewing;
 pub use revision::RevisionId;
 pub use roles::{Member, Role, RoleName, Roles};

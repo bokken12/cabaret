@@ -18,7 +18,7 @@ pub use cabaret_page::{
 pub use cabaret_types::{
     Actor, Asked, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, CrKind, Error,
     FileDiff, FileVersion, ForgeChangeId, Hunk, Hunks, Identity, Land, Landing, Lands, LineChange, LineCounts,
-    NamedChange, Pathspec, RepoPath, Result, Reviewing, RevisionId, Roles, TreeId, ViewDiff, WorkspaceId,
+    NamedChange, Pathspec, RepoPath, RepoPaths, Result, Reviewing, RevisionId, Roles, TreeId, ViewDiff, WorkspaceId,
     WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
 pub use gix;
