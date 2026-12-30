@@ -1,1 +1,3 @@
-{"action":"mark","reviewer":"me@joel.place","file":"vscode/test/text.test.ts","revision":"8e6e4081bbd8afaeacbe8e122b2f238018b516e4"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
+{"action":"set-reviewing","reviewing":"all"}
