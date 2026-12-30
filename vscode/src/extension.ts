@@ -11,8 +11,6 @@ import {
   planToggleArchived,
   removeOwner,
   removeParent,
-  toggleEndorsed,
-  widenReviewing,
 } from "./actions.js";
 import { commitAll, commitSelected, discardSelected } from "./commits.js";
 import { CrHighlights } from "./crHighlights.js";
@@ -25,7 +23,7 @@ import { registerPerspective } from "./perspective.js";
 import { onChange, parentForNewChange } from "./pickChange.js";
 import { syncPeriodically, watchRepository } from "./repository.js";
 import { HOME, type Location } from "./routes.js";
-import { action, plannedSequence, sequencedAction } from "./sequence.js";
+import { action, doEach, sequence } from "./sequence.js";
 import { Pages } from "./pages.js";
 import { command, perform, reporting, viewedCabaret } from "./session.js";
 import { gotoWorkspace, openInWorkspace, takeHandoff } from "./workspaces.js";
@@ -96,19 +94,21 @@ export function activate(context: vscode.ExtensionContext) {
     action("cabaret.addParent", pages, addParent),
     action("cabaret.removeParent", pages, removeParent),
     action("cabaret.fixParents", pages, (cabaret, change) => perform(cabaret, { kind: "FixParents", change })),
-    plannedSequence("cabaret.land", pages, planLand),
-    sequencedAction("cabaret.rebase", pages, (cabaret, change) => perform(cabaret, { kind: "Rebase", change })),
-    plannedSequence("cabaret.toggleArchived", pages, planToggleArchived),
-    sequencedAction("cabaret.toggleEndorsed", pages, toggleEndorsed),
-    sequencedAction("cabaret.widenReviewing", pages, widenReviewing),
+    sequence("cabaret.land", pages, planLand),
+    sequence("cabaret.rebase", pages, (cabaret) => doEach(cabaret, "rebase")),
+    sequence("cabaret.toggleArchived", pages, planToggleArchived),
+    sequence("cabaret.toggleEndorsed", pages, (cabaret) => doEach(cabaret, "toggle-endorsed")),
+    sequence("cabaret.widenReviewing", pages, (cabaret) => doEach(cabaret, "widen-reviewing")),
     action("cabaret.commitAll", pages, commitAll),
     action("cabaret.commitSelected", pages, (cabaret, change) => commitSelected(cabaret, pages, change)),
     action("cabaret.discardSelected", pages, (cabaret, change) => discardSelected(cabaret, pages, change)),
-    sequencedAction("cabaret.createWorkspace", pages, async (cabaret, change) => ({
-      report: `created a workspace for ${await cabaret.called(change)} at ${await cabaret.workspaceAdd(change)}`,
-      complete: true,
+    sequence("cabaret.createWorkspace", pages, (cabaret) => ({
+      step: async (change) => ({
+        report: `created a workspace for ${await cabaret.called(change)} at ${await cabaret.workspaceAdd(change)}`,
+        complete: true,
+      }),
     })),
-    plannedSequence("cabaret.deleteWorkspace", pages, planDeleteWorkspaces),
+    sequence("cabaret.deleteWorkspace", pages, planDeleteWorkspaces),
     command("cabaret.gotoWorkspace", (cabaret) => gotoWorkspace(context, cabaret, pages)),
   );
   updatePageContext();

@@ -18,6 +18,7 @@ pub const PATH: &str = "/act-each";
 /// What is done to each change, displayed as forms name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
 #[strum(serialize_all = "kebab-case")]
+#[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "kebab-case"))]
 pub enum Each {
     Rebase,
     Land,
@@ -28,7 +29,7 @@ pub enum Each {
 
 impl Each {
     /// What it comes to for `change` as it now is.
-    fn action(self, cabaret: &Cabaret, change: &ChangeId) -> Result<Action> {
+    pub fn action(self, cabaret: &Cabaret, change: &ChangeId) -> Result<Action> {
         let now = cabaret.snapshot(&**change)?;
         let change = change.clone();
         Ok(match self {
@@ -44,6 +45,24 @@ impl Each {
                 Action::SetReviewing { change, reviewing }
             }
         })
+    }
+
+    /// Which of the changes `left` to go to: parents first. Archiving goes children first instead, once
+    /// all there are to unarchive have been, as safeguards refuse to archive a change with open children.
+    pub fn next(self, cabaret: &Cabaret, left: &NEBTreeSet<ChangeId>) -> Result<ChangeId> {
+        if self == Each::Land {
+            return cabaret.next_to_land(left);
+        }
+        let ordered = cabaret.parents_first(left.iter().cloned().collect())?;
+        if self == Each::ToggleArchived {
+            for change in &ordered {
+                if cabaret.snapshot(&**change)?.archived {
+                    return Ok(change.clone());
+                }
+            }
+            return Ok(ordered.into_iter().next_back().expect("some are left"));
+        }
+        Ok(ordered.into_iter().next().expect("some are left"))
     }
 }
 
@@ -89,7 +108,7 @@ impl Sequence {
     fn go(&self, cabaret: &Cabaret, reports: &mut Vec<String>) -> Result<End> {
         let mut left: BTreeSet<ChangeId> = self.changes.iter().cloned().collect();
         while let Some(changes) = NEBTreeSet::try_from_set(left.clone()) {
-            let change = self.next(cabaret, &changes)?;
+            let change = self.each.next(cabaret, &changes)?;
             let action = self.each.action(cabaret, &change)?;
             let allow = match &self.allow {
                 Some((allowed, allow)) if *allowed == change => allow.iter().copied().collect(),
@@ -113,24 +132,6 @@ impl Sequence {
             }
         }
         Ok(End::Complete)
-    }
-
-    /// Which of the changes `left` to go to: parents first. Archiving goes children first instead, once
-    /// all there are to unarchive have been, as safeguards refuse to archive a change with open children.
-    fn next(&self, cabaret: &Cabaret, left: &NEBTreeSet<ChangeId>) -> Result<ChangeId> {
-        if self.each == Each::Land {
-            return cabaret.next_to_land(left);
-        }
-        let ordered = cabaret.parents_first(left.iter().cloned().collect())?;
-        if self.each == Each::ToggleArchived {
-            for change in &ordered {
-                if cabaret.snapshot(&**change)?.archived {
-                    return Ok(change.clone());
-                }
-            }
-            return Ok(ordered.into_iter().next_back().expect("some are left"));
-        }
-        Ok(ordered.into_iter().next().expect("some are left"))
     }
 
     /// The form's fields, in the order [`Self::parse`] may read them back.

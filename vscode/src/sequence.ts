@@ -1,49 +1,46 @@
-import { type Cabaret, type ChangeId } from "@cabaret/node";
+import { type Cabaret, type ChangeId, type Each } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import { type Pages } from "./pages.js";
 import { activeChange } from "./pickChange.js";
-import { calledAll, command } from "./session.js";
+import { calledAll, command, despite } from "./session.js";
 
 /** What a step of a sequence did, and whether the sequence may go on past it. */
 export type Step = { report: string; complete: boolean };
 
 /**
- * The step to run on each change of a sequence, the order to go through them when not parents
- * first, or which to go to next of those left where that depends on the steps before, and what to
- * do once every step completed. A step gives nothing when the user backed out of it.
+ * The step to run on each change of a sequence, which to go to next of those left when not parents
+ * first, and what to do once every step completed. A step gives nothing when the user backed out of
+ * it.
  */
 export type Plan = {
-  order?: ChangeId[];
   next?: (left: Set<ChangeId>) => Promise<ChangeId>;
   step: (change: ChangeId) => Promise<Step | undefined>;
   finish?: () => Promise<void>;
 };
+
+/** Do `each` to every change, asking before going despite safeguards. */
+export function doEach(cabaret: Cabaret, each: Each): Plan {
+  return {
+    next: (left) => cabaret.nextOf(each, left),
+    step: async (change) => (await despite((allow) => cabaret.performEach(each, change, allow)))?.done,
+  };
+}
 
 export function notify(report: string): void {
   void vscode.window.showInformationMessage(`Cabaret: ${report}`);
 }
 
 /**
- * Like `action`, but over a selection on the home page `run` goes through the selected changes
- * parents first, notifying of each as it is done and stopping at the first it cannot complete.
+ * Like `action`, but over a selection on the home page goes through the selected changes, notifying
+ * of each as it is done and stopping at the first it cannot complete. `plan` first sees every change
+ * the sequence will go through, parents first, and gives the plan to run over them, or nothing when
+ * the user backed out.
  */
-export function sequencedAction(
+export function sequence(
   name: string,
   pages: Pages,
-  run: (cabaret: Cabaret, change: ChangeId) => Promise<Step | undefined>,
-): vscode.Disposable {
-  return plannedSequence(name, pages, async (cabaret) => ({ step: (change) => run(cabaret, change) }));
-}
-
-/**
- * Like `sequencedAction`, but `plan` first sees every change the sequence will go through, and
- * gives the plan to run over them, or nothing when the user backed out.
- */
-export function plannedSequence(
-  name: string,
-  pages: Pages,
-  plan: (cabaret: Cabaret, changes: ChangeId[]) => Promise<Plan | undefined>,
+  plan: (cabaret: Cabaret, changes: ChangeId[]) => Plan | Promise<Plan | undefined>,
 ): vscode.Disposable {
   return command(name, async (cabaret) => {
     const selected = pages.active()?.selectedChanges();
@@ -57,7 +54,7 @@ export function plannedSequence(
     if (planned === undefined) {
       return;
     }
-    const left = new Set(planned.order ?? changes);
+    const left = new Set(changes);
     try {
       while (left.size > 0) {
         const [first] = left;
