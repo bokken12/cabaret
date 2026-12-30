@@ -2,24 +2,20 @@
 
 use std::{collections::BTreeSet, fs};
 
-use cabaret_lib::{HomeSection, Identity, Scope, Tag, Text};
+use cabaret_lib::{Identity, Scope};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, id};
 
-/// Alice's home page as text, with what is tagged archived marked so, since text carries no tags.
+/// Alice's home page as text, with archived changes marked so, which the text does not say.
 fn home(fixture: &Fixture) -> String {
-    let mut out = String::new();
-    for line in fixture.cabaret.home_text(&alice()).unwrap().lines {
-        for segment in line.segments {
-            out.push_str(&segment.text);
-            if segment.tag == Some(Tag::Archived) {
-                out.push_str(" (archived)");
-            }
-        }
-        out.push('\n');
-    }
-    out
+    let home = fixture.cabaret.home(&alice()).unwrap();
+    let nodes = home.sections().flat_map(|(_, graph)| &graph.nodes);
+    let archived: BTreeSet<String> =
+        nodes.filter(|(_, node)| node.archived).map(|(key, _)| key.change.to_string()).collect();
+    let marked = |word: &str| if archived.contains(word) { format!("{word} (archived)") } else { word.to_owned() };
+    let line = |line: &str| line.split(' ').map(marked).collect::<Vec<_>>().join(" ") + "\n";
+    home.text().unwrap().lines().map(line).collect()
 }
 
 #[test]
@@ -73,7 +69,7 @@ fn archived_parent_stays_above_children_until_they_are_fixed() {
     "#]]
     .assert_eq(&home(&fixture));
     let next_step = |change: &str| {
-        let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
+        let page = fixture.cabaret.show_text(&id(change)).unwrap();
         page.lines().find(|line| line.starts_with("Next step: ")).unwrap().to_owned()
     };
     expect!["Next step: [!pf] fix parents"].assert_eq(&next_step("left"));
@@ -550,19 +546,15 @@ block = "carol@example.com"
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
     fixture.cabaret.rebase(&id("conflicted"), None, &BTreeSet::new()).unwrap();
 
-    let home = fixture.cabaret.home(&alice()).unwrap();
+    let home = fixture.cabaret.home_text(&alice()).unwrap();
     expect![[r#"
-         ╭─────────┬──────────┬──────────────╮
-         │ inbox 6 │ outbox 2 │ workspaces 1 │
-        ─┘         └──────────┴──────────────┴─
-
+        Inbox
         ◌   main
         ├─○   asked         1 file · 1 CR
         ├─○   conflicted    resolve conflicts in greeting.txt
         ├─○   sole          1 file
         ├─○   shared        1 file
         ├─○   note-to-self  fix CRs
-        ╰─○   follow        1 file
-    "#]]
-    .assert_eq(&Text::home_section(&home, HomeSection::Inbox).unwrap().to_string());
+        ╰─○   follow        1 file"#]]
+    .assert_eq(home.split("\n\n").next().unwrap());
 }

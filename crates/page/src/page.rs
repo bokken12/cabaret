@@ -1,18 +1,17 @@
-//! What pages show, as data for each frontend to present in its own way: drawn as [`Text`], or as
-//! whatever richer a frontend has.
+//! What pages show, as data for each frontend to present in its own way.
 
 use std::{collections::BTreeSet, fmt, num::NonZeroUsize, path::PathBuf};
 
 use cabaret_config::Hints;
 use cabaret_types::{
     ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, Hunks, Identity, Land, Lands,
-    LineCounts, RepoPath, Result, RevisionId,
+    LineCounts, RepoPath, RevisionId,
 };
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 
 use crate::{
     home::{Home, HomeSection},
-    text::Text,
+    text,
 };
 
 /// What a [`Route`] leads to.
@@ -87,38 +86,16 @@ impl ChangePage {
             ChangeBody::Files { view, .. } | ChangeBody::Diff { view, .. } => Some(*view),
         }
     }
-
-    fn text(&self, hints: Hints) -> Text {
-        let title = self.title.as_deref();
-        let mut text = match &self.body {
-            ChangeBody::Overview(overview) => overview.text(&self.id, hints),
-            ChangeBody::Files { view, files } => Text::files(self.at(), title, *view, files),
-            ChangeBody::Diff { view, files } => Text::diff(self.at(), title, *view, files),
-        };
-        // Under the heading, which names the change the tabs are of.
-        text.insert(1, Text::change_tabs(self.at(), self.view(), self.counts, hints));
-        text
-    }
 }
 
 impl Overview {
-    pub fn text(&self, id: &ChangeIdRef, hints: Hints) -> Text {
-        let mut text = match &self.now {
-            None => Text::land(id, &self.change),
-            Some(standing) => Text::show(id, &self.change, standing, hints),
-        };
-        text.append(Text::landed(&self.lands));
-        text
-    }
-}
-
-impl Page {
     /// It drawn as text, naming the keys frontends bind when `hints` are shown.
-    pub fn text(&self, hints: Hints) -> Result<Text> {
-        match self {
-            Self::Home { home, section } => Text::home_section(home, *section),
-            Self::Change(page) => Ok(page.text(hints)),
-        }
+    pub fn text(&self, id: &ChangeIdRef, hints: Hints) -> String {
+        let change = match &self.now {
+            None => text::land(id, &self.change),
+            Some(standing) => text::show(id, &self.change, standing, hints),
+        };
+        change + &text::landed(&self.lands)
     }
 }
 
@@ -187,7 +164,7 @@ pub enum NextStep {
 }
 
 /// `a, b, c`.
-fn joined(items: impl IntoIterator<Item: fmt::Display>) -> String {
+pub(crate) fn joined(items: impl IntoIterator<Item: fmt::Display>) -> String {
     items.into_iter().map(|item| item.to_string()).collect::<Vec<_>>().join(", ")
 }
 

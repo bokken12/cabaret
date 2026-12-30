@@ -40,7 +40,7 @@ fn change_with_its_log_archived_is_read_by_its_id_alone() {
           diff +child.txt
     "#]]
     .assert_eq(&clone.show("team/child"));
-    let main = clone.cabaret.show_text(&id("main")).unwrap().to_string();
+    let main = clone.cabaret.show_text(&id("main")).unwrap();
     expect![[r#"
         Landed:
         team/child Add child

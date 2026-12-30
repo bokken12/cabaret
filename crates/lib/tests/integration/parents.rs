@@ -213,7 +213,7 @@ fn join() -> Fixture {
 
 /// The parents, diff and next step of `join`, which is to review it whenever a file is unread.
 fn joined(fixture: &Fixture) -> String {
-    let (shown, page) = (fixture.describe("join"), fixture.cabaret.show_text(&id("join")).unwrap().to_string());
+    let (shown, page) = (fixture.describe("join"), fixture.cabaret.show_text(&id("join")).unwrap());
     let kept = |line: &&str| ["  parents ", "  diff ", "Next step: "].iter().any(|kept| line.starts_with(kept));
     let lines: Vec<&str> = shown.lines().chain(page.lines()).filter(kept).map(str::trim_start).collect();
     lines.join("\n") + "\n"

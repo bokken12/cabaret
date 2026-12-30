@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_lib::{DiffView, FileDiff, Hints, Pathspec, RepoPath, RevisionId, Route};
+use cabaret_lib::{DiffView, FileDiff, Pathspec, RepoPath, RevisionId};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
@@ -209,23 +209,7 @@ fn files_page_counts_lines_of_each_diff() {
         ○ new.txt +1
         ○ old.txt -1
     "#]]
-    .assert_eq(&page.to_string());
-}
-
-#[test]
-fn files_route_puts_tabs_under_heading() {
-    let fixture = edited(&[("file.txt", "old\n")], &[("file.txt", "new\n")]);
-    let page =
-        fixture.cabaret.page_text(&Route::Files { view: DiffView::Diff, change: id("change"), land: None }).unwrap();
-    expect![[r#"
-        change · changed files
-         ╭──────────┬────────────┬──────────────┬───────────────╮
-         │ overview │ [d] diff 1 │ [r] review 1 │ [w] workspace │
-        ─┴──────────┘            └──────────────┴───────────────┴─
-
-        ○ file.txt +1 -1
-    "#]]
-    .assert_eq(&page.to_string());
+    .assert_eq(&page);
 }
 
 #[test]
@@ -233,65 +217,13 @@ fn files_page_skips_counting_lines_of_many_files() {
     let paths: Vec<_> = (0..101).map(|index| format!("{index:03}.txt")).collect();
     let edits: Vec<_> = paths.iter().map(|path| (path.as_str(), "new\n")).collect();
     let fixture = edited(&[], &edits);
-    let page = fixture.cabaret.files_text(&id("change"), DiffView::Diff, &[]).unwrap().to_string();
+    let page = fixture.cabaret.files_text(&id("change"), DiffView::Diff, &[]).unwrap();
     expect![[r#"
         change · changed files
 
         ○ 000.txt
         ○ 001.txt"#]]
     .assert_eq(&page.lines().take(4).collect::<Vec<_>>().join("\n"));
-}
-
-#[test]
-fn diff_page_shows_the_lines_of_the_files_asked_for() {
-    let fixture = edited(&[("file.txt", "before\n"), ("other.txt", "other\n")], &[("file.txt", "after\n")]);
-    fixture.commit("change", &[("other.txt", "another\n")]);
-    let page = |view, pathspecs: &[&str]| {
-        let pathspecs: Vec<Pathspec> = pathspecs.iter().map(|spec| spec.parse().unwrap()).collect();
-        fixture.cabaret.diff_page(&id("change"), view, &pathspecs).unwrap().text(Hints::default()).unwrap().to_string()
-    };
-    expect![[r#"
-        change · changed lines
-         ╭──────────┬────────────┬──────────────┬───────────────╮
-         │ overview │ [d] diff 2 │ [r] review 2 │ [w] workspace │
-        ─┴──────────┘            └──────────────┴───────────────┴─
-
-        file.txt +1 -1
-        @@ -1,1 +1,1 @@
-        -before
-        +after
-
-        other.txt +1 -1
-        @@ -1,1 +1,1 @@
-        -other
-        +another
-    "#]]
-    .assert_eq(&page(DiffView::Diff, &[]));
-    fixture.cabaret.mark(&id("change"), &["file.txt".parse().unwrap()], None).unwrap();
-    expect![[r#"
-        change · unreviewed lines
-         ╭──────────┬────────────┬──────────────┬───────────────╮
-         │ overview │ [d] diff 2 │ [r] review 1 │ [w] workspace │
-        ─┴──────────┴────────────┘              └───────────────┴─
-
-        other.txt +1 -1
-        @@ -1,1 +1,1 @@
-        -other
-        +another
-    "#]]
-    .assert_eq(&page(DiffView::Review, &[]));
-    expect![[r#"
-        change · changed lines
-         ╭──────────┬────────────┬──────────────┬───────────────╮
-         │ overview │ [d] diff 2 │ [r] review 1 │ [w] workspace │
-        ─┴──────────┘            └──────────────┴───────────────┴─
-
-        file.txt +1 -1
-        @@ -1,1 +1,1 @@
-        -before
-        +after
-    "#]]
-    .assert_eq(&page(DiffView::Diff, &["file.txt"]));
 }
 
 #[test]

@@ -33,7 +33,7 @@ fn home_says_when_this_device_last_synced() {
     let clone = Fixture::with_origin(&origin);
     clone.root("main", &[]);
     let earlier = open_cabaret(clone.path("main"));
-    let footer = |cabaret: &Cabaret| cabaret.home_text(&bob()).unwrap().to_string().lines().last().unwrap().to_owned();
+    let footer = |cabaret: &Cabaret| cabaret.home_text(&bob()).unwrap().lines().last().unwrap().to_owned();
     expect!["never synced with origin"].assert_eq(&footer(&earlier));
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     expect!["synced with origin just now"].assert_eq(&footer(&earlier));
@@ -226,7 +226,7 @@ fn parent_without_branch_here_is_read_from_origin() {
 
         synced with origin just now
     "#]]
-    .assert_eq(&clone.cabaret.home_text(&bob()).unwrap().to_string());
+    .assert_eq(&clone.cabaret.home_text(&bob()).unwrap());
     origin.commit("trunk", &[("trunk.txt", "trunk\n")]);
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     clone.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
@@ -278,7 +278,7 @@ fn checking_out_change_without_branch_here_makes_one() {
 
         synced with origin just now
     "#]]
-    .assert_eq(&clone.cabaret.home_text(&bob()).unwrap().to_string());
+    .assert_eq(&clone.cabaret.home_text(&bob()).unwrap());
 }
 
 #[test]
@@ -659,8 +659,7 @@ fn follow_review_reaches_whoever_first_syncs_after_the_branch_is_gone() {
 
     let clone = Fixture::with_origin(&origin);
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
-    let inbox =
-        |cabaret: &Cabaret| cabaret.home_text(&bob()).unwrap().to_string().split("\n\n").next().unwrap().to_owned();
+    let inbox = |cabaret: &Cabaret| cabaret.home_text(&bob()).unwrap().split("\n\n").next().unwrap().to_owned();
     expect![[r#"
         Inbox
         ◌   main

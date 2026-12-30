@@ -18,7 +18,6 @@ nonempty-collections.workspace = true
 
 [dev-dependencies]
 expect-test.workspace = true
-gix.workspace = true
 
 [lints]
 workspace = true

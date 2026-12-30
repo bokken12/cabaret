@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
-    Hints, HomeSection, Identity, Line, Reviewing, Route, Scope, Segment, Tag,
+    Hints, Identity, Reviewing, Scope,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };
@@ -13,7 +13,7 @@ use nonempty_collections::nebts;
 use super::fixture::{Fixture, PAIR, PLACE, alice, bob, carol, id, scene, short_id};
 
 fn next_step(fixture: &Fixture, change: &str) -> String {
-    let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
+    let page = fixture.cabaret.show_text(&id(change)).unwrap();
     page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap().to_owned()
 }
 
@@ -157,7 +157,7 @@ fn page_leads_to_each_conflict_until_resolved() {
     fixture.commit("main", &[("greeting.txt", &lines("hey", "later"))]);
     fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
     let below_description = || {
-        let page = fixture.cabaret.show_text(&id("child")).unwrap().to_string();
+        let page = fixture.cabaret.show_text(&id("child")).unwrap();
         page.split_once("(no description)").unwrap().1.trim().to_owned()
     };
     expect![[r#"
@@ -277,45 +277,6 @@ fn queued_change_waits_on_its_queue_whatever_else_it_lacks() {
     let fixture = scene();
     forge_event(&fixture, "single", 10, LogAction::Enqueue);
     expect!["queued to land into main"].assert_eq(&next_step(&fixture, "single"));
-}
-
-/// The lines of the page of `route` that lead to a change by naming it, without their hashes, which
-/// differ from run to run.
-fn naming(fixture: &Fixture, route: &Route) -> String {
-    let names = |segment: &Segment| segment.tag == Some(Tag::ChangeId) && segment.target.is_some();
-    let text = |line: &Line| -> String {
-        let shown = line.segments.iter().filter(|segment| segment.tag != Some(Tag::Revision));
-        shown.map(|segment| segment.text.as_str()).collect::<String>().trim_start().to_owned() + "\n"
-    };
-    let page = fixture.cabaret.page_text(route).unwrap();
-    page.lines.iter().filter(|line| line.segments.iter().any(names)).map(text).collect()
-}
-
-#[test]
-fn pages_call_changes_by_title() {
-    let fixture = Fixture::new();
-    fixture.root("main", &[]);
-    for (parent, title) in [("walnut-ember", "Parse roles"), ("cobalt-fern", "Read config")] {
-        fixture.create(parent, "main", &alice());
-        fixture.cabaret.set_title(&id(parent), Some(title.into()), &BTreeSet::new()).unwrap();
-    }
-    fixture.create("child", "walnut-ember", &alice());
-    fixture.cabaret.add_parent(&id("child"), &id("cobalt-fern"), &BTreeSet::new()).unwrap();
-    fixture.commit("child", &[("child.txt", "child\n")]);
-    fixture.commit("walnut-ember", &[("roles.txt", "roles\n")]);
-    fixture.request_review("child");
-    fixture.mark_all("child");
-    fixture.endorse("child");
-    expect![[r#"
-        Parents: “Read config”, “Parse roles”
-        Bases:   behind “Parse roles”
-        Next step: [!r] rebase onto “Parse roles”
-    "#]]
-    .assert_eq(&naming(&fixture, &Route::Show { change: id("child"), land: None }));
-    expect![[r#"
-        ╰┴─○   child      rebase onto “Parse roles”
-    "#]]
-    .assert_eq(&naming(&fixture, &Route::Home { section: HomeSection::Outbox }));
 }
 
 #[test]

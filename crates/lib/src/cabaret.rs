@@ -11,7 +11,7 @@ use std::{
 use cabaret_config::{Hints, SyncedAt};
 use cabaret_page::{
     ChangeBody, ChangePage, CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeKey, HomeLand, HomeNode, HomeStatus,
-    LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts, Text, Urgency, WorkspaceState, name,
+    LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts, Urgency, WorkspaceState, name, text,
 };
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Error, FileDiff, FileVersion,
@@ -302,14 +302,8 @@ impl Cabaret {
     /// Whether pages name the keys that act on them.
     pub fn hints(&self) -> Result<Hints> { Ok(self.config::<Hints>()?.unwrap_or_default()) }
 
-    /// The page `route` names, drawn as text for a UI, which calls changes by title.
-    pub fn page_text(&self, route: &Route) -> Result<Text> {
-        self.page(route)?.text(self.hints()?)?.calling(|change| self.called(change))
-    }
-
-    /// The change's overview drawn as text without the tabs of its page: as it now is, or as a
-    /// land left it.
-    pub fn show_text<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<Text> {
+    /// The change's overview drawn as text: as it now is, or as a land left it.
+    pub fn show_text<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<String> {
         let at = at.into();
         Ok(self.store.query(|txn| overview(txn, self.audience, at))?.text(at.change, self.hints()?))
     }
@@ -324,13 +318,17 @@ impl Cabaret {
         Ok(self.view_diff(at, view, pathspecs)?.files.into_iter().map(|diff| diff.file).collect())
     }
 
-    /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty), drawn as text
-    /// without the tabs of their page.
-    pub fn files_text<'a>(&self, at: impl Into<ChangeAt<'a>>, view: DiffView, pathspecs: &[Pathspec]) -> Result<Text> {
+    /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty), drawn as text.
+    pub fn files_text<'a>(
+        &self,
+        at: impl Into<ChangeAt<'a>>,
+        view: DiffView,
+        pathspecs: &[Pathspec],
+    ) -> Result<String> {
         let at = at.into();
         self.store.query(|txn| {
             let files = listed_files(txn, self.audience, at, view, pathspecs)?;
-            Ok(Text::files(at, viewed(txn, at)?.title.as_deref(), view, &files))
+            Ok(text::files(at, viewed(txn, at)?.title.as_deref(), view, &files))
         })
     }
 
@@ -1042,7 +1040,6 @@ impl Cabaret {
             let mut landed = BTreeMap::new();
             let mut inbox = BTreeMap::new();
             let mut outbox = BTreeMap::new();
-            let mut blocked = BTreeSet::new();
             for (id, change) in &changes {
                 let owner = change.owners.contains(viewer);
                 let pending = owner && (!change.archived || txn.pushed_past(id)?);
@@ -1050,9 +1047,6 @@ impl Cabaret {
                 let mut crs = if change.archived { Vec::new() } else { crs::added(change)? };
                 crs.retain(|cr| cr.kind == CrKind::Now);
                 let step = if pending { next_step(txn, id, viewer, &crs)? } else { None };
-                if step.as_ref().is_some_and(NextStep::blocked) {
-                    blocked.insert(id.clone());
-                }
                 let reviewing = change.up_for_review_by();
                 let asked = match owner {
                     true => reviewing != Reviewing::None,
@@ -1093,15 +1087,15 @@ impl Cabaret {
             Ok(Home {
                 viewer: viewer.clone(),
                 last_sync,
-                inbox: home_graph(&changes, &landed, inbox, &blocked),
-                outbox: home_graph(&changes, &landed, outbox, &blocked),
-                workspaces: checked_out.map(|checked_out| home_graph(&changes, &landed, checked_out, &blocked)),
+                inbox: home_graph(&changes, &landed, inbox),
+                outbox: home_graph(&changes, &landed, outbox),
+                workspaces: checked_out.map(|checked_out| home_graph(&changes, &landed, checked_out)),
             })
         })
     }
 
     /// Every section of `viewer`'s home, drawn as text.
-    pub fn home_text(&self, viewer: &Identity) -> Result<Text> { Text::home(&self.home(viewer)?) }
+    pub fn home_text(&self, viewer: &Identity) -> Result<String> { self.home(viewer)?.text() }
 }
 
 /// Check the parents of `change` once some are added.
@@ -1600,12 +1594,11 @@ fn project_directory(repo: &gix::Repository) -> Result<PathBuf> {
 
 /// `selected`, each with what its section says of it, and their ancestors within `changes`; those
 /// that a land since moved on from left are read from `landed`. An archived change hangs off what
-/// it landed into. Those in `blocked` are drawn as such.
+/// it landed into.
 fn home_graph<'txn>(
     changes: &BTreeMap<ChangeId, &Change<'txn>>,
     landed: &BTreeMap<HomeKey, Change<'txn>>,
     mut selected: BTreeMap<HomeKey, HomeDetail>,
-    blocked: &BTreeSet<ChangeId>,
 ) -> HomeGraph {
     let mut nodes = BTreeMap::new();
     let mut frontier: VecDeque<HomeKey> = selected.keys().cloned().collect();
@@ -1617,13 +1610,8 @@ fn home_graph<'txn>(
         let parents: BTreeSet<HomeKey> =
             change.parents.iter().filter(|id| changes.contains_key(*id)).cloned().map(HomeKey::from).collect();
         frontier.extend(parents.iter().cloned());
-        let node = HomeNode {
-            title: change.title.clone(),
-            detail: selected.remove(&key),
-            archived: change.archived,
-            blocked: key.land.is_none() && blocked.contains(&key.change),
-            parents,
-        };
+        let node =
+            HomeNode { title: change.title.clone(), detail: selected.remove(&key), archived: change.archived, parents };
         nodes.insert(key, node);
     }
     HomeGraph { nodes }
