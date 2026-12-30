@@ -1,1 +1,3 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/tests/integration/view_diff.rs","revision":"a93cbba2dc6675766f6c6b471582c5b60060a176"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
+{"action":"set-reviewing","reviewing":"all"}
