@@ -1,0 +1,1 @@
+What a toggle comes to for a change, and which change goes next, were worked out separately by the web's `Each` and the editor. The editor now asks `Each`, keeping only its own questions about workspaces.
