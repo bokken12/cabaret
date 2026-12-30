@@ -356,10 +356,10 @@ fn land_without_bases_does_not_parse() {
 
 #[test]
 fn formats_are_named_as_stored() {
-    assert_eq!(Format::named(Format::V1.name()), Some(Format::V1));
-    assert_eq!(Format::named(Format::V2.name()), Some(Format::V2));
-    assert_eq!(Format::named(Format::V3.name()), Some(Format::V3));
-    assert_eq!(Format::named("v4"), None);
+    for (format, name) in [(Format::V1, "v1"), (Format::V2, "v2"), (Format::V3, "v3")] {
+        assert_eq!((format.to_string().as_str(), name.parse()), (name, Ok(format)));
+    }
+    assert!("v4".parse::<Format>().is_err());
     assert_eq!(log::LATEST, Format::V3);
 }
 

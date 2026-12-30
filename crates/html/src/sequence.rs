@@ -5,17 +5,19 @@ use std::collections::BTreeSet;
 
 use cabaret_lib::{Cabaret, ChangeId, Error, Result, safeguard::SafeguardKind};
 use nonempty_collections::NEBTreeSet;
+use strum::{Display, EnumString};
 
 use crate::{
-    action::{Action, ActionKind, Done},
+    action::{Action, Done},
     view::View,
 };
 
 /// Where sequences are posted.
 pub const PATH: &str = "/act-each";
 
-/// What is done to each change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What is done to each change, displayed as forms name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
+#[strum(serialize_all = "kebab-case")]
 pub enum Each {
     Rebase,
     Land,
@@ -24,35 +26,24 @@ pub enum Each {
     WidenReviewing,
 }
 
-const EACH: [(Each, &str); 5] = [
-    (Each::Rebase, "rebase"),
-    (Each::Land, "land"),
-    (Each::ToggleArchived, "toggle-archived"),
-    (Each::ToggleEndorsed, "toggle-endorsed"),
-    (Each::WidenReviewing, "widen-reviewing"),
-];
-
 impl Each {
-    /// As forms name it.
-    pub fn name(self) -> &'static str { EACH.iter().find(|(each, _)| *each == self).expect("every one is named").1 }
-
     /// What it comes to for `change` as it now is.
     fn action(self, cabaret: &Cabaret, change: &ChangeId) -> Result<Action> {
         let now = cabaret.snapshot(&**change)?;
-        let kind = match self {
-            Self::Rebase => ActionKind::Rebase,
-            Self::Land => ActionKind::Land,
-            Self::ToggleArchived if now.archived => ActionKind::Unarchive,
-            Self::ToggleArchived => ActionKind::Archive,
-            Self::ToggleEndorsed if now.endorsers.contains(&cabaret.identity()?) => ActionKind::Unendorse,
-            Self::ToggleEndorsed => ActionKind::Endorse,
+        let change = change.clone();
+        Ok(match self {
+            Self::Rebase => Action::Rebase { change },
+            Self::Land => Action::Land { change },
+            Self::ToggleArchived if now.archived => Action::Unarchive { change },
+            Self::ToggleArchived => Action::Archive { change },
+            Self::ToggleEndorsed if now.endorsers.contains(&cabaret.identity()?) => Action::Unendorse { change },
+            Self::ToggleEndorsed => Action::Endorse { change },
             Self::WidenReviewing => {
-                let all = || format!("{} is already up for review by all", cabaret.called(change).unwrap_or_default());
+                let all = || format!("{} is already up for review by all", cabaret.called(&change).unwrap_or_default());
                 let reviewing = now.reviewing.widened().ok_or_else(all)?;
-                ActionKind::SetReviewing { reviewing }
+                Action::SetReviewing { change, reviewing }
             }
-        };
-        Ok(Action { change: change.clone(), kind })
+        })
     }
 }
 
@@ -145,7 +136,7 @@ impl Sequence {
     /// The form's fields, in the order [`Self::parse`] may read them back.
     pub fn fields(&self) -> Vec<(&'static str, String)> {
         let Self { each, changes, allow, back } = self;
-        let mut fields = vec![("each", each.name().to_owned())];
+        let mut fields = vec![("each", each.to_string())];
         fields.extend(changes.iter().map(|change| ("change", change.to_string())));
         if let Some((change, kinds)) = allow {
             fields.push(("allowed", change.to_string()));
@@ -161,7 +152,7 @@ impl Sequence {
             (None, BTreeSet::new(), None, BTreeSet::new(), None);
         for (name, value) in form_urlencoded::parse(body.as_bytes()) {
             let fresh = match &*name {
-                "each" => each.replace(EACH.iter().find(|(_, name)| *name == value)?.0).is_none(),
+                "each" => each.replace(value.parse().ok()?).is_none(),
                 "change" => changes.insert(value.parse().ok()?),
                 "allowed" => allowed.replace(value.parse().ok()?).is_none(),
                 "allow" => kinds.insert(value.parse().ok()?),
