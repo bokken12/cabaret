@@ -43,7 +43,7 @@ pub fn page(cabaret: &Cabaret, ask: &Ask) -> Result<String> {
             let steps = steps(cabaret, change, *toward)?;
             let link = |to: &ChangeId| Ok((step(to, *view), cabaret.name(to)?));
             match steps.is_empty() {
-                true => markup::none(toward.name()),
+                true => markup::none(&toward.to_string()),
                 false => markup::pick_view(&steps.iter().map(link).collect::<Result<Vec<_>>>()?),
             }
         }

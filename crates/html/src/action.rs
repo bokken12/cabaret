@@ -8,6 +8,7 @@ use cabaret_lib::{
     safeguard::SafeguardKind,
 };
 use nonempty_collections::NEBTreeSet;
+use strum::Display;
 
 use crate::view::View;
 
@@ -16,7 +17,12 @@ pub const PATH: &str = "/act";
 
 /// One call into the core, as whoever submitted it. What frontends share is the core's methods;
 /// this names those a form may post, only so that one can be written into a page and read back.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// Displayed as forms name it.
+// CR-someday: each is about one change, so this could be a struct of that change and what is done to
+// it. That would not fit one about several changes, or about none.
+#[derive(Debug, Clone, PartialEq, Eq, Display)]
+#[strum(serialize_all = "kebab-case")]
 pub enum Action {
     /// Mark `paths` reviewed up to `tip`, the tip the reader was shown, so that commits arriving
     /// since are left to review: of the change as it now is, or as the land that the commit
@@ -123,29 +129,6 @@ impl From<String> for Done {
 }
 
 impl Action {
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Mark { .. } => "mark",
-            Self::Endorse { .. } => "endorse",
-            Self::Unendorse { .. } => "unendorse",
-            Self::Rebase { .. } => "rebase",
-            Self::Land { .. } => "land",
-            Self::SetReviewing { .. } => "set-reviewing",
-            Self::Archive { .. } => "archive",
-            Self::Unarchive { .. } => "unarchive",
-            Self::SetPermanent { .. } => "set-permanent",
-            Self::AddParent { .. } => "add-parent",
-            Self::RemoveParent { .. } => "remove-parent",
-            Self::FixParents { .. } => "fix-parents",
-            Self::AddOwner { .. } => "add-owner",
-            Self::RemoveOwner { .. } => "remove-owner",
-            Self::CreateChild { .. } => "create-child",
-            Self::CreateParent { .. } => "create-parent",
-            Self::SetTitle { .. } => "set-title",
-            Self::SetDescription { .. } => "set-description",
-        }
-    }
-
     pub fn change(&self) -> &ChangeId {
         match self {
             Self::Mark { change, .. }
@@ -281,7 +264,7 @@ impl Submission {
     /// The form's fields, in the order [`Self::parse`] may read them back.
     pub fn fields(&self) -> Vec<(&'static str, String)> {
         let Self { action, allow, back } = self;
-        let mut fields = vec![("action", action.name().to_owned()), ("change", action.change().to_string())];
+        let mut fields = vec![("action", action.to_string()), ("change", action.change().to_string())];
         match action {
             Action::Mark { land, tip, paths, .. } => {
                 fields.extend(land.map(|land| ("land", land.to_string())));

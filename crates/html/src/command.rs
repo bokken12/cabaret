@@ -117,7 +117,7 @@ const ON_EACH: [(&str, Each); 5] = [
 
 /// A button doing `each` to the changes selected, or else what `key` does to the one the cursor is on.
 fn each_button(label: &str, key: &str, each: Each) -> String {
-    format!("<button data-on-change data-each=\"{}\" data-key=\"{key}\">{label}</button>", each.name())
+    format!("<button data-on-change data-each=\"{each}\" data-key=\"{key}\">{label}</button>")
 }
 
 /// What to do with the changes selected at home.

@@ -11,6 +11,7 @@ use std::{
 };
 
 use cabaret_types::{ChangeId, Identity, Result, RevisionId};
+use strum::{Display, EnumString};
 
 use crate::{
     page::NextStep,
@@ -185,7 +186,8 @@ const LABEL_GUTTER: usize = 4;
 const TITLE_WIDTH: usize = 48;
 
 /// A graph of a [`Home`], each shown in its own section.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
+#[strum(serialize_all = "lowercase")]
 #[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "lowercase"))]
 pub enum HomeSection {
     Inbox,
