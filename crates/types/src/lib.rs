@@ -8,6 +8,7 @@ mod actor;
 mod change_id;
 mod change_snapshot;
 mod changed_file;
+mod comments;
 mod conflict_marker;
 mod cr;
 mod file_diff;
