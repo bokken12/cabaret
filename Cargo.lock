@@ -173,6 +173,7 @@ dependencies = [
  "form_urlencoded",
  "nonempty-collections",
  "serde_json",
+ "strum",
 ]
 
 [[package]]

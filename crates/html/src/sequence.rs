@@ -7,7 +7,7 @@ use cabaret_lib::{Cabaret, ChangeId, Error, Result, safeguard::SafeguardKind};
 use nonempty_collections::NEBTreeSet;
 
 use crate::{
-    action::{Action, Done},
+    action::{Action, ActionKind, Done},
     view::View,
 };
 
@@ -39,20 +39,20 @@ impl Each {
     /// What it comes to for `change` as it now is.
     fn action(self, cabaret: &Cabaret, change: &ChangeId) -> Result<Action> {
         let now = cabaret.snapshot(&**change)?;
-        let change = change.clone();
-        Ok(match self {
-            Self::Rebase => Action::Rebase { change },
-            Self::Land => Action::Land { change },
-            Self::ToggleArchived if now.archived => Action::Unarchive { change },
-            Self::ToggleArchived => Action::Archive { change },
-            Self::ToggleEndorsed if now.endorsers.contains(&cabaret.identity()?) => Action::Unendorse { change },
-            Self::ToggleEndorsed => Action::Endorse { change },
+        let kind = match self {
+            Self::Rebase => ActionKind::Rebase,
+            Self::Land => ActionKind::Land,
+            Self::ToggleArchived if now.archived => ActionKind::Unarchive,
+            Self::ToggleArchived => ActionKind::Archive,
+            Self::ToggleEndorsed if now.endorsers.contains(&cabaret.identity()?) => ActionKind::Unendorse,
+            Self::ToggleEndorsed => ActionKind::Endorse,
             Self::WidenReviewing => {
-                let all = || format!("{} is already up for review by all", cabaret.called(&change).unwrap_or_default());
+                let all = || format!("{} is already up for review by all", cabaret.called(change).unwrap_or_default());
                 let reviewing = now.reviewing.widened().ok_or_else(all)?;
-                Action::SetReviewing { change, reviewing }
+                ActionKind::SetReviewing { reviewing }
             }
-        })
+        };
+        Ok(Action { change: change.clone(), kind })
     }
 }
 

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use cabaret_html::{
-    action::{Action, Submission},
+    action::{Action, ActionKind, Submission},
     sequence::{Each, Sequence},
     view::View,
 };
@@ -566,37 +566,32 @@ fn every_submission_parses_back_from_its_fields() {
     let (change, back) =
         (id("team/feature"), View::Page(Route::Files { view: DiffView::Review, change: id("x"), land: None }));
     let tip = "1234567890123456789012345678901234567890".parse().unwrap();
-    let actions = [
-        Action::Mark {
-            change: change.clone(),
-            land: None,
-            tip,
-            paths: nebts!["a b.rs".parse().unwrap(), "c&d.rs".parse().unwrap()],
-        },
-        Action::Mark { change: change.clone(), land: Some(tip), tip, paths: nebts!["a".parse().unwrap()] },
-        Action::Endorse { change: change.clone() },
-        Action::Unendorse { change: change.clone() },
-        Action::Rebase { change: change.clone() },
-        Action::Land { change: change.clone() },
-        Action::SetReviewing { change: change.clone(), reviewing: Reviewing::All },
-        Action::Archive { change: change.clone() },
-        Action::Unarchive { change: change.clone() },
-        Action::SetPermanent { change: change.clone(), permanent: true },
-        Action::AddParent { change: change.clone(), parent: id("main") },
-        Action::RemoveParent { change: change.clone(), parent: id("main") },
-        Action::FixParents { change: change.clone() },
-        Action::AddOwner { change: change.clone(), owner: bob() },
-        Action::RemoveOwner { change: change.clone(), owner: bob() },
-        Action::SetTitle { change: change.clone(), title: Some("Title".into()) },
-        Action::SetTitle { change: change.clone(), title: None },
-        Action::CreateChild { change: change.clone(), title: "A & B".into() },
-        Action::CreateParent { change: change.clone(), title: "A & B".into() },
-        Action::SetDescription { change: change.clone(), description: Some("Described.\n".into()) },
-        Action::SetDescription { change, description: None },
+    let kinds = [
+        ActionKind::Mark { land: None, tip, paths: nebts!["a b.rs".parse().unwrap(), "c&d.rs".parse().unwrap()] },
+        ActionKind::Mark { land: Some(tip), tip, paths: nebts!["a".parse().unwrap()] },
+        ActionKind::Endorse,
+        ActionKind::Unendorse,
+        ActionKind::Rebase,
+        ActionKind::Land,
+        ActionKind::SetReviewing { reviewing: Reviewing::All },
+        ActionKind::Archive,
+        ActionKind::Unarchive,
+        ActionKind::SetPermanent { permanent: true },
+        ActionKind::AddParent { parent: id("main") },
+        ActionKind::RemoveParent { parent: id("main") },
+        ActionKind::FixParents,
+        ActionKind::AddOwner { owner: bob() },
+        ActionKind::RemoveOwner { owner: bob() },
+        ActionKind::SetTitle { title: Some("Title".into()) },
+        ActionKind::SetTitle { title: None },
+        ActionKind::CreateChild { title: "A & B".into() },
+        ActionKind::CreateParent { title: "A & B".into() },
+        ActionKind::SetDescription { description: Some("Described.\n".into()) },
+        ActionKind::SetDescription { description: None },
     ];
-    for action in actions {
+    for kind in kinds {
         let allow = BTreeSet::from([SafeguardKind::Unreviewed, SafeguardKind::RemovesOthers]);
-        let submission = Submission { action, allow, back: back.clone() };
+        let submission = Submission { action: Action { change: change.clone(), kind }, allow, back: back.clone() };
         let mut body = form_urlencoded::Serializer::new(String::new());
         body.extend_pairs(submission.fields());
         let body = body.finish();

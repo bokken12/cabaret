@@ -3,14 +3,14 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-    Cabaret, ChangeBody, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, ConflictMarker, Cr, CrKind, DiffView,
-    FileEntry, FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NamedChange, NextStep, Overview,
-    Result, Reviewing, RevisionId, Route, Standing, name, origin,
+    Cabaret, ChangeBody, ChangeId, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, ConflictMarker, Cr, CrKind,
+    DiffView, FileEntry, FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NamedChange, NextStep,
+    Overview, Result, Reviewing, RevisionId, Route, Standing, name, origin,
 };
 use nonempty_collections::NEBTreeSet;
 
 use crate::{
-    action::{Action, Submission},
+    action::{Action, ActionKind, Submission},
     command::{self, Command, Context, Host},
     home::step,
     markup::{self, Choice, Entry, Tab, change_link, escape, id_link},
@@ -59,7 +59,7 @@ fn on_selected(page: &ChangePage, view: DiffView, any: &ChangedFile, host: Host)
                     // The page's script says which when it is pressed.
                     let mark = marking(page, any);
                     markup::of_files(
-                        &submission(mark, View::files(page.at(), view)),
+                        &submission(&page.id, mark, View::files(page.at(), view)),
                         "Mark reviewed",
                         command::MARK.key,
                     )
@@ -84,8 +84,8 @@ fn heading(page: &ChangePage, editing: Option<Field>, host: Host) -> String {
     let overview = matches!(body, ChangeBody::Overview(_));
     let heading = match (overview, land, editing) {
         (true, None, Some(Field::Title)) => {
-            let set = Action::SetTitle { change: id.clone(), title: title.clone() };
-            markup::editor(&submission(set, View::show(id)), Field::Title, Entry::Line, "Save")
+            let set = ActionKind::SetTitle { title: title.clone() };
+            markup::editor(&submission(id, set, View::show(id)), Field::Title, Entry::Line, "Save")
         }
         (true, None, _) => {
             let edit = markup::edit(&View::Edit { change: id.clone(), field: Field::Title }, Field::Title);
@@ -151,7 +151,9 @@ fn tabs(page: &ChangePage) -> String {
     markup::tabs(&tabs)
 }
 
-fn submission(action: Action, back: View) -> Submission { Submission { action, allow: BTreeSet::new(), back } }
+fn submission(change: &ChangeId, kind: ActionKind, back: View) -> Submission {
+    Submission { action: Action { change: change.clone(), kind }, allow: BTreeSet::new(), back }
+}
 
 /// What to do next, then the change's description beside the facts of it, then its conflicts and
 /// the `CR`s it adds, then what landed in it.
@@ -188,17 +190,17 @@ fn next(
 ) -> Result<String> {
     let Standing { viewer, next_step, behind, .. } = standing;
     let id = &page.id;
-    let button = |action, label: &str, key| markup::button(&submission(action, View::show(id)), label, key);
+    let button = |kind, label: &str, key| markup::button(&submission(id, kind, View::show(id)), label, key);
     // An editor asks first, and deletes the workspace after.
     let land = |label: &str| match host {
         Host::Editor => command::button(command::LAND, label),
-        Host::Browser => button(Action::Land { change: id.clone() }, label, Some("!l")),
+        Host::Browser => button(ActionKind::Land, label, Some("!l")),
     };
     let taking = match next_step {
         Some(NextStep::Land { into }) => Some(land(&format!("Land into {}", cabaret.called(into)?))),
         Some(NextStep::LandAgain { into, .. }) => Some(land(&format!("Land again into {}", cabaret.called(into)?))),
         Some(NextStep::FixParents) => {
-            Some(button(Action::FixParents { change: id.clone() }, "Fix parents", Some(command::FIX_PARENTS.key)))
+            Some(button(ActionKind::FixParents, "Fix parents", Some(command::FIX_PARENTS.key)))
         }
         // Its tab has the key.
         Some(NextStep::Review { reviewers }) if reviewers.contains(viewer) => {
@@ -206,17 +208,16 @@ fn next(
         }
         Some(NextStep::RequestReview) if change.owners.contains(viewer) => {
             let reviewing = change.reviewing.widened().expect("review is requested only while someone is unasked");
-            let request = Action::SetReviewing { change: id.clone(), reviewing };
+            let request = ActionKind::SetReviewing { reviewing };
             // The choice of who reviews has the key.
             Some(button(request, "Request review", None))
         }
         _ => None,
     };
     let endorse = (!change.archived && !change.endorsers.contains(viewer))
-        .then(|| button(Action::Endorse { change: id.clone() }, "Endorse", Some("!e")));
+        .then(|| button(ActionKind::Endorse, "Endorse", Some("!e")));
     let onto = behind.iter().map(|parent| cabaret.called(parent)).collect::<Result<Vec<_>>>()?.join(", ");
-    let rebase = (!behind.is_empty())
-        .then(|| button(Action::Rebase { change: id.clone() }, &format!("Rebase onto {onto}"), Some("!r")));
+    let rebase = (!behind.is_empty()).then(|| button(ActionKind::Rebase, &format!("Rebase onto {onto}"), Some("!r")));
     // The one taking the step stands out, and comes first.
     let (primary, others) = match next_step {
         Some(NextStep::Endorse { owners }) if owners.contains(viewer) => (endorse, [rebase, None]),
@@ -246,8 +247,8 @@ fn next(
 fn description(page: &ChangePage, change: &ChangeSnapshot, editable: bool, editing: Option<Field>) -> String {
     let id = &page.id;
     if editable && editing == Some(Field::Description) {
-        let set = Action::SetDescription { change: id.clone(), description: change.description.clone() };
-        let editor = markup::editor(&submission(set, View::show(id)), Field::Description, Entry::Text, "Save");
+        let set = ActionKind::SetDescription { description: change.description.clone() };
+        let editor = markup::editor(&submission(id, set, View::show(id)), Field::Description, Entry::Text, "Save");
         return format!("<article class=\"description\">\n{editor}</article>\n");
     }
     let edit = match editable {
@@ -289,55 +290,52 @@ fn facts(
 ) -> Result<String> {
     let Standing { viewer, workspace, behind, .. } = standing;
     let id = || page.id.clone();
-    let submission = |action| self::submission(action, View::show(&page.id));
-    let button = |action, label: &str, key| markup::button(&submission(action), label, key);
+    let submission = |kind| self::submission(&page.id, kind, View::show(&page.id));
+    let button = |kind, label: &str, key| markup::button(&submission(kind), label, key);
 
     // An editor deletes the workspace too.
-    let archiving = |action, label: &str| match host {
+    let archiving = |kind, label: &str| match host {
         Host::Editor => command::button(command::ARCHIVE, label),
-        Host::Browser => button(action, label, Some(command::ARCHIVE.key)),
+        Host::Browser => button(kind, label, Some(command::ARCHIVE.key)),
     };
     let status = match (change.archived, change.permanent) {
         (true, _) => {
-            format!(
-                "<span class=\"badge\">archived</span>{}",
-                archiving(Action::Unarchive { change: id() }, "Unarchive")
-            )
+            format!("<span class=\"badge\">archived</span>{}", archiving(ActionKind::Unarchive, "Unarchive"))
         }
         (false, permanent) => {
             let (status, lasting) =
                 if permanent { ("permanent", "Make impermanent") } else { ("open", "Make permanent") };
-            let archive = archiving(Action::Archive { change: id() }, "Archive");
-            let last = button(Action::SetPermanent { change: id(), permanent: !permanent }, lasting, None);
+            let archive = archiving(ActionKind::Archive, "Archive");
+            let last = button(ActionKind::SetPermanent { permanent: !permanent }, lasting, None);
             format!("<span class=\"badge\">{status}</span>{archive}{last}")
         }
     };
 
     let reviewing = [Reviewing::None, Reviewing::Owners, Reviewing::All].map(|each| {
-        let set = submission(Action::SetReviewing { change: id(), reviewing: each });
+        let set = submission(ActionKind::SetReviewing { reviewing: each });
         (each.to_string(), set, (change.reviewing.widened() == Some(each)).then_some("!v"))
     });
 
     let mut owners = String::new();
     for owner in &change.owners {
-        let remove = submission(Action::RemoveOwner { change: id(), owner: owner.clone() });
+        let remove = submission(ActionKind::RemoveOwner { owner: owner.clone() });
         owners.push_str(&markup::chip(&escape(owner.as_ref()), Some((&remove, &format!("Remove {owner}"), None))));
     }
     // The form asks who; the viewer stands in until it is filled in.
-    let add = submission(Action::AddOwner { change: id(), owner: viewer.clone() });
+    let add = submission(ActionKind::AddOwner { owner: viewer.clone() });
     let asked = Entry::Asked { prompt: "email or github:login" };
     owners.push_str(&markup::asking(&add, "owner", asked, "Add owner", "!oa"));
 
     let mut endorsers = String::new();
     for endorser in &change.endorsers {
-        let withdraw = submission(Action::Unendorse { change: id() });
+        let withdraw = submission(ActionKind::Unendorse);
         let own = (endorser == viewer).then_some((&withdraw, "Withdraw endorsement", Some("!e")));
         endorsers.push_str(&markup::chip(&escape(endorser.as_ref()), own));
     }
 
     let mut parents = String::new();
     for parent in &change.parents {
-        let remove = submission(Action::RemoveParent { change: id(), parent: parent.clone() });
+        let remove = submission(ActionKind::RemoveParent { parent: parent.clone() });
         parents.push_str(&markup::chip(
             &change_link(cabaret, parent)?,
             Some((&remove, &format!("Remove {}", cabaret.called(parent)?), None)),
@@ -353,7 +351,7 @@ fn facts(
                 .map(|NamedChange { id, title }| Choice { value: id.to_string(), label: name(&id, title.as_deref()) })
                 .collect();
             // The form asks which; the change stands in until it is filled in.
-            let add = submission(Action::AddParent { change: id(), parent: id() });
+            let add = submission(ActionKind::AddParent { parent: id() });
             let asked = Entry::Chosen { prompt: "change", choices: &candidates };
             markup::editor(&add, Field::Parent, asked, "Add parent")
         }
@@ -581,12 +579,12 @@ fn counts(counts: LineCounts) -> String {
 /// the review view offers it.
 fn mark(page: &ChangePage, view: DiffView, file: &ChangedFile, back: View) -> String {
     let DiffView::Review = view else { return String::new() };
-    markup::button(&submission(marking(page, file), back), "Mark reviewed", Some("!m"))
+    markup::button(&submission(&page.id, marking(page, file), back), "Mark reviewed", Some("!m"))
 }
 
-fn marking(page: &ChangePage, file: &ChangedFile) -> Action {
+fn marking(page: &ChangePage, file: &ChangedFile) -> ActionKind {
     let paths = NEBTreeSet::new(file.path().clone());
-    Action::Mark { change: page.id.clone(), land: page.land, tip: page.tip, paths }
+    ActionKind::Mark { land: page.land, tip: page.tip, paths }
 }
 
 fn diffs(cabaret: &Cabaret, page: &ChangePage, view: DiffView, files: &[(ChangedFile, Hunks)]) -> Result<String> {

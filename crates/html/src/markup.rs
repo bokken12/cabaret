@@ -56,9 +56,9 @@ pub fn refused_among(cabaret: &Cabaret, action: &Action, why: &[String], again: 
 const PROCEED: &str = "Proceed anyway";
 
 fn refusal(cabaret: &Cabaret, action: &Action, why: &[String], again: &str, back: &View) -> Result<String> {
-    let does = action.name().replace('-', " ");
+    let does = action.kind.to_string().replace('-', " ");
     let (initial, rest) = does.split_at(1);
-    let asks = format!("{}{rest} {} anyway?", initial.to_uppercase(), cabaret.called(action.change())?);
+    let asks = format!("{}{rest} {} anyway?", initial.to_uppercase(), cabaret.called(&action.change)?);
     let why: String = why.iter().map(|why| format!("<li>{}</li>\n", escape(why))).collect();
     Ok(format!(
         "<dialog class=\"over refusal\" aria-labelledby=\"refusal\" open>\n<div>\n<h1 id=\"refusal\">{}</h1>\n\
