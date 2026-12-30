@@ -88,7 +88,7 @@ fn submodule_replaces_a_directory() {
         Workspace: (none)
 
 
-        Next step: [!v] request review
+        Next step: request review
 
         (no description)
     "#]]

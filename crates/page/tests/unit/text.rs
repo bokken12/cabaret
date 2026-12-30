@@ -1,9 +1,5 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt::Write,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
-use cabaret_config::Hints;
 use cabaret_page::{CheckedOut, DiffView, NextStep, Standing, text};
 use cabaret_types::{
     ChangeAt, ChangeId, ChangeSnapshot, ChangedFile, Cr, Identity, Land, Lands, LineCounts, Reviewing, RevisionId,
@@ -63,7 +59,6 @@ fn a_show_page_is_headed_by_its_title_and_points_to_parents_by_id() {
         &"add-parser".parse::<ChangeId>().unwrap(),
         &change,
         &Standing { workspace: CheckedOut::In("/repo/add-parser".into()), ..standing() },
-        Hints::Shown,
     );
     expect![[r#"
         Add the parser
@@ -93,20 +88,14 @@ fn bases_say_which_parents_have_moved_on() {
     let behind = BTreeSet::from(["main".parse::<ChangeId>().unwrap(), "other".parse().unwrap()]);
     let change = snapshot(None, None, &[], &["main", "other", "third"]);
     let id = "late".parse::<ChangeId>().unwrap();
-    let page =
-        text::show(&id, &change, &Standing { workspace: CheckedOut::Hidden, behind, ..standing() }, Hints::Shown);
-    let shown = page;
-    expect!["Bases: 1111111111111111111111111111111111111111, 2222222222222222222222222222222222222222, 3333333333333333333333333333333333333333  behind main, other"].assert_eq(shown.lines().find(|line| line.starts_with("Bases:")).unwrap());
+    let page = text::show(&id, &change, &Standing { workspace: CheckedOut::Hidden, behind, ..standing() });
+    expect!["Bases: 1111111111111111111111111111111111111111, 2222222222222222222222222222222222222222, 3333333333333333333333333333333333333333  behind main, other"].assert_eq(page.lines().find(|line| line.starts_with("Bases:")).unwrap());
 }
 
 #[test]
 fn a_bare_show_page_marks_what_is_missing() {
-    let page = text::show(
-        &"bare".parse::<ChangeId>().unwrap(),
-        &snapshot(None, None, &[], &[]),
-        &Standing { ..standing() },
-        Hints::Shown,
-    );
+    let page =
+        text::show(&"bare".parse::<ChangeId>().unwrap(), &snapshot(None, None, &[], &[]), &Standing { ..standing() });
     expect![[r#"
         bare
 
@@ -132,7 +121,7 @@ fn a_bare_show_page_marks_what_is_missing() {
 fn show_page_status_is_archived_else_permanent_else_open() {
     let status = |archived: bool, permanent: bool| {
         let change = ChangeSnapshot { archived, permanent, ..snapshot(None, None, &[], &[]) };
-        let page = text::show(&"trunk".parse::<ChangeId>().unwrap(), &change, &Standing { ..standing() }, Hints::Shown);
+        let page = text::show(&"trunk".parse::<ChangeId>().unwrap(), &change, &Standing { ..standing() });
         page.lines().find(|line| line.starts_with("Status:")).unwrap().to_owned()
     };
     expect!["Status: open"].assert_eq(&status(false, false));
@@ -165,7 +154,7 @@ fn landed_changes_are_listed_by_id_and_title() {
 fn show_page_of_landed_change_shows_commit_that_landed_it() {
     let change =
         ChangeSnapshot { archived: true, landed: Some(revision('b')), ..snapshot(None, None, &[], &["trunk"]) };
-    let page = text::show(&"feature".parse::<ChangeId>().unwrap(), &change, &Standing { ..standing() }, Hints::Shown);
+    let page = text::show(&"feature".parse::<ChangeId>().unwrap(), &change, &Standing { ..standing() });
     expect![[r#"
         feature
 
@@ -359,19 +348,13 @@ fn file_tree_preserves_a_deleted_file_replaced_by_a_directory() {
 #[test]
 fn hidden_workspaces_are_left_off_a_changes_pages() {
     let change = "change".parse::<ChangeId>().unwrap();
-    let shown = text::show(
-        &change,
-        &snapshot(None, None, &[], &[]),
-        &Standing { workspace: CheckedOut::Hidden, ..standing() },
-        Hints::Shown,
-    );
+    let shown =
+        text::show(&change, &snapshot(None, None, &[], &[]), &Standing { workspace: CheckedOut::Hidden, ..standing() });
     assert!(!shown.contains("Workspace"), "{shown}");
 }
 
-fn next_step(page: &str) -> &str { page.lines().find(|line| line.starts_with("Next step:")).unwrap() }
-
 #[test]
-fn show_page_next_step_hints_keys_viewer_may_press() {
+fn next_steps_name_whom_and_what_they_are_to_do_with() {
     let change = |id: &str| id.parse::<ChangeId>().unwrap();
     let identity = |id: &str| Identity(id.into());
     let steps = [
@@ -385,43 +368,19 @@ fn show_page_next_step_hints_keys_viewer_may_press() {
         NextStep::LandParents { parents: nebts![change("lexer"), change("tokens")] },
         NextStep::Land { into: "lexer".parse().unwrap() },
     ];
-    let mut out = String::new();
-    for (heading, owners) in [("owned by viewer", "alice@example.com"), ("owned by another", "bob@example.com")] {
-        writeln!(out, "{heading}:").unwrap();
-        let change = snapshot(None, None, &[owners], &[]);
-        for step in &steps {
-            let page = text::show(
-                &"parser".parse::<ChangeId>().unwrap(),
-                &change,
-                &Standing { next_step: Some(step.clone()), ..standing() },
-                Hints::Shown,
-            );
-            writeln!(out, "{}", next_step(&page)).unwrap();
-        }
-    }
+    let steps = steps.map(|step| step.to_string() + "\n").concat();
     expect![[r#"
-        owned by viewer:
-        Next step: [!a] unarchive for commits made since
-        Next step: add code
-        Next step: resolve conflicts in a.txt, b.txt
-        Next step: [^] resolve conflicts in lexer
-        Next step: [!r] rebase onto lexer, tokens
-        Next step: [r] review by alice@example.com, bob@example.com
-        Next step: review by bob@example.com
-        Next step: [^] land parents lexer, tokens
-        Next step: [!l] land into lexer
-        owned by another:
-        Next step: unarchive for commits made since
-        Next step: add code
-        Next step: resolve conflicts in a.txt, b.txt
-        Next step: [^] resolve conflicts in lexer
-        Next step: rebase onto lexer, tokens
-        Next step: [r] review by alice@example.com, bob@example.com
-        Next step: review by bob@example.com
-        Next step: [^] land parents lexer, tokens
-        Next step: land into lexer
+        unarchive for commits made since
+        add code
+        resolve conflicts in a.txt, b.txt
+        resolve conflicts in lexer
+        rebase onto lexer, tokens
+        review by alice@example.com, bob@example.com
+        review by bob@example.com
+        land parents lexer, tokens
+        land into lexer
     "#]]
-    .assert_eq(&out);
+    .assert_eq(&steps);
 }
 
 #[test]
@@ -438,7 +397,6 @@ fn crs_follow_the_description() {
             ),
             ..standing()
         },
-        Hints::Hidden,
     );
     let (_, page) = page.split_once("(no description)\n").unwrap();
     expect![[r#"
@@ -449,21 +407,6 @@ fn crs_follow_the_description() {
         src/lib.rs:4: // CR-soon: later
     "#]]
     .assert_eq(page);
-}
-
-#[test]
-fn hidden_next_step_hint_keeps_the_action() {
-    let page = text::show(
-        &"parser".parse::<ChangeId>().unwrap(),
-        &snapshot(None, None, &["alice@example.com"], &["main"]),
-        &Standing {
-            workspace: CheckedOut::In("/repo/parser".into()),
-            next_step: Some(NextStep::Rebase { parents: nebts!["main".parse().unwrap()] }),
-            ..standing()
-        },
-        Hints::Hidden,
-    );
-    expect!["Next step: rebase onto main"].assert_eq(next_step(&page));
 }
 
 #[test]

@@ -229,21 +229,21 @@ fn join_keeps_base_as_parents_land() {
     expect![[r#"
         parents left right
         diff +join.txt
-        Next step: [^] land parents left, right
+        Next step: land parents left, right
     "#]]
     .assert_eq(&joined(&fixture));
     land(&fixture, "left");
     expect![[r#"
         parents main right
         diff +join.txt
-        Next step: [!r] rebase onto main
+        Next step: rebase onto main
     "#]]
     .assert_eq(&joined(&fixture));
     land(&fixture, "right");
     expect![[r#"
         parents main
         diff +join.txt
-        Next step: [!r] rebase onto main
+        Next step: rebase onto main
     "#]]
     .assert_eq(&joined(&fixture));
 }
@@ -258,28 +258,28 @@ fn join_leaves_trunk_once_other_parent_catches_up() {
     expect![[r#"
         parents main right
         diff +join.txt
-        Next step: [^] land parents right
+        Next step: land parents right
     "#]]
     .assert_eq(&joined(&fixture));
     rebase("right");
     expect![[r#"
         parents main right
         diff +join.txt
-        Next step: [!pf] fix parents
+        Next step: fix parents
     "#]]
     .assert_eq(&joined(&fixture));
     expect!["done"].assert_eq(&fix_parents(&fixture, "join", &BTreeSet::new()));
     expect![[r#"
         parents right
         diff +join.txt
-        Next step: [!r] rebase onto right
+        Next step: rebase onto right
     "#]]
     .assert_eq(&joined(&fixture));
     land(&fixture, "right");
     expect![[r#"
         parents main
         diff +join.txt
-        Next step: [!r] rebase onto main
+        Next step: rebase onto main
     "#]]
     .assert_eq(&joined(&fixture));
 }
