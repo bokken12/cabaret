@@ -63,6 +63,8 @@ The UI does not know which transport it runs over. What differs between hosts, s
 
 One package that both hosts load, in React. Behaviour is shared by default: a page, key or action exists in both hosts unless one cannot support it.
 
+The UI draws its own dialogs, pickers, prompts and menus, right-click menus included, rather than using VS Code's. Each is then written once and the same in both hosts, and can show more than a native one has room for. Looking native to VS Code is worth little beside that.
+
 Leanings:
 
 - Data from the core is a cache, refetched after an action or when told something moved, rather than edited in place.
@@ -78,7 +80,7 @@ VS Code keeps its native diffs for now, since they can be edited in place and ha
 
 ## The Hosts
 
-**The extension** becomes a host for the UI, along with what VS Code alone can do: native diffs and the keys on them, `CR` highlights, and palette commands. Where a command and a page do the same thing, it should be written once.
+**The extension** becomes a host for the UI, along with what VS Code alone can do: native diffs and the keys on them, `CR` highlights, and palette commands. Where a command and a page do the same thing, it is written once, in the UI: a command that has something to ask, even one run from a native diff, brings up the UI to ask it.
 
 **The server** keeps its auth, sync scheduling and exports. Pages it writes itself move to the UI. Telling open tabs of changes likely means holding a connection for each, which `tiny_http` and its few blocking workers are not suited to; `axum` is the likely replacement. A tab left open across a deployment must notice that its UI is old.
 
@@ -112,8 +114,3 @@ Behaviour is tested in Rust, at the API. The UI is tested against responses the 
 ## Getting There
 
 One change, since two UIs side by side would each need every fix. It starts with one page, home, working in both hosts with its keys and an action. That tries the generated types, both transports, the webview's restrictions, theming and bundling, before much is built on any of them. The rest follows once that has shown which leanings hold.
-
-## Open Questions
-
-- Does a prompt raised from a native diff, such as for a new change's title, use VS Code's input box or the UI's dialog?
-- Are right-click menus drawn by the UI, so that the site has them too, or left native to VS Code?
