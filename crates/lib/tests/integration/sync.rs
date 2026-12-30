@@ -12,7 +12,7 @@ use cabaret_types::WorkspaceId;
 use expect_test::expect;
 use nonempty_collections::NEBTreeSet;
 
-use super::fixture::{Fixture, PLACE, alice, bob, carol, id, open_cabaret};
+use super::fixture::{Fixture, PLACE, alice, bob, carol, home_facts, id, open_cabaret};
 
 /// A bare origin holding `child` on `main`, and a repository on it that has synced once, as bob,
 /// and checked out `main`.
@@ -33,7 +33,7 @@ fn home_says_when_this_device_last_synced() {
     let clone = Fixture::with_origin(&origin);
     clone.root("main", &[]);
     let earlier = open_cabaret(clone.path("main"));
-    let footer = |cabaret: &Cabaret| cabaret.home_text(&bob()).unwrap().lines().last().unwrap().to_owned();
+    let footer = |cabaret: &Cabaret| home_facts(cabaret, &bob()).lines().last().unwrap().to_owned();
     expect!["never synced with origin"].assert_eq(&footer(&earlier));
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     expect!["synced with origin just now"].assert_eq(&footer(&earlier));
@@ -214,19 +214,19 @@ fn parent_without_branch_here_is_read_from_origin() {
     let (origin, clone) = synced_on_trunk();
     expect![[r#"
         Inbox
-        ◌   trunk
-        ╰─○   child  add code
+        child on trunk: add code · Chore
+        trunk
 
         Outbox
-        ◌   trunk
-        ╰─○   child  add code
+        child on trunk: add code
+        trunk
 
         Workspaces
-        ○   main  main
+        main: in main
 
         synced with origin just now
     "#]]
-    .assert_eq(&clone.cabaret.home_text(&bob()).unwrap());
+    .assert_eq(&home_facts(&clone.cabaret, &bob()));
     origin.commit("trunk", &[("trunk.txt", "trunk\n")]);
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
     clone.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
@@ -265,20 +265,20 @@ fn checking_out_change_without_branch_here_makes_one() {
     assert_eq!(clone.branch_tip("child"), origin.branch_tip("child"));
     expect![[r#"
         Inbox
-        ◌   trunk
-        ╰─○   child  add code
+        child on trunk: add code · Chore
+        trunk
 
         Outbox
-        ◌   trunk
-        ╰─○   child  add code
+        child on trunk: add code
+        trunk
 
         Workspaces
-        ○   trunk    main
-        ╰─○   child  main-child
+        child on trunk: in main-child
+        trunk: in main
 
         synced with origin just now
     "#]]
-    .assert_eq(&clone.cabaret.home_text(&bob()).unwrap());
+    .assert_eq(&home_facts(&clone.cabaret, &bob()));
 }
 
 #[test]
@@ -659,17 +659,14 @@ fn follow_review_reaches_whoever_first_syncs_after_the_branch_is_gone() {
 
     let clone = Fixture::with_origin(&origin);
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
-    let inbox = |cabaret: &Cabaret| cabaret.home_text(&bob()).unwrap().split("\n\n").next().unwrap().to_owned();
+    let inbox = |cabaret: &Cabaret| home_facts(cabaret, &bob()).split("\n\n").next().unwrap().to_owned();
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   child  1 file"#]]
+        child (archived) on main: 1 to review · CatchUp
+        main"#]]
     .assert_eq(&inbox(&clone.cabaret));
     clone.mark_all("child");
-    expect![[r#"
-        Inbox
-        nothing waiting on bob@example.com"#]]
-    .assert_eq(&inbox(&clone.cabaret));
+    expect!["Inbox"].assert_eq(&inbox(&clone.cabaret));
 }
 
 #[test]

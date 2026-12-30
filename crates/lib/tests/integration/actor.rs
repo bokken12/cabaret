@@ -6,7 +6,7 @@ use cabaret_lib::{Actor, Cabaret, DiffView, Identity, Pathspec};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
-use super::fixture::{Fixture, alice, carol, id, shown};
+use super::fixture::{Fixture, alice, carol, home_facts, id, shown};
 
 fn dana() -> Identity { Identity("github:dana".into()) }
 
@@ -61,20 +61,20 @@ fn each_actor_sees_their_own_pages() {
     let as_carol = acting_as(&fixture, carol());
 
     let owned = |cabaret: &Cabaret| {
-        let home = cabaret.home_text(&cabaret.identity().unwrap()).unwrap();
+        let home = home_facts(cabaret, &cabaret.identity().unwrap());
         home.split("\n\n").nth(1).unwrap().to_owned()
     };
     expect![[r#"
         Outbox
-        ◌   main
-        ├─○   alices  add code
-        ╰─○   shared  endorsement by alice@example.com, carol@example.com"#]]
+        alices on main: add code
+        main
+        shared on main: endorsement by alice@example.com, carol@example.com"#]]
     .assert_eq(&owned(&fixture.cabaret));
     expect![[r#"
         Outbox
-        ◌   main
-        ├─○   carols  add code
-        ╰─○   shared  review by carol@example.com"#]]
+        carols on main: add code
+        main
+        shared on main: review by carol@example.com"#]]
     .assert_eq(&owned(&as_carol));
 
     let next_step = |cabaret: &Cabaret| {
@@ -98,7 +98,7 @@ fn a_viewer_sees_the_pages_of_whom_they_view_as_and_writes_nothing() {
     let feature = id("feature");
     let pages = |cabaret: &Cabaret| {
         [
-            cabaret.home_text(&cabaret.identity().unwrap()).unwrap(),
+            home_facts(cabaret, &cabaret.identity().unwrap()),
             cabaret.show_text(&feature).unwrap(),
             cabaret.files_text(&feature, DiffView::Review, &[]).unwrap(),
             cabaret.files_text(&feature, DiffView::Workspace, &[]).unwrap(),

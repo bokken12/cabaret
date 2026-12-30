@@ -8,7 +8,7 @@ use cabaret_lib::{DiffView, Identity, RevisionId, Scope, safeguard::SafeguardKin
 use expect_test::expect;
 
 use super::{
-    fixture::{Fixture, PAIR, alice, bob, id, landed_into, outcome, short},
+    fixture::{Fixture, PAIR, alice, bob, home_facts, id, landed_into, outcome, short},
     view_diff::view_diff,
 };
 
@@ -49,7 +49,7 @@ fn wrote(fixture: &Fixture, change: &str, names: &[(&str, RevisionId)]) -> Strin
 
 /// The inbox of `viewer`'s home page.
 fn awaiting(fixture: &Fixture, viewer: &Identity) -> String {
-    let page = fixture.cabaret.home_text(viewer).unwrap();
+    let page = home_facts(&fixture.cabaret, viewer);
     format!("{}\n", page.split_once("\n\nOutbox").unwrap().0)
 }
 
@@ -238,8 +238,8 @@ fn change_landed_before_opening_to_all_still_asks_its_followers() {
     expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "child"));
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   child  1 file
+        child (archived) on main: 1 to review · CatchUp
+        main
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
 }
@@ -258,8 +258,8 @@ fn follow_review_stays_due_after_land_until_done() {
     act_as(&mut fixture, &bob());
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   child  1 file
+        child (archived) on main: 1 to review · CatchUp
+        main
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
     expect![[r#"
@@ -269,12 +269,10 @@ fn follow_review_stays_due_after_land_until_done() {
     fixture.mark_all("child");
     expect![[r#"
         Inbox
-        nothing waiting on bob@example.com
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
     expect![[r#"
         Inbox
-        nothing waiting on alice@example.com
     "#]]
     .assert_eq(&awaiting(&fixture, &alice()));
 }
@@ -285,16 +283,16 @@ fn change_archived_without_landing_awaits_no_review() {
     fixture.request_review("child");
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   mid      request review
-          ╰─○   child  1 file
+        child on mid: 1 to review · Sole
+        main
+        mid on main: request review · Chore
     "#]]
     .assert_eq(&awaiting(&fixture, &alice()));
     fixture.archive("child");
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   mid  request review
+        main
+        mid on main: request review · Chore
     "#]]
     .assert_eq(&awaiting(&fixture, &alice()));
     expect![[r#"["child.txt"]"#]].assert_eq(&left(&fixture, "child"));
