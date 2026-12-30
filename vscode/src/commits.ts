@@ -1,19 +1,18 @@
-import { type Cabaret, type ChangedFile, type ChangeId, type SafeguardKind } from "@cabaret/node";
+import { type Cabaret, type ChangedFile, type ChangeId } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import { type Pages } from "./pages.js";
+import { type Outcome } from "./sequence.js";
 import { despite, words } from "./session.js";
 
 /** Commit `files` of `change`, all when empty, asking before committing despite safeguards. */
 export async function commit(cabaret: Cabaret, change: ChangeId, files: ChangedFile[]): Promise<boolean> {
-  const called = await cabaret.called(change);
-  const committing = (allow: Set<SafeguardKind>) => cabaret.commit(change, files, allow);
-  return (await despite(`Commit to ${called}`, "Commit Anyway", committing)) !== undefined;
+  return (await despite((allow) => cabaret.commit(change, files, allow))) !== undefined;
 }
 
-export async function commitAll(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
+export async function commitAll(cabaret: Cabaret, change: ChangeId): Promise<Outcome | undefined> {
   const called = await cabaret.called(change);
-  return (await commit(cabaret, change, [])) ? `committed all files to ${called}` : undefined;
+  return (await commit(cabaret, change, [])) ? { report: `committed all files to ${called}` } : undefined;
 }
 
 /** The uncommitted files selected on the active page, refusing none. */
@@ -25,16 +24,16 @@ async function selectedWorkspaceFiles(pages: Pages): Promise<ChangedFile[]> {
   return page.selectedFiles();
 }
 
-export async function commitSelected(cabaret: Cabaret, pages: Pages, change: ChangeId): Promise<string | undefined> {
+export async function commitSelected(cabaret: Cabaret, pages: Pages, change: ChangeId): Promise<Outcome | undefined> {
   const called = await cabaret.called(change);
   const files = await selectedWorkspaceFiles(pages);
   if (!(await commit(cabaret, change, files))) {
     return undefined;
   }
-  return `committed ${words(files.map((file) => file.path))} to ${called}`;
+  return { report: `committed ${words(files.map((file) => file.path))} to ${called}` };
 }
 
-export async function discardSelected(cabaret: Cabaret, pages: Pages, change: ChangeId): Promise<string | undefined> {
+export async function discardSelected(cabaret: Cabaret, pages: Pages, change: ChangeId): Promise<Outcome | undefined> {
   const called = await cabaret.called(change);
   const files = await selectedWorkspaceFiles(pages);
   const paths = words(files.map((file) => file.path));
@@ -47,5 +46,5 @@ export async function discardSelected(cabaret: Cabaret, pages: Pages, change: Ch
     return undefined;
   }
   await cabaret.discard(change, files);
-  return `discarded ${paths} from ${called}`;
+  return { report: `discarded ${paths} from ${called}` };
 }

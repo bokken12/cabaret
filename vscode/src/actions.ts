@@ -1,141 +1,53 @@
-import { type Cabaret, type ChangeId, type SafeguardKind } from "@cabaret/node";
+import { type Cabaret, type ChangeId, type Done } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import { changeItems, pickChange } from "./pickChange.js";
-import { notify, type Outcome, type Plan, type Step } from "./sequence.js";
-import { calledAll, despite, words } from "./session.js";
-
-export async function rebase(cabaret: Cabaret, change: ChangeId): Promise<Step> {
-  const called = await cabaret.called(change);
-  const rebasing = (allow: Set<SafeguardKind>) => cabaret.rebase(change, undefined, allow);
-  const rebased = await despite(`Rebase ${called}`, "Rebase Anyway", rebasing);
-  if (rebased === undefined) {
-    return { report: `did not rebase ${called}`, complete: false };
-  }
-  const rebase = rebased.done;
-  const report = [
-    rebase.merged.size === 0
-      ? `${called} is already up to date`
-      : `rebased ${called} onto ${await calledAll(cabaret, rebase.merged)}`,
-  ];
-  if (rebase.conflicts.size > 0) {
-    report.push(`conflicts in ${words(rebase.conflicts)}`);
-  }
-  if (rebase.remaining.size > 0) {
-    report.push(`resolve them and rebase again to continue onto ${await calledAll(cabaret, rebase.remaining)}`);
-  }
-  return { report: report.join("; "), complete: rebase.conflicts.size === 0 && rebase.remaining.size === 0 };
-}
+import { notify, type Plan, type Step } from "./sequence.js";
+import { calledAll, despite, perform } from "./session.js";
 
 function askTitle(title: string): Thenable<string | undefined> {
   return vscode.window.showInputBox({ title, prompt: "Title of the new change", ignoreFocusOut: true });
 }
 
-export async function createChild(cabaret: Cabaret, parent: ChangeId): Promise<Outcome | undefined> {
-  const calledParent = await cabaret.called(parent);
-  const title = await askTitle(`Cabaret: Create Child of ${calledParent}`);
-  if (title === undefined) {
-    return undefined;
-  }
-  const creating = (allow: Set<SafeguardKind>) => cabaret.create(title, parent, allow);
-  const created = await despite(`Create ${title}`, "Create Anyway", creating);
-  if (created === undefined) {
-    return undefined;
-  }
-  const change = created.done;
-  return {
-    report: `created ${await cabaret.called(change)} with parent ${calledParent}`,
-    show: { kind: "Show", change },
-  };
+export async function createChild(cabaret: Cabaret, parent: ChangeId): Promise<Done | undefined> {
+  const title = await askTitle(`Cabaret: Create Child of ${await cabaret.called(parent)}`);
+  return title === undefined ? undefined : perform(cabaret, { kind: "CreateChild", change: parent, title });
 }
 
-export async function createParent(cabaret: Cabaret, child: ChangeId): Promise<Outcome | undefined> {
-  const calledChild = await cabaret.called(child);
-  const title = await askTitle(`Cabaret: Create Parent of ${calledChild}`);
-  if (title === undefined) {
-    return undefined;
-  }
-  const creating = (allow: Set<SafeguardKind>) => cabaret.createParent(title, child, allow);
-  const created = await despite(`Create ${title}`, "Create Anyway", creating);
-  if (created === undefined) {
-    return undefined;
-  }
-  const parent = created.done;
-  return {
-    report: `created ${await cabaret.called(parent)} as parent of ${calledChild}`,
-    show: { kind: "Show", change: parent },
-  };
+export async function createParent(cabaret: Cabaret, child: ChangeId): Promise<Done | undefined> {
+  const title = await askTitle(`Cabaret: Create Parent of ${await cabaret.called(child)}`);
+  return title === undefined ? undefined : perform(cabaret, { kind: "CreateParent", change: child, title });
 }
 
-export async function addOwner(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
-  const called = await cabaret.called(change);
+export async function addOwner(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
   const owner = await vscode.window.showInputBox({
-    title: `Cabaret: Add Owner of ${called}`,
+    title: `Cabaret: Add Owner of ${await cabaret.called(change)}`,
     prompt: "Email of the new owner",
     ignoreFocusOut: true,
   });
-  if (owner === undefined) {
-    return undefined;
-  }
-  await cabaret.addOwner(change, owner);
-  return `added ${owner} as an owner of ${called}`;
+  return owner === undefined ? undefined : perform(cabaret, { kind: "AddOwner", change, owner });
 }
 
-export async function removeOwner(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
+export async function removeOwner(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
   const called = await cabaret.called(change);
   const { owners } = await cabaret.change(change);
   const owner = await vscode.window.showQuickPick([...owners], { title: `Cabaret: Remove Owner of ${called}` });
-  if (owner === undefined) {
-    return undefined;
-  }
-  const removing = (allow: Set<SafeguardKind>) => cabaret.removeOwner(change, owner, allow);
-  if ((await despite(`Remove ${owner} as an owner of ${called}`, "Remove Anyway", removing)) === undefined) {
-    return undefined;
-  }
-  return `removed ${owner} as an owner of ${called}`;
+  return owner === undefined ? undefined : perform(cabaret, { kind: "RemoveOwner", change, owner });
 }
 
-export async function addParent(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
-  const called = await cabaret.called(change);
-  const parent = await pickChange(cabaret, `Cabaret: Add Parent of ${called}`);
-  if (parent === undefined) {
-    return undefined;
-  }
-  const calledParent = await cabaret.called(parent);
-  const attempt = (allow: Set<SafeguardKind>) => cabaret.addParent(change, parent, allow);
-  if ((await despite(`Add ${calledParent} as a parent of ${called}`, "Add Anyway", attempt)) === undefined) {
-    return undefined;
-  }
-  return `added ${calledParent} as a parent of ${called}`;
+export async function addParent(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
+  const parent = await pickChange(cabaret, `Cabaret: Add Parent of ${await cabaret.called(change)}`);
+  return parent === undefined ? undefined : perform(cabaret, { kind: "AddParent", change, parent });
 }
 
-export async function removeParent(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
+export async function removeParent(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
   const called = await cabaret.called(change);
   const items = await changeItems(cabaret, (await cabaret.change(change)).parents);
-  const parent = (
-    await vscode.window.showQuickPick(items, {
-      title: `Cabaret: Remove Parent of ${called}`,
-      placeHolder: items.length === 0 ? `${called} declares no parents` : undefined,
-    })
-  )?.change;
-  if (parent === undefined) {
-    return undefined;
-  }
-  const calledParent = await cabaret.called(parent);
-  const attempt = (allow: Set<SafeguardKind>) => cabaret.removeParent(change, parent, allow);
-  if ((await despite(`Remove ${calledParent} as a parent of ${called}`, "Remove Anyway", attempt)) === undefined) {
-    return undefined;
-  }
-  return `removed ${calledParent} as a parent of ${called}`;
-}
-
-export async function fixParents(cabaret: Cabaret, change: ChangeId): Promise<string | undefined> {
-  const called = await cabaret.called(change);
-  const attempt = (allow: Set<SafeguardKind>) => cabaret.fixParents(change, allow);
-  if ((await despite(`Fix parents of ${called}`, "Fix Anyway", attempt)) === undefined) {
-    return undefined;
-  }
-  return `parents of ${called} are now ${await calledAll(cabaret, (await cabaret.change(change)).parents)}`;
+  const picked = await vscode.window.showQuickPick(items, {
+    title: `Cabaret: Remove Parent of ${called}`,
+    placeHolder: items.length === 0 ? `${called} declares no parents` : undefined,
+  });
+  return picked === undefined ? undefined : perform(cabaret, { kind: "RemoveParent", change, parent: picked.change });
 }
 
 /** The change among `changes` checked out in this window's workspace, if any. */
@@ -182,9 +94,7 @@ async function deleteHereAndCloseFolder(cabaret: Cabaret, change: ChangeId): Pro
 
 /** Delete the workspace holding `change`, asking should safeguards refuse it; false when the user declines. */
 async function deleteWorkspace(cabaret: Cabaret, change: ChangeId): Promise<boolean> {
-  const called = await cabaret.called(change);
-  const deleting = (allow: Set<SafeguardKind>) => cabaret.workspaceRemove(change, allow);
-  return (await despite(`Delete the workspace holding ${called}`, "Delete Anyway", deleting)) !== undefined;
+  return (await despite((allow) => cabaret.workspaceRemove(change, allow))) !== undefined;
 }
 
 /** Those of `changes` with a workspace of their own, which nothing else is checked out in. */
@@ -269,18 +179,9 @@ export async function planLand(cabaret: Cabaret, changes: ChangeId[]): Promise<P
   return {
     next: (left) => cabaret.nextToLand(left),
     step: async (change) => {
-      const called = await cabaret.called(change);
-      const landing = (allow: Set<SafeguardKind>) => cabaret.land(change, allow);
-      const land = await despite(`Land ${called}`, "Land Anyway", landing);
-      if (land === undefined) {
-        return { report: `did not land ${called}`, complete: false };
-      }
-      const into = await cabaret.called(land.done.into);
-      if (land.done.kind === "Queued") {
-        // Nothing on it can land until it has, and its workspace is still of use should it be dropped.
-        return { report: `queued ${called} to land into ${into}`, complete: false };
-      }
-      return cleanup.after(change, { report: `landed ${called} into ${into}`, complete: true });
+      const landed = await perform(cabaret, { kind: "Land", change });
+      // One only queued keeps its workspace, which is still of use should it be dropped.
+      return landed?.complete ? cleanup.after(change, landed) : landed;
     },
     finish: cleanup.finish,
   };
@@ -297,51 +198,28 @@ export async function planDeleteWorkspaces(cabaret: Cabaret, changes: ChangeId[]
       if (change === here) {
         return { report: `left the workspace holding ${called}, open in this window, for last`, complete: true };
       }
-      if (!(await deleteWorkspace(cabaret, change))) {
-        return { report: `did not delete the workspace holding ${called}`, complete: false };
-      }
-      return { report: `deleted the workspace holding ${called}`, complete: true };
+      const deleted = await deleteWorkspace(cabaret, change);
+      return deleted ? { report: `deleted the workspace holding ${called}`, complete: true } : undefined;
     },
     finish: here === undefined ? undefined : () => deleteHereAndCloseFolder(cabaret, here),
   };
 }
 
-async function toggleArchived(cabaret: Cabaret, change: ChangeId): Promise<Step> {
-  const called = await cabaret.called(change);
+async function toggleArchived(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
   const { archived } = await cabaret.change(change);
-  const [verb, done] = archived ? ["Unarchive", "unarchived"] : ["Archive", "archived"];
-  const toggling = (allow: Set<SafeguardKind>) =>
-    archived ? cabaret.unarchive(change, allow) : cabaret.archive(change, allow);
-  if ((await despite(`${verb} ${called}`, `${verb} Anyway`, toggling)) === undefined) {
-    return { report: `did not ${verb.toLowerCase()} ${called}`, complete: false };
-  }
-  return { report: `${done} ${called}`, complete: true };
+  return perform(cabaret, { kind: archived ? "Unarchive" : "Archive", change });
 }
 
-/** Endorse the change, asking before endorsing despite safeguards, or withdraw an endorsement. */
-export async function toggleEndorsed(cabaret: Cabaret, change: ChangeId): Promise<Step> {
-  const called = await cabaret.called(change);
+/** Endorse the change, or withdraw an endorsement. */
+export async function toggleEndorsed(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
   const [{ endorsers }, you] = await Promise.all([cabaret.change(change), cabaret.identity()]);
-  if (endorsers.has(you)) {
-    await cabaret.unendorse(change);
-    return { report: `withdrew endorsement of ${called}`, complete: true };
-  }
-  const endorsing = (allow: Set<SafeguardKind>) => cabaret.endorse(change, allow);
-  if ((await despite(`Endorse ${called}`, "Endorse Anyway", endorsing)) === undefined) {
-    return { report: `did not endorse ${called}`, complete: false };
-  }
-  return { report: `endorsed ${called}`, complete: true };
+  return perform(cabaret, { kind: endorsers.has(you) ? "Unendorse" : "Endorse", change });
 }
 
-/** Put the change up for review by the next wider audience, asking before going despite safeguards. */
-export async function widenReviewing(cabaret: Cabaret, change: ChangeId): Promise<Step> {
-  const called = await cabaret.called(change);
-  const widening = (allow: Set<SafeguardKind>) => cabaret.widenReviewing(change, allow);
-  const widened = await despite(`Widen review of ${called}`, "Widen Anyway", widening);
-  if (widened === undefined) {
-    return { report: `did not widen review of ${called}`, complete: false };
-  }
-  return { report: `${called} reviewing: ${widened.done}`, complete: true };
+/** Put the change up for review by the next wider audience. */
+export async function widenReviewing(cabaret: Cabaret, change: ChangeId): Promise<Step | undefined> {
+  const widened = await despite((allow) => cabaret.widenReviewing(change, allow));
+  return widened && { report: `${await cabaret.called(change)} reviewing: ${widened.done}`, complete: true };
 }
 
 /**
@@ -368,7 +246,7 @@ export async function planToggleArchived(cabaret: Cabaret, changes: ChangeId[]):
     order,
     step: async (change) => {
       const toggled = await toggleArchived(cabaret, change);
-      return toggled.complete ? cleanup.after(change, toggled) : toggled;
+      return toggled?.complete ? cleanup.after(change, toggled) : toggled;
     },
     finish: cleanup.finish,
   };

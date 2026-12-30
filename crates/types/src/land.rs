@@ -15,7 +15,6 @@ pub struct Land {
 
 /// What asking to land a change came to.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind"))]
 pub enum Landing {
     /// It landed in `into`.
     Landed { into: ChangeId },

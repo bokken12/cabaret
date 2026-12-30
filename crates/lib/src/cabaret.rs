@@ -48,7 +48,6 @@ pub enum Place<'a> {
 
 /// What [`Cabaret::rebase`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Rebase {
     /// The parents merged in; empty when the change already contained them all.
     pub merged: BTreeSet<ChangeId>,

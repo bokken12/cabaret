@@ -1,8 +1,7 @@
-import { type Cabaret, type ChangeId, type SafeguardKind } from "@cabaret/node";
+import { type Cabaret, type ChangeId, type Done } from "@cabaret/node";
 import * as vscode from "vscode";
 
-import { type Pages } from "./pages.js";
-import { despite, viewedCabaret } from "./session.js";
+import { perform, viewedCabaret } from "./session.js";
 
 export const DESCRIPTION_SCHEME = "cabaret-description";
 
@@ -43,7 +42,8 @@ export class DescriptionProvider implements vscode.FileSystemProvider {
   async writeFile(uri: vscode.Uri, content: Uint8Array): Promise<void> {
     const change = descriptionChange(uri);
     const text = Buffer.from(content).toString();
-    await viewedCabaret().setDescription(change, text.trim() === "" ? undefined : text);
+    const description = text.trim() === "" ? undefined : text;
+    await perform(viewedCabaret(), { kind: "SetDescription", change, description });
   }
 
   readDirectory(): never {
@@ -68,7 +68,7 @@ export async function editDescription(change: ChangeId): Promise<void> {
 }
 
 /** Titles are one line, so they are edited in an input box rather than a buffer like descriptions. */
-export async function editTitle(cabaret: Cabaret, pages: Pages, change: ChangeId): Promise<void> {
+export async function editTitle(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
   const called = await cabaret.called(change);
   const { title } = await cabaret.change(change);
   const edited = (
@@ -80,11 +80,7 @@ export async function editTitle(cabaret: Cabaret, pages: Pages, change: ChangeId
     })
   )?.trim();
   if (edited === undefined || edited === (title ?? "")) {
-    return;
+    return undefined;
   }
-  const setting = (allow: Set<SafeguardKind>) => cabaret.setTitle(change, edited === "" ? undefined : edited, allow);
-  if ((await despite(`Retitle ${called}`, "Retitle Anyway", setting)) === undefined) {
-    return;
-  }
-  await pages.refreshOpen();
+  return perform(cabaret, { kind: "SetTitle", change, title: edited === "" ? undefined : edited });
 }

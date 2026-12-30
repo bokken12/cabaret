@@ -1,4 +1,4 @@
-import { type Cabaret, type ChangedFile } from "@cabaret/node";
+import { type Action, type Cabaret, type ChangedFile } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import {
@@ -13,7 +13,8 @@ import { activeLand } from "./pageContext.js";
 import { type Page, type Pages } from "./pages.js";
 import { activeChange, changeItems } from "./pickChange.js";
 import { type CommittedView, enclosing, pageKind } from "./routes.js";
-import { words } from "./session.js";
+import { notify } from "./sequence.js";
+import { perform, words } from "./session.js";
 import { enterFile } from "./workspaces.js";
 
 type Direction = "up" | "down";
@@ -143,6 +144,13 @@ async function diffSelected(cabaret: Cabaret, page: Page): Promise<void> {
   await openFileDiffs(cabaret, route.view, route, await page.selectedFiles());
 }
 
+async function performMark(cabaret: Cabaret, mark: Action & { kind: "Mark" }): Promise<void> {
+  const done = await perform(cabaret, mark);
+  if (done !== undefined) {
+    notify(done.report);
+  }
+}
+
 /**
  * `! m` on a file diff: record its files as reviewed up to the tip the diff shows, then move on to
  * the next file in the view as `$` would; after the last, wrap to the view's first file still
@@ -159,10 +167,7 @@ async function markFiles(cabaret: Cabaret, pages: Pages, { view, change, land, p
   if (index === -1) {
     throw new Error(`${words(paths)} is no longer in ${await cabaret.called(change)}'s diff`);
   }
-  await cabaret.mark(change, paths, tip, land);
-  vscode.window.showInformationMessage(
-    `Cabaret: marked ${words(paths)} of ${await cabaret.called(change)} reviewed up to ${tip.slice(0, 8)}`,
-  );
+  await performMark(cabaret, { kind: "Mark", change, land, tip, paths: new Set(paths) });
   const unreviewed = new Set((await cabaret.viewFiles(change, "review", land)).map((file) => file.path));
   const next = files[index + 1] ?? files.find((file) => unreviewed.has(file.path));
   await (next === undefined
@@ -177,10 +182,8 @@ async function markSelected(cabaret: Cabaret, pages: Pages, page: Page): Promise
     throw new Error(`the ${pageKind(route)} page lists nothing to review`);
   }
   const paths = (await page.selectedFiles()).map((file) => file.path);
-  await cabaret.mark(route.change, paths, undefined, route.land);
-  vscode.window.showInformationMessage(
-    `Cabaret: marked ${words(paths)} of ${await cabaret.called(route.change)} reviewed`,
-  );
+  const { tip } = await cabaret.viewDiff(route.change, route.view, paths, route.land);
+  await performMark(cabaret, { kind: "Mark", change: route.change, land: route.land, tip, paths: new Set(paths) });
   await pages.refreshOpen();
 }
 

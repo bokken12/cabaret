@@ -6,6 +6,8 @@ import { setTimeout } from "node:timers/promises";
 import { type Route } from "@cabaret/node";
 import * as vscode from "vscode";
 
+import { early, feature } from "./fixture.js";
+
 const active = () => vscode.window.tabGroups.activeTabGroup.activeTab;
 
 /** Every tab by the kind of thing it shows, the active one marked. */
@@ -61,7 +63,7 @@ suite("pages", () => {
   });
 
   test("diffs open beside the page they lead back to", async () => {
-    await openPage({ kind: "Show", change: "feature" });
+    await openPage({ kind: "Show", change: feature });
     const actual = [
       await transcript(["cabaret.diff"]),
       await stepIn(),
@@ -88,7 +90,7 @@ cabaret.stepOut
   });
 
   test("marking file diffs reviewed moves through review back to its page", async () => {
-    await openPage({ kind: "Files", view: "review", change: "feature" });
+    await openPage({ kind: "Files", view: "review", change: feature });
     const actual = (await stepIn()) + (await transcript(["cabaret.mark", "cabaret.mark"]));
     assert.equal(
       actual,
@@ -106,7 +108,7 @@ cabaret.mark
 
   test("a page in view follows commits made elsewhere", async () => {
     // Emptied by the marks above, so with nothing to step into until there is something new.
-    await openPage({ kind: "Files", view: "review", change: "feature" });
+    await openPage({ kind: "Files", view: "review", change: feature });
     writeFileSync(join(workspace(), "src/new.txt"), "new\n");
     git("add", "src/new.txt");
     git("commit", "--message=new");
@@ -118,7 +120,7 @@ cabaret.mark
   });
 
   test("a page coming back into view shows what changed while it was hidden", async () => {
-    await openPage({ kind: "Files", view: "workspace", change: "feature" });
+    await openPage({ kind: "Files", view: "workspace", change: feature });
     const readme = vscode.Uri.file(join(workspace(), "README.md"));
     await vscode.window.showTextDocument(readme, { preview: false });
     const file = join(workspace(), "src/a.txt");
@@ -142,7 +144,7 @@ cabaret.mark
 
   test("a landed change opens as it landed, down to the files that land brought", async () => {
     const land = git("rev-parse", "main").trim();
-    await openPage({ kind: "Files", view: "diff", change: "early", land });
+    await openPage({ kind: "Files", view: "diff", change: early, land });
     const actual =
       (await stepIn()) +
       (await transcript(["cabaret.stepDown", "cabaret.stepOut", "cabaret.stepOut", "cabaret.stepOut"]));
@@ -165,8 +167,8 @@ cabaret.stepOut
   });
 
   test("viewing as someone else writes nothing", async () => {
-    const log = () => git("rev-parse", "refs/cabaret/changes/feature");
-    await openPage({ kind: "Show", change: "feature" });
+    const log = () => git("rev-parse", `refs/cabaret/changes/${feature}`);
+    await openPage({ kind: "Show", change: feature });
     const before = log();
     await vscode.commands.executeCommand("cabaret.viewAs", "bob@example.com");
     try {
@@ -185,19 +187,20 @@ cabaret.stepOut
   });
 
   test("saving an unchanged description succeeds", async () => {
-    const description = vscode.Uri.from({ scheme: "cabaret-description", path: "/feature.md" });
+    const description = vscode.Uri.from({ scheme: "cabaret-description", path: `/${feature}.md` });
     const save = (text: string) => vscode.workspace.fs.writeFile(description, Buffer.from(text));
     await save("Described.\n");
     await save("Described.\n");
     await save("");
     await save("");
   });
+
   test("a file right-clicked on the review page is marked where the cursor is", async () => {
-    const lastAction = () => git("log", "-1", "--format=%B", "refs/cabaret/changes/feature");
+    const lastAction = () => git("log", "-1", "--format=%B", `refs/cabaret/changes/${feature}`);
     writeFileSync(join(workspace(), "src/c.txt"), "c\n");
-    await openPage({ kind: "Files", view: "workspace", change: "feature" });
+    await openPage({ kind: "Files", view: "workspace", change: feature });
     await vscode.commands.executeCommand("cabaret.commitAll");
-    await openPage({ kind: "Files", view: "review", change: "feature" });
+    await openPage({ kind: "Files", view: "review", change: feature });
     // Until the page's script has said where its cursor is, there is no file to mark.
     while (!lastAction().includes("src/c.txt")) {
       await vscode.commands.executeCommand("cabaret.mark", { webviewSection: "unreviewed" });
@@ -206,12 +209,24 @@ cabaret.stepOut
     assert.match(lastAction(), /"action":"mark".*"file":"src\/c\.txt"/);
   });
 
+  test("a command acts on the change its page is about", async () => {
+    const lastAction = () => git("log", "-1", "--format=%B", `refs/cabaret/changes/${feature}`);
+    await openPage({ kind: "Show", change: feature });
+    await vscode.commands.executeCommand("cabaret.widenReviewing");
+    assert.match(lastAction(), /"action":"set-reviewing","reviewing":"owners"/);
+    // Everything is marked by now, so no safeguard asks first.
+    await vscode.commands.executeCommand("cabaret.toggleEndorsed");
+    assert.match(lastAction(), /"action":"endorse"/);
+    await vscode.commands.executeCommand("cabaret.toggleEndorsed");
+    assert.match(lastAction(), /"action":"unendorse"/);
+  });
+
   test("a page without rows has no cursor to step in from", async () => {
     // Nothing reports the page's script having shown each page.
     const shown = () => setTimeout(500);
     await openPage({ kind: "Home", section: "outbox" });
     await shown();
-    await openPage({ kind: "Files", view: "review", change: "feature" });
+    await openPage({ kind: "Files", view: "review", change: feature });
     await shown();
     assert.equal(await transcript(["cabaret.stepIn"]), "cabaret.stepIn\n  > page feature\n");
   });

@@ -34,7 +34,7 @@ async function done(attempt) {
 
 /**
  * A trunk `main` that `early` has landed in, and `feature` on it adding two files, checked out in
- * the workspace returned.
+ * the `workspace` returned, with the id of each.
  */
 async function fixture() {
   const workspace = join(root, "main");
@@ -51,20 +51,22 @@ async function fixture() {
   git("add", ".");
   git("commit", "--message=initial");
   const cabaret = new Cabaret(workspace);
-  await done(cabaret.create("early", "main", ["short-id"], "early"));
-  await done(cabaret.workspaceSwitch("early", []));
+  const perform = (action) => done(cabaret.perform(action, []));
+  const { created: early } = await perform({ kind: "CreateChild", change: "main", title: "early" });
+  await done(cabaret.workspaceSwitch(early, []));
   write({ "early.txt": "early\n", "notes/early.md": "early\n" });
-  await done(cabaret.commit("early", [], []));
+  await done(cabaret.commit(early, [], []));
   await done(cabaret.workspaceSwitch("main", []));
   // Reviewed and endorsed, so that the land leaves nothing of it on the home page.
-  await cabaret.mark("early", ["early.txt", "notes/early.md"]);
-  await done(cabaret.endorse("early", []));
-  await done(cabaret.land("early", []));
-  await done(cabaret.create("feature", "main", ["short-id"], "feature"));
-  await done(cabaret.workspaceSwitch("feature", []));
+  const { tip } = await cabaret.change(early);
+  await perform({ kind: "Mark", change: early, tip, paths: ["early.txt", "notes/early.md"] });
+  await perform({ kind: "Endorse", change: early });
+  await perform({ kind: "Land", change: early });
+  const { created: feature } = await perform({ kind: "CreateChild", change: "main", title: "feature" });
+  await done(cabaret.workspaceSwitch(feature, []));
   write({ "src/a.txt": "a\n", "src/b.txt": "b\n" });
-  await done(cabaret.commit("feature", [], []));
-  return workspace;
+  await done(cabaret.commit(feature, [], []));
+  return { workspace, early, feature };
 }
 
 /**
@@ -89,13 +91,15 @@ async function backgroundVSCode() {
 
 const useInstallation = process.platform === "darwin" ? { fromPath: await backgroundVSCode() } : undefined;
 
+const { workspace, early, feature } = await fixture();
+
 export default defineConfig({
   files: "out/test/*.test.js",
-  workspaceFolder: await fixture(),
+  workspaceFolder: workspace,
   useInstallation,
   // Valued, as test-cli appends the workspace folder, which a bare unknown flag would swallow.
   // Chromium reads it only on macOS.
   launchArgs: ["--disable-extensions", "--use-mock-keychain=true", `--user-data-dir=${join(root, "user")}`],
-  env,
+  env: { ...env, EARLY: early, FEATURE: feature },
   mocha: { ui: "tdd", timeout: 20_000 },
 });

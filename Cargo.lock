@@ -172,6 +172,8 @@ version = "0.0.0"
 dependencies = [
  "cabaret-lib",
  "form_urlencoded",
+ "napi",
+ "napi-derive",
  "nonempty-collections",
  "serde_json",
  "strum",

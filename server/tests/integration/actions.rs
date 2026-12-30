@@ -7,7 +7,7 @@ use cabaret_html::{
     sequence::{Each, Sequence},
     view::View,
 };
-use cabaret_lib::{ChangeId, DiffView, HomeSection, Reviewing, Route, safeguard::SafeguardKind};
+use cabaret_lib::{ChangeId, DiffView, HomeSection, RepoPaths, Reviewing, Route, safeguard::SafeguardKind};
 use cabaret_server::app::{App, Provenance};
 use expect_test::expect;
 use http::{
@@ -571,9 +571,9 @@ fn every_submission_parses_back_from_its_fields() {
             change: change.clone(),
             land: None,
             tip,
-            paths: nebts!["a b.rs".parse().unwrap(), "c&d.rs".parse().unwrap()],
+            paths: RepoPaths(nebts!["a b.rs".parse().unwrap(), "c&d.rs".parse().unwrap()]),
         },
-        Action::Mark { change: change.clone(), land: Some(tip), tip, paths: nebts!["a".parse().unwrap()] },
+        Action::Mark { change: change.clone(), land: Some(tip), tip, paths: RepoPaths(nebts!["a".parse().unwrap()]) },
         Action::Endorse { change: change.clone() },
         Action::Unendorse { change: change.clone() },
         Action::Rebase { change: change.clone() },

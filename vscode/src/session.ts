@@ -1,4 +1,12 @@
-import { Cabaret, type ChangeId, type Identity, type Refused, type SafeguardKind } from "@cabaret/node";
+import {
+  type Action,
+  Cabaret,
+  type ChangeId,
+  type Done,
+  type Identity,
+  type Refused,
+  type SafeguardKind,
+} from "@cabaret/node";
 import * as vscode from "vscode";
 
 /** The cabaret workspace this window is open on. */
@@ -78,37 +86,42 @@ function isRefused(result: unknown): result is Refused {
 }
 
 /**
- * `attempt`, and whenever safeguards not yet allowed refuse it, asking whether to `action` anyway
+ * `attempt`, and whenever safeguards not yet allowed refuse it, asking whether to proceed anyway
  * and retrying with those allowed too; what it did once it goes ahead, undefined once the user
  * declines.
  */
-export async function despite<Done>(
-  action: string,
-  proceed: string,
-  attempt: (allow: Set<SafeguardKind>) => Promise<Done | Refused>,
-): Promise<{ done: Done } | undefined> {
+export async function despite<Result>(
+  attempt: (allow: Set<SafeguardKind>) => Promise<Result | Refused>,
+): Promise<{ done: Result } | undefined> {
   const allow = new Set<SafeguardKind>();
   for (;;) {
     const result = await attempt(allow);
     if (!isRefused(result)) {
       return { done: result };
     }
-    const again = result.safeguards.filter(({ kind }) => allow.has(kind));
+    const { command, safeguards } = result;
+    const again = safeguards.filter(({ kind }) => allow.has(kind));
     if (again.length > 0) {
       throw new Error(
-        `cannot ${action}: refused by safeguards already allowed: ${words(again.map(({ kind }) => kind))}`,
+        `cannot ${command}: refused by safeguards already allowed: ${words(again.map(({ kind }) => kind))}`,
       );
     }
+    const proceed = "Proceed Anyway";
     const choice = await vscode.window.showWarningMessage(
-      `${action} anyway?`,
-      { modal: true, detail: result.safeguards.map(({ message }) => message).join("\n") },
+      `${command} anyway?`,
+      { modal: true, detail: safeguards.map(({ message }) => message).join("\n") },
       proceed,
     );
     if (choice !== proceed) {
       return undefined;
     }
-    for (const { kind } of result.safeguards) {
+    for (const { kind } of safeguards) {
       allow.add(kind);
     }
   }
+}
+
+/** Do `action`, asking before going despite safeguards; undefined once the user declines. */
+export async function perform(cabaret: Cabaret, action: Action): Promise<Done | undefined> {
+  return (await despite((allow) => cabaret.perform(action, allow)))?.done;
 }
