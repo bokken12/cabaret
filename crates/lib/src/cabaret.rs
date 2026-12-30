@@ -305,7 +305,7 @@ impl Cabaret {
     /// The change's overview drawn as text: as it now is, or as a land left it.
     pub fn show_text<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<String> {
         let at = at.into();
-        Ok(self.store.query(|txn| overview(txn, self.audience, at))?.text(at.change, self.hints()?))
+        Ok(self.store.query(|txn| overview(txn, self.audience, at))?.text(at.change))
     }
 
     /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty).

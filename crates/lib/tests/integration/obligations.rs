@@ -133,7 +133,7 @@ fn change_not_up_for_review_by_all_asks_nobody_obliged() {
         nothing waiting on bob@example.com
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
-    expect!["[!v] request review"].assert_eq(&next_step(&fixture));
+    expect!["request review"].assert_eq(&next_step(&fixture));
     fixture.review_by_all("child");
     expect!["review by bob@example.com"].assert_eq(&next_step(&fixture));
     expect!["refused: files left to review by: bob@example.com"].assert_eq(&land(&fixture));
@@ -531,7 +531,7 @@ fn rule_parent_gained_since_refuses_land_until_rebased() {
     fixture.commit("main", &[(".cabaret/obligations.toml", SCHEMAS_BLOCKED)]);
     expect!["refused: main has since changed obligations in .cabaret/obligations.toml; rebase first"]
         .assert_eq(&land(&fixture));
-    expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture));
+    expect!["rebase onto main"].assert_eq(&next_step(&fixture));
     fixture.cabaret.rebase(&id("child"), None, &BTreeSet::new()).unwrap();
     expect!["refused: files left to review by: bob@example.com"].assert_eq(&land(&fixture));
 }
