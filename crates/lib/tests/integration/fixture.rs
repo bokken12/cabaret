@@ -17,8 +17,8 @@ use std::{
 };
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, DiffView, Error, ForgeChangeId, Identity, Landing, Pathspec,
-    Result, Reviewing, RevisionId, TreeId,
+    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, DiffView, Error, ForgeChangeId, HomeDetail, HomeStatus, Identity,
+    Landing, Pathspec, Result, Reviewing, RevisionId, TreeId, WorkspaceState,
     log::{self, EventPlace, ForgeEvent, Format, LogAction},
     safeguard::SafeguardKind,
 };
@@ -72,6 +72,52 @@ pub fn outcome<T>(attempt: Result<T>, done: impl FnOnce(T) -> String) -> String 
 
 /// [`outcome`] of what has nothing to say when done.
 pub fn shown(attempt: Result<()>) -> String { outcome(attempt, |()| "done".to_owned()) }
+
+/// Each section of `viewer`'s home, its changes a line each: those it is about with what it says of
+/// them, and their ancestors with only the changes they are on.
+pub fn home_facts(cabaret: &Cabaret, viewer: &Identity) -> String {
+    let home = cabaret.home(viewer).unwrap();
+    let sections = home.sections().map(|(section, graph)| {
+        let mut out = format!("{}\n", section.heading());
+        for (key, node) in &graph.nodes {
+            out.push_str(&cabaret_lib::name(&key.change, node.title.as_deref()));
+            if key.land.is_some() {
+                out.push_str(" (as landed)");
+            }
+            if node.archived {
+                out.push_str(" (archived)");
+            }
+            if !node.parents.is_empty() {
+                let parents = node.parents.iter().map(|parent| parent.change.to_string()).collect::<Vec<_>>();
+                write!(out, " on {}", parents.join(", ")).unwrap();
+            }
+            if let Some(HomeDetail { status, crs, urgency }) = &node.detail {
+                let status = status.as_ref().map(|status| match status {
+                    HomeStatus::Review { files } => format!("{files} to review"),
+                    HomeStatus::Endorse => "endorse".to_owned(),
+                    HomeStatus::FixCrs => "fix CRs".to_owned(),
+                    HomeStatus::Owned { next_step } => next_step.to_string(),
+                    HomeStatus::Workspace { path, state } => {
+                        let state = match state {
+                            WorkspaceState::Clean => "",
+                            WorkspaceState::Uncommitted => " uncommitted",
+                            WorkspaceState::Missing => " missing",
+                        };
+                        format!("in {}{state}", path.display())
+                    }
+                });
+                let crs = (*crs > 0).then(|| format!("CRs: {crs}"));
+                let urgency = urgency.map(|urgency| format!("{urgency:?}"));
+                let facts = status.into_iter().chain(crs).chain(urgency).collect::<Vec<_>>();
+                write!(out, ": {}", facts.join(" · ")).unwrap();
+            }
+            out.push('\n');
+        }
+        out
+    });
+    let freshness = home.freshness().map(|freshness| freshness + "\n");
+    sections.chain(freshness).collect::<Vec<_>>().join("\n")
+}
 
 /// Picks below the number asked for, the same ones each time for a `seed`.
 pub fn choices(seed: u64) -> impl FnMut(usize) -> usize {

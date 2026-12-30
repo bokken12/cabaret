@@ -1092,9 +1092,6 @@ impl Cabaret {
             })
         })
     }
-
-    /// Every section of `viewer`'s home, drawn as text.
-    pub fn home_text(&self, viewer: &Identity) -> Result<String> { self.home(viewer)?.text() }
 }
 
 /// Check the parents of `change` once some are added.

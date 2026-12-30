@@ -7,7 +7,7 @@ use std::{collections::BTreeSet, fmt::Write};
 use cabaret_lib::{Actor, DiffView, Identity};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, alice, bob, home_facts, id};
 
 /// `child` on `main` at origin, reviewed and endorsed, and two repositories of alice's synced with it.
 fn shared() -> (Fixture, [Fixture; 2]) {
@@ -37,7 +37,7 @@ fn unarchive(fixture: &Fixture) { fixture.cabaret.unarchive(&id("child"), &BTree
 
 /// What `viewer`'s inbox asks of them.
 fn inbox(fixture: &Fixture, viewer: &Identity) -> String {
-    fixture.cabaret.home_text(viewer).unwrap().split("\n\n").next().unwrap().to_owned()
+    home_facts(&fixture.cabaret, viewer).split("\n\n").next().unwrap().to_owned()
 }
 
 /// How `child` reads: whether it is open, and what it holds over `main`.
@@ -63,13 +63,10 @@ fn commit_pushed_while_another_lands_waits_for_the_change_to_be_unarchived() {
         expect!["archived child.txt"].assert_eq(&child(fixture));
         expect![[r#"
             Inbox
-            ◌   main
-            ╰─○   child  unarchive for commits made since"#]]
+            child (archived) on main: unarchive for commits made since · Chore
+            main"#]]
         .assert_eq(&inbox(fixture, &alice()));
-        expect![[r#"
-            Inbox
-            nothing waiting on bob@example.com"#]]
-        .assert_eq(&inbox(fixture, &bob()));
+        expect!["Inbox"].assert_eq(&inbox(fixture, &bob()));
     }
 
     unarchive(&committer);

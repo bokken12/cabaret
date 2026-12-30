@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use cabaret_lib::{Cabaret, Identity, Result};
+use cabaret_lib::{Cabaret, Result};
 use clap::{Parser, Subcommand, ValueHint};
 
 pub mod args;
@@ -33,12 +33,6 @@ enum Command {
         /// import-export-all would.
         #[arg(long)]
         dry_run: bool,
-    },
-    /// Show your open changes as a stack graph.
-    Home {
-        /// Identity to view as; defaults to git's user.email.
-        #[arg(long = "as")]
-        viewer: Option<Identity>,
     },
     /// Make a new repository. An empty directory gets one laid out with a workspace per change
     /// beside it; a directory with contents becomes the main workspace, as git init does.
@@ -86,14 +80,6 @@ pub fn run() -> Result<()> {
                     "squashed {change}: the forge landed it without its history, so whatever was built on it meets its work again when rebasing"
                 );
             }
-        }
-        Command::Home { viewer } => {
-            let cabaret = cabaret()?;
-            let viewer = match viewer {
-                Some(viewer) => viewer,
-                None => cabaret.identity()?,
-            };
-            print!("{}", cabaret.home_text(&viewer)?);
         }
         Command::Init { dir, from } => {
             let dir = match dir {
