@@ -51,18 +51,18 @@ async function fixture() {
   git("add", ".");
   git("commit", "--message=initial");
   const cabaret = new Cabaret(workspace);
-  const perform = (change, action) => done(cabaret.perform(change, action, []));
-  const { created: early } = await perform("main", { kind: "CreateChild", title: "early" });
+  const perform = (action) => done(cabaret.perform(action, []));
+  const { created: early } = await perform({ kind: "CreateChild", change: "main", title: "early" });
   await done(cabaret.workspaceSwitch(early, []));
   write({ "early.txt": "early\n", "notes/early.md": "early\n" });
   await done(cabaret.commit(early, [], []));
   await done(cabaret.workspaceSwitch("main", []));
   // Reviewed and endorsed, so that the land leaves nothing of it on the home page.
   const { tip } = await cabaret.change(early);
-  await perform(early, { kind: "Mark", tip, paths: ["early.txt", "notes/early.md"] });
-  await perform(early, { kind: "Endorse" });
-  await perform(early, { kind: "Land" });
-  const { created: feature } = await perform("main", { kind: "CreateChild", title: "feature" });
+  await perform({ kind: "Mark", change: early, tip, paths: ["early.txt", "notes/early.md"] });
+  await perform({ kind: "Endorse", change: early });
+  await perform({ kind: "Land", change: early });
+  const { created: feature } = await perform({ kind: "CreateChild", change: "main", title: "feature" });
   await done(cabaret.workspaceSwitch(feature, []));
   write({ "src/a.txt": "a\n", "src/b.txt": "b\n" });
   await done(cabaret.commit(feature, [], []));

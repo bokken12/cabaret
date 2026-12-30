@@ -43,7 +43,7 @@ export class DescriptionProvider implements vscode.FileSystemProvider {
     const change = descriptionChange(uri);
     const text = Buffer.from(content).toString();
     const description = text.trim() === "" ? undefined : text;
-    await perform(viewedCabaret(), change, { kind: "SetDescription", description });
+    await perform(viewedCabaret(), { kind: "SetDescription", change, description });
   }
 
   readDirectory(): never {
@@ -82,5 +82,5 @@ export async function editTitle(cabaret: Cabaret, change: ChangeId): Promise<Don
   if (edited === undefined || edited === (title ?? "")) {
     return undefined;
   }
-  return perform(cabaret, change, { kind: "SetTitle", title: edited === "" ? undefined : edited });
+  return perform(cabaret, { kind: "SetTitle", change, title: edited === "" ? undefined : edited });
 }

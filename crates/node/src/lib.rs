@@ -11,7 +11,7 @@ use std::{
 };
 
 use cabaret_html::{
-    action::{Action, ActionKind, Done, Submission},
+    action::{Action, Done, Submission},
     command::Host,
     markup, render,
     view::View,
@@ -338,19 +338,10 @@ impl CabaretJs {
         .await
     }
 
-    /// Do `kind` to `change`, with the safeguards in `allow` allowed.
+    /// Do `action`, with the safeguards in `allow` allowed.
     #[napi]
-    pub async fn perform(
-        &self,
-        change: ChangeId,
-        kind: ActionKind,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<Done, Refused>> {
-        self.blocking(move |cabaret| {
-            let action = Action { change, kind };
-            attempt(|| action.command(cabaret), action.perform(cabaret, &allow))
-        })
-        .await
+    pub async fn perform(&self, action: Action, allow: BTreeSet<SafeguardKind>) -> napi::Result<Either<Done, Refused>> {
+        self.blocking(move |cabaret| attempt(|| action.command(cabaret), action.perform(cabaret, &allow))).await
     }
 
     /// The files `change`'s `view` diffs, of the change as the land that the commit `land` made

@@ -3,19 +3,9 @@
 use std::collections::BTreeSet;
 
 use cabaret_lib::{
-<<<<<<< banter-lethargic-qsnyrgfe
-    Cabaret, ChangeBody, ChangeId, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, ConflictMarker, Cr, CrKind,
-    DiffView, FileEntry, FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NamedChange, NextStep,
-    Overview, RepoPaths, Result, Reviewing, RevisionId, Route, Standing, name, origin,
-||||||| base
-    Cabaret, ChangeBody, ChangeId, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, ConflictMarker, Cr, CrKind,
-    DiffView, FileEntry, FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NamedChange, NextStep,
-    Overview, Result, Reviewing, RevisionId, Route, Standing, name, origin,
-=======
     Cabaret, ChangeBody, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, ConflictMarker, Cr, CrKind, DiffView,
     FileEntry, FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NamedChange, NextStep, Overview,
-    Result, Reviewing, RevisionId, Route, Standing, name, origin,
->>>>>>> fantasy-average-0494pdac
+    RepoPaths, Result, Reviewing, RevisionId, Route, Standing, name, origin,
 };
 use nonempty_collections::NEBTreeSet;
 
@@ -594,19 +584,9 @@ fn mark(page: &ChangePage, view: DiffView, file: &ChangedFile, back: View) -> St
     markup::button(&submission(marking(page, file), back), "Mark reviewed", Some("!m"))
 }
 
-<<<<<<< banter-lethargic-qsnyrgfe
-fn marking(page: &ChangePage, file: &ChangedFile) -> ActionKind {
-    let paths = RepoPaths(NEBTreeSet::new(file.path().clone()));
-    ActionKind::Mark { land: page.land, tip: page.tip, paths }
-||||||| base
-fn marking(page: &ChangePage, file: &ChangedFile) -> ActionKind {
-    let paths = NEBTreeSet::new(file.path().clone());
-    ActionKind::Mark { land: page.land, tip: page.tip, paths }
-=======
 fn marking(page: &ChangePage, file: &ChangedFile) -> Action {
-    let paths = NEBTreeSet::new(file.path().clone());
+    let paths = RepoPaths(NEBTreeSet::new(file.path().clone()));
     Action::Mark { change: page.id.clone(), land: page.land, tip: page.tip, paths }
->>>>>>> fantasy-average-0494pdac
 }
 
 fn diffs(cabaret: &Cabaret, page: &ChangePage, view: DiffView, files: &[(ChangedFile, Hunks)]) -> Result<String> {

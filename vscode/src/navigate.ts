@@ -1,4 +1,4 @@
-import { type ActionKind, type Cabaret, type ChangedFile, type ChangeId } from "@cabaret/node";
+import { type Action, type Cabaret, type ChangedFile } from "@cabaret/node";
 import * as vscode from "vscode";
 
 import {
@@ -144,8 +144,8 @@ async function diffSelected(cabaret: Cabaret, page: Page): Promise<void> {
   await openFileDiffs(cabaret, route.view, route, await page.selectedFiles());
 }
 
-async function performMark(cabaret: Cabaret, change: ChangeId, mark: ActionKind & { kind: "Mark" }): Promise<void> {
-  const done = await perform(cabaret, change, mark);
+async function performMark(cabaret: Cabaret, mark: Action & { kind: "Mark" }): Promise<void> {
+  const done = await perform(cabaret, mark);
   if (done !== undefined) {
     notify(done.report);
   }
@@ -167,7 +167,7 @@ async function markFiles(cabaret: Cabaret, pages: Pages, { view, change, land, p
   if (index === -1) {
     throw new Error(`${words(paths)} is no longer in ${await cabaret.called(change)}'s diff`);
   }
-  await performMark(cabaret, change, { kind: "Mark", land, tip, paths: new Set(paths) });
+  await performMark(cabaret, { kind: "Mark", change, land, tip, paths: new Set(paths) });
   const unreviewed = new Set((await cabaret.viewFiles(change, "review", land)).map((file) => file.path));
   const next = files[index + 1] ?? files.find((file) => unreviewed.has(file.path));
   await (next === undefined
@@ -183,7 +183,7 @@ async function markSelected(cabaret: Cabaret, pages: Pages, page: Page): Promise
   }
   const paths = (await page.selectedFiles()).map((file) => file.path);
   const { tip } = await cabaret.viewDiff(route.change, route.view, paths, route.land);
-  await performMark(cabaret, route.change, { kind: "Mark", land: route.land, tip, paths: new Set(paths) });
+  await performMark(cabaret, { kind: "Mark", change: route.change, land: route.land, tip, paths: new Set(paths) });
   await pages.refreshOpen();
 }
 

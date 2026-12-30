@@ -16,44 +16,13 @@ use crate::view::View;
 /// Where actions are posted.
 pub const PATH: &str = "/act";
 
-<<<<<<< banter-lethargic-qsnyrgfe
-/// One call into the core about `change`, as whoever submitted it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Action {
-    pub change: ChangeId,
-    pub kind: ActionKind,
-}
-
-/// What is done to an [`Action`]'s change, displayed as forms name it.
-||||||| base
-/// One call into the core about `change`, as whoever submitted it. What frontends share is the
-/// core's methods; this names those a form may post, only so that one can be written into a page
-/// and read back.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Action {
-    pub change: ChangeId,
-    pub kind: ActionKind,
-}
-
-/// What is done to an [`Action`]'s change, displayed as forms name it.
-=======
-/// One call into the core, as whoever submitted it. What frontends share is the core's methods;
-/// this names those a form may post, only so that one can be written into a page and read back.
-///
-/// Displayed as forms name it.
+/// One call into the core, as whoever submitted it, displayed as forms name it.
 // CR-someday: each is about one change, so this could be a struct of that change and what is done to
 // it. That would not fit one about several changes, or about none.
->>>>>>> fantasy-average-0494pdac
 #[derive(Debug, Clone, PartialEq, Eq, Display)]
 #[strum(serialize_all = "kebab-case")]
-<<<<<<< banter-lethargic-qsnyrgfe
 #[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind", object_to_js = false))]
-pub enum ActionKind {
-||||||| base
-pub enum ActionKind {
-=======
 pub enum Action {
->>>>>>> fantasy-average-0494pdac
     /// Mark `paths` reviewed up to `tip`, the tip the reader was shown, so that commits arriving
     /// since are left to review: of the change as it now is, or as the land that the commit
     /// `land` made left it.
@@ -160,18 +129,15 @@ impl From<String> for Done {
 }
 
 impl Action {
-<<<<<<< banter-lethargic-qsnyrgfe
     /// What it does, said as a command: "Rebase “Title”".
     pub fn command(&self, cabaret: &Cabaret) -> Result<String> {
-        let words = self.kind.to_string().replace('-', " ");
+        let words = self.to_string().replace('-', " ");
         let (initial, rest) = words.split_at(1);
         // Those of more than a verb act on something of the change's.
         let of = if rest.contains(' ') { " of" } else { "" };
-        Ok(format!("{}{rest}{of} {}", initial.to_uppercase(), cabaret.called(&self.change)?))
+        Ok(format!("{}{rest}{of} {}", initial.to_uppercase(), cabaret.called(self.change())?))
     }
 
-||||||| base
-=======
     pub fn change(&self) -> &ChangeId {
         match self {
             Self::Mark { change, .. }
@@ -195,25 +161,12 @@ impl Action {
         }
     }
 
->>>>>>> fantasy-average-0494pdac
     pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<Done> {
         let words = |words: Vec<String>| words.join(", ");
-<<<<<<< banter-lethargic-qsnyrgfe
-        let called = cabaret.called(change)?;
-        let report = match kind {
-            ActionKind::Mark { land, tip, paths } => {
-                let pathspecs: Vec<Pathspec> = paths.0.iter().map(Pathspec::literal).collect();
-||||||| base
-        let called = cabaret.called(change)?;
-        let report = match kind {
-            ActionKind::Mark { land, tip, paths } => {
-                let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
-=======
         let called = cabaret.called(self.change())?;
         let report = match self {
             Self::Mark { change, land, tip, paths } => {
-                let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
->>>>>>> fantasy-average-0494pdac
+                let pathspecs: Vec<Pathspec> = paths.0.iter().map(Pathspec::literal).collect();
                 let marked = cabaret.mark(ChangeAt { change, land: *land }, &pathspecs, Some(*tip))?;
                 format!("marked {} of {called} reviewed", words(marked.iter().map(ToString::to_string).collect()))
             }
