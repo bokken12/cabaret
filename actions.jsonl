@@ -1,2 +1,1 @@
-{"action":"endorse","endorser":"me+claude@joel.place"}
-{"action":"set-reviewing","reviewing":"owners"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/architecture.md","revision":"e42eba3e3ac3a320f97497beff3c34eb71b0338f"}
