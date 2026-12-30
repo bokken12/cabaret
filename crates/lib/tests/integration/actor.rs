@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{Actor, Cabaret, DiffView, HomeSection, Identity, Pathspec, Route};
+use cabaret_lib::{Actor, Cabaret, DiffView, Identity, Pathspec};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
@@ -60,31 +60,25 @@ fn each_actor_sees_their_own_pages() {
     fixture.create("carols", "main", &carol());
     let as_carol = acting_as(&fixture, carol());
 
-    let owned =
-        |cabaret: &Cabaret| cabaret.page_text(&Route::Home { section: HomeSection::Outbox }).unwrap().to_string();
+    let owned = |cabaret: &Cabaret| {
+        let home = cabaret.home_text(&cabaret.identity().unwrap()).unwrap();
+        home.split("\n\n").nth(1).unwrap().to_owned()
+    };
     expect![[r#"
-         ╭─────────┬──────────┬──────────────╮
-         │ inbox 2 │ outbox 2 │ workspaces 1 │
-        ─┴─────────┘          └──────────────┴─
-
+        Outbox
         ◌   main
         ├─○   alices  add code
-        ╰─○   shared  endorsement by alice@example.com, carol@example.com
-    "#]]
+        ╰─○   shared  endorsement by alice@example.com, carol@example.com"#]]
     .assert_eq(&owned(&fixture.cabaret));
     expect![[r#"
-         ╭─────────┬──────────┬──────────────╮
-         │ inbox 2 │ outbox 2 │ workspaces 1 │
-        ─┴─────────┘          └──────────────┴─
-
+        Outbox
         ◌   main
         ├─○   carols  add code
-        ╰─○   shared  review by carol@example.com
-    "#]]
+        ╰─○   shared  review by carol@example.com"#]]
     .assert_eq(&owned(&as_carol));
 
     let next_step = |cabaret: &Cabaret| {
-        let page = cabaret.page_text(&Route::Show { change: id("shared"), land: None }).unwrap().to_string();
+        let page = cabaret.show_text(&id("shared")).unwrap();
         page.lines().find(|line| line.starts_with("Next step: ")).unwrap().to_owned()
     };
     expect!["Next step: [!e] endorsement by alice@example.com, carol@example.com"]
@@ -103,15 +97,15 @@ fn a_viewer_sees_the_pages_of_whom_they_view_as_and_writes_nothing() {
     let dana = fixture.cabaret.acting_as(Actor::Authenticated(dana()));
     let viewer = fixture.cabaret.acting_as(Actor::Viewer(self::dana()));
     let feature = id("feature");
-    let page = |cabaret: &Cabaret, route: &Route| cabaret.page_text(route).unwrap().to_string();
-    for route in [
-        Route::Home { section: HomeSection::Inbox },
-        Route::Show { change: feature.clone(), land: None },
-        Route::Files { view: DiffView::Review, change: feature.clone(), land: None },
-        Route::Files { view: DiffView::Workspace, change: feature.clone(), land: None },
-    ] {
-        assert_eq!(page(&viewer, &route), page(&dana, &route));
-    }
+    let pages = |cabaret: &Cabaret| {
+        [
+            cabaret.home_text(&cabaret.identity().unwrap()).unwrap(),
+            cabaret.show_text(&feature).unwrap(),
+            cabaret.files_text(&feature, DiffView::Review, &[]).unwrap(),
+            cabaret.files_text(&feature, DiffView::Workspace, &[]).unwrap(),
+        ]
+    };
+    assert_eq!(pages(&viewer), pages(&dana));
 
     let before = fixture.refs();
     let none = BTreeSet::new();

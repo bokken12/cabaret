@@ -14,7 +14,7 @@ use cabaret_types::{ChangeId, Identity, Result, RevisionId};
 
 use crate::{
     page::NextStep,
-    text::{Fold, Line, Segment, Tab, Tag, Target, Text, as_landed, name},
+    text::{as_landed, name},
 };
 
 /// What a section says of a change it is about, in the column beside its title.
@@ -96,8 +96,6 @@ pub struct HomeNode {
     /// `None` for an ancestor shown as context.
     pub detail: Option<HomeDetail>,
     pub archived: bool,
-    /// Its next step is for its owners to fix its tip: that holds conflicts or broken obligations.
-    pub blocked: bool,
     /// Parents that are themselves nodes of the same graph.
     pub parents: BTreeSet<HomeKey>,
 }
@@ -237,20 +235,18 @@ impl Home {
         })
     }
 
-    /// A section's graph, or a muted line where it is empty.
-    fn body(&self, section: HomeSection, graph: &HomeGraph) -> Result<Text> {
-        match graph.nodes.is_empty() {
-            true => Ok(Text::message(self.nothing(section))),
-            false => Text::graph(graph),
+    /// Every section drawn as text, each graph under a heading.
+    pub fn text(&self) -> Result<String> {
+        let mut parts = Vec::new();
+        for (section, graph) in self.sections() {
+            let body = match graph.nodes.is_empty() {
+                true => self.nothing(section) + "\n",
+                false => graph.text()?,
+            };
+            parts.push(format!("{}\n{body}", section.heading()));
         }
-    }
-
-    /// Its freshness as a muted line, after a blank one.
-    fn footer(&self, page: &mut Text) {
-        if let Some(freshness) = self.freshness() {
-            page.lines.push(Line::default());
-            page.append(Text::message(freshness));
-        }
+        parts.extend(self.freshness().map(|freshness| freshness + "\n"));
+        Ok(parts.join("\n"))
     }
 }
 
@@ -267,98 +263,35 @@ pub fn ago(age: Duration) -> String {
     }
 }
 
-impl Text {
-    /// Each graph under a heading that folds it away, with a muted line where one is empty.
-    pub fn home(home: &Home) -> Result<Self> {
-        let mut page = Self::default();
-        for (i, (section, graph)) in home.sections().enumerate() {
-            if i > 0 {
-                page.lines.push(Line::default());
-            }
-            let body = home.body(section, graph)?;
-            let line = |n: usize| u32::try_from(n).expect("a home page is short");
-            let start = line(page.lines.len());
-            page.folds.push(Fold { start, end: start + line(body.lines.len()) });
-            page.lines.push(Line::default().push(Segment::tagged(section.heading(), Tag::Heading)));
-            page.append(body);
-        }
-        home.footer(&mut page);
-        Ok(page)
-    }
-
-    /// One graph of `home` under tabs leading to each section, counting the changes it is about.
-    pub fn home_section(home: &Home, section: HomeSection) -> Result<Self> {
-        let mut page = Self::strip(home.sections().map(|(tab, graph)| {
-            let count = graph.count();
-            Tab {
-                text: format!("{} {count}", tab.heading().to_lowercase()),
-                showing: tab == section,
-                muted: count == 0,
-                target: Target::Home { section: tab },
-            }
-        }));
-        page.lines.push(Line::default());
-        page.append(home.body(section, home.graph(section)?)?);
-        home.footer(&mut page);
-        Ok(page)
-    }
-
+impl HomeGraph {
     /// `○` marks the changes the graph is about, `◌` ancestors shown as context, and `»` a label
     /// that plumbing pushed right of its depth position. Each change is labelled by its title, or
-    /// its id when untitled, and tagged apart when archived. What the graph says of the changes
-    /// it is about stands in a column two spaces past the widest label. A row of a change as a land
-    /// left it says so after its label.
+    /// its id when untitled. What the graph says of the changes it is about stands in a column two
+    /// spaces past the widest label. A row of a change as a land left it says so after its label.
     /// Connected components render one after another, each starting with a root on the left
-    /// margin; every row leads to its change, and a change whose stack sits directly below it
-    /// folds that stack away.
-    pub fn graph(graph: &HomeGraph) -> Result<Self> {
-        let depths = depths(graph)?;
+    /// margin.
+    pub fn text(&self) -> Result<String> {
+        let depths = depths(self)?;
         let mut rows = Vec::new();
-        for component in components(graph, &ranked(graph, &depths)) {
-            rows.extend(draw(graph, &component, &depths)?);
+        for component in components(self, &ranked(self, &depths)) {
+            rows.extend(draw(self, &component, &depths)?);
         }
 
-        let labels: Vec<String> =
-            rows.iter().map(|row| label(&row.id.change, graph.nodes[row.id].title.as_deref())).collect();
-        let landed = |row: &Row| as_landed(row.id.land.map(|land| land.commit));
-        let width = |row: &Row, label: &str| {
-            row.art.chars().count() + usize::from(row.pushed) + label.chars().count() + landed(row).chars().count()
-        };
-        let column = rows.iter().zip(&labels).map(|(row, label)| width(row, label)).max().unwrap_or(0) + 2;
-
-        let lines = rows
+        let labels: Vec<String> = rows
             .iter()
-            .zip(labels)
-            .map(|(row, label)| {
-                let node = &graph.nodes[row.id];
-                let mut line = Line::default().push(Segment::plain(&row.art));
-                if row.pushed {
-                    line = line.push(Segment::tagged("»", Tag::Muted));
-                }
-                let tag = match (node.archived, &node.detail) {
-                    (true, _) => Tag::Archived,
-                    (false, Some(_)) if node.blocked => Tag::Blocked,
-                    (false, Some(_)) => Tag::ChangeId,
-                    (false, None) => Tag::Muted,
-                };
-                let gap = column - width(row, &label);
-                line = line.push(Segment::tagged(label, tag));
-                if row.id.land.is_some() {
-                    line = line.push(Segment::tagged(landed(row), Tag::Muted));
-                }
-                let detail = node.detail.as_ref().map_or_else(Vec::new, HomeDetail::segments);
-                if !detail.is_empty() {
-                    line = line.push(Segment::plain(" ".repeat(gap)));
-                    line.segments.extend(detail);
-                }
-                line.leading_to(Target::Change {
-                    change: row.id.change.clone(),
-                    context: node.detail.is_none(),
-                    land: row.id.land.map(|land| land.commit),
-                })
+            .map(|Row { art, pushed, id }| {
+                let label = label(&id.change, self.nodes[*id].title.as_deref());
+                let landed = as_landed(id.land.map(|land| land.commit));
+                format!("{art}{}{label}{landed}", if *pushed { "»" } else { "" })
             })
             .collect();
-        Ok(Self { lines, folds: folds(graph, &rows), ..Self::default() })
+        let column = labels.iter().map(|label| label.chars().count()).max().unwrap_or(0) + 2;
+
+        let line = |(row, label): (&Row, &String)| {
+            let detail = self.nodes[row.id].detail.as_ref().map_or_default(HomeDetail::text);
+            if detail.is_empty() { format!("{label}\n") } else { format!("{label:<column$}{detail}\n") }
+        };
+        Ok(rows.iter().zip(&labels).map(line).collect())
     }
 }
 
@@ -373,90 +306,29 @@ fn label(id: &ChangeId, title: Option<&str>) -> String {
 
 impl HomeDetail {
     /// Its status, then its `CR`s where it has any.
-    fn segments(&self) -> Vec<Segment> {
-        let mut segments = self.status.as_ref().map_or_else(Vec::new, HomeStatus::segments);
-        if self.crs > 0 {
-            if !segments.is_empty() {
-                segments.push(Segment::tagged(" · ", Tag::Muted));
-            }
-            let noun = if self.crs == 1 { "CR" } else { "CRs" };
-            segments.push(Segment::tagged(format!("{} {noun}", self.crs), Tag::Muted));
-        }
-        segments
+    fn text(&self) -> String {
+        let crs = (self.crs > 0).then(|| format!("{} {}", self.crs, if self.crs == 1 { "CR" } else { "CRs" }));
+        self.status.as_ref().map(HomeStatus::text).into_iter().chain(crs).collect::<Vec<_>>().join(" · ")
     }
 }
 
 impl HomeStatus {
-    fn segments(&self) -> Vec<Segment> {
+    fn text(&self) -> String {
         match self {
-            Self::Review { files } => {
-                let noun = if files.get() == 1 { "file" } else { "files" };
-                vec![Segment::tagged(format!("{files} {noun}"), Tag::Muted)]
-            }
-            Self::Endorse => vec![Segment::tagged("endorse", Tag::Muted)],
-            Self::FixCrs => vec![Segment::tagged("fix CRs", Tag::Muted)],
-            Self::Owned { next_step: step } => {
-                let mut segments = step.segments();
-                if step.blocked() {
-                    segments[0].tag = Some(Tag::Blocked);
-                }
-                segments
-            }
+            Self::Review { files } => format!("{files} {}", if files.get() == 1 { "file" } else { "files" }),
+            Self::Endorse => "endorse".to_owned(),
+            Self::FixCrs => "fix CRs".to_owned(),
+            Self::Owned { next_step } => next_step.to_string(),
             Self::Workspace { path, state } => {
-                let mut segments = vec![Segment::tagged(path.display().to_string(), Tag::Muted)];
                 let mark = match state {
-                    WorkspaceState::Clean => None,
-                    WorkspaceState::Uncommitted => Some(Segment::tagged("uncommitted", Tag::Modified)),
-                    WorkspaceState::Missing => Some(Segment::tagged("missing", Tag::Blocked)),
+                    WorkspaceState::Clean => "",
+                    WorkspaceState::Uncommitted => " uncommitted",
+                    WorkspaceState::Missing => " missing",
                 };
-                segments.extend(mark.into_iter().flat_map(|mark| [Segment::plain(" "), mark]));
-                segments
+                format!("{}{mark}", path.display())
             }
         }
     }
-}
-
-/// A change folds exactly when its descendants sit contiguously after its own row and connect
-/// to the graph only through it, hiding that block. Scattered descendants (which no single run
-/// of lines could hide) and descendants shared with a change outside the block (which would
-/// stay visible while its child vanished) leave it unfoldable. Such blocks nest or stay
-/// disjoint: a block starting inside another belongs to a descendant, whose own descendants
-/// the outer block already spans.
-fn folds(graph: &HomeGraph, rows: &[Row]) -> Vec<Fold> {
-    let row_of: BTreeMap<&HomeKey, usize> = rows.iter().enumerate().map(|(r, row)| (row.id, r)).collect();
-    let mut children: Vec<Vec<usize>> = vec![Vec::new(); rows.len()];
-    for (r, row) in rows.iter().enumerate() {
-        for parent in &graph.nodes[row.id].parents {
-            children[row_of[parent]].push(r);
-        }
-    }
-
-    let mut folds = Vec::new();
-    for start in 0..rows.len() {
-        let mut descendant = vec![false; rows.len()];
-        let mut frontier = children[start].clone();
-        let mut count = 0;
-        while let Some(r) = frontier.pop() {
-            if !descendant[r] {
-                descendant[r] = true;
-                count += 1;
-                frontier.extend(&children[r]);
-            }
-        }
-        let end = start + count;
-        let contiguous = count > 0 && (start + 1..=end).all(|r| descendant[r]);
-        let only_through_start = |r: usize| {
-            graph.nodes[rows[r].id].parents.iter().all(|parent| {
-                let parent = row_of[parent];
-                parent == start || descendant[parent]
-            })
-        };
-        if contiguous && (start + 1..=end).all(only_through_start) {
-            let line = |r: usize| u32::try_from(r).expect("a home page is short");
-            folds.push(Fold { start: line(start), end: line(end) });
-        }
-    }
-    folds
 }
 
 /// One drawn row: the rail art, padded so the id follows it directly, and whether plumbing

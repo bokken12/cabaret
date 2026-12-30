@@ -207,14 +207,7 @@ fn conflicts_refuse_unless_allowed() {
         &BTreeSet::from([SafeguardKind::Conflicted]),
     ));
     expect!["Next step: resolve conflicts in greeting.txt"].assert_eq(
-        fixture
-            .cabaret
-            .show_text(&id("mid"))
-            .unwrap()
-            .to_string()
-            .lines()
-            .find(|line| line.starts_with("Next step"))
-            .unwrap(),
+        fixture.cabaret.show_text(&id("mid")).unwrap().lines().find(|line| line.starts_with("Next step")).unwrap(),
     );
 }
 
@@ -516,7 +509,7 @@ fn errors_come_before_safeguards() {
 
 /// The foot of `change`'s page, from where it lists what landed in it.
 fn landed(fixture: &Fixture, change: &str) -> String {
-    let page = fixture.cabaret.show_text(&id(change)).unwrap().to_string();
+    let page = fixture.cabaret.show_text(&id(change)).unwrap();
     page.find("Landed:").map_or_else(String::new, |start| page[start..].to_owned())
 }
 

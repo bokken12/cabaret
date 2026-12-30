@@ -11,9 +11,9 @@ pub use cabaret::{Audience, Cabaret, Place, Rebase};
 pub use cabaret_config::{ForgeCheck, ForgeSyncing, Hints, Prefix, Scope, Setting, SyncInterval};
 pub use cabaret_forge::github::{CommitStatus, StatusState};
 pub use cabaret_page::{
-    ChangeBody, ChangePage, CheckedOut, DiffView, FileEntry, FileTree, Fold, Home, HomeDetail, HomeGraph, HomeKey,
-    HomeLand, HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, LeftLanded, Line, NextStep, Overview, Page, Route,
-    Segment, Standing, Tab, TabCounts, Tabs, Tag, Target, Text, Urgency, WorkspaceState, ago, name, origin,
+    ChangeBody, ChangePage, CheckedOut, DiffView, FileEntry, FileTree, Home, HomeDetail, HomeGraph, HomeKey, HomeLand,
+    HomeNode, HomeSection, HomeStatus, HomeTree, LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing,
+    TabCounts, Urgency, WorkspaceState, ago, name, origin,
 };
 pub use cabaret_types::{
     Actor, Asked, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, CrKind, Error,

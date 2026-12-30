@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{DiffView, Identity, Pathspec, Reviewing, Scope, Tag, safeguard::SafeguardKind};
+use cabaret_lib::{DiffView, Identity, Pathspec, Reviewing, Scope, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, carol, id, landed_into, outcome};
@@ -50,15 +50,14 @@ fn land(fixture: &Fixture) -> String {
 }
 
 fn next_step(fixture: &Fixture) -> String {
-    let page = fixture.cabaret.show_text(&id("child")).unwrap().to_string();
+    let page = fixture.cabaret.show_text(&id("child")).unwrap();
     page.lines().find_map(|line| line.strip_prefix("Next step: ")).unwrap().to_owned()
 }
 
 /// The Review section of `viewer`'s home page.
 fn awaiting(fixture: &Fixture, viewer: &Identity) -> String {
-    let lines = fixture.cabaret.home_text(viewer).unwrap().lines;
-    let lines = lines.iter().map(|line| line.segments.iter().map(|segment| segment.text.as_str()).collect::<String>());
-    lines.take_while(|line| !line.is_empty()).map(|line| line + "\n").collect()
+    let home = fixture.cabaret.home_text(viewer).unwrap();
+    home.lines().take_while(|line| !line.is_empty()).map(|line| line.to_owned() + "\n").collect()
 }
 
 #[test]
@@ -175,24 +174,8 @@ fn obligations_are_read_from_tip_of_change() {
 
 /// `child`'s page from its next step down.
 fn next_step_on(fixture: &Fixture) -> String {
-    let page = fixture.cabaret.show_text(&id("child")).unwrap().to_string();
+    let page = fixture.cabaret.show_text(&id("child")).unwrap();
     page[page.find("Next step: ").unwrap()..].to_owned()
-}
-
-/// How `viewer`'s home page draws `child` under each heading it appears beneath.
-fn drawn(fixture: &Fixture, viewer: &Identity) -> String {
-    let mut drawn = Vec::new();
-    let mut heading = String::new();
-    for line in fixture.cabaret.home_text(viewer).unwrap().lines {
-        for segment in &line.segments {
-            match segment.tag {
-                Some(Tag::Heading) => heading.clone_from(&segment.text),
-                Some(tag) if segment.text == "child" => drawn.push(format!("{heading}: {tag:?}\n")),
-                _ => {}
-            }
-        }
-    }
-    drawn.concat()
 }
 
 const UNKNOWN_ROLE: (&str, &str) =
@@ -289,14 +272,32 @@ fn owner_reviews_and_endorses_broken_change() {
 }
 
 #[test]
-fn broken_change_is_drawn_blocked_for_owner_and_kept_from_others() {
+fn broken_change_is_its_owners_to_fix_and_kept_from_others() {
     let mut fixture = governed(&[UNKNOWN_ROLE]);
     expect![[r#"
-        Inbox: Blocked
-        Outbox: Blocked
+        Inbox
+        ◌   main
+        ╰─○   child  fix obligations in .cabaret/obligations.toml
+
+        Outbox
+        ◌   main
+        ╰─○   child  fix obligations in .cabaret/obligations.toml
+
+        Workspaces
+        ○   main  main uncommitted
     "#]]
-    .assert_eq(&drawn(&fixture, &alice()));
-    expect![""].assert_eq(&drawn(&fixture, &bob()));
+    .assert_eq(&fixture.cabaret.home_text(&alice()).unwrap());
+    expect![[r#"
+        Inbox
+        nothing waiting on bob@example.com
+
+        Outbox
+        bob@example.com is waiting on nothing
+
+        Workspaces
+        ○   main  main uncommitted
+    "#]]
+    .assert_eq(&fixture.cabaret.home_text(&bob()).unwrap());
     expect!["[]"].assert_eq(&left(&mut fixture, &bob()));
 }
 

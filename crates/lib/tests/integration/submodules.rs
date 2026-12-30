@@ -92,7 +92,7 @@ fn submodule_replaces_a_directory() {
 
         (no description)
     "#]]
-    .assert_eq(&fixture.cabaret.show_text(&id("change")).unwrap().to_string());
+    .assert_eq(&fixture.cabaret.show_text(&id("change")).unwrap());
     assert_eq!(fixture.text(fixture.tip("change"), "lib/lib.txt"), None);
 }
 

@@ -216,7 +216,6 @@ dependencies = [
  "cabaret-config",
  "cabaret-types",
  "expect-test",
- "gix",
  "napi",
  "napi-derive",
  "nonempty-collections",

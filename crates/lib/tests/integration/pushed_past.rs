@@ -37,7 +37,7 @@ fn unarchive(fixture: &Fixture) { fixture.cabaret.unarchive(&id("child"), &BTree
 
 /// What `viewer`'s inbox asks of them.
 fn inbox(fixture: &Fixture, viewer: &Identity) -> String {
-    fixture.cabaret.home_text(viewer).unwrap().to_string().split("\n\n").next().unwrap().to_owned()
+    fixture.cabaret.home_text(viewer).unwrap().split("\n\n").next().unwrap().to_owned()
 }
 
 /// How `child` reads: whether it is open, and what it holds over `main`.

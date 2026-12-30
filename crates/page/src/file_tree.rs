@@ -1,8 +1,8 @@
 //! Compact file trees with the same branch markers as the home graph.
 
-use cabaret_types::{ChangedFile, LineCounts};
+use std::fmt;
 
-use crate::text::{Fold, Line, Segment, Tag, Target, Text};
+use cabaret_types::{ChangedFile, LineCounts};
 
 /// Files and folders are listed in the order given. A diff can delete a file and add a directory
 /// at the same path, so a node may hold both. Each file has its line counts when they were counted.
@@ -83,32 +83,20 @@ impl<'a> FileTree<'a> {
         entries
     }
 
-    /// Render changed-file labels and folder folds without Cabaret change navigation.
-    pub fn render(&self) -> Text { self.render_with_targets(|_| None) }
-
-    /// Every file in the tree, in the order it renders them.
+    /// Every file in the tree, in the order it draws them.
     pub fn listed_files(&self) -> Vec<&'a ChangedFile> { self.listed().into_iter().map(|(file, _)| file).collect() }
 
     fn listed(&self) -> Vec<&'a (ChangedFile, Option<LineCounts>)> {
         self.children.iter().flat_map(|(_, child)| [child.files.clone(), child.listed()].concat()).collect()
     }
+}
 
-    /// `target` leads a file's row to that file, and a folder's row to every file under it.
-    pub(crate) fn render_with_targets(&self, target: impl Fn(&[&ChangedFile]) -> Option<Target>) -> Text {
-        let mut page = Text::default();
-        draw(&self.entries(), &mut page, None, &target);
-        page.folds.sort_by_key(|fold| fold.start);
-        page
-    }
+impl fmt::Display for FileTree<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { draw(&self.entries(), f, None) }
 }
 
 /// Match the home graph: files are nodes, folders are context, and roots start at the margin.
-fn draw(
-    entries: &[FileEntry<'_>],
-    page: &mut Text,
-    prefix: Option<&str>,
-    target: &impl Fn(&[&ChangedFile]) -> Option<Target>,
-) {
+fn draw(entries: &[FileEntry<'_>], f: &mut fmt::Formatter<'_>, prefix: Option<&str>) -> fmt::Result {
     for (index, entry) in entries.iter().enumerate() {
         let last = index + 1 == entries.len();
         let art = |marker: char| match prefix {
@@ -117,26 +105,20 @@ fn draw(
         };
         match entry {
             FileEntry::File { name, file, counts } => {
-                let mut line = file_row(file, *counts, name);
-                line.target = target(&[file]);
-                line.segments.insert(0, Segment::plain(art('○')));
-                page.lines.push(line);
+                let origin = origin(file).map_or_default(|origin| format!(" ← {origin}"));
+                writeln!(f, "{}{name}{}{origin}", art('○'), line_counts(*counts))?;
             }
-            FileEntry::Folder { name, files, counts, entries } => {
-                let start = u32::try_from(page.lines.len()).expect("pages are short");
-                let mut row = Line::plain(art('◌')).push(Segment::tagged(name, Tag::Label));
-                row.segments.extend(counts.iter().flat_map(|counts| line_counts(*counts)));
-                page.lines.push(Line { target: target(files), ..row });
+            FileEntry::Folder { name, counts, entries, .. } => {
+                writeln!(f, "{}{name}{}", art('◌'), line_counts(*counts))?;
                 let continuation = match prefix {
                     None => String::new(),
                     Some(prefix) => format!("{prefix}{}", if last { "  " } else { "│ " }),
                 };
-                draw(entries, page, Some(&continuation), target);
-                let end = u32::try_from(page.lines.len() - 1).expect("pages are short");
-                page.folds.push(Fold { start, end });
+                draw(entries, f, Some(&continuation))?;
             }
         }
     }
+    Ok(())
 }
 
 /// What happened to a file besides changing in place: how it got there, and from where, named
@@ -152,27 +134,14 @@ pub fn origin(file: &ChangedFile) -> Option<String> {
     Some(format!("{verb} from {}", if from_dir == to_dir { from_name } else { from.as_ref() }))
 }
 
-/// A file's name tagged by what happened to it, then its line counts and where it came from.
-pub(crate) fn file_row(file: &ChangedFile, counts: Option<LineCounts>, name: &str) -> Line {
-    let tag = match file {
-        ChangedFile::Added { .. } => Tag::Added,
-        ChangedFile::Deleted { .. } => Tag::Deleted,
-        ChangedFile::Modified { .. } => Tag::Modified,
-        ChangedFile::Renamed { .. } => Tag::Renamed,
-        ChangedFile::Copied { .. } => Tag::Copied,
-    };
-    let mut row = Line::default().push(Segment::tagged(name, tag));
-    row.segments.extend(counts.into_iter().flat_map(line_counts));
-    if let Some(origin) = origin(file) {
-        row = row.push(Segment::tagged(format!(" ← {origin}"), Tag::Muted));
+/// Without zero sides.
+fn line_counts(counts: Option<LineCounts>) -> String {
+    match counts {
+        None => String::new(),
+        Some(LineCounts::Binary) => " binary".to_owned(),
+        Some(LineCounts::Text { added, removed }) => {
+            let side = |sign, count| if count > 0 { format!(" {sign}{count}") } else { String::new() };
+            side('+', added) + &side('-', removed)
+        }
     }
-    row
-}
-
-/// Without zero sides, so a row's counts are wholly one color when it only adds or only removes lines.
-fn line_counts(counts: LineCounts) -> Vec<Segment> {
-    let LineCounts::Text { added, removed } = counts else { return vec![Segment::tagged(" binary", Tag::Muted)] };
-    let added = (added > 0).then(|| Segment::tagged(format!(" +{added}"), Tag::Added));
-    let removed = (removed > 0).then(|| Segment::tagged(format!(" -{removed}"), Tag::Deleted));
-    added.into_iter().chain(removed).collect()
 }
