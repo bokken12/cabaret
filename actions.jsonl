@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/tests/integration/fixture.rs","revision":"b4347f638d62f885e8f7fee906f6c1de02ea7fa5"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
