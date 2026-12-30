@@ -42,7 +42,7 @@ Everything shared is Rust. An arrow points from a crate to one it depends on, an
 
 |                    | CLI            | Web                 | VSCode                                              |
 | ------------------ | -------------- | ------------------- | --------------------------------------------------- |
-| Pages              | text           | HTML                | HTML in a webview, or text if configured            |
+| Pages              | text           | HTML                | HTML in a webview                                   |
 | Diffs              | unified diff   | HTML                | the editor's own                                    |
 | Acts through       | `lib` directly | forms from `html`   | forms from `html`, and commands calling `lib`       |
 | Asks for input     | arguments      | pages from `html`   | the editor's inputs and pickers                     |
