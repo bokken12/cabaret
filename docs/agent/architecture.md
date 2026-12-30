@@ -20,20 +20,22 @@ This doc settles where the lines go and why. How each piece is built is only a l
 
 Cabaret's main surfaces are both web pages: a site served to a team, and a webview in VS Code. They should be equivalent, they need rich interaction (a cursor, selections, chords, dialogs, folds), and they are to have diffs of their own in time. That is what the browser ecosystem is good at.
 
-Git is what it is bad at. Reading a large repository fast needs `gix`, as `stack.md` says, and the review rules belong with what reads it, where the CLI shares them.
+Git is what it is bad at. Reading a large repository fast needs `gix`, as `stack.md` says, and the review rules belong with what reads it, where the CLI shares them. The CLI is mainly for agents, and gives facts plainly rather than pages.
 
 So the line goes between deciding and presenting.
 
 ## The Line
 
-**Rust decides.** What a change's next step is, who owes review, what is in the inbox and in what order, which files and hunks a view diffs, which actions a viewer may take now, what safeguards refuse.
+**Rust decides.** What a change's next step is, who owes review, whose move it is and how much waits on it, which files and hunks a view diffs, which actions a viewer may take now, what safeguards refuse.
 
-**TypeScript presents.** Layout, wording of controls, keys, dialogs, URLs, cursor, selection, folds, highlighting.
+**TypeScript presents.** What pages there are and what is on them, order, nesting, layout, wording, keys, dialogs, URLs, cursor, selection, folds, highlighting.
 
 Two tests for where something goes:
 
-- If the CLI would need it too, it is Rust's.
-- If getting it wrong could let someone land or mark what they should not, it is Rust's.
+- If it follows from the review rules, or takes reading the repository, it is Rust's.
+- If it could be done differently without anyone being wrong about the state of a change, it is TypeScript's.
+
+Home shows where this falls. Rust gives the changes that matter to a viewer, and for each the facts: its parents, its next step and whether that is the viewer's to take, the files they have left to review, the `CR`s asking them, how much waits on them. That there is a home, that it has an inbox and an outbox, and how each is ordered and drawn, is the UI's. Rust has no notion of it.
 
 The UI does not work out for itself whether an action is allowed: the core tells it what is on offer, and checks again when an action is performed, since the page may be stale.
 
@@ -63,14 +65,26 @@ The UI does not know which transport it runs over. What differs between hosts, s
 
 One package that both hosts load, in React. Behaviour is shared by default: a page, key or action exists in both hosts unless one cannot support it.
 
-The UI draws its own dialogs, pickers, prompts and menus, right-click menus included, rather than using VS Code's. Each is then written once and the same in both hosts, and can show more than a native one has room for. Looking native to VS Code is worth little beside that.
+The UI draws its own dialogs, pickers, prompts and menus, right-click menus included, rather than using VS Code's. Each is then written once and the same in both hosts, and can show more than a native one has room for. Using VS Code's own widgets is worth little beside that.
 
 Leanings:
 
 - Data from the core is a cache, refetched after an action or when told something moved, rather than edited in place.
-- URLs keep the form they have now, so links already shared go on working.
+- URLs are whatever suits the UI and reads well when shared. None need outlive the old ones.
 - Page keys are handled by the UI in both hosts, from one list.
 - Colors are CSS variables, which VS Code's own fill in the webview.
+
+### Design
+
+The UI is designed afresh, from what someone reviewing or shepherding changes needs to see and do. The pages written in Rust are a reference for what there is to show and do, not for how: their layout owes much to what was easy to write as HTML in strings. Where buttons go, what is a menu, what is a page of its own and what opens in place are all open.
+
+It should feel at home in both hosts: like a well-made app in a browser, and in VS Code like part of the editor, taking its colors, fonts and density.
+
+What is kept, having been thought through:
+
+- **An inbox and an outbox.** What waits on you, and what you wait on.
+- **Home as a graph.** Stacks are shown as the graphs they are, a change with several parents included, and read as a simple tree where they are one. `home.md` has the reasoning.
+- **Keys for everything, and everything without keys.** As `keybindings.md` has it.
 
 ### Diffs
 
@@ -88,7 +102,7 @@ VS Code keeps its native diffs for now, since they can be edited in place and ha
 
 HTML written in Rust, and what exists to work around it: forms as the encoding of actions, notices in cookies, pages fetched to find a button in, and rendering that branches on its host. Much of the NAPI surface should go with it.
 
-`cabaret-page` stays in some form, since the CLI draws it as text.
+`cabaret-page` goes too, its facts moving to the API and what the CLI prints moving to the CLI.
 
 ## Testing
 
@@ -113,4 +127,4 @@ Behaviour is tested in Rust, at the API. The UI is tested against responses the 
 
 ## Getting There
 
-One change, since two UIs side by side would each need every fix. It starts with one page, home, working in both hosts with its keys and an action. That tries the generated types, both transports, the webview's restrictions, theming and bundling, before much is built on any of them. The rest follows once that has shown which leanings hold.
+One change, since two UIs side by side would each need every fix. It starts with one page, home, designed and working in both hosts with its graph, its keys and an action. That tries the generated types, both transports, the webview's restrictions, theming and bundling, before much is built on any of them. The rest follows once that has shown which leanings hold.
