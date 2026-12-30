@@ -1,0 +1,1 @@
+`cab change show` hinted at the key that takes the next step, which only the web and editor bind. `cab config hints` stays, for their pages.
