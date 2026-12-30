@@ -1,0 +1,1 @@
+Every action is about one change, so `Action` holds it once beside an `ActionKind`, rather than in each of 18 variants. No behaviour changes.
