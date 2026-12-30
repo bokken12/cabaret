@@ -2,8 +2,9 @@
 
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { Refused } from "./api.generated";
+import type { Identity, Safeguard } from "./api.generated";
 import { type Command, Keys } from "./commands";
+import { concerning, count } from "./words";
 
 /** A dialog over everything, there until closed. */
 export function Dialog({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
@@ -62,22 +63,46 @@ export function Prompt(props: {
   );
 }
 
+/** Files to list before only counting the rest. */
+const FILES = 5;
+
 /** Asks whether to go ahead with what safeguards refused. */
-export function Refusal(props: { refused: Refused; onProceed(): void; onClose(): void }) {
-  const { command, safeguards } = props.refused;
+export function Refusal(props: {
+  verb: string;
+  change: string;
+  viewer: Identity;
+  safeguards: Safeguard[];
+  /** How many more changes it is then to be done to. */
+  then: number;
+  onProceed(): void;
+  onClose(): void;
+}) {
+  const { verb, change, viewer, safeguards, then } = props;
   return (
-    <Dialog title={`${command}?`} onClose={props.onClose}>
+    <Dialog title={`${verb} anyway?`} onClose={props.onClose}>
+      <p className="subject">{change}</p>
       <ul className="reasons">
-        {safeguards.map(({ kind, why }) => (
-          <li key={kind}>{why.charAt(0).toUpperCase() + why.slice(1)}</li>
-        ))}
+        {safeguards.map((safeguard) => {
+          const { what, more, files = [] } = concerning(safeguard, viewer);
+          return (
+            <li key={safeguard.kind}>
+              <strong>{what}</strong>
+              {more !== undefined && <p>{more}</p>}
+              {files.slice(0, FILES).map((file) => (
+                <code key={file}>{file}</code>
+              ))}
+              {files.length > FILES && <p>and {count(files.length - FILES, "more file")}</p>}
+            </li>
+          );
+        })}
       </ul>
       <footer>
+        {then > 0 && <span className="note">Then {count(then, "more change")}</span>}
         <button autoFocus onClick={props.onClose}>
           Cancel
         </button>
         <button className="danger" onClick={props.onProceed}>
-          Proceed anyway
+          {verb} anyway
         </button>
       </footer>
     </Dialog>

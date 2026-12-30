@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
     Cabaret, ChangeAt, ChangeId, Error, Identity, Landing, Pathspec, Rebase, RepoPaths, Result, Reviewing, RevisionId,
-    safeguard::SafeguardKind,
+    safeguard::{Safeguard, SafeguardKind},
 };
 use nonempty_collections::NEBTreeSet;
 use serde::{Deserialize, Serialize};
@@ -266,20 +266,10 @@ pub struct Perform {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Performed {
     Done(Done),
-    Refused(Refused),
-}
-
-/// The safeguards that refused to `command`.
-#[derive(Serialize, TS)]
-pub struct Refused {
-    pub command: String,
-    pub safeguards: Vec<Refusal>,
-}
-
-#[derive(Serialize, TS)]
-pub struct Refusal {
-    pub kind: SafeguardKind,
-    pub why: String,
+    /// Nothing was done, for each of these to be allowed first.
+    Refused {
+        safeguards: Vec<Safeguard>,
+    },
 }
 
 impl Call for Perform {
@@ -289,11 +279,7 @@ impl Call for Perform {
         let Self { action, allow } = self;
         match action.perform(cabaret, &allow) {
             Ok(done) => Ok(Performed::Done(done)),
-            Err(Error::Refused(refused)) => {
-                let refusal = |safeguard| Refusal { kind: SafeguardKind::from(&safeguard), why: safeguard.to_string() };
-                let safeguards = refused.into_iter().map(refusal).collect();
-                Ok(Performed::Refused(Refused { command: action.command(cabaret)?, safeguards }))
-            }
+            Err(Error::Refused(refused)) => Ok(Performed::Refused { safeguards: refused.into_iter().collect() }),
             Err(error) => Err(error),
         }
     }

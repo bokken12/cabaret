@@ -33,16 +33,36 @@ fn safeguards_refuse_until_allowed() {
     let fixture = stack();
     let app = app(&fixture);
     let archive = |allow: &str| format!(r#"{{"action":{{"kind":"archive","change":"bottom"}},"allow":[{allow}]}}"#);
-    check(&app, "perform", &archive(""), &expect![[r#"200 {"kind":"refused","command":"Archive “bottom”","safeguards":[{"kind":"open-children","why":"children still landing into it: “behind”, “top”"}]}"#]]);
-    check(&app, "perform", &archive(r#""open-children""#), &expect![[r#"200 {"kind":"done","report":"archived “bottom”","created":null,"complete":true}"#]]);
+    check(
+        &app,
+        "perform",
+        &archive(""),
+        &expect![[r#"200 {"kind":"refused","safeguards":[{"kind":"open-children","children":[{"id":"behind","title":"behind"},{"id":"top","title":"top"}]}]}"#]],
+    );
+    check(
+        &app,
+        "perform",
+        &archive(r#""open-children""#),
+        &expect![[r#"200 {"kind":"done","report":"archived “bottom”","created":null,"complete":true}"#]],
+    );
 }
 
 #[test]
 fn what_the_ui_would_not_ask_is_malformed() {
     let app = app(&stack());
     check(&app, "nonsense", "{}", &expect!["400 nothing is called nonsense"]);
-    check(&app, "concerns", r#"{"more":1}"#, &expect!["400 unknown field `more`, there are no fields at line 1 column 7"]);
-    check(&app, "perform", r#"{"action":{"kind":"land","change":".."},"allow":[]}"#, &expect!["400 Reference name cannot contain repeated dots at line 1 column 39"]);
+    check(
+        &app,
+        "concerns",
+        r#"{"more":1}"#,
+        &expect!["400 unknown field `more`, there are no fields at line 1 column 7"],
+    );
+    check(
+        &app,
+        "perform",
+        r#"{"action":{"kind":"land","change":".."},"allow":[]}"#,
+        &expect!["400 Reference name cannot contain repeated dots at line 1 column 39"],
+    );
 }
 
 #[test]

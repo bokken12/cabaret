@@ -4,7 +4,7 @@
 mod action;
 mod typescript;
 
-pub use action::{Action, Done, Perform, Performed, Refusal, Refused};
+pub use action::{Action, Done, Perform, Performed};
 use cabaret_lib::{Cabaret, Concerns, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use ts_rs::TS;

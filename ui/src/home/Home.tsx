@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, useCallback, useMemo, useState } from "react";
 
-import type { Action, ChangeId, Concern, Concerns, Done, Refused, SafeguardKind } from "../api.generated";
+import type { Action, ChangeId, Concern, Concerns, Done, Safeguard, SafeguardKind } from "../api.generated";
 import { type Command, Keys, Pending, useCommands } from "../commands";
 import { host } from "../host";
 import { Help, Menu, type Notice, type Point, Prompt, Refusal, Toast } from "../overlays";
-import { count, isStale, phrase, shortName, synced, WHY } from "../words";
+import { count, isStale, phrase, shortName, synced, VERBS, WHY } from "../words";
 import { Graph } from "./Graph";
 import { layout } from "./layout";
 import { namer, type Section, type SectionName, sections } from "./sections";
@@ -69,7 +69,7 @@ type Over =
   | { kind: "menu"; at: Point }
   | { kind: "page menu"; at: Point }
   | { kind: "create"; title: string; note: string; action(title: string): Action }
-  | { kind: "refused"; refused: Refused; left: Action[]; allow: SafeguardKind[] };
+  | { kind: "refused"; safeguards: Safeguard[]; left: Action[]; allow: SafeguardKind[] };
 
 export function Home() {
   const query = useQuery({ queryKey: ["concerns"], queryFn: () => host.call("concerns", {}) });
@@ -127,7 +127,7 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
       for (const [at, action] of actions.entries()) {
         const performed = await host.call("perform", { action, allow: at === 0 ? allow : [] });
         if (performed.kind === "refused") {
-          return { done, refused: performed, left: actions.slice(at) };
+          return { done, refused: performed.safeguards, left: actions.slice(at) };
         }
         done.push(performed);
         if (!performed.complete) {
@@ -144,7 +144,7 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
       if (refused !== undefined) {
         // Those already allowed count for the action they were allowed for alone.
         const before = done.length === 0 ? allow : [];
-        setOver({ kind: "refused", refused, left, allow: [...before, ...refused.safeguards.map(({ kind }) => kind)] });
+        setOver({ kind: "refused", safeguards: refused, left, allow: [...before, ...refused.map(({ kind }) => kind)] });
       }
     },
     onError: (error) => setNotice({ text: error.message, failed: true }),
@@ -318,7 +318,11 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
       )}
       {over?.kind === "refused" && (
         <Refusal
-          refused={over.refused}
+          verb={VERBS[over.left[0]!.kind]}
+          change={called(over.left[0]!.change)}
+          viewer={home.viewer}
+          safeguards={over.safeguards}
+          then={over.left.length - 1}
           onClose={close}
           onProceed={() => {
             close();

@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, fmt};
 
 use nonempty_collections::NEBTreeSet;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use strum::{Display, EnumDiscriminants, EnumString, VariantNames};
 use ts_rs::TS;
 
@@ -19,7 +19,8 @@ pub const MAX_TITLE: usize = 60;
 pub const MIN_CHOSEN_ID: usize = 10;
 
 /// Any action's safeguard.
-#[derive(Debug, Clone, PartialEq, Eq, EnumDiscriminants)]
+#[derive(Debug, Clone, PartialEq, Eq, EnumDiscriminants, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "kebab-case", rename_all_fields = "camelCase")]
 #[strum_discriminants(
     name(SafeguardKind),
     doc = "A safeguard without its particulars, as frontends name one to allow it.",
@@ -30,54 +31,107 @@ pub const MIN_CHOSEN_ID: usize = 10;
 )]
 pub enum Safeguard {
     /// Removing parents moves the change's base back (their work would be included in diff)
-    BaseMoves { removed: NEBTreeSet<NamedChange> },
+    BaseMoves {
+        #[ts(as = "Vec<NamedChange>")]
+        removed: NEBTreeSet<NamedChange>,
+    },
     /// Obligations or role files at its tip cannot be read, so who must review is unknown.
-    BrokenObligations { files: NEBTreeSet<RepoPath> },
+    BrokenObligations {
+        #[ts(as = "Vec<RepoPath>")]
+        files: NEBTreeSet<RepoPath>,
+    },
     /// Files would be left holding conflict markers.
-    Conflicted { files: NEBTreeSet<RepoPath> },
+    Conflicted {
+        #[ts(as = "Vec<RepoPath>")]
+        files: NEBTreeSet<RepoPath>,
+    },
     /// The change has fewer owners than it is to have before it goes up for review by all, or lands.
     FewOwners { owners: usize, minimum: usize },
     /// Parents that will land and be archived, leaving a permanent change nowhere lasting to land.
-    ImpermanentParents { parents: NEBTreeSet<NamedChange> },
+    ImpermanentParents {
+        #[ts(as = "Vec<NamedChange>")]
+        parents: NEBTreeSet<NamedChange>,
+    },
     /// The title is too long to read at a glance in the lists and messages that name the change.
     LongTitle { length: usize },
     // TODO-someday(joel): perhaps this should be made impossible by inserting a trivial ancestor?
     /// The change's parents share no ancestor, so they could never coalesce into one to land into.
-    NoCommonAncestor { parents: NEBTreeSet<NamedChange> },
+    NoCommonAncestor {
+        #[ts(as = "Vec<NamedChange>")]
+        parents: NEBTreeSet<NamedChange>,
+    },
     /// You do not own the change.
     NonOwner { you: Identity, owners: BTreeSet<Identity> },
     /// A parent should not be archived while its children are still open
-    OpenChildren { children: NEBTreeSet<NamedChange> },
+    OpenChildren {
+        #[ts(as = "Vec<NamedChange>")]
+        children: NEBTreeSet<NamedChange>,
+    },
     /// The change would be left with no owners to shepherd it.
     Ownerless,
     /// A parent to be merged in holds conflict markers, which would come along.
-    ParentConflicted { parent: NamedChange, files: NEBTreeSet<RepoPath> },
+    ParentConflicted {
+        parent: NamedChange,
+        #[ts(as = "Vec<RepoPath>")]
+        files: NEBTreeSet<RepoPath>,
+    },
     /// The change would be left with no parent to land into.
     Parentless,
     /// Parent has outstanding review obligations, such that landing would duplicate review
-    ParentUnreviewed { parent: NamedChange, reviewers: NEBTreeSet<Identity> },
+    ParentUnreviewed {
+        parent: NamedChange,
+        #[ts(as = "Vec<Identity>")]
+        reviewers: NEBTreeSet<Identity>,
+    },
     /// The change was marked permanent, meant never to be archived.
     Permanent,
     /// Owners other than you would be removed, and may lose track of the change.
-    RemovesOthers { owners: NEBTreeSet<Identity> },
+    RemovesOthers {
+        #[ts(as = "Vec<Identity>")]
+        owners: NEBTreeSet<Identity>,
+    },
     /// The id chosen for a new change is so short that another device may well choose it too, and
     /// changes with one id have their logs merged.
     ShortId { id: ChangeId },
     /// The parent's obligations or role files have changed since the change last took it in, so whom
     /// landing should wait for is unknown until it is rebased.
-    StaleObligations { parent: NamedChange, files: NEBTreeSet<RepoPath> },
+    StaleObligations {
+        parent: NamedChange,
+        #[ts(as = "Vec<RepoPath>")]
+        files: NEBTreeSet<RepoPath>,
+    },
     /// A workspace has changes not yet committed, which deleting it would forget.
-    Uncommitted { workspace: WorkspaceId },
+    Uncommitted {
+        #[serde(serialize_with = "displayed")]
+        #[ts(type = "string")]
+        workspace: WorkspaceId,
+    },
     /// Owners have not endorsed the change, so it is not ready to land.
-    Unendorsed { owners: NEBTreeSet<Identity> },
+    Unendorsed {
+        #[ts(as = "Vec<Identity>")]
+        owners: NEBTreeSet<Identity>,
+    },
     /// The change adds `CR`s, not put off for later, that are still to be fixed.
-    UnfixedCrs { files: NEBTreeSet<RepoPath> },
+    UnfixedCrs {
+        #[ts(as = "Vec<RepoPath>")]
+        files: NEBTreeSet<RepoPath>,
+    },
     /// Fixing the parents would change them: some are archived, or already an ancestor of another.
     UnfixedParents { fixed: BTreeSet<NamedChange> },
     /// Submodules of a workspace hold commits on no remote, which deleting it would lose.
-    UnpushedSubmodules { submodules: NEBTreeSet<RepoPath> },
+    UnpushedSubmodules {
+        #[ts(as = "Vec<RepoPath>")]
+        submodules: NEBTreeSet<RepoPath>,
+    },
     /// Review obligations have not been satisfied, so it is not ready to land.
-    Unreviewed { reviewers: NEBTreeSet<Identity> },
+    Unreviewed {
+        #[ts(as = "Vec<Identity>")]
+        reviewers: NEBTreeSet<Identity>,
+    },
+}
+
+fn displayed<S: Serializer>(value: &impl fmt::Display, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(value)
 }
 
 /// `a, b, c`.

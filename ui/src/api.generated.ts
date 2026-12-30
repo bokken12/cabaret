@@ -89,6 +89,11 @@ export type GetConcerns = Record<symbol, never>;
 export type Identity = string & { readonly is: "Identity" };
 
 /**
+ * A change with what a sentence calls it: its title, quoted, or its id when it has none.
+ */
+export type NamedChange = { id: ChangeId, title: string | null, };
+
+/**
  * The first thing standing between a change and landing, in the order they must be resolved.
  */
 export type NextStep = { "kind": "unarchive" } | { "kind": "addCode" } | { "kind": "fixParents" } | { "kind": "resolveConflicts", files: Array<RepoPath>, } | { "kind": "resolveParentConflicts", parents: Array<ChangeId>, } | { "kind": "rebase", parents: Array<ChangeId>, } | { "kind": "fixObligations", broken: { [key in RepoPath]: string }, } | { "kind": "sync" } | { "kind": "fixCrs", asked: Array<Identity>, } | { "kind": "requestReview" } | { "kind": "review", reviewers: Array<Identity>, } | { "kind": "addOwners" } | { "kind": "endorse", owners: Array<Identity>, } | { "kind": "landParents", parents: Array<ChangeId>, } | { "kind": "land", into: ChangeId, } | { "kind": "queued", into: ChangeId, } | { "kind": "landAgain", into: ChangeId, reason: string | null, };
@@ -98,14 +103,7 @@ export type NextStep = { "kind": "unarchive" } | { "kind": "addCode" } | { "kind
  */
 export type Perform = { action: Action, allow: Array<SafeguardKind>, };
 
-export type Performed = { "kind": "done" } & Done | { "kind": "refused" } & Refused;
-
-export type Refusal = { kind: SafeguardKind, why: string, };
-
-/**
- * The safeguards that refused to `command`.
- */
-export type Refused = { command: string, safeguards: Array<Refusal>, };
+export type Performed = { "kind": "done" } & Done | { "kind": "refused", safeguards: Array<Safeguard>, };
 
 export type RepoPath = string & { readonly is: "RepoPath" };
 
@@ -121,6 +119,11 @@ export type RepoPaths = Array<RepoPath>;
 export type Reviewing = "none" | "owners" | "all";
 
 export type RevisionId = string & { readonly is: "RevisionId" };
+
+/**
+ * Any action's safeguard.
+ */
+export type Safeguard = { "kind": "base-moves", removed: Array<NamedChange>, } | { "kind": "broken-obligations", files: Array<RepoPath>, } | { "kind": "conflicted", files: Array<RepoPath>, } | { "kind": "few-owners", owners: number, minimum: number, } | { "kind": "impermanent-parents", parents: Array<NamedChange>, } | { "kind": "long-title", length: number, } | { "kind": "no-common-ancestor", parents: Array<NamedChange>, } | { "kind": "non-owner", you: Identity, owners: Array<Identity>, } | { "kind": "open-children", children: Array<NamedChange>, } | { "kind": "ownerless" } | { "kind": "parent-conflicted", parent: NamedChange, files: Array<RepoPath>, } | { "kind": "parentless" } | { "kind": "parent-unreviewed", parent: NamedChange, reviewers: Array<Identity>, } | { "kind": "permanent" } | { "kind": "removes-others", owners: Array<Identity>, } | { "kind": "short-id", id: ChangeId, } | { "kind": "stale-obligations", parent: NamedChange, files: Array<RepoPath>, } | { "kind": "uncommitted", workspace: string, } | { "kind": "unendorsed", owners: Array<Identity>, } | { "kind": "unfixed-crs", files: Array<RepoPath>, } | { "kind": "unfixed-parents", fixed: Array<NamedChange>, } | { "kind": "unpushed-submodules", submodules: Array<RepoPath>, } | { "kind": "unreviewed", reviewers: Array<Identity>, };
 
 /**
  *A safeguard without its particulars, as frontends name one to allow it.
