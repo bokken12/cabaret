@@ -68,6 +68,13 @@ const UNITS: [number, Intl.RelativeTimeFormatUnit][] = [
   [60, "minute"],
 ];
 
+/** In seconds; hosts sync every minute or so, thus one this far behind has stopped. */
+const STALE = 600;
+
+/** Whether what is shown may well be out of date, which is worth saying unasked. */
+export const isStale = (freshness: Freshness, now: Date): boolean =>
+  freshness.kind === "never" || (freshness.kind === "at" && now.getTime() / 1000 - freshness.at > STALE);
+
 export function synced(freshness: Freshness, now: Date): string | undefined {
   switch (freshness.kind) {
     case "alone":

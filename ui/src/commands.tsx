@@ -9,6 +9,8 @@ export type Command = {
   run(): void;
   /** Among what is done to a change, which menus offer. */
   onChange?: boolean;
+  /** Among what the page's own menu offers. */
+  onPage?: boolean;
 };
 
 const SHOWN: Record<string, string> = { ArrowDown: "↓", ArrowUp: "↑", Enter: "↵", Escape: "esc" };

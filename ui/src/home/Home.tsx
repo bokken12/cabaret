@@ -2,15 +2,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, useCallback, useMemo, useState } from "react";
 
 import type { Action, ChangeId, Concern, Concerns, Done, Refused, SafeguardKind } from "../api.generated";
-import { type Command, Pending, useCommands } from "../commands";
+import { type Command, Keys, Pending, useCommands } from "../commands";
 import { host } from "../host";
 import { Help, Menu, type Notice, type Point, Prompt, Refusal, Toast } from "../overlays";
-import { count, phrase, shortName, synced, WHY } from "../words";
+import { count, isStale, phrase, shortName, synced, WHY } from "../words";
 import { Graph } from "./Graph";
 import { layout } from "./layout";
 import { namer, type Section, type SectionName, sections } from "./sections";
 
 const HEADINGS: Record<SectionName, string> = { inbox: "Inbox", outbox: "Outbox", workspaces: "Workspaces" };
+
+/** Over what each section says of a change, and who else is on it. */
+const LABELS: Record<SectionName, [string, string]> = {
+  inbox: ["Your move", "Other owners"],
+  outbox: ["Next step", "Other owners"],
+  workspaces: ["Checked out in", "Other owners"],
+};
 
 const EMPTY: Record<SectionName, [string, string]> = {
   inbox: ["All clear", "Nothing is waiting on you."],
@@ -60,6 +67,7 @@ function Detail({ section, concern, home }: { section: SectionName; concern: Con
 type Over =
   | { kind: "help" }
   | { kind: "menu"; at: Point }
+  | { kind: "page menu"; at: Point }
   | { kind: "create"; title: string; note: string; action(title: string): Action }
   | { kind: "refused"; refused: Refused; left: Action[]; allow: SafeguardKind[] };
 
@@ -103,6 +111,12 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
   const go = (name: SectionName) => {
     setShown(name);
     setAnchor(undefined);
+  };
+  const beside = (by: number) => {
+    const next = all[all.indexOf(section) + by];
+    if (next !== undefined) {
+      go(next.name);
+    }
   };
   const open = (key: string) => host.open(rows.find((row) => row.key === key)!.concern.change);
 
@@ -164,16 +178,17 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
     { keys: ["k"], label: "Up", run: () => move(index - 1) },
     { keys: ["g", "g"], label: "To the top", run: () => move(0) },
     { keys: ["G"], label: "To the bottom", run: () => move(rows.length - 1) },
-    ...all.map(({ name }, at) => ({ keys: [String(at + 1)], label: HEADINGS[name], run: () => go(name) })),
+    { keys: ["h"], label: "Tab to the left", run: () => beside(-1) },
+    { keys: ["l"], label: "Tab to the right", run: () => beside(1) },
     {
       keys: ["V"],
       label: "Select from here",
       run: () => setAnchor(anchor === undefined ? cursor?.key : undefined),
     },
     { keys: ["Escape"], label: "Clear", run: () => (notice === undefined ? setAnchor(undefined) : dismiss()) },
-    { keys: ["R"], label: "Reload", run: () => void queries.invalidateQueries() },
-    { keys: ["?"], label: "Keys", run: () => setOver({ kind: "help" }) },
-    { keys: ["!", "n"], label: "New change", run: () => create("createChild", home.trunk) },
+    { keys: ["R"], label: "Reload", onPage: true, run: () => void queries.invalidateQueries() },
+    { keys: ["?"], label: "Keys", onPage: true, run: () => setOver({ kind: "help" }) },
+    { keys: ["!", "n"], label: "New change", onPage: true, run: () => create("createChild", home.trunk) },
     { keys: ["Enter"], label: "Open", onChange: true, run: () => cursor !== undefined && open(cursor.key) },
     {
       keys: ["!", "c"],
@@ -197,10 +212,11 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
       archived ? targets : targets.toReversed(),
     ),
   ];
-  const aliases = [
-    { ...commands[0]!, keys: ["ArrowDown"] },
-    { ...commands[1]!, keys: ["ArrowUp"] },
-  ];
+  const arrows = { j: "ArrowDown", k: "ArrowUp", h: "ArrowLeft", l: "ArrowRight" };
+  const aliases = Object.entries(arrows).map(([key, arrow]) => ({
+    ...commands.find(({ keys }) => keys.length === 1 && keys[0] === key)!,
+    keys: [arrow],
+  }));
   const pressed = useCommands(over === undefined ? [...commands, ...aliases] : []);
 
   const onMenu = (key: string, event: MouseEvent) => {
@@ -211,7 +227,8 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
     }
     setOver({ kind: "menu", at: { x: event.clientX, y: event.clientY } });
   };
-  const freshness = synced(home.synced, new Date());
+  const now = new Date();
+  const freshness = synced(home.synced, now);
   const [heading, note] = EMPTY[section.name];
   return (
     <>
@@ -223,13 +240,29 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
             </button>
           ))}
         </nav>
+        <Keys keys={["h", "l"]} />
         <span className="aside">
           {stale !== null && <span className="failed">Out of date: {stale.message}</span>}
-          {freshness !== undefined && <span>{freshness}</span>}
-          <span>{shortName(home.viewer)}</span>
+          {isStale(home.synced, now) && <span className="tag warn">{freshness}</span>}
         </span>
-        <button className="primary" title="New change (!n)" onClick={() => create("createChild", home.trunk)}>
-          New change
+        <button
+          className="quiet"
+          title="New change (!n)"
+          aria-label="New change"
+          onClick={() => create("createChild", home.trunk)}
+        >
+          +
+        </button>
+        <button
+          className="person"
+          title={home.viewer}
+          aria-label="Menu"
+          onClick={({ currentTarget }) => {
+            const { right, bottom } = currentTarget.getBoundingClientRect();
+            setOver({ kind: "page menu", at: { x: right, y: bottom + 4 } });
+          }}
+        >
+          {shortName(home.viewer).charAt(0)}
         </button>
       </header>
       <main>
@@ -240,6 +273,7 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
           </div>
         ) : (
           <Graph
+            labels={LABELS[section.name]}
             nodes={section.nodes}
             cursor={cursor?.key}
             selected={new Set(selected.map(({ key }) => key))}
@@ -259,6 +293,14 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
           at={over.at}
           title={selected.length > 1 ? count(selected.length, "change") : (cursor?.concern.title ?? cursor?.key ?? "")}
           commands={commands.filter(({ onChange }) => onChange)}
+          onClose={close}
+        />
+      )}
+      {over?.kind === "page menu" && (
+        <Menu
+          at={over.at}
+          title={[home.viewer, freshness].filter((text) => text !== undefined).join(" · ")}
+          commands={commands.filter(({ onPage }) => onPage)}
           onClose={close}
         />
       )}
