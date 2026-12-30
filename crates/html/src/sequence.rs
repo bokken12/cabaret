@@ -15,19 +15,10 @@ use crate::{
 /// Where sequences are posted.
 pub const PATH: &str = "/act-each";
 
-<<<<<<< opossum-scouring-qzs15fwm
 /// What is done to each change, displayed as forms name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
 #[strum(serialize_all = "kebab-case")]
 #[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "kebab-case"))]
-||||||| base
-/// What is done to each change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-=======
-/// What is done to each change, displayed as forms name it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
-#[strum(serialize_all = "kebab-case")]
->>>>>>> banter-lethargic-qsnyrgfe
 pub enum Each {
     Rebase,
     Land,
@@ -53,9 +44,7 @@ impl Each {
                 let reviewing = now.reviewing.widened().ok_or_else(all)?;
                 Action::SetReviewing { change, reviewing }
             }
-<<<<<<< opossum-scouring-qzs15fwm
-        };
-        Ok(Action { change: change.clone(), kind })
+        })
     }
 
     /// Which of the changes `left` to go to: parents first. Archiving goes children first instead, once
@@ -74,12 +63,6 @@ impl Each {
             return Ok(ordered.into_iter().next_back().expect("some are left"));
         }
         Ok(ordered.into_iter().next().expect("some are left"))
-||||||| base
-        };
-        Ok(Action { change: change.clone(), kind })
-=======
-        })
->>>>>>> banter-lethargic-qsnyrgfe
     }
 }
 

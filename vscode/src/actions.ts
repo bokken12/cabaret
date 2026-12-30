@@ -188,35 +188,7 @@ export async function planLand(cabaret: Cabaret, changes: ChangeId[]): Promise<P
   }
   const dedicated = await withDedicatedWorkspaces(cabaret, archiving);
   const cleanup = await confirmCleanup(cabaret, "Land", changes, dedicated, ["This cannot be undone."]);
-<<<<<<< opossum-scouring-qzs15fwm
   return cleanup && cleaningUp(doEach(cabaret, "land"), cleanup);
-||||||| base
-  if (cleanup === undefined) {
-    return undefined;
-  }
-  return {
-    next: (left) => cabaret.nextToLand(left),
-    step: async (change) => {
-      const landed = await perform(cabaret, change, { kind: "Land" });
-      // One only queued keeps its workspace, which is still of use should it be dropped.
-      return landed?.complete ? cleanup.after(change, landed) : landed;
-    },
-    finish: cleanup.finish,
-  };
-=======
-  if (cleanup === undefined) {
-    return undefined;
-  }
-  return {
-    next: (left) => cabaret.nextToLand(left),
-    step: async (change) => {
-      const landed = await perform(cabaret, { kind: "Land", change });
-      // One only queued keeps its workspace, which is still of use should it be dropped.
-      return landed?.complete ? cleanup.after(change, landed) : landed;
-    },
-    finish: cleanup.finish,
-  };
->>>>>>> banter-lethargic-qsnyrgfe
 }
 
 export async function planDeleteWorkspaces(cabaret: Cabaret, changes: ChangeId[]): Promise<Plan | undefined> {
@@ -237,55 +209,7 @@ export async function planDeleteWorkspaces(cabaret: Cabaret, changes: ChangeId[]
   };
 }
 
-<<<<<<< opossum-scouring-qzs15fwm
 /** Toggle whether each change is archived, asking first only where that leaves workspaces to delete. */
-||||||| base
-async function toggleArchived(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
-  const { archived } = await cabaret.change(change);
-  return perform(cabaret, change, { kind: archived ? "Unarchive" : "Archive" });
-}
-
-/** Endorse the change, or withdraw an endorsement. */
-export async function toggleEndorsed(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
-  const [{ endorsers }, you] = await Promise.all([cabaret.change(change), cabaret.identity()]);
-  return perform(cabaret, change, { kind: endorsers.has(you) ? "Unendorse" : "Endorse" });
-}
-
-/** Put the change up for review by the next wider audience. */
-export async function widenReviewing(cabaret: Cabaret, change: ChangeId): Promise<Step | undefined> {
-  const widened = await despite((allow) => cabaret.widenReviewing(change, allow));
-  return widened && { report: `${await cabaret.called(change)} reviewing: ${widened.done}`, complete: true };
-}
-
-/**
- * Toggle whether each change is archived, asking first only where that leaves workspaces to
- * delete. The `changes` come parents first, so unarchiving goes in that order and archiving in
- * reverse, sparing the safeguards against archived parents and open children within the selection.
- */
-=======
-async function toggleArchived(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
-  const { archived } = await cabaret.change(change);
-  return perform(cabaret, { kind: archived ? "Unarchive" : "Archive", change });
-}
-
-/** Endorse the change, or withdraw an endorsement. */
-export async function toggleEndorsed(cabaret: Cabaret, change: ChangeId): Promise<Done | undefined> {
-  const [{ endorsers }, you] = await Promise.all([cabaret.change(change), cabaret.identity()]);
-  return perform(cabaret, { kind: endorsers.has(you) ? "Unendorse" : "Endorse", change });
-}
-
-/** Put the change up for review by the next wider audience. */
-export async function widenReviewing(cabaret: Cabaret, change: ChangeId): Promise<Step | undefined> {
-  const widened = await despite((allow) => cabaret.widenReviewing(change, allow));
-  return widened && { report: `${await cabaret.called(change)} reviewing: ${widened.done}`, complete: true };
-}
-
-/**
- * Toggle whether each change is archived, asking first only where that leaves workspaces to
- * delete. The `changes` come parents first, so unarchiving goes in that order and archiving in
- * reverse, sparing the safeguards against archived parents and open children within the selection.
- */
->>>>>>> banter-lethargic-qsnyrgfe
 export async function planToggleArchived(cabaret: Cabaret, changes: ChangeId[]): Promise<Plan | undefined> {
   const archiving: ChangeId[] = [];
   for (const change of changes) {
