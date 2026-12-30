@@ -1,1 +1,3 @@
-{"action":"mark","reviewer":"me@joel.place","file":"crates/lib/tests/integration/submodules.rs","revision":"38b1069297113e9b13b610fc448df638b34430e5"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
+{"action":"set-reviewing","reviewing":"all"}
