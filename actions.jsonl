@@ -1,0 +1,3 @@
+{"action":"set-title","title":"Delete the home command"}
+{"action":"add-parent","parent":"main"}
+{"action":"add-owner","owner":"me+claude@joel.place"}
