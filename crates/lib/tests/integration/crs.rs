@@ -48,17 +48,17 @@ fn found_once_until_the_base_or_tip_moves() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("parent", "main", &alice());
-    fixture.commit("parent", &[("parent.rs", "CR: of the parent\n")]);
+    fixture.commit("parent", &[("parent.rs", "// CR: of the parent\n")]);
     fixture.create("change", "parent", &alice());
-    fixture.commit("change", &[("file.rs", "CR: first\n")]);
+    fixture.commit("change", &[("file.rs", "// CR: first\n")]);
     let added = || render(fixture.cabaret.added_crs(&id("change")).unwrap());
     let first = added();
     expect![[r#"
-        file.rs:1: Now asking owners: CR: first
+        file.rs:1: Now asking owners: // CR: first
     "#]]
     .assert_eq(&first);
 
-    let [kept] = &fs::read_dir(Path::new(&fixture.repo_dir()).join("cabaret/crs-v1"))
+    let [kept] = &fs::read_dir(Path::new(&fixture.repo_dir()).join("cabaret/crs-v2"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .collect::<Vec<_>>()[..]
@@ -68,7 +68,7 @@ fn found_once_until_the_base_or_tip_moves() {
     let text = fs::read_to_string(kept).unwrap();
     fs::write(kept, text.replace("first", "kept")).unwrap();
     expect![[r#"
-        file.rs:1: Now asking owners: CR: kept
+        file.rs:1: Now asking owners: // CR: kept
     "#]]
     .assert_eq(&added());
     fs::write(kept, &text[..text.len() / 2]).unwrap();
@@ -79,13 +79,13 @@ fn found_once_until_the_base_or_tip_moves() {
         .set_parents(&id("change"), &nebts![id("main")], &BTreeSet::from([SafeguardKind::BaseMoves]))
         .unwrap();
     expect![[r#"
-        file.rs:1: Now asking owners: CR: first
-        parent.rs:1: Now asking owners: CR: of the parent
+        file.rs:1: Now asking owners: // CR: first
+        parent.rs:1: Now asking owners: // CR: of the parent
     "#]]
     .assert_eq(&added());
     fixture.commit("change", &[("file.rs", "f();\n")]);
     expect![[r#"
-        parent.rs:1: Now asking owners: CR: of the parent
+        parent.rs:1: Now asking owners: // CR: of the parent
     "#]]
     .assert_eq(&added());
 }
@@ -172,13 +172,13 @@ fn kind_from_a_word_of_its_own() {
     expect![[r#"
         file.md:3: Now asking owners: CR(alice): named
         file.md:4: Someday asking owners: CR-someday(alice): put off
-        file.md:5: Soon asking owners: // CR-soon: next
+        file.md:5: Soon asking owners: - CR-soon: next
     "#]]
     .assert_eq(&crs(
         &[],
         &[(
             "file.md",
-            "CR\na `CR` in prose\nCR(alice): named\nCR-someday(alice): put off\n// CR-soon: next\nCR-later\nCR-somedays\nCRs\nSCRAP\ncr!()\n",
+            "CR\na `CR` in prose\nCR(alice): named\nCR-someday(alice): put off\n- CR-soon: next\nCR-later\nCR-somedays\nCRs\nSCRAP\ncr!()\n",
         )],
     ));
 }
@@ -200,10 +200,8 @@ fn found_only_where_a_comment_opens() {
         comments:12: Now asking owners: ;; CR: lisp
         comments:13: Now asking owners: ; CR: assembly
         comments:14: Now asking owners: % CR: latex
-        comments:15: Now asking owners: // CR unmarked
         prose.md:1: Now asking owners: CR: at the start
         prose.md:2: Now asking owners: - CR(alice): listed
-        prose.md:3: Soon asking owners: # CR-soon
     "#]]
     .assert_eq(&crs(
         &[],
@@ -248,6 +246,53 @@ x = 1  # CR: hash
 }
 
 #[test]
+fn found_only_in_comments_of_the_files_language() {
+    expect![[""]].assert_eq(&crs(
+        &[],
+        &[
+            ("a.md", "```\n// CR(alice): an example\n```\n# CR: heading\n"),
+            (
+                "a.ts",
+                r##"write(file, "first\n// CR: second\n");
+write(file, 'it\'s // CR: single');
+write(file, `// CR: template`);
+# CR: hash
+CR: 13,
+- CR: listed
+"##,
+            ),
+            ("a.py", "x = '# CR: string'\ny = \"\"\"# CR: docstring\"\"\"\nz = a // CR(b)\n"),
+            ("a.rs", "f(\"// CR: one\\n// CR: two\");\n#CR: hash\n"),
+        ],
+    ));
+}
+
+#[test]
+fn found_after_quotes_that_open_no_string() {
+    expect![[r##"
+        a.py:1: Now asking owners: x = "#"  # CR: don't
+        a.rs:1: Now asking owners: fn f<'a>(x: &'a str) {} // CR: isn't
+        a.rs:2: Now asking owners: f('"'); // CR: say "so"
+        a.ts:1: Now asking owners: f("//"); // CR: say "so"
+        a.ts:2: Now asking owners: end of a string`); // CR: after
+        a.ts:3: Now asking owners: <p>don't</p> {/* CR: isn't */}
+        a.yaml:1: Now asking owners: note: don't # CR: isn't
+    "##]]
+    .assert_eq(&crs(
+        &[],
+        &[
+            ("a.py", "x = \"#\"  # CR: don't\n"),
+            ("a.rs", "fn f<'a>(x: &'a str) {} // CR: isn't\nf('\"'); // CR: say \"so\"\n"),
+            (
+                "a.ts",
+                "f(\"//\"); // CR: say \"so\"\n  end of a string`); // CR: after\n<p>don't</p> {/* CR: isn't */}\n",
+            ),
+            ("a.yaml", "note: don't # CR: isn't\n"),
+        ],
+    ));
+}
+
+#[test]
 fn added_none_in_binary_or_deleted_files() {
     let fixture = Fixture::new();
     fixture.root("main", &[("old.rs", "// CR: going\n")]);
@@ -275,7 +320,7 @@ fn tree_has_those_of_every_file_at_the_tip() {
 fn asked_from_parentheses_after_the_word() {
     expect![[r#"
         file.md:1: Now asking owners: CR(alice@example.com): signed
-        file.md:2: Someday asking github:bob: // CR-someday(alice@example.com for github:bob) put off
+        file.md:2: Someday asking github:bob: - CR-someday(alice@example.com for github:bob) put off
         file.md:4: Now asking owners: CR(): no one
         file.md:5: Now asking owners: CR(unclosed for bob@example.com
         file.md:6: Now asking owners: CR: later (alice@example.com for bob@example.com)
@@ -285,7 +330,7 @@ fn asked_from_parentheses_after_the_word() {
         &[],
         &[(
             "file.md",
-            "CR(alice@example.com): signed\n// CR-someday(alice@example.com for github:bob) put off\nCR (alice@example.com for bob@example.com): apart\nCR(): no one\nCR(unclosed for bob@example.com\nCR: later (alice@example.com for bob@example.com)\nXCR(alice@example.com): back to its author\nXCR-soon(alice@example.com for bob@example.com): back\nXCR: unsigned\nXCR() CR: after\nAXCR(alice@example.com)\n",
+            "CR(alice@example.com): signed\n- CR-someday(alice@example.com for github:bob) put off\nCR (alice@example.com for bob@example.com): apart\nCR(): no one\nCR(unclosed for bob@example.com\nCR: later (alice@example.com for bob@example.com)\nXCR(alice@example.com): back to its author\nXCR-soon(alice@example.com for bob@example.com): back\nXCR: unsigned\nXCR() CR: after\nAXCR(alice@example.com)\n",
         )],
     ));
 }

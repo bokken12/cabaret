@@ -14,7 +14,7 @@ use crate::{
 
 /// Under the repository's own directory for Cabaret. To be renamed when what counts as a `CR`, or
 /// how [`Found`] is stored, changes.
-const DIRECTORY: &str = "crs-v1";
+const DIRECTORY: &str = "crs-v2";
 
 /// What was found of one change, in a file of its own.
 #[derive(Serialize, Deserialize)]

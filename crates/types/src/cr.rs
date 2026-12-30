@@ -7,6 +7,7 @@ use gix::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    comments::Comments,
     file_version::FileVersion,
     identity::Identity,
     line_diff::{is_binary, line_diff},
@@ -36,12 +37,6 @@ pub enum Asked {
     People(BTreeSet<Identity>),
 }
 
-/// What opens a comment, leaving out forms ending in another, as `<!--` does.
-const OPENERS: [&[u8]; 11] = [b"//", b"//!", b"#", b"--", b";;", b"/*", b"/**", b"/*!", b"(*", b"(**", b"{-"];
-
-/// What a line of a comment or of prose may start with, though code may too.
-const BULLETS: [&[u8]; 4] = [b"*", b"-", b";", b"%"];
-
 const WORDS: [(&[u8], bool); 2] = [(b"CR", false), (b"XCR", true)];
 
 /// What a word asks, and the bytes of its line it takes up with its suffix and names.
@@ -53,21 +48,14 @@ struct Parsed {
 }
 
 /// What the first `CR` or `XCR` in `line` that asks anything asks, if any does.
-fn parse(line: &[u8], roles: &Roles) -> Option<Parsed> {
+fn parse(line: &[u8], comments: &Comments, roles: &Roles) -> Option<Parsed> {
     WORDS
         .into_iter()
         .flat_map(|(word, done)| {
-            line.find_iter(word).filter_map(move |start| parse_word(line, start..start + word.len(), done, roles))
+            line.find_iter(word)
+                .filter_map(move |start| parse_word(line, start..start + word.len(), done, comments, roles))
         })
         .min_by_key(|parsed| parsed.marker.start)
-}
-
-/// Whether what comes `before` a word on its line lets it ask anything, given whether the word is
-/// `marked` as asking by what follows it. Code has a `CR` of its own, the carriage return, so one
-/// is to come first in a comment, or be marked and come first on an unindented line, as in prose.
-fn opens(before: &[u8], marked: bool) -> bool {
-    let opener = before.trim_ascii();
-    OPENERS.iter().any(|open| opener.ends_with(open)) || (marked && (before.is_empty() || BULLETS.contains(&opener)))
 }
 
 /// Whoever `name` names: the people of the role it is among `roles`, or else the identity it is.
@@ -76,9 +64,10 @@ fn people(name: &str, roles: &Roles) -> Option<BTreeSet<Identity>> {
     role.cloned().or_else(|| Some(BTreeSet::from([name.parse().ok()?])))
 }
 
-/// What the `word` of `line` asks, if it stands as a word of its own where one may ask. An `XCR` asks only signed:
-/// there is otherwise no one to confirm it.
-fn parse_word(line: &[u8], word: Range<usize>, done: bool, roles: &Roles) -> Option<Parsed> {
+/// What the `word` of `line` asks, if it stands as a word of its own that comes first in a comment. Code and
+/// its comments have a `CR` of their own, the carriage return, so what follows is to mark one as asking.
+/// An `XCR` asks only signed: there is otherwise no one to confirm it.
+fn parse_word(line: &[u8], word: Range<usize>, done: bool, comments: &Comments, roles: &Roles) -> Option<Parsed> {
     const SUFFIXES: [(&[u8], CrKind); 3] =
         [(b"-someday", CrKind::Someday), (b"-soon", CrKind::Soon), (b"", CrKind::Now)];
     let in_word = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
@@ -87,7 +76,8 @@ fn parse_word(line: &[u8], word: Range<usize>, done: bool, roles: &Roles) -> Opt
         let rest = rest.strip_prefix(suffix)?;
         (!rest.first().is_some_and(|byte| in_word(byte) || *byte == b'-')).then_some((rest, kind))
     })?;
-    if !opens(before, kind != CrKind::Now || rest.starts_with(b":") || rest.starts_with(b"(")) {
+    let marked = kind != CrKind::Now || rest.starts_with(b":") || rest.starts_with(b"(");
+    if !marked || !comments.open_at(line, before.len()) {
         return None;
     }
     let names = rest.strip_prefix(b"(").and_then(|rest| rest.split_once_str(")")?.0.to_str().ok());
@@ -149,12 +139,13 @@ impl Cr {
         if data.find(b"CR").is_none() || is_binary(data) {
             return Vec::new();
         }
-        (1..).zip(data.lines()).filter_map(|(number, line)| Self::read(path, number, line, roles)).collect()
+        let comments = Comments::of(path);
+        (1..).zip(data.lines()).filter_map(|(number, line)| Self::read(path, number, line, comments, roles)).collect()
     }
 
     /// The one on `line` of the file at `path`, if any, which is its line `number`.
-    fn read(path: &RepoPath, number: u32, line: &[u8], roles: &Roles) -> Option<Self> {
-        let Parsed { marker, kind, author, asked } = parse(line, roles)?;
+    fn read(path: &RepoPath, number: u32, line: &[u8], comments: &Comments, roles: &Roles) -> Option<Self> {
+        let Parsed { marker, kind, author, asked } = parse(line, comments, roles)?;
         let column = |byte: usize| line[..byte].to_str_lossy().encode_utf16().count().try_into().expect("a line fits");
         let marker = column(marker.start)..column(marker.end);
         let text = line.trim().to_str_lossy().into_owned();
@@ -177,8 +168,10 @@ impl Cr {
         }
         let input = InternedInput::new(old, new);
         let diff = line_diff(&input);
-        let read =
-            |side: &[Token], index: u32| Self::read(path, index + 1, input.interner[side[index as usize]], roles);
+        let comments = Comments::of(path);
+        let read = |side: &[Token], index: u32| {
+            Self::read(path, index + 1, input.interner[side[index as usize]], comments, roles)
+        };
         let removed = diff.hunks().flat_map(|hunk| hunk.before);
         let added = diff.hunks().flat_map(|hunk| hunk.after);
         (
