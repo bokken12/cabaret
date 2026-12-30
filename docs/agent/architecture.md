@@ -83,7 +83,7 @@ It should feel at home in both hosts: like a well-made app in a browser, and in 
 What is kept, having been thought through:
 
 - **An inbox and an outbox.** What waits on you, and what you wait on.
-- **Home as a graph.** Stacks are shown as the graphs they are, a change with several parents included, and read as a simple tree where they are one. `home.md` has the reasoning.
+- **Home as a graph.** Each change is one row, set in by its depth in the stack, with lines drawn to every one of its parents. No change is repeated, and no parent is left to a note beside it. Where each change has one parent this reads as a simple tree. Ancestors there only for context are set apart from the changes a section is about. `home.md` has the reasoning.
 - **Keys for everything, and everything without keys.** As `keybindings.md` has it.
 
 ### Diffs
