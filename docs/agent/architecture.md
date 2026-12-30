@@ -5,14 +5,16 @@ Cabaret is a Rust core that knows everything about changes and review, and a Typ
 ```
 cabaret-lib     repository, logs, review rules, sync
     │
-cabaret-api     requests and responses, and the TypeScript types generated from them
+   API          typed requests and responses, shared by both
     │
     ├── server ── HTTP ────────── browser ──────────┐
-    │                                               ├── ui: one React app
-    └── node ──── extension host ── webview ────────┘
+    │                                               ├── one UI
+    └── NAPI ──── extension host ── webview ────────┘
 
 cabaret-cli     calls cabaret-lib directly
 ```
+
+This doc settles where the lines go and why. How each piece is built is only a leaning until it has been tried, and is marked as such: expect building it to change those parts, and change them here when it does.
 
 ## Why
 
@@ -33,127 +35,68 @@ Two tests for where something goes:
 - If the CLI would need it too, it is Rust's.
 - If getting it wrong could let someone land or mark what they should not, it is Rust's.
 
-The UI never works out whether an action is allowed. A page carries the actions on offer, and the UI chooses where to put them and what key presses them. The core still checks when one is performed, since the page may be stale.
+The UI does not work out for itself whether an action is allowed: the core tells it what is on offer, and checks again when an action is performed, since the page may be stale.
 
 ## The API
 
-`cabaret-api` defines every request once. Each kind of request names its response:
+What matters of it:
 
-```rust
-trait Query { type Response: Serialize; }
+- **Typed at both ends, from one definition.** The TypeScript types are generated from the Rust ones, so that changing one breaks the build of whatever used the other. Whatever is on the wire is seen only by the code that carries it.
+- **Parsed at the edge.** Requests become precise Rust types before anything looks at them.
+- **Data, not presentation.** No HTML, keys or labels.
+- **A page takes few requests.** Never one per row, as `web-performance.md` explains.
+- **What needs the user's device is kept apart.** Workspaces, committing and discarding should not be something the hosted server could be asked for at all, rather than something it refuses.
+- **Private.** It serves only the UI built with it, and may change in any commit. Scripts and agents have the CLI.
 
-struct GetChange { change: ChangeId, land: Option<RevisionId> }
-impl Query for GetChange { type Response = ChangePage; }
-```
-
-From these are generated the TypeScript types, and a map from each request to its parameters and result, so that a call is checked at both ends:
-
-```ts
-call<K extends keyof Api>(kind: K, params: Api[K]["params"]): Promise<Api[K]["result"]>
-```
-
-There are three kinds of request, as separate types:
-
-| | | Served by |
-| --- | --- | --- |
-| `Query` | Reads: home, a change, its files, diffs, people | Everything |
-| `Act` | One `Action`, or the same one to each of several changes, with the safeguards allowed | Everything |
-| `Local` | What needs the user's device: workspaces, committing, discarding | Only a process on that device |
-
-The hosted server has no route for `Local`, so that reaching someone's workspace through it is not refused but inexpressible.
-
-Rules for what crosses:
-
-- **JSON, parsed at the edge.** Requests become precise Rust types before anything looks at them. An id that does not parse, an unknown field, or an empty set where one may not be empty is refused there.
-- **Responses are whole.** One request answers one page, names of the changes it mentions included. Rendering never calls back for more, and never causes a request per row.
-- **Data, not presentation.** No HTML, keys, labels or URLs. `NextStep::Rebase { parents }`, not "rebase onto main".
-- **Refusal is an answer.** Performing an action gives either what was done or the safeguards that refused it. Errors are for what went wrong.
-- **Ids are distinct types** in TypeScript too, so that a `RepoPath` cannot be passed as a `ChangeId`.
-- **Whom to view as is part of the request**, not a cookie or a differently opened repository.
-
-The generated file is committed, and CI fails if generating it again changes it.
-
-The API is private: it serves only the UI built with it, and may change in any commit. Scripts and agents have the CLI.
+Leanings: JSON on the wire, a request type for each thing asked that names its response, and an existing crate such as `ts-rs` to generate types. How requests are divided up, and what each returns, should follow from what pages turn out to need.
 
 ## Transports
 
-The UI is written against one interface, with an implementation for each place it runs:
+The UI does not know which transport it runs over. What differs between hosts, such as opening a file in an editor, it is given or not given, rather than given a stub.
 
-```ts
-interface Backend {
-  call: Call;                           // Query and Act
-  onChanged(listener: () => void): Unsubscribe;
-  device?: Device;                      // present only on the user's own device
-}
-```
+- **The browser** uses HTTP, from the Rust server, which also serves the UI's built files. Node builds those files but does not run in the deployment.
+- **VS Code** uses NAPI, through the extension host. A local server would unify the transports, but needs starting, stopping, a port, authentication and version matching, for the reasons `vscode.md` chose NAPI. If NAPI proves the more awkward, this can be revisited without the UI noticing.
 
-`Device` holds `Local` requests and what an editor can do, such as opening a file or a native diff. It is there or it is not, and the UI shows workspaces accordingly. No method is stubbed out where it makes no sense.
-
-### HTTP, for the browser
-
-The server answers `POST /api`, and otherwise serves the UI's static files, embedded in its binary. Node builds those files but does not run in the deployment, which stays one executable. The checks made today on who is asking and where from remain.
-
-`cab` can later serve the same UI locally from the same crate, with `Device` present.
-
-### NAPI, for VS Code
-
-The webview posts a message to the extension host, which passes it to the add-on. The add-on is a few functions taking and returning JSON over the same handlers. Extension code calls them through the same generated types, so the string is never seen by anyone writing a feature.
-
-A local server would unify the transports, but needs starting, stopping, a port, authentication and version matching, for the reasons `vscode.md` chose NAPI. As the UI sees only `Backend`, that choice can be revisited without touching it.
+`cab` may later serve the same UI locally.
 
 ## The UI
 
-One package, `ui/`, with an entry point for each host. React, with Vite to build it.
+One package that both hosts load, in React. Behaviour is shared by default: a page, key or action exists in both hosts unless one cannot support it.
 
-- **State** from the core is a cache of queries, never edited in place. An action is followed by refetching what is on screen.
-- **Changes elsewhere** arrive as "something moved", and the UI refetches. It is not told what: nearly everything is a function of refs, and the core already caches by them. The server sends this over server-sent events when a sync or an action moves a ref; the extension sends it from its file watchers.
-- **URLs** are the UI's, and keep the form they have now, so links already shared go on working. The webview uses the same routes, which it saves to restore itself.
-- **Keys** are the UI's, on every page in both hosts, from one list which also makes the buttons' hints and the `?` menu.
-- **Theme** is a set of CSS variables, which VS Code's own colors fill in the webview.
+Leanings:
+
+- Data from the core is a cache, refetched after an action or when told something moved, rather than edited in place.
+- URLs keep the form they have now, so links already shared go on working.
+- Page keys are handled by the UI in both hosts, from one list.
+- Colors are CSS variables, which VS Code's own fill in the webview.
 
 ### Diffs
 
-Rust says which files a view diffs, between which revisions, and in what hunks. The UI draws them, with `@pierre/diffs` behind a component of our own: it is built on Shiki, handles long files, and allows content between lines, but its API is still moving.
-
-Whole files are fetched only to expand context. They are named by revision and path, so they never change and can be cached forever.
+Rust says what a view diffs, and the UI draws it. The leaning is to draw with `@pierre/diffs`, behind a component of our own since its API is still moving.
 
 VS Code keeps its native diffs for now, since they can be edited in place and have go-to-definition. The page's own diff is built for the browser first. Whether it should replace the native one is a question for once it can be tried.
 
-## The Extension
+## The Hosts
 
-The extension becomes a host for the UI, and what VS Code alone can do:
+**The extension** becomes a host for the UI, along with what VS Code alone can do: native diffs and the keys on them, `CR` highlights, and palette commands. Where a command and a page do the same thing, it should be written once.
 
-- Opening the webview, and relaying its requests.
-- Native diffs, with the keys bound on them, and `CR` highlights.
-- Palette commands. With a page open these are passed to the UI, which knows its cursor and selection, so each is written once. From a native diff they act on its change, with VS Code's own prompts.
-
-## The Server
-
-- Auth, sync scheduling and exports stay as they are.
-- The sign-in, view-as and exports pages move to the UI, over a few requests that are the server's own rather than the core's.
-- `tiny_http` with eight blocking workers cannot hold a connection open per tab for events, so it is replaced by `axum`. The core goes on blocking, on threads set aside for it.
-- Each response names the build it came from. A tab from an older build reloads on its next navigation, so as not to lose what is being typed.
+**The server** keeps its auth, sync scheduling and exports. Pages it writes itself move to the UI. Telling open tabs of changes likely means holding a connection for each, which `tiny_http` and its few blocking workers are not suited to; `axum` is the likely replacement. A tab left open across a deployment must notice that its UI is old.
 
 ## What Goes
 
-- `cabaret-html`, with its scripts.
-- Forms as the encoding of actions, notices in cookies, and pages fetched to find a button in.
-- Most of the NAPI surface, and the hand-written conversions for it.
-- `Host::{Browser, Editor}` in Rust.
+HTML written in Rust, and what exists to work around it: forms as the encoding of actions, notices in cookies, pages fetched to find a button in, and rendering that branches on its host. Much of the NAPI surface should go with it.
 
-`cabaret-page` stays, as what queries answer with. The CLI goes on drawing it as text.
+`cabaret-page` stays in some form, since the CLI draws it as text.
 
 ## Testing
 
-- **The API**, in Rust: expect tests of the JSON for a repository in a given state. These take over what the server's page and action tests check of behaviour.
-- **The UI**, in TypeScript: components against a fake `Backend` answering with responses recorded by those tests, so the two cannot drift.
-- **End to end**: a few flows in a real browser against a real server, and in VS Code as now. Enough to show that the parts meet.
+Behaviour is tested in Rust, at the API. The UI is tested against responses the API really gives, so the two cannot drift. A few flows run end to end in each host, enough to show that the parts meet.
 
 ## Costs
 
 - Two languages for most features, and a generation step between them.
-- TypeScript trusts responses to be what their types say. Both ends come from one build, except in an old tab, which the build check catches.
-- Some precision is lost crossing over: a `NEBTreeSet` arrives as an array known only to be non-empty. Rust checks everything sent to it, so this can mislead the UI but not the core.
+- TypeScript trusts responses to be what their types say.
+- Some precision is lost crossing over, such as a set being unique. Rust checks everything sent to it, so this can mislead the UI but not the core.
 - Pages need JavaScript, and first load is a bundle rather than a document.
 - Building the server needs Node and pnpm, which the deployment's playbook must provide.
 
@@ -168,16 +111,9 @@ The extension becomes a host for the UI, and what VS Code alone can do:
 
 ## Getting There
 
-One change, since two UIs side by side would each need every fix. Within it, in order of what could prove the design wrong:
-
-1. The API and its generated types, with home as the first query.
-2. Home in both hosts, with its keys, selection and one action. This tries both transports, the webview's content security policy, theming and bundling.
-3. The change and file pages, and the remaining actions.
-4. The browser's diff page.
-5. The server's own pages, live updates, and deleting what goes.
+One change, since two UIs side by side would each need every fix. It starts with one page, home, working in both hosts with its keys and an action. That tries the generated types, both transports, the webview's restrictions, theming and bundling, before much is built on any of them. The rest follows once that has shown which leanings hold.
 
 ## Open Questions
 
-- **Prompts from a native diff.** Creating a change from one could keep VS Code's input box, as above, or open the page with its dialog. The first keeps the reader in place; the second leaves one implementation of each prompt.
-- **Right-click menus.** The extension has them and the site does not. Drawing them in the UI gives both the same menu, though not a native one in VS Code.
-- **What generates the types.** `ts-rs` is the first to try, for being only a derive. It must give ids distinct types and carry each request's response; if it cannot, GitButler generates its own from JSON schemas.
+- Does a prompt raised from a native diff, such as for a new change's title, use VS Code's input box or the UI's dialog?
+- Are right-click menus drawn by the UI, so that the site has them too, or left native to VS Code?
