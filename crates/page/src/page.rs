@@ -8,6 +8,7 @@ use cabaret_types::{
     LineCounts, RepoPath, RevisionId,
 };
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
+use strum::{Display, EnumString};
 
 use crate::{
     home::{Home, HomeSection},
@@ -228,7 +229,8 @@ impl NextStep {
 /// The three diffs of a change: `Diff` from its base to its tip, `Review` from the merge of its
 /// bases with what the reviewer last marked reviewed to its tip, and `Workspace` from its tip to
 /// what the workspace holding it has on disk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
+#[strum(serialize_all = "lowercase")]
 #[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "lowercase"))]
 pub enum DiffView {
     Diff,

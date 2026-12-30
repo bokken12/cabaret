@@ -31,7 +31,7 @@ const ACTIONS_FILE: &str = "actions.jsonl";
 const DESCRIPTION_FILE: &str = "description.md";
 /// Present only in a commit imported from a forge, naming the event it records.
 const FORGE_EVENT_FILE: &str = "forge-event";
-/// Names the format the commit is written in, see [`Format::named`].
+/// Names the format the commit is written in, see [`Format`].
 const FORMAT_FILE: &str = "format";
 
 /// The text of `name` in `tree`, or `None` when no file is there.
@@ -61,7 +61,7 @@ impl LogCommit {
         let commit = repo.find_commit(id)?;
         let tree = commit.tree()?;
         let named = file(&tree, FORMAT_FILE)?.ok_or_else(|| format!("log commit {id} has no {FORMAT_FILE}"))?;
-        let format = Format::named(&named).ok_or_else(|| {
+        let format: Format = named.parse().map_err(|_| {
             format!("log commit {id} is written in format {named}, which takes a newer Cabaret than this one to read")
         })?;
         let text = file(&tree, ACTIONS_FILE)?.ok_or_else(|| format!("log commit {id} has no {ACTIONS_FILE}"))?;
@@ -160,7 +160,7 @@ pub(crate) fn write_tree(
     let mut files = vec![
         (ACTIONS_FILE, actions.to_owned()),
         (DESCRIPTION_FILE, description.to_owned()),
-        (FORMAT_FILE, log::LATEST.name().to_owned()),
+        (FORMAT_FILE, log::LATEST.to_string()),
     ];
     files.extend(forge_event.map(|event| (FORGE_EVENT_FILE, event)));
     let mut entries = Vec::new();

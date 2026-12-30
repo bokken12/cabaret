@@ -511,7 +511,7 @@ impl Fixture {
         let mut files = BTreeMap::from([
             ("actions.jsonl".into(), stored.into()),
             ("description.md".into(), String::new()),
-            ("format".into(), format.name().into()),
+            ("format".into(), format.to_string()),
         ]);
         files.extend(forge_event.map(|event| ("forge-event".into(), event.into())));
         self.commit_tree_at(write_tree(&self.repo, &files), parents, seconds)

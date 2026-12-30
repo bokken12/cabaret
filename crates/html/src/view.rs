@@ -5,25 +5,14 @@ use cabaret_lib::{
     Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangedFile, DiffView, HomeSection, RepoPath, Result, RevisionId, Route,
 };
 use form_urlencoded::Serializer;
+use strum::{Display, EnumString};
 
 use crate::command;
 
-const SECTIONS: [(HomeSection, &str); 3] =
-    [(HomeSection::Inbox, "inbox"), (HomeSection::Outbox, "outbox"), (HomeSection::Workspaces, "workspaces")];
-
-const DIFF_VIEWS: [(DiffView, &str); 3] =
-    [(DiffView::Diff, "diff"), (DiffView::Review, "review"), (DiffView::Workspace, "workspace")];
-
-fn named<T: Copy + PartialEq>(names: &[(T, &'static str)], value: T) -> &'static str {
-    names.iter().find(|(named, _)| *named == value).expect("every value is named").1
-}
-
-fn parsed<T: Copy>(names: &[(T, &'static str)], name: &str) -> Option<T> {
-    names.iter().find(|(_, named)| *named == name).map(|(value, _)| *value)
-}
-
-/// What of a change its page opens to edit where it shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What of a change its page opens to edit where it shows it, displayed as forms and URLs
+/// name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
+#[strum(serialize_all = "lowercase")]
 pub enum Field {
     Title,
     Description,
@@ -32,26 +21,12 @@ pub enum Field {
     Parent,
 }
 
-const FIELDS: [(Field, &str); 3] =
-    [(Field::Title, "title"), (Field::Description, "description"), (Field::Parent, "parent")];
-
-impl Field {
-    /// As forms and URLs name it.
-    pub fn name(self) -> &'static str { named(&FIELDS, self) }
-}
-
-/// Which way to step from a change to one next to it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Which way to step from a change to one next to it, displayed as pages and URLs name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
+#[strum(serialize_all = "lowercase")]
 pub enum Toward {
     Parents,
     Children,
-}
-
-const TOWARD: [(Toward, &str); 2] = [(Toward::Parents, "parents"), (Toward::Children, "children")];
-
-impl Toward {
-    /// Where it leads, as pages and URLs name it.
-    pub fn name(self) -> &'static str { named(&TOWARD, self) }
 }
 
 /// What a browser asks before acting, where an editor has pickers of its own.
@@ -157,26 +132,26 @@ impl View {
         };
         let view = match path {
             "/" => Self::Page(Route::Home { section: HomeSection::Inbox }),
-            "/home" => Self::Page(Route::Home { section: parsed(&SECTIONS, &one(take("section"))?)? }),
+            "/home" => Self::Page(Route::Home { section: one(take("section"))?.parse().ok()? }),
             "/change" => Self::Page(Route::Show { change: one(take("id"))?.parse().ok()?, land: land(take("land"))? }),
             "/files" => Self::Page(Route::Files {
                 change: one(take("change"))?.parse().ok()?,
                 land: land(take("land"))?,
-                view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
+                view: one(take("view"))?.parse().ok()?,
             }),
             "/edit" => {
-                Self::Edit { change: one(take("change"))?.parse().ok()?, field: parsed(&FIELDS, &one(take("field"))?)? }
+                Self::Edit { change: one(take("change"))?.parse().ok()?, field: one(take("field"))?.parse().ok()? }
             }
             "/diff" => Self::Diff {
                 change: one(take("change"))?.parse().ok()?,
                 land: land(take("land"))?,
-                view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
+                view: one(take("view"))?.parse().ok()?,
                 paths: take("path").iter().map(|path| path.parse().ok()).collect::<Option<_>>()?,
             },
             "/folder" => Self::Folder {
                 change: one(take("change"))?.parse().ok()?,
                 land: land(take("land"))?,
-                view: parsed(&DIFF_VIEWS, &one(take("view"))?)?,
+                view: one(take("view"))?.parse().ok()?,
                 folder: one(take("path"))?.parse().ok()?,
             },
             "/line" => Self::Line {
@@ -191,10 +166,10 @@ impl View {
             "/remove-parent" => Self::Ask(Ask::RemoveParent(one(take("of"))?.parse().ok()?)),
             "/step" => Self::Ask(Ask::Step {
                 change: one(take("of"))?.parse().ok()?,
-                toward: parsed(&TOWARD, &one(take("to"))?)?,
+                toward: one(take("to"))?.parse().ok()?,
                 view: match take("view") {
                     view if view.is_empty() => None,
-                    view => Some(parsed(&DIFF_VIEWS, &one(view)?)?),
+                    view => Some(one(view)?.parse().ok()?),
                 },
             }),
             _ => return None,
@@ -212,7 +187,7 @@ impl View {
         let path = match self {
             Self::Page(Route::Home { section: HomeSection::Inbox }) => return "/".to_owned(),
             Self::Page(Route::Home { section }) => {
-                query.append_pair("section", named(&SECTIONS, *section));
+                query.append_pair("section", &section.to_string());
                 "/home"
             }
             Self::Page(Route::Show { change, land }) => {
@@ -223,17 +198,17 @@ impl View {
             Self::Page(Route::Files { view, change, land }) => {
                 query.append_pair("change", &change.to_string());
                 landed(&mut query, land);
-                query.append_pair("view", named(&DIFF_VIEWS, *view));
+                query.append_pair("view", &view.to_string());
                 "/files"
             }
             Self::Edit { change, field } => {
-                query.append_pair("change", &change.to_string()).append_pair("field", field.name());
+                query.append_pair("change", &change.to_string()).append_pair("field", &field.to_string());
                 "/edit"
             }
             Self::Diff { change, land, view, paths } => {
                 query.append_pair("change", &change.to_string());
                 landed(&mut query, land);
-                query.append_pair("view", named(&DIFF_VIEWS, *view));
+                query.append_pair("view", &view.to_string());
                 for path in paths {
                     query.append_pair("path", path.as_ref());
                 }
@@ -242,7 +217,7 @@ impl View {
             Self::Folder { change, land, view, folder } => {
                 query.append_pair("change", &change.to_string());
                 landed(&mut query, land);
-                query.append_pair("view", named(&DIFF_VIEWS, *view)).append_pair("path", folder.as_ref());
+                query.append_pair("view", &view.to_string()).append_pair("path", folder.as_ref());
                 "/folder"
             }
             Self::Line { change, path, line } => {
@@ -270,9 +245,9 @@ impl View {
                 "/remove-parent"
             }
             Self::Ask(Ask::Step { change, toward, view }) => {
-                query.append_pair("of", &change.to_string()).append_pair("to", toward.name());
+                query.append_pair("of", &change.to_string()).append_pair("to", &toward.to_string());
                 if let Some(view) = view {
-                    query.append_pair("view", named(&DIFF_VIEWS, *view));
+                    query.append_pair("view", &view.to_string());
                 }
                 "/step"
             }

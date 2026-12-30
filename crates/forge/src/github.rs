@@ -18,6 +18,7 @@ use serde::{
     de::{DeserializeOwned, IgnoredAny},
 };
 use serde_json::json;
+use strum::Display;
 
 /// The GraphQL query answered by a [`Response`]; takes `owner`, `name`, `number`, and `after`, the
 /// cursor its page of events follows.
@@ -739,23 +740,13 @@ pub const REVIEW_CHECK: &str = "cabaret/review";
 pub const HEADS_QUERY: &str = include_str!("heads.graphql");
 
 /// What a commit status says of its commit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display)]
+#[strum(serialize_all = "lowercase")]
 pub enum StatusState {
     Success,
     Pending,
     Failure,
     Error,
-}
-
-impl StatusState {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Success => "success",
-            Self::Pending => "pending",
-            Self::Failure => "failure",
-            Self::Error => "error",
-        }
-    }
 }
 
 /// A commit status as posted: a state, and a line saying why.
@@ -1097,7 +1088,7 @@ impl GitHub {
     pub fn post_review_check(&self, commit: RevisionId, status: &CommitStatus) -> Result<Posting> {
         let url = format!("{API}/repos/{}/{}/statuses/{commit}", self.owner, self.name);
         let fields =
-            json!({ "context": REVIEW_CHECK, "state": status.state.name(), "description": status.description });
+            json!({ "context": REVIEW_CHECK, "state": status.state.to_string(), "description": status.description });
         let answer = send(Some(&self.token), MEDIA_TYPE, "POST", &url, Some(&serde_json::to_vec(&fields)?))?;
         if rate_limited(answer.status, &answer.body) {
             return Ok(Posting::RateLimited);

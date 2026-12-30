@@ -163,6 +163,7 @@ dependencies = [
  "nonempty-collections",
  "serde",
  "serde_json",
+ "strum",
 ]
 
 [[package]]
@@ -220,6 +221,7 @@ dependencies = [
  "napi",
  "napi-derive",
  "nonempty-collections",
+ "strum",
 ]
 
 [[package]]
