@@ -215,7 +215,6 @@ dependencies = [
 name = "cabaret-page"
 version = "0.0.0"
 dependencies = [
- "cabaret-config",
  "cabaret-types",
  "expect-test",
  "napi",

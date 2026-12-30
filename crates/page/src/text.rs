@@ -2,9 +2,8 @@
 
 use std::fmt;
 
-use cabaret_config::Hints;
 use cabaret_types::{
-    ChangeAt, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, Identity, Lands, LineCounts, RevisionId,
+    ChangeAt, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, Lands, LineCounts, RevisionId,
 };
 
 use crate::{
@@ -14,11 +13,8 @@ use crate::{
 
 /// Headed by the change's title, then its metadata and next step, with its description last
 /// since it may run long. Parents are listed by id, as pointers out should be unique.
-/// When `hints` are shown, the next step names the key frontends bind to taking it, where
-/// there is one and it is the viewer's to take: reviewing for its reviewers, acting on the
-/// change itself for owners, and stepping up to parents for anyone.
-pub fn show(id: &ChangeIdRef, change: &ChangeSnapshot, standing: &Standing, hints: Hints) -> String {
-    let Standing { viewer, workspace, next_step, behind, left_landed, conflicts, crs } = standing;
+pub fn show(id: &ChangeIdRef, change: &ChangeSnapshot, standing: &Standing) -> String {
+    let Standing { viewer: _, workspace, next_step, behind, left_landed, conflicts, crs } = standing;
     let status = match (change.archived, change.permanent) {
         (true, _) => "archived",
         (false, true) => "permanent",
@@ -46,10 +42,7 @@ pub fn show(id: &ChangeIdRef, change: &ChangeSnapshot, standing: &Standing, hint
     lines.extend([String::new(), String::new()]);
     lines.push(match next_step {
         None => "Next step: (none)".to_owned(),
-        Some(step) => match (step.key(change.owners.contains(viewer), viewer), hints) {
-            (Some(key), Hints::Shown) => format!("Next step: [{key}] {step}"),
-            _ => format!("Next step: {step}"),
-        },
+        Some(step) => format!("Next step: {step}"),
     });
     if let Some(NextStep::FixObligations { broken }) = next_step {
         for (file, why) in broken {
@@ -126,29 +119,6 @@ pub fn files<'a>(
         false => FileTree::new(files).to_string(),
     };
     format!("{} · {kind} files{}\n\n{listed}", name(change, title), as_landed(land))
-}
-
-impl NextStep {
-    /// The key taking the step, where it is `viewer`'s to take.
-    fn key(&self, owner: bool, viewer: &Identity) -> Option<&'static str> {
-        match self {
-            Self::Unarchive => owner.then_some("!a"),
-            Self::FixParents => owner.then_some("!pf"),
-            Self::ResolveParentConflicts { .. } | Self::LandParents { .. } => Some("^"),
-            Self::Rebase { .. } => owner.then_some("!r"),
-            Self::Review { reviewers } => reviewers.contains(viewer).then_some("r"),
-            Self::Endorse { owners } => owners.contains(viewer).then_some("!e"),
-            Self::RequestReview => owner.then_some("!v"),
-            Self::Land { .. } | Self::LandAgain { .. } => owner.then_some("!l"),
-            Self::AddCode
-            | Self::Queued { .. }
-            | Self::ResolveConflicts { .. }
-            | Self::FixObligations { .. }
-            | Self::Sync
-            | Self::FixCrs { .. }
-            | Self::AddOwners => None,
-        }
-    }
 }
 
 /// What to do, naming changes by id.

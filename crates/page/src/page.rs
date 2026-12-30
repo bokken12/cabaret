@@ -2,7 +2,6 @@
 
 use std::{collections::BTreeSet, fmt, num::NonZeroUsize, path::PathBuf};
 
-use cabaret_config::Hints;
 use cabaret_types::{
     ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, Hunks, Identity, Land, Lands,
     LineCounts, RepoPath, RevisionId,
@@ -90,11 +89,11 @@ impl ChangePage {
 }
 
 impl Overview {
-    /// It drawn as text, naming the keys frontends bind when `hints` are shown.
-    pub fn text(&self, id: &ChangeIdRef, hints: Hints) -> String {
+    /// It drawn as text.
+    pub fn text(&self, id: &ChangeIdRef) -> String {
         let change = match &self.now {
             None => text::land(id, &self.change),
-            Some(standing) => text::show(id, &self.change, standing, hints),
+            Some(standing) => text::show(id, &self.change, standing),
         };
         change + &text::landed(&self.lands)
     }
