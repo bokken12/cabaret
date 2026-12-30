@@ -14,11 +14,12 @@ use cabaret_html::{
     action::{Action, ActionKind, Done, Submission},
     command::Host,
     markup, render,
+    sequence::Each,
     view::View,
 };
 use cabaret_lib::{
     Actor, Cabaret, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, DiffView, Error,
-    Identity, Pathspec, RepoPath, Result, Reviewing, RevisionId, Roles, Route, SyncInterval, ViewDiff, WorkspaceId,
+    Identity, Pathspec, RepoPath, Result, RevisionId, Roles, Route, SyncInterval, ViewDiff, WorkspaceId,
     safeguard::SafeguardKind,
 };
 use napi::bindgen_prelude::{Either, spawn_blocking};
@@ -353,6 +354,30 @@ impl CabaretJs {
         .await
     }
 
+    /// Do to `change` what `each` comes to for it as it now is, with the safeguards in `allow` allowed.
+    #[napi]
+    pub async fn perform_each(
+        &self,
+        each: Each,
+        change: ChangeId,
+        allow: BTreeSet<SafeguardKind>,
+    ) -> napi::Result<Either<Done, Refused>> {
+        self.blocking(move |cabaret| {
+            let action = each.action(cabaret, &change)?;
+            attempt(|| action.command(cabaret), action.perform(cabaret, &allow))
+        })
+        .await
+    }
+
+    /// Which of the changes `left` doing `each` to them goes to next.
+    #[napi]
+    pub async fn next_of(&self, each: Each, left: BTreeSet<ChangeId>) -> napi::Result<ChangeId> {
+        self.blocking(move |cabaret| {
+            each.next(cabaret, &NEBTreeSet::try_from_set(left).ok_or("there are no changes left")?)
+        })
+        .await
+    }
+
     /// The files `change`'s `view` diffs, of the change as the land that the commit `land` made
     /// left it when given; for review, those git's user.email has left to read.
     #[napi]
@@ -476,28 +501,7 @@ impl CabaretJs {
     }
 
     #[napi]
-    pub async fn widen_reviewing(
-        &self,
-        change: ChangeId,
-        allow: BTreeSet<SafeguardKind>,
-    ) -> napi::Result<Either<Reviewing, Refused>> {
-        self.blocking(move |cabaret| {
-            let widened = cabaret.widen_reviewing(&change, &allow);
-            attempt(|| Ok(format!("Widen review of {}", cabaret.called(&change)?)), widened)
-        })
-        .await
-    }
-
-    #[napi]
     pub async fn parents_first(&self, changes: BTreeSet<ChangeId>) -> napi::Result<Vec<ChangeId>> {
         self.blocking(move |cabaret| cabaret.parents_first(changes)).await
-    }
-
-    #[napi]
-    pub async fn next_to_land(&self, changes: BTreeSet<ChangeId>) -> napi::Result<ChangeId> {
-        self.blocking(move |cabaret| {
-            cabaret.next_to_land(&NEBTreeSet::try_from_set(changes).ok_or("there are no changes to land")?)
-        })
-        .await
     }
 }

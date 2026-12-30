@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use cabaret_lib::{Cabaret, ChangeId, Error, Result, safeguard::SafeguardKind};
 use nonempty_collections::NEBTreeSet;
+use strum::{Display, EnumString};
 
 use crate::{
     action::{Action, ActionKind, Done},
@@ -14,8 +15,10 @@ use crate::{
 /// Where sequences are posted.
 pub const PATH: &str = "/act-each";
 
-/// What is done to each change.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What is done to each change, displayed as forms name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
+#[strum(serialize_all = "kebab-case")]
+#[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "kebab-case"))]
 pub enum Each {
     Rebase,
     Land,
@@ -24,20 +27,9 @@ pub enum Each {
     WidenReviewing,
 }
 
-const EACH: [(Each, &str); 5] = [
-    (Each::Rebase, "rebase"),
-    (Each::Land, "land"),
-    (Each::ToggleArchived, "toggle-archived"),
-    (Each::ToggleEndorsed, "toggle-endorsed"),
-    (Each::WidenReviewing, "widen-reviewing"),
-];
-
 impl Each {
-    /// As forms name it.
-    pub fn name(self) -> &'static str { EACH.iter().find(|(each, _)| *each == self).expect("every one is named").1 }
-
     /// What it comes to for `change` as it now is.
-    fn action(self, cabaret: &Cabaret, change: &ChangeId) -> Result<Action> {
+    pub fn action(self, cabaret: &Cabaret, change: &ChangeId) -> Result<Action> {
         let now = cabaret.snapshot(&**change)?;
         let kind = match self {
             Self::Rebase => ActionKind::Rebase,
@@ -53,6 +45,24 @@ impl Each {
             }
         };
         Ok(Action { change: change.clone(), kind })
+    }
+
+    /// Which of the changes `left` to go to: parents first. Archiving goes children first instead, once
+    /// all there are to unarchive have been, as safeguards refuse to archive a change with open children.
+    pub fn next(self, cabaret: &Cabaret, left: &NEBTreeSet<ChangeId>) -> Result<ChangeId> {
+        if self == Each::Land {
+            return cabaret.next_to_land(left);
+        }
+        let ordered = cabaret.parents_first(left.iter().cloned().collect())?;
+        if self == Each::ToggleArchived {
+            for change in &ordered {
+                if cabaret.snapshot(&**change)?.archived {
+                    return Ok(change.clone());
+                }
+            }
+            return Ok(ordered.into_iter().next_back().expect("some are left"));
+        }
+        Ok(ordered.into_iter().next().expect("some are left"))
     }
 }
 
@@ -98,7 +108,7 @@ impl Sequence {
     fn go(&self, cabaret: &Cabaret, reports: &mut Vec<String>) -> Result<End> {
         let mut left: BTreeSet<ChangeId> = self.changes.iter().cloned().collect();
         while let Some(changes) = NEBTreeSet::try_from_set(left.clone()) {
-            let change = self.next(cabaret, &changes)?;
+            let change = self.each.next(cabaret, &changes)?;
             let action = self.each.action(cabaret, &change)?;
             let allow = match &self.allow {
                 Some((allowed, allow)) if *allowed == change => allow.iter().copied().collect(),
@@ -124,28 +134,10 @@ impl Sequence {
         Ok(End::Complete)
     }
 
-    /// Which of the changes `left` to go to: parents first. Archiving goes children first instead, once
-    /// all there are to unarchive have been, as safeguards refuse to archive a change with open children.
-    fn next(&self, cabaret: &Cabaret, left: &NEBTreeSet<ChangeId>) -> Result<ChangeId> {
-        if self.each == Each::Land {
-            return cabaret.next_to_land(left);
-        }
-        let ordered = cabaret.parents_first(left.iter().cloned().collect())?;
-        if self.each == Each::ToggleArchived {
-            for change in &ordered {
-                if cabaret.snapshot(&**change)?.archived {
-                    return Ok(change.clone());
-                }
-            }
-            return Ok(ordered.into_iter().next_back().expect("some are left"));
-        }
-        Ok(ordered.into_iter().next().expect("some are left"))
-    }
-
     /// The form's fields, in the order [`Self::parse`] may read them back.
     pub fn fields(&self) -> Vec<(&'static str, String)> {
         let Self { each, changes, allow, back } = self;
-        let mut fields = vec![("each", each.name().to_owned())];
+        let mut fields = vec![("each", each.to_string())];
         fields.extend(changes.iter().map(|change| ("change", change.to_string())));
         if let Some((change, kinds)) = allow {
             fields.push(("allowed", change.to_string()));
@@ -161,7 +153,7 @@ impl Sequence {
             (None, BTreeSet::new(), None, BTreeSet::new(), None);
         for (name, value) in form_urlencoded::parse(body.as_bytes()) {
             let fresh = match &*name {
-                "each" => each.replace(EACH.iter().find(|(_, name)| *name == value)?.0).is_none(),
+                "each" => each.replace(value.parse().ok()?).is_none(),
                 "change" => changes.insert(value.parse().ok()?),
                 "allowed" => allowed.replace(value.parse().ok()?).is_none(),
                 "allow" => kinds.insert(value.parse().ok()?),
