@@ -13,6 +13,7 @@
   --on-accent: light-dark(#ffffff, #0c1420);
   --warn: light-dark(#a15c00, #e0a243);
   --bad: light-dark(#c4313a, #f2777a);
+  --good: light-dark(#1f7a3d, #5cc27a);
   --sans: system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --size: 14px;
@@ -32,6 +33,7 @@
   --accent: var(--vscode-textLink-foreground);
   --warn: var(--vscode-list-warningForeground);
   --bad: var(--vscode-list-errorForeground);
+  --good: var(--vscode-testing-iconPassed);
   --sans: var(--vscode-font-family);
   --mono: var(--vscode-editor-font-family);
   --size: var(--vscode-font-size);
@@ -333,19 +335,22 @@ button.person,
   stroke: var(--line);
 }
 
-.graph circle:is(.sole, .shared) {
-  fill: var(--accent);
-  stroke: var(--accent);
+/* Blue is for where the cursor is; these are for what state a change is in. */
+.graph .broken {
+  color: var(--bad);
 }
 
-.graph circle:is(.asked, .broken) {
-  fill: var(--warn);
-  stroke: var(--warn);
+.graph .crs {
+  color: var(--warn);
 }
 
-.graph circle.catchUp {
-  fill: var(--background);
-  stroke: var(--accent);
+.graph .ready {
+  color: var(--good);
+}
+
+.graph circle:is(.broken, .crs, .ready) {
+  fill: currentcolor;
+  stroke: currentcolor;
 }
 
 .graph circle.context.lit {

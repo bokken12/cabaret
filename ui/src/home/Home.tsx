@@ -5,7 +5,7 @@ import type { Action, ChangeId, Concern, Concerns, Done, Safeguard, SafeguardKin
 import { type Command, Keys, Pending, useCommands } from "../commands";
 import { host } from "../host";
 import { Help, Menu, type Notice, type Point, Prompt, Refusal, Toast } from "../overlays";
-import { count, isStale, phrase, shortName, synced, VERBS, WHY } from "../words";
+import { count, isStale, phrase, shortName, synced, tone, VERBS, WHY } from "../words";
 import { Graph } from "./Graph";
 import { layout } from "./layout";
 import { namer, type Section, type SectionName, sections } from "./sections";
@@ -29,35 +29,39 @@ function Detail({ section, concern, home }: { section: SectionName; concern: Con
   const { task, shepherding, asking, awaited, workspace, owners } = concern;
   const step = shepherding?.nextStep ?? null;
   const next = step === null ? undefined : phrase(step, home.viewer, namer(home));
-  const crs = section === "inbox" ? asking : section === "outbox" ? awaited : 0;
+  // Said already where the task is to fix them.
+  const crs = section === "inbox" ? (task?.what.kind === "fixCrs" ? 0 : asking) : section === "outbox" ? awaited : 0;
   const what = () => {
     if (section === "workspaces") {
       return workspace !== null && <span className="path">{workspace.path}</span>;
     }
+    return <span className={tone(concern) ?? (task === null ? "theirs" : undefined)}>{todo()}</span>;
+  };
+  const todo = () => {
     if (section === "inbox" && task !== null) {
       switch (task.what.kind) {
         case "review":
-          return <span className="yours">Review {count(task.what.files, "file")}</span>;
+          return `Review ${count(task.what.files, "file")}`;
         case "endorse":
-          return <span className="yours">Endorse</span>;
+          return "Endorse";
         case "fixCrs":
-          return <span className="yours">Fix CRs</span>;
+          return `Fix ${count(asking, "CR")}`;
         case "nextStep":
-          return <span className="yours">{next}</span>;
+          return next;
       }
     }
-    return <span className={task === null ? "theirs" : "yours"}>{next}</span>;
+    return next;
   };
   const why = section === "inbox" && task !== null ? WHY[task.urgency] : undefined;
   const others = owners.filter((owner) => owner !== home.viewer);
   return (
     <>
       <span className="detail" title={why}>
+        {what()}
         {section === "workspaces" && workspace !== null && workspace.state !== "clean" && (
           <span className="tag warn">{workspace.state}</span>
         )}
         {crs > 0 && <span className="tag warn">{count(crs, "CR")}</span>}
-        {what()}
       </span>
       <span className="owners">{others.map(shortName).join(", ")}</span>
     </>

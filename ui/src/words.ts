@@ -2,6 +2,7 @@
 
 import type {
   Action,
+  Concern,
   ChangeId,
   Freshness,
   Identity,
@@ -64,6 +65,27 @@ export function phrase(step: NextStep, viewer: Identity, called: (change: Change
     case "landAgain":
       return "Dropped from the merge queue";
   }
+}
+
+/**
+ * What a change's color says of it. Most have none, so that those that do stand out: broken until
+ * mended, held up by `CR`s, or done but for landing.
+ */
+export type Tone = "broken" | "crs" | "ready";
+
+export function tone({ task, shepherding, asking, awaited }: Concern): Tone | undefined {
+  switch (shepherding?.nextStep?.kind) {
+    case "resolveConflicts":
+    case "fixObligations":
+    case "landAgain":
+      return "broken";
+    case "land":
+    case "queued":
+      return "ready";
+    case "fixCrs":
+      return "crs";
+  }
+  return task?.what.kind === "fixCrs" || asking + awaited > 0 ? "crs" : undefined;
 }
 
 /** Why something wants the viewer as soon as it does; nothing where it goes without saying. */

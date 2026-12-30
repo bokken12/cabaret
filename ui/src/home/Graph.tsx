@@ -4,6 +4,7 @@ import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo
 
 import type { Concern } from "../api.generated";
 import { host } from "../host";
+import { tone } from "../words";
 import { type Edge, layout, stackOf } from "./layout";
 import type { HomeNode } from "./sections";
 
@@ -76,7 +77,7 @@ export function Graph(props: {
               key={key}
               className={[
                 about ? "about" : "context",
-                about && concern.task !== null ? concern.task.urgency : "",
+                (about && tone(concern)) || "",
                 stack.has(key) ? "lit" : "",
               ].join(" ")}
               cx={LEFT + x}
