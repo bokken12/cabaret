@@ -34,10 +34,10 @@ async function done(attempt) {
 
 /**
  * A trunk `main` that `early` has landed in, and `feature` on it adding two files, checked out in
- * the workspace returned, which shows pages as `format`.
+ * the workspace returned.
  */
-async function fixture(format) {
-  const workspace = join(root, format, "main");
+async function fixture() {
+  const workspace = join(root, "main");
   mkdirSync(workspace, { recursive: true });
   const git = (...args) => execFileSync("git", args, { cwd: workspace, stdio: "ignore" });
   const write = (files) => {
@@ -47,7 +47,6 @@ async function fixture(format) {
     }
   };
   git("init", "--initial-branch=main");
-  git("config", "cabaret.vscode.pages", format);
   write({ "README.md": "# fixture\n" });
   git("add", ".");
   git("commit", "--message=initial");
@@ -90,16 +89,13 @@ async function backgroundVSCode() {
 
 const useInstallation = process.platform === "darwin" ? { fromPath: await backgroundVSCode() } : undefined;
 
-const config = async (format) => ({
-  label: format,
-  files: `out/test/${format}.test.js`,
-  workspaceFolder: await fixture(format),
+export default defineConfig({
+  files: "out/test/*.test.js",
+  workspaceFolder: await fixture(),
   useInstallation,
   // Valued, as test-cli appends the workspace folder, which a bare unknown flag would swallow.
   // Chromium reads it only on macOS.
-  launchArgs: ["--disable-extensions", "--use-mock-keychain=true", `--user-data-dir=${join(root, format, "user")}`],
+  launchArgs: ["--disable-extensions", "--use-mock-keychain=true", `--user-data-dir=${join(root, "user")}`],
   env,
   mocha: { ui: "tdd", timeout: 20_000 },
 });
-
-export default defineConfig([await config("text"), await config("html")]);
