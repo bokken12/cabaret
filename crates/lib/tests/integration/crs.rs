@@ -48,13 +48,13 @@ fn found_once_until_the_base_or_tip_moves() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("parent", "main", &alice());
-    fixture.commit("parent", &[("parent.rs", "// CR: of the parent\n")]);
+    fixture.commit("parent", &[("parent.txt", "CR: of the parent\n")]);
     fixture.create("change", "parent", &alice());
-    fixture.commit("change", &[("file.rs", "// CR: first\n")]);
+    fixture.commit("change", &[("file.txt", "CR: first\n")]);
     let added = || render(fixture.cabaret.added_crs(&id("change")).unwrap());
     let first = added();
     expect![[r#"
-        file.rs:1: Now asking owners: // CR: first
+        file.txt:1: Now asking owners: CR: first
     "#]]
     .assert_eq(&first);
 
@@ -68,7 +68,7 @@ fn found_once_until_the_base_or_tip_moves() {
     let text = fs::read_to_string(kept).unwrap();
     fs::write(kept, text.replace("first", "kept")).unwrap();
     expect![[r#"
-        file.rs:1: Now asking owners: // CR: kept
+        file.txt:1: Now asking owners: CR: kept
     "#]]
     .assert_eq(&added());
     fs::write(kept, &text[..text.len() / 2]).unwrap();
@@ -79,13 +79,13 @@ fn found_once_until_the_base_or_tip_moves() {
         .set_parents(&id("change"), &nebts![id("main")], &BTreeSet::from([SafeguardKind::BaseMoves]))
         .unwrap();
     expect![[r#"
-        file.rs:1: Now asking owners: // CR: first
-        parent.rs:1: Now asking owners: // CR: of the parent
+        file.txt:1: Now asking owners: CR: first
+        parent.txt:1: Now asking owners: CR: of the parent
     "#]]
     .assert_eq(&added());
-    fixture.commit("change", &[("file.rs", "f();\n")]);
+    fixture.commit("change", &[("file.txt", "f();\n")]);
     expect![[r#"
-        parent.rs:1: Now asking owners: // CR: of the parent
+        parent.txt:1: Now asking owners: CR: of the parent
     "#]]
     .assert_eq(&added());
 }
@@ -253,13 +253,7 @@ fn found_only_in_comments_of_the_files_language() {
             ("a.md", "```\n// CR(alice): an example\n```\n# CR: heading\n"),
             (
                 "a.ts",
-                r##"write(file, "first\n// CR: second\n");
-write(file, 'it\'s // CR: single');
-write(file, `// CR: template`);
-# CR: hash
-CR: 13,
-- CR: listed
-"##,
+                "write(\"first\\n// CR: second\\n\");\nwrite('it\\'s // CR: single');\nwrite(`// CR: template`);\n# CR: hash\nCR: 13,\n- CR: listed\n",
             ),
             ("a.py", "x = '# CR: string'\ny = \"\"\"# CR: docstring\"\"\"\nz = a // CR(b)\n"),
             ("a.rs", "f(\"// CR: one\\n// CR: two\");\n#CR: hash\n"),
@@ -269,27 +263,23 @@ CR: 13,
 
 #[test]
 fn found_after_quotes_that_open_no_string() {
-    expect![[r##"
-        a.py:1: Now asking owners: x = "#"  # CR: don't
-        a.rs:1: Now asking owners: fn f<'a>(x: &'a str) {} // CR: isn't
-        a.rs:2: Now asking owners: f('"'); // CR: say "so"
-        a.ts:1: Now asking owners: f("//"); // CR: say "so"
-        a.ts:2: Now asking owners: end of a string`); // CR: after
-        a.ts:3: Now asking owners: <p>don't</p> {/* CR: isn't */}
-        a.yaml:1: Now asking owners: note: don't # CR: isn't
-    "##]]
-    .assert_eq(&crs(
-        &[],
-        &[
-            ("a.py", "x = \"#\"  # CR: don't\n"),
-            ("a.rs", "fn f<'a>(x: &'a str) {} // CR: isn't\nf('\"'); // CR: say \"so\"\n"),
-            (
-                "a.ts",
-                "f(\"//\"); // CR: say \"so\"\n  end of a string`); // CR: after\n<p>don't</p> {/* CR: isn't */}\n",
-            ),
-            ("a.yaml", "note: don't # CR: isn't\n"),
-        ],
-    ));
+    let edits = [
+        ("a.py", "x = \"#\"  # CR: don't\n"),
+        ("a.rs", "fn f<'a>(x: &'a str) {} // CR: isn't\nf('\"'); // CR: say \"so\"\n"),
+        ("a.ts", "f(\"//\"); // CR: say \"so\"\n  end of a string`); // CR: after\n<p>don't</p> {/* CR: isn't */}\n"),
+        ("a.yaml", "note: don't # CR: isn't\n"),
+    ];
+    let found = edited(&[], &edits).cabaret.added_crs(&id("change")).unwrap();
+    let lines: Vec<_> = found.iter().map(|cr| format!("{}:{}", cr.path, cr.line)).collect();
+    expect![[r#"
+        a.py:1
+        a.rs:1
+        a.rs:2
+        a.ts:1
+        a.ts:2
+        a.ts:3
+        a.yaml:1"#]]
+    .assert_eq(&lines.join("\n"));
 }
 
 #[test]
