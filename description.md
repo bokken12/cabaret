@@ -1,0 +1,1 @@
+A design for moving Cabaret's UI out of Rust-written HTML: one React app, run in the browser and in VS Code, over a typed API to the core. For discussion before any of it is built.
