@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use cabaret_lib::{DiffView, Identity, Pathspec, Reviewing, Scope, safeguard::SafeguardKind};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, carol, id, landed_into, outcome};
+use super::fixture::{Fixture, alice, bob, carol, home_facts, id, landed_into, outcome};
 
 const STORAGE: (&str, &str) = (".cabaret/roles/storage", "bob@example.com\ncarol@example.com\n");
 
@@ -56,7 +56,7 @@ fn next_step(fixture: &Fixture) -> String {
 
 /// The Review section of `viewer`'s home page.
 fn awaiting(fixture: &Fixture, viewer: &Identity) -> String {
-    let home = fixture.cabaret.home_text(viewer).unwrap();
+    let home = home_facts(&fixture.cabaret, viewer);
     home.lines().take_while(|line| !line.is_empty()).map(|line| line.to_owned() + "\n").collect()
 }
 
@@ -76,15 +76,14 @@ fn one_of_role_drops_other_members_once_one_marks() {
     expect![[r#"["db/schema.sql"]"#]].assert_eq(&left(&mut fixture, &carol()));
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   child  1 file
+        child on main: 1 to review · Shared
+        main
     "#]]
     .assert_eq(&awaiting(&fixture, &carol()));
     mark(&mut fixture, &bob(), "db/schema.sql");
     expect!["[]"].assert_eq(&left(&mut fixture, &carol()));
     expect![[r#"
         Inbox
-        nothing waiting on carol@example.com
     "#]]
     .assert_eq(&awaiting(&fixture, &carol()));
 }
@@ -130,7 +129,6 @@ fn change_not_up_for_review_by_all_asks_nobody_obliged() {
     expect!["[]"].assert_eq(&left(&mut fixture, &bob()));
     expect![[r#"
         Inbox
-        nothing waiting on bob@example.com
     "#]]
     .assert_eq(&awaiting(&fixture, &bob()));
     expect!["request review"].assert_eq(&next_step(&fixture));
@@ -276,28 +274,26 @@ fn broken_change_is_its_owners_to_fix_and_kept_from_others() {
     let mut fixture = governed(&[UNKNOWN_ROLE]);
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   child  fix obligations in .cabaret/obligations.toml
+        child on main: fix obligations in .cabaret/obligations.toml · Broken
+        main
 
         Outbox
-        ◌   main
-        ╰─○   child  fix obligations in .cabaret/obligations.toml
+        child on main: fix obligations in .cabaret/obligations.toml
+        main
 
         Workspaces
-        ○   main  main uncommitted
+        main: in main uncommitted
     "#]]
-    .assert_eq(&fixture.cabaret.home_text(&alice()).unwrap());
+    .assert_eq(&home_facts(&fixture.cabaret, &alice()));
     expect![[r#"
         Inbox
-        nothing waiting on bob@example.com
 
         Outbox
-        bob@example.com is waiting on nothing
 
         Workspaces
-        ○   main  main uncommitted
+        main: in main uncommitted
     "#]]
-    .assert_eq(&fixture.cabaret.home_text(&bob()).unwrap());
+    .assert_eq(&home_facts(&fixture.cabaret, &bob()));
     expect!["[]"].assert_eq(&left(&mut fixture, &bob()));
 }
 

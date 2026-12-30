@@ -10,7 +10,7 @@ use cabaret_lib::{
 use expect_test::expect;
 use nonempty_collections::{NEBTreeSet, nebts};
 
-use super::fixture::{Fixture, PLACE, alice, bob, id, landed_into};
+use super::fixture::{Fixture, PLACE, alice, bob, home_facts, id, landed_into};
 
 /// Land `change`, whoever has yet to review or endorse it, returning the commit that landed it.
 fn land(fixture: &Fixture, change: &str) -> RevisionId {
@@ -517,7 +517,7 @@ fn a_mark_of_the_very_tip_that_landed_counts_for_the_land() {
 /// Bob's inbox, then what the page of `child` shows them above its description.
 fn asked_of_bob(fixture: &Fixture) -> String {
     let cabaret = fixture.cabaret.acting_as(Actor::Authenticated(bob()));
-    let home = cabaret.home_text(&bob()).unwrap();
+    let home = home_facts(&cabaret, &bob());
     let page = cabaret.show_text(&id("child")).unwrap();
     let (_, next) = page.split_once("\n\n\n").unwrap();
     let (next, _) = next.split_once("\n\n").unwrap();
@@ -538,10 +538,10 @@ fn landed_versions_with_review_left_stay_listed_until_each_is_reviewed() {
     fixture.cabaret.set_reviewing(&id("child"), Reviewing::All, &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
-        ◌   main
-        ├─○   Third batch               1 file
-        ├─○   First batch · as landed   2 files
-        ╰─○   Second batch · as landed  1 file
+        Third batch on main: 1 to review · CatchUp
+        First batch (as landed) (archived) on main: 2 to review · CatchUp
+        Second batch (as landed) (archived) on main: 1 to review · CatchUp
+        main
         ---
         Next step: rebase onto main
         Left to review: First batch · as landed  2 files
@@ -558,8 +558,8 @@ fn landed_versions_with_review_left_stay_listed_until_each_is_reviewed() {
     mark(&fixture, &bob(), Some(second), "shared.txt");
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   First batch · as landed  2 files
+        First batch (as landed) (archived) on main: 2 to review · CatchUp
+        main
         ---
         Next step: rebase onto main
         Left to review: First batch · as landed  2 files
@@ -576,8 +576,8 @@ fn a_landed_change_is_listed_once_until_it_is_reopened() {
     land(&fixture, "child");
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   child  1 file
+        child (archived) on main: 1 to review · CatchUp
+        main
         ---
         Next step: (none)
     "#]]
@@ -585,8 +585,8 @@ fn a_landed_change_is_listed_once_until_it_is_reopened() {
     fixture.cabaret.unarchive(&id("child"), &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   child · as landed  1 file
+        child (as landed) (archived) on main: 1 to review · CatchUp
+        main
         ---
         Next step: add code
         Left to review: child · as landed  1 file
@@ -599,7 +599,7 @@ fn a_landed_change_is_listed_once_until_it_is_reopened() {
 #[test]
 fn review_left_on_a_land_stays_on_home_until_made() {
     let fixture = followed();
-    let inbox = || fixture.cabaret.home_text(&bob()).unwrap().split("\n\n").next().unwrap().to_owned();
+    let inbox = || home_facts(&fixture.cabaret, &bob()).split("\n\n").next().unwrap().to_owned();
     let base = fixture.tip("main");
     let old = fixture.commit("child", &[("one.txt", "one\n"), ("two.txt", "two\n")]);
     let commit = fixture.merge("main", "child", &[]);
@@ -609,23 +609,23 @@ fn review_left_on_a_land_stays_on_home_until_made() {
     land(&fixture, "child");
     expect![[r#"
         Inbox
-        ◌   main
-        ├─○   child · as landed  2 files
-        ╰─○   child · as landed  1 file"#]]
+        child (as landed) (archived) on main: 2 to review · CatchUp
+        child (as landed) (archived) on main: 1 to review · CatchUp
+        main"#]]
     .assert_eq(&inbox());
 
     mark(&fixture, &bob(), Some(commit), "one.txt");
     expect![[r#"
         Inbox
-        ◌   main
-        ├─○   child · as landed  1 file
-        ╰─○   child · as landed  1 file"#]]
+        child (as landed) (archived) on main: 1 to review · CatchUp
+        child (as landed) (archived) on main: 1 to review · CatchUp
+        main"#]]
     .assert_eq(&inbox());
 
     mark(&fixture, &bob(), Some(commit), "two.txt");
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   child · as landed  1 file"#]]
+        child (as landed) (archived) on main: 1 to review · CatchUp
+        main"#]]
     .assert_eq(&inbox());
 }

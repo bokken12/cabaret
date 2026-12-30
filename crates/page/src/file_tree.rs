@@ -1,4 +1,4 @@
-//! Compact file trees with the same branch markers as the home graph.
+//! Compact file trees.
 
 use std::fmt;
 
@@ -95,7 +95,7 @@ impl fmt::Display for FileTree<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { draw(&self.entries(), f, None) }
 }
 
-/// Match the home graph: files are nodes, folders are context, and roots start at the margin.
+/// `○` marks files and `◌` the folders they are in, with roots at the margin.
 fn draw(entries: &[FileEntry<'_>], f: &mut fmt::Formatter<'_>, prefix: Option<&str>) -> fmt::Result {
     for (index, entry) in entries.iter().enumerate() {
         let last = index + 1 == entries.len();

@@ -1,22 +1,13 @@
-//! The home page: what each section includes for a viewer and how the page draws it.
+//! The home page: what each section includes for a viewer, and what it says of each change.
 
 use std::{collections::BTreeSet, fs};
 
 use cabaret_lib::{Identity, Scope};
 use expect_test::expect;
 
-use super::fixture::{Fixture, alice, bob, id};
+use super::fixture::{Fixture, alice, bob, home_facts, id};
 
-/// Alice's home page as text, with archived changes marked so, which the text does not say.
-fn home(fixture: &Fixture) -> String {
-    let home = fixture.cabaret.home(&alice()).unwrap();
-    let nodes = home.sections().flat_map(|(_, graph)| &graph.nodes);
-    let archived: BTreeSet<String> =
-        nodes.filter(|(_, node)| node.archived).map(|(key, _)| key.change.to_string()).collect();
-    let marked = |word: &str| if archived.contains(word) { format!("{word} (archived)") } else { word.to_owned() };
-    let line = |line: &str| line.split(' ').map(marked).collect::<Vec<_>>().join(" ") + "\n";
-    home.text().unwrap().lines().map(line).collect()
-}
+fn home(fixture: &Fixture) -> String { home_facts(&fixture.cabaret, &alice()) }
 
 #[test]
 fn owned_changes_plus_open_ancestors_as_context() {
@@ -28,17 +19,17 @@ fn owned_changes_plus_open_ancestors_as_context() {
     fixture.cabaret.set_title(&id("feature"), Some("My feature".into()), &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─◌   infra
-          ╰─○   My feature  add code
+        My feature on infra: add code · Chore
+        infra on main
+        main
 
         Outbox
-        ◌   main
-        ╰─◌   infra
-          ╰─○   My feature  add code
+        My feature on infra: add code
+        infra on main
+        main
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -53,19 +44,19 @@ fn archived_parent_stays_above_children_until_they_are_fixed() {
     fixture.archive("base");
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─◌   base (archived)
-          ├─○   left   fix parents
-          ╰─○   right  fix parents
+        base (archived) on main
+        left on base: fix parents · Chore
+        main
+        right on base: fix parents · Chore
 
         Outbox
-        ◌   main
-        ╰─◌   base (archived)
-          ├─○   left   fix parents
-          ╰─○   right  fix parents
+        base (archived) on main
+        left on base: fix parents
+        main
+        right on base: fix parents
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
     let next_step = |change: &str| {
@@ -76,19 +67,19 @@ fn archived_parent_stays_above_children_until_they_are_fixed() {
     fixture.cabaret.fix_parents(&id("left"), &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
-        ◌   main
-        ├─◌   base (archived)
-        │ ╰─○   right  fix parents
-        ╰─○   left     add code
+        base (archived) on main
+        left on main: add code · Chore
+        main
+        right on base: fix parents · Chore
 
         Outbox
-        ◌   main
-        ├─◌   base (archived)
-        │ ╰─○   right  fix parents
-        ╰─○   left     add code
+        base (archived) on main
+        left on main: add code
+        main
+        right on base: fix parents
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -104,20 +95,20 @@ fn workspaces_section_shows_checked_out_changes_with_context() {
     fixture.add_workspace("feature");
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─◌   infra
-          ╰─○   feature  add code
+        feature on infra: add code · Chore
+        infra on main
+        main
 
         Outbox
-        ◌   main
-        ╰─◌   infra
-          ╰─○   feature  add code
+        feature on infra: add code
+        infra on main
+        main
 
         Workspaces
-        ◌   main
-        ├─◌   infra
-        │ ╰─○   feature  main-feature
-        ╰─○   theirs     main
+        feature on infra: in main-feature
+        infra on main
+        main
+        theirs on main: in main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -132,16 +123,16 @@ fn workspace_with_deleted_directory_is_marked_missing() {
     fs::remove_dir_all(workspace.workdir().unwrap()).unwrap();
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   feature  add code
+        feature on main: add code · Chore
+        main
 
         Outbox
-        ◌   main
-        ╰─○   feature  add code
+        feature on main: add code
+        main
 
         Workspaces
-        ○   main       main
-        ╰─○   feature  main-feature missing
+        feature on main: in main-feature missing
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -156,16 +147,16 @@ fn workspace_with_edited_file_is_marked_uncommitted() {
     fixture.write("kept.txt", "edited\n");
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   feature  add code
+        feature on main: add code · Chore
+        main
 
         Outbox
-        ◌   main
-        ╰─○   feature  add code
+        feature on main: add code
+        main
 
         Workspaces
-        ○   main       main uncommitted
-        ╰─○   feature  main-feature
+        feature on main: in main-feature
+        main: in main uncommitted
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -182,19 +173,19 @@ fn workspaces_section_keeps_archived_changes() {
     fixture.add_workspace("after-done");
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─◌   done (archived)
-          ╰─○   after-done  fix parents
+        after-done on done: fix parents · Chore
+        done (archived) on main
+        main
 
         Outbox
-        ◌   main
-        ╰─◌   done (archived)
-          ╰─○   after-done  fix parents
+        after-done on done: fix parents
+        done (archived) on main
+        main
 
         Workspaces
-        ◌   main
-        ╰─○   done (archived)          main
-          ╰─○   after-done  main-after-done
+        after-done on done: in main-after-done
+        done (archived) on main: in main
+        main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -206,13 +197,11 @@ fn nothing_owned_says_so() {
     fixture.create("theirs", "main", &bob());
     expect![[r#"
         Inbox
-        nothing waiting on alice@example.com
 
         Outbox
-        alice@example.com is waiting on nothing
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -232,74 +221,74 @@ fn owned_changes_with_unmarked_files_await_review() {
     fixture.create("empty", "main", &alice());
     expect![[r#"
         Inbox
-        ◌   main
-        ├─◌   infra
-        │ ╰─○   feature  1 file
-        ╰─○   empty      add code
+        empty on main: add code · Chore
+        feature on infra: 1 to review · Sole
+        infra on main
+        main
 
         Outbox
-        ◌   main
-        ├─○   empty      add code
-        ╰─◌   infra
-          ╰─○   feature  review by alice@example.com
+        empty on main: add code
+        feature on infra: review by alice@example.com
+        infra on main
+        main
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
     fixture.mark_all("feature");
     expect![[r#"
         Inbox
-        ◌   main
-        ├─◌   infra
-        │ ╰─○   feature  endorse
-        ╰─○   empty      add code
+        empty on main: add code · Chore
+        feature on infra: endorse · Sole
+        infra on main
+        main
 
         Outbox
-        ◌   main
-        ├─○   empty      add code
-        ╰─◌   infra
-          ╰─○   feature  endorsement by alice@example.com
+        empty on main: add code
+        feature on infra: endorsement by alice@example.com
+        infra on main
+        main
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
     fixture.endorse("feature");
     expect![[r#"
         Inbox
-        ◌   main
-        ├─○   empty      add code
-        ╰─◌   infra
-          ╰─○   feature  land into infra
+        empty on main: add code · Chore
+        feature on infra: land into infra · Chore
+        infra on main
+        main
 
         Outbox
-        ◌   main
-        ├─○   empty      add code
-        ╰─◌   infra
-          ╰─○   feature  land into infra
+        empty on main: add code
+        feature on infra: land into infra
+        infra on main
+        main
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
     fixture.cabaret.unendorse(&id("feature")).unwrap();
     fixture.commit("feature", &[("feature.txt", "feature 2\n")]);
     expect![[r#"
         Inbox
-        ◌   main
-        ├─◌   infra
-        │ ╰─○   feature  1 file
-        ╰─○   empty      add code
+        empty on main: add code · Chore
+        feature on infra: 1 to review · Sole
+        infra on main
+        main
 
         Outbox
-        ◌   main
-        ├─○   empty      add code
-        ╰─◌   infra
-          ╰─○   feature  review by alice@example.com
+        empty on main: add code
+        feature on infra: review by alice@example.com
+        infra on main
+        main
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -318,28 +307,27 @@ fn owned_changes_waiting_on_others_leave_the_inbox() {
     fixture.endorse("shared");
     expect![[r#"
         Inbox
-        nothing waiting on alice@example.com
 
         Outbox
-        ◌   main
-        ╰─○   shared  review by bob@example.com
+        main
+        shared on main: review by bob@example.com
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
     fixture.commit("main", &[("main.txt", "main\n")]);
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   shared  rebase onto main
+        main
+        shared on main: rebase onto main · Chore
 
         Outbox
-        ◌   main
-        ╰─○   shared  rebase onto main
+        main
+        shared on main: rebase onto main
 
         Workspaces
-        ○   main  main uncommitted
+        main: in main uncommitted
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -355,29 +343,28 @@ fn change_leaves_the_inbox_of_an_owner_whose_crs_await_another() {
     fixture.mark_all("change");
     expect![[r#"
         Inbox
-        nothing waiting on alice@example.com
 
         Outbox
-        ◌   main
-        ╰─○   change  CR fixes by bob@example.com · 1 CR
+        change on main: CR fixes by bob@example.com · CRs: 1
+        main
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
     fixture.commit("change", &[("file.txt", "renamed\n")]);
     fixture.mark_all("change");
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   change  endorse
+        change on main: endorse · Shared
+        main
 
         Outbox
-        ◌   main
-        ╰─○   change  endorsement by alice@example.com, bob@example.com
+        change on main: endorsement by alice@example.com, bob@example.com
+        main
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -404,17 +391,17 @@ fn added_crs_wait_on_whom_they_ask_for_whoever_wrote_them() {
     fixture.endorse("mine");
     expect![[r#"
         Inbox
-        ◌   main
-        ├─○   mine    fix CRs
-        ╰─○   theirs  fix CRs
+        main
+        mine on main: fix CRs · Asked
+        theirs on main: fix CRs · Asked
 
         Outbox
-        ◌   main
-        ├─○   mine    CR fixes by alice@example.com, bob@example.com · 1 CR
-        ╰─○   theirs  1 CR
+        main
+        mine on main: CR fixes by alice@example.com, bob@example.com · CRs: 1
+        theirs on main: CRs: 1
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -431,17 +418,17 @@ fn changes_await_review_only_once_up_for_it() {
     fixture.review_by_all("everyone");
     expect![[r#"
         Inbox
-        ◌   main
-        ├─○   everyone  1 file
-        ╰─○   draft     request review
+        draft on main: request review · Chore
+        everyone on main: 1 to review · Sole
+        main
 
         Outbox
-        ◌   main
-        ├─○   draft     request review
-        ╰─○   everyone  review by alice@example.com
+        draft on main: request review
+        everyone on main: review by alice@example.com
+        main
 
         Workspaces
-        ○   main  main
+        main: in main
     "#]]
     .assert_eq(&home(&fixture));
 }
@@ -460,51 +447,51 @@ fn a_rebase_awaits_review_only_once_its_conflict_is_resolved() {
     fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   feature  endorse
+        feature on main: endorse · Sole
+        main
 
         Outbox
-        ◌   main
-        ╰─○   feature  endorsement by alice@example.com
+        feature on main: endorsement by alice@example.com
+        main
 
         Workspaces
-        ○   main  main uncommitted
+        main: in main uncommitted
     "#]]
     .assert_eq(&home(&fixture));
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
     fixture.cabaret.rebase(&id("feature"), None, &BTreeSet::new()).unwrap();
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   feature  resolve conflicts in greeting.txt
+        feature on main: resolve conflicts in greeting.txt · Broken
+        main
 
         Outbox
-        ◌   main
-        ╰─○   feature  resolve conflicts in greeting.txt
+        feature on main: resolve conflicts in greeting.txt
+        main
 
         Workspaces
-        ○   main  main uncommitted
+        main: in main uncommitted
     "#]]
     .assert_eq(&home(&fixture));
     fixture.commit("feature", &[("greeting.txt", "hey there\n")]);
     expect![[r#"
         Inbox
-        ◌   main
-        ╰─○   feature  1 file
+        feature on main: 1 to review · Sole
+        main
 
         Outbox
-        ◌   main
-        ╰─○   feature  review by alice@example.com
+        feature on main: review by alice@example.com
+        main
 
         Workspaces
-        ○   main  main uncommitted
+        main: in main uncommitted
     "#]]
     .assert_eq(&home(&fixture));
 }
 
-/// The more a change waiting on the viewer holds others up, the higher it comes.
+/// The more a change waiting on the viewer holds others up, the more urgent it is.
 #[test]
-fn the_inbox_orders_changes_by_how_much_they_hold_others_up() {
+fn the_inbox_says_how_urgent_each_change_is() {
     let act_as = |fixture: &mut Fixture, identity: &Identity| {
         fixture.cabaret.set_config(Scope::Local, identity).unwrap();
     };
@@ -546,15 +533,15 @@ block = "carol@example.com"
     fixture.commit("main", &[("greeting.txt", "hey\n")]);
     fixture.cabaret.rebase(&id("conflicted"), None, &BTreeSet::new()).unwrap();
 
-    let home = fixture.cabaret.home_text(&alice()).unwrap();
+    let home = home_facts(&fixture.cabaret, &alice());
     expect![[r#"
         Inbox
-        ◌   main
-        ├─○   asked         1 file · 1 CR
-        ├─○   conflicted    resolve conflicts in greeting.txt
-        ├─○   sole          1 file
-        ├─○   shared        1 file
-        ├─○   note-to-self  fix CRs
-        ╰─○   follow        1 file"#]]
+        asked on main: 1 to review · CRs: 1 · Asked
+        conflicted on main: resolve conflicts in greeting.txt · Broken
+        follow on main: 1 to review · CatchUp
+        main
+        note-to-self on main: fix CRs · Chore
+        shared on main: 1 to review · Shared
+        sole on main: 1 to review · Sole"#]]
     .assert_eq(home.split("\n\n").next().unwrap());
 }
