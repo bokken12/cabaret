@@ -16,66 +16,86 @@ use crate::view::View;
 /// Where actions are posted.
 pub const PATH: &str = "/act";
 
-/// One call into the core about `change`, as whoever submitted it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Action {
-    pub change: ChangeId,
-    pub kind: ActionKind,
-}
-
-/// What is done to an [`Action`]'s change, displayed as forms name it.
+/// One call into the core, as whoever submitted it, displayed as forms name it.
+// CR-someday: each is about one change, so this could be a struct of that change and what is done to
+// it. That would not fit one about several changes, or about none.
 #[derive(Debug, Clone, PartialEq, Eq, Display)]
 #[strum(serialize_all = "kebab-case")]
 #[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind", object_to_js = false))]
-pub enum ActionKind {
+pub enum Action {
     /// Mark `paths` reviewed up to `tip`, the tip the reader was shown, so that commits arriving
     /// since are left to review: of the change as it now is, or as the land that the commit
     /// `land` made left it.
     Mark {
+        change: ChangeId,
         land: Option<RevisionId>,
         tip: RevisionId,
         paths: RepoPaths,
     },
-    Endorse,
-    Unendorse,
+    Endorse {
+        change: ChangeId,
+    },
+    Unendorse {
+        change: ChangeId,
+    },
     /// Merge in every parent it lags behind.
-    Rebase,
+    Rebase {
+        change: ChangeId,
+    },
     /// Merge it into its parent, through the forge where origin is on one.
-    Land,
+    Land {
+        change: ChangeId,
+    },
     SetReviewing {
+        change: ChangeId,
         reviewing: Reviewing,
     },
-    Archive,
-    Unarchive,
+    Archive {
+        change: ChangeId,
+    },
+    Unarchive {
+        change: ChangeId,
+    },
     SetPermanent {
+        change: ChangeId,
         permanent: bool,
     },
     AddParent {
+        change: ChangeId,
         parent: ChangeId,
     },
     RemoveParent {
+        change: ChangeId,
         parent: ChangeId,
     },
     /// Replace its archived parents with their own, and drop those that others are on.
-    FixParents,
+    FixParents {
+        change: ChangeId,
+    },
     AddOwner {
+        change: ChangeId,
         owner: Identity,
     },
     RemoveOwner {
+        change: ChangeId,
         owner: Identity,
     },
-    /// Create a change titled `title` on it.
+    /// Create a change titled `title` on `change`.
     CreateChild {
+        change: ChangeId,
         title: String,
     },
-    /// Create a change titled `title` between it and its parents.
+    /// Create a change titled `title` between `change` and its parents.
     CreateParent {
+        change: ChangeId,
         title: String,
     },
     SetTitle {
+        change: ChangeId,
         title: Option<String>,
     },
     SetDescription {
+        change: ChangeId,
         description: Option<String>,
     },
 }
@@ -111,39 +131,61 @@ impl From<String> for Done {
 impl Action {
     /// What it does, said as a command: "Rebase “Title”".
     pub fn command(&self, cabaret: &Cabaret) -> Result<String> {
-        let words = self.kind.to_string().replace('-', " ");
+        let words = self.to_string().replace('-', " ");
         let (initial, rest) = words.split_at(1);
         // Those of more than a verb act on something of the change's.
         let of = if rest.contains(' ') { " of" } else { "" };
-        Ok(format!("{}{rest}{of} {}", initial.to_uppercase(), cabaret.called(&self.change)?))
+        Ok(format!("{}{rest}{of} {}", initial.to_uppercase(), cabaret.called(self.change())?))
+    }
+
+    pub fn change(&self) -> &ChangeId {
+        match self {
+            Self::Mark { change, .. }
+            | Self::Endorse { change }
+            | Self::Unendorse { change }
+            | Self::Rebase { change }
+            | Self::Land { change }
+            | Self::SetReviewing { change, .. }
+            | Self::Archive { change }
+            | Self::Unarchive { change }
+            | Self::SetPermanent { change, .. }
+            | Self::AddParent { change, .. }
+            | Self::RemoveParent { change, .. }
+            | Self::FixParents { change }
+            | Self::AddOwner { change, .. }
+            | Self::RemoveOwner { change, .. }
+            | Self::CreateChild { change, .. }
+            | Self::CreateParent { change, .. }
+            | Self::SetTitle { change, .. }
+            | Self::SetDescription { change, .. } => change,
+        }
     }
 
     pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<Done> {
-        let Self { change, kind } = self;
         let words = |words: Vec<String>| words.join(", ");
-        let called = cabaret.called(change)?;
-        let report = match kind {
-            ActionKind::Mark { land, tip, paths } => {
+        let called = cabaret.called(self.change())?;
+        let report = match self {
+            Self::Mark { change, land, tip, paths } => {
                 let pathspecs: Vec<Pathspec> = paths.0.iter().map(Pathspec::literal).collect();
                 let marked = cabaret.mark(ChangeAt { change, land: *land }, &pathspecs, Some(*tip))?;
                 format!("marked {} of {called} reviewed", words(marked.iter().map(ToString::to_string).collect()))
             }
-            ActionKind::Endorse => {
+            Self::Endorse { change } => {
                 cabaret.endorse(change, allow)?;
                 format!("endorsed {called}")
             }
-            ActionKind::Unendorse => {
+            Self::Unendorse { change } => {
                 cabaret.unendorse(change)?;
                 format!("withdrew endorsement of {called}")
             }
-            ActionKind::Land => match cabaret.land(change, allow)? {
+            Self::Land { change } => match cabaret.land(change, allow)? {
                 Landing::Landed { into } => format!("landed {called} into {}", cabaret.called(&into)?),
                 Landing::Queued { into } => {
                     let report = format!("queued {called} to land into {}", cabaret.called(&into)?);
                     return Ok(Done { report, created: None, complete: false });
                 }
             },
-            ActionKind::Rebase => {
+            Self::Rebase { change } => {
                 let Rebase { merged, conflicts, remaining } = cabaret.rebase(change, None, allow)?;
                 let all = |ids: BTreeSet<ChangeId>| -> Result<String> {
                     Ok(words(ids.iter().map(|id| cabaret.called(id)).collect::<Result<_>>()?))
@@ -164,61 +206,61 @@ impl Action {
                 let complete = conflicts.is_empty() && remaining.is_empty();
                 return Ok(Done { report: done, created: None, complete });
             }
-            ActionKind::SetReviewing { reviewing } => {
+            Self::SetReviewing { change, reviewing } => {
                 cabaret.set_reviewing(change, *reviewing, allow)?;
                 format!("{called} reviewing: {reviewing}")
             }
-            ActionKind::Archive => {
+            Self::Archive { change } => {
                 cabaret.archive(change, allow)?;
                 format!("archived {called}")
             }
-            ActionKind::Unarchive => {
+            Self::Unarchive { change } => {
                 cabaret.unarchive(change, allow)?;
                 format!("unarchived {called}")
             }
-            ActionKind::SetPermanent { permanent } => {
+            Self::SetPermanent { change, permanent } => {
                 cabaret.set_permanent(change, *permanent, allow)?;
                 format!("{called} is {} permanent", if *permanent { "now" } else { "no longer" })
             }
-            ActionKind::AddParent { parent } => {
+            Self::AddParent { change, parent } => {
                 cabaret.add_parent(change, parent, allow)?;
                 format!("added {} as a parent of {called}", cabaret.called(parent)?)
             }
-            ActionKind::RemoveParent { parent } => {
+            Self::RemoveParent { change, parent } => {
                 cabaret.remove_parent(change, parent, allow)?;
                 format!("removed {} as a parent of {called}", cabaret.called(parent)?)
             }
-            ActionKind::FixParents => {
+            Self::FixParents { change } => {
                 cabaret.fix_parents(change, allow)?;
                 let parents = cabaret.snapshot(&**change)?.parents;
                 let parents = parents.iter().map(|parent| cabaret.called(parent)).collect::<Result<_>>()?;
                 format!("parents of {called} are now {}", words(parents))
             }
-            ActionKind::AddOwner { owner } => {
+            Self::AddOwner { change, owner } => {
                 cabaret.add_owner(change, owner)?;
                 format!("added {owner} as an owner of {called}")
             }
-            ActionKind::RemoveOwner { owner } => {
+            Self::RemoveOwner { change, owner } => {
                 cabaret.remove_owner(change, owner, allow)?;
                 format!("removed {owner} as an owner of {called}")
             }
-            ActionKind::CreateChild { title } => {
+            Self::CreateChild { change, title } => {
                 let (id, parents) = (cabaret.generate_id()?, NEBTreeSet::new(change.clone()));
                 cabaret.create(&id, title, &parents, &cabaret.identity()?, allow)?;
                 let report = format!("created {} with parent {called}", cabaret.called(&id)?);
                 return Ok(Done { report, created: Some(id), complete: true });
             }
-            ActionKind::CreateParent { title } => {
+            Self::CreateParent { change, title } => {
                 let id = cabaret.generate_id()?;
                 cabaret.create_parent(&id, title, change, &cabaret.identity()?, allow)?;
                 let report = format!("created {} as parent of {called}", cabaret.called(&id)?);
                 return Ok(Done { report, created: Some(id), complete: true });
             }
-            ActionKind::SetTitle { title } => {
+            Self::SetTitle { change, title } => {
                 cabaret.set_title(change, title.clone(), allow)?;
                 format!("set the title of {called}")
             }
-            ActionKind::SetDescription { description } => {
+            Self::SetDescription { change, description } => {
                 cabaret.set_description(change, description.clone())?;
                 format!("set the description of {called}")
             }
@@ -230,36 +272,36 @@ impl Action {
 impl Submission {
     /// The form's fields, in the order [`Self::parse`] may read them back.
     pub fn fields(&self) -> Vec<(&'static str, String)> {
-        let Self { action: Action { change, kind }, allow, back } = self;
-        let mut fields = vec![("action", kind.to_string()), ("change", change.to_string())];
-        match kind {
-            ActionKind::Mark { land, tip, paths } => {
+        let Self { action, allow, back } = self;
+        let mut fields = vec![("action", action.to_string()), ("change", action.change().to_string())];
+        match action {
+            Action::Mark { land, tip, paths, .. } => {
                 fields.extend(land.map(|land| ("land", land.to_string())));
                 fields.push(("tip", tip.to_string()));
                 fields.extend(paths.0.iter().map(|path| ("path", path.to_string())));
             }
-            ActionKind::AddOwner { owner } | ActionKind::RemoveOwner { owner } => {
+            Action::AddOwner { owner, .. } | Action::RemoveOwner { owner, .. } => {
                 fields.push(("owner", owner.to_string()));
             }
-            ActionKind::SetReviewing { reviewing } => fields.push(("reviewing", reviewing.to_string())),
-            ActionKind::SetPermanent { permanent } => fields.push(("permanent", permanent.to_string())),
-            ActionKind::AddParent { parent } | ActionKind::RemoveParent { parent } => {
+            Action::SetReviewing { reviewing, .. } => fields.push(("reviewing", reviewing.to_string())),
+            Action::SetPermanent { permanent, .. } => fields.push(("permanent", permanent.to_string())),
+            Action::AddParent { parent, .. } | Action::RemoveParent { parent, .. } => {
                 fields.push(("parent", parent.to_string()));
             }
-            ActionKind::CreateChild { title } | ActionKind::CreateParent { title } => {
+            Action::CreateChild { title, .. } | Action::CreateParent { title, .. } => {
                 fields.push(("title", title.clone()));
             }
-            ActionKind::SetTitle { title } => fields.push(("title", title.clone().unwrap_or_default())),
-            ActionKind::SetDescription { description } => {
+            Action::SetTitle { title, .. } => fields.push(("title", title.clone().unwrap_or_default())),
+            Action::SetDescription { description, .. } => {
                 fields.push(("description", description.clone().unwrap_or_default()));
             }
-            ActionKind::Endorse
-            | ActionKind::Unendorse
-            | ActionKind::Rebase
-            | ActionKind::FixParents
-            | ActionKind::Land
-            | ActionKind::Archive
-            | ActionKind::Unarchive => {}
+            Action::Endorse { .. }
+            | Action::Unendorse { .. }
+            | Action::Rebase { .. }
+            | Action::FixParents { .. }
+            | Action::Land { .. }
+            | Action::Archive { .. }
+            | Action::Unarchive { .. } => {}
         }
         fields.extend(allow.iter().map(|kind| ("allow", kind.to_string())));
         fields.push(("back", back.href()));
@@ -280,8 +322,9 @@ impl Submission {
         let text = |values: Vec<String>| one(values).map(|text| Some(text).filter(|text| !text.trim().is_empty()));
         let name = one(take("action"))?;
         let change: ChangeId = one(take("change"))?.parse().ok()?;
-        let kind = match name.as_str() {
-            "mark" => ActionKind::Mark {
+        let action = match name.as_str() {
+            "mark" => Action::Mark {
+                change,
                 land: match take("land") {
                     land if land.is_empty() => None,
                     land => Some(one(land)?.parse().ok()?),
@@ -291,27 +334,27 @@ impl Submission {
                     take("path").iter().map(|path| path.parse().ok()).collect::<Option<BTreeSet<RepoPath>>>()?,
                 )?),
             },
-            "endorse" => ActionKind::Endorse,
-            "unendorse" => ActionKind::Unendorse,
-            "rebase" => ActionKind::Rebase,
-            "land" => ActionKind::Land,
-            "set-reviewing" => ActionKind::SetReviewing { reviewing: one(take("reviewing"))?.parse().ok()? },
-            "archive" => ActionKind::Archive,
-            "unarchive" => ActionKind::Unarchive,
-            "set-permanent" => ActionKind::SetPermanent { permanent: one(take("permanent"))?.parse().ok()? },
-            "add-parent" => ActionKind::AddParent { parent: one(take("parent"))?.trim().parse().ok()? },
-            "remove-parent" => ActionKind::RemoveParent { parent: one(take("parent"))?.parse().ok()? },
-            "fix-parents" => ActionKind::FixParents,
-            "add-owner" => ActionKind::AddOwner { owner: one(take("owner"))?.trim().parse().ok()? },
-            "remove-owner" => ActionKind::RemoveOwner { owner: one(take("owner"))?.parse().ok()? },
-            "create-child" => ActionKind::CreateChild { title: text(take("title"))?? },
-            "create-parent" => ActionKind::CreateParent { title: text(take("title"))?? },
-            "set-title" => ActionKind::SetTitle { title: text(take("title"))? },
-            "set-description" => ActionKind::SetDescription { description: text(take("description"))? },
+            "endorse" => Action::Endorse { change },
+            "unendorse" => Action::Unendorse { change },
+            "rebase" => Action::Rebase { change },
+            "land" => Action::Land { change },
+            "set-reviewing" => Action::SetReviewing { change, reviewing: one(take("reviewing"))?.parse().ok()? },
+            "archive" => Action::Archive { change },
+            "unarchive" => Action::Unarchive { change },
+            "set-permanent" => Action::SetPermanent { change, permanent: one(take("permanent"))?.parse().ok()? },
+            "add-parent" => Action::AddParent { change, parent: one(take("parent"))?.trim().parse().ok()? },
+            "remove-parent" => Action::RemoveParent { change, parent: one(take("parent"))?.parse().ok()? },
+            "fix-parents" => Action::FixParents { change },
+            "add-owner" => Action::AddOwner { change, owner: one(take("owner"))?.trim().parse().ok()? },
+            "remove-owner" => Action::RemoveOwner { change, owner: one(take("owner"))?.parse().ok()? },
+            "create-child" => Action::CreateChild { change, title: text(take("title"))?? },
+            "create-parent" => Action::CreateParent { change, title: text(take("title"))?? },
+            "set-title" => Action::SetTitle { change, title: text(take("title"))? },
+            "set-description" => Action::SetDescription { change, description: text(take("description"))? },
             _ => return None,
         };
         let allow = take("allow").iter().map(|kind| kind.parse().ok()).collect::<Option<_>>()?;
         let back = View::from_href(&one(take("back"))?)?;
-        fields.is_empty().then_some(Self { action: Action { change, kind }, allow, back })
+        fields.is_empty().then_some(Self { action, allow, back })
     }
 }

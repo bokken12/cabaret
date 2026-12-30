@@ -1,5 +1,5 @@
 import {
-  type ActionKind,
+  type Action,
   Cabaret,
   type ChangeId,
   type Done,
@@ -121,7 +121,7 @@ export async function despite<Result>(
   }
 }
 
-/** Do `action` to `change`, asking before going despite safeguards; undefined once the user declines. */
-export async function perform(cabaret: Cabaret, change: ChangeId, action: ActionKind): Promise<Done | undefined> {
-  return (await despite((allow) => cabaret.perform(change, action, allow)))?.done;
+/** Do `action`, asking before going despite safeguards; undefined once the user declines. */
+export async function perform(cabaret: Cabaret, action: Action): Promise<Done | undefined> {
+  return (await despite((allow) => cabaret.perform(action, allow)))?.done;
 }

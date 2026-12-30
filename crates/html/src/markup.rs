@@ -118,7 +118,7 @@ pub fn tabs(tabs: &[Tab<'_>]) -> String {
 
 /// A link beside `field` opening it to edit in `view`.
 pub fn edit(view: &View, field: Field) -> String {
-    let (key, href, field) = (pressed_by(view.key()), escape(&view.href()), field.name());
+    let (key, href, field) = (pressed_by(view.key()), escape(&view.href()), field.to_string());
     format!("<a class=\"edit\"{key} href=\"{href}\" title=\"Edit {field}\" aria-label=\"Edit {field}\">✎</a>")
 }
 
@@ -184,7 +184,7 @@ pub fn button(submission: &Submission, label: &str, key: Option<&str>) -> String
 /// A form posting `submission` by a button saying `label`, with its `field` open to edit, in place of what it edits;
 /// posting and cancelling both lead back to where it was shown.
 pub fn editor(submission: &Submission, field: Field, entry: Entry<'_>, label: &str) -> String {
-    let form = form(submission, Some((field.name(), entry)), label, None, None);
+    let form = form(submission, Some((&field.to_string(), entry)), label, None, None);
     let back = escape(&submission.back.href());
     format!("<div class=\"editing\">{form} <a href=\"{back}\">Cancel</a></div>\n")
 }
@@ -275,7 +275,7 @@ pub fn asking_link(view: &View, text: &str) -> String {
 /// `hint` says what a button too terse to say it does.
 fn form(
     submission: &Submission,
-    editing: Option<(&'static str, Entry<'_>)>,
+    editing: Option<(&str, Entry<'_>)>,
     label: &str,
     key: Option<&str>,
     hint: Option<&str>,

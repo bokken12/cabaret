@@ -8,17 +8,26 @@ use nonempty_collections::NEBTreeSet;
 use strum::{Display, EnumString};
 
 use crate::{
-    action::{Action, ActionKind, Done},
+    action::{Action, Done},
     view::View,
 };
 
 /// Where sequences are posted.
 pub const PATH: &str = "/act-each";
 
+<<<<<<< opossum-scouring-qzs15fwm
 /// What is done to each change, displayed as forms name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
 #[strum(serialize_all = "kebab-case")]
 #[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "kebab-case"))]
+||||||| base
+/// What is done to each change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+=======
+/// What is done to each change, displayed as forms name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
+#[strum(serialize_all = "kebab-case")]
+>>>>>>> banter-lethargic-qsnyrgfe
 pub enum Each {
     Rebase,
     Land,
@@ -31,18 +40,20 @@ impl Each {
     /// What it comes to for `change` as it now is.
     pub fn action(self, cabaret: &Cabaret, change: &ChangeId) -> Result<Action> {
         let now = cabaret.snapshot(&**change)?;
-        let kind = match self {
-            Self::Rebase => ActionKind::Rebase,
-            Self::Land => ActionKind::Land,
-            Self::ToggleArchived if now.archived => ActionKind::Unarchive,
-            Self::ToggleArchived => ActionKind::Archive,
-            Self::ToggleEndorsed if now.endorsers.contains(&cabaret.identity()?) => ActionKind::Unendorse,
-            Self::ToggleEndorsed => ActionKind::Endorse,
+        let change = change.clone();
+        Ok(match self {
+            Self::Rebase => Action::Rebase { change },
+            Self::Land => Action::Land { change },
+            Self::ToggleArchived if now.archived => Action::Unarchive { change },
+            Self::ToggleArchived => Action::Archive { change },
+            Self::ToggleEndorsed if now.endorsers.contains(&cabaret.identity()?) => Action::Unendorse { change },
+            Self::ToggleEndorsed => Action::Endorse { change },
             Self::WidenReviewing => {
-                let all = || format!("{} is already up for review by all", cabaret.called(change).unwrap_or_default());
+                let all = || format!("{} is already up for review by all", cabaret.called(&change).unwrap_or_default());
                 let reviewing = now.reviewing.widened().ok_or_else(all)?;
-                ActionKind::SetReviewing { reviewing }
+                Action::SetReviewing { change, reviewing }
             }
+<<<<<<< opossum-scouring-qzs15fwm
         };
         Ok(Action { change: change.clone(), kind })
     }
@@ -63,6 +74,12 @@ impl Each {
             return Ok(ordered.into_iter().next_back().expect("some are left"));
         }
         Ok(ordered.into_iter().next().expect("some are left"))
+||||||| base
+        };
+        Ok(Action { change: change.clone(), kind })
+=======
+        })
+>>>>>>> banter-lethargic-qsnyrgfe
     }
 }
 

@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
-    Hints, Identity, Reviewing, Scope,
+    Identity, Reviewing, Scope,
     log::{ForgeEvent, LogAction},
     safeguard::SafeguardKind,
 };
@@ -29,22 +29,22 @@ fn scene_next_steps_up_for_review() {
         writeln!(out, "{change}: {}", next_step(&fixture, &change.to_string())).unwrap();
     }
     expect![[r#"
-        advanced-parent: [r] review by alice@example.com
+        advanced-parent: review by alice@example.com
         archived: (none)
-        behind-child: [r] review by alice@example.com
-        child-of-archived: [!pf] fix parents
-        co-owned: [r] review by alice@example.com, bob@example.com
-        described: [r] review by alice@example.com
+        behind-child: review by alice@example.com
+        child-of-archived: fix parents
+        co-owned: review by alice@example.com, bob@example.com
+        described: review by alice@example.com
         empty: add code
-        fork-base: [r] review by alice@example.com
+        fork-base: review by alice@example.com
         fork-join: review by carol@example.com
-        fork-left: [r] review by alice@example.com
+        fork-left: review by alice@example.com
         fork-right: review by bob@example.com
         main: (none)
-        single: [r] review by alice@example.com
-        stack-bottom: [r] review by alice@example.com
-        stack-middle: [r] review by alice@example.com
-        stack-top: [r] review by alice@example.com
+        single: review by alice@example.com
+        stack-bottom: review by alice@example.com
+        stack-middle: review by alice@example.com
+        stack-top: review by alice@example.com
         unlogged: (none)
     "#]]
     .assert_eq(&out);
@@ -53,11 +53,11 @@ fn scene_next_steps_up_for_review() {
 #[test]
 fn unreviewed_change_requests_review_until_up_for_it() {
     let fixture = scene();
-    expect!["[!v] request review"].assert_eq(&next_step(&fixture, "single"));
+    expect!["request review"].assert_eq(&next_step(&fixture, "single"));
     fixture.request_review("single");
-    expect!["[r] review by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
+    expect!["review by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
     fixture.review_by_all("single");
-    expect!["[r] review by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
+    expect!["review by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
 }
 
 #[test]
@@ -75,10 +75,10 @@ fn change_its_lone_owner_is_done_with_adds_owners_whoever_it_is_up_for_review_by
 fn reviewed_change_awaits_endorsement() {
     let fixture = scene();
     fixture.mark_all("single");
-    expect!["[!e] endorsement by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
+    expect!["endorsement by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
     fixture.endorse("single");
     fixture.review_by_all("single");
-    expect!["[!l] land into main"].assert_eq(&next_step(&fixture, "single"));
+    expect!["land into main"].assert_eq(&next_step(&fixture, "single"));
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn reviewed_change_with_several_parents_waits_for_them_to_land() {
     fixture.mark_all("fork-join");
     fixture.endorse("fork-join");
     fixture.review_by_all("fork-join");
-    expect!["[^] land parents fork-left, fork-right"].assert_eq(&next_step(&fixture, "fork-join"));
+    expect!["land parents fork-left, fork-right"].assert_eq(&next_step(&fixture, "fork-join"));
 }
 
 #[test]
@@ -106,13 +106,13 @@ fn crs_are_fixed_before_anything_but_review_of_your_own() {
     expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "change"));
 
     fixture.cabaret.set_config(Scope::Local, &bob()).unwrap();
-    expect!["[r] review by alice@example.com, bob@example.com"].assert_eq(&next_step(&fixture, "change"));
+    expect!["review by alice@example.com, bob@example.com"].assert_eq(&next_step(&fixture, "change"));
     fixture.mark_all("change");
     expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "change"));
 
     fixture.commit("change", &[("file.txt", "CR-soon(bob@example.com for alice@example.com): rename\n")]);
     fixture.mark_all("change");
-    expect!["[!e] endorsement by alice@example.com, bob@example.com"].assert_eq(&next_step(&fixture, "change"));
+    expect!["endorsement by alice@example.com, bob@example.com"].assert_eq(&next_step(&fixture, "change"));
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn crs_are_fixed_before_landing() {
     expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "single"));
     fixture.commit("single", &[("asks.txt", "finished\n")]);
     fixture.mark_all("single");
-    expect!["[!l] land into main"].assert_eq(&next_step(&fixture, "single"));
+    expect!["land into main"].assert_eq(&next_step(&fixture, "single"));
 }
 
 /// `child` rebased onto a conflicting `main`, and `grandchild` forked from `child` before that.
@@ -181,9 +181,9 @@ fn finish(fixture: &Fixture, change: &str) {
 fn rebase_waits_for_parent_conflicts() {
     let fixture = conflicted();
     finish(&fixture, "grandchild");
-    expect!["[^] resolve conflicts in child"].assert_eq(&next_step(&fixture, "grandchild"));
+    expect!["resolve conflicts in child"].assert_eq(&next_step(&fixture, "grandchild"));
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
-    expect!["[!r] rebase onto child"].assert_eq(&next_step(&fixture, "grandchild"));
+    expect!["rebase onto child"].assert_eq(&next_step(&fixture, "grandchild"));
 }
 
 #[test]
@@ -202,10 +202,10 @@ fn conflict_between_parents_is_resolved_in_their_join() {
 fn unfixed_parents_are_fixed_first() {
     let fixture = conflicted();
     fixture.archive("child");
-    expect!["[!pf] fix parents"].assert_eq(&next_step(&fixture, "grandchild"));
+    expect!["fix parents"].assert_eq(&next_step(&fixture, "grandchild"));
     fixture.cabaret.fix_parents(&id("grandchild"), &BTreeSet::from([SafeguardKind::BaseMoves])).unwrap();
     finish(&fixture, "grandchild");
-    expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture, "grandchild"));
+    expect!["rebase onto main"].assert_eq(&next_step(&fixture, "grandchild"));
 }
 
 #[test]
@@ -217,13 +217,13 @@ fn rebase_comes_after_own_tasks_and_before_waiting_on_others() {
     fixture.cabaret.add_owner(&id("child"), &bob()).unwrap();
     fixture.commit("main", &[("main.txt", "moved\n")]);
 
-    expect!["[!v] request review"].assert_eq(&next_step(&fixture, "child"));
+    expect!["request review"].assert_eq(&next_step(&fixture, "child"));
     fixture.mark_all("child");
     fixture.endorse("child");
-    expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture, "child"));
+    expect!["rebase onto main"].assert_eq(&next_step(&fixture, "child"));
 
     fixture.cabaret.set_config(Scope::Local, &bob()).unwrap();
-    expect!["[r] review by bob@example.com"].assert_eq(&next_step(&fixture, "child"));
+    expect!["review by bob@example.com"].assert_eq(&next_step(&fixture, "child"));
 }
 
 #[test]
@@ -234,14 +234,7 @@ fn trunk_is_never_conflicted() {
     fixture.commit("child", &[("child.txt", "child\n")]);
     fixture.commit("main", &[("main.txt", "main\n")]);
     finish(&fixture, "child");
-    expect!["[!r] rebase onto main"].assert_eq(&next_step(&fixture, "child"));
-}
-
-#[test]
-fn hidden_hints_leave_keys_out() {
-    let mut fixture = scene();
-    fixture.cabaret.set_config(Scope::Local, &Hints::Hidden).unwrap();
-    expect!["fix parents"].assert_eq(&next_step(&fixture, "child-of-archived"));
+    expect!["rebase onto main"].assert_eq(&next_step(&fixture, "child"));
 }
 
 /// Have `change`'s forge change see `action` happen at `time`.
@@ -266,7 +259,7 @@ fn change_in_its_forges_merge_queue_waits_there_until_dropped() {
     forge_event(&fixture, "single", 10, LogAction::Enqueue);
     expect!["queued to land into main"].assert_eq(&next_step(&fixture, "single"));
     forge_event(&fixture, "single", 20, LogAction::Dequeue { reason: Some("failed_checks".into()) });
-    expect!["[!l] dropped from the merge queue (failed_checks); land again into main"]
+    expect!["dropped from the merge queue (failed_checks); land again into main"]
         .assert_eq(&next_step(&fixture, "single"));
     forge_event(&fixture, "single", 30, LogAction::Enqueue);
     expect!["queued to land into main"].assert_eq(&next_step(&fixture, "single"));

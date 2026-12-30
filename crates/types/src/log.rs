@@ -2,6 +2,7 @@
 //! change's ref, on the commits it saw, and reading folds them in the order that graph implies.
 
 use serde::de::DeserializeOwned;
+use strum::{Display, EnumString};
 
 use crate::{ForgeChangeId, ForgeEventId, RevisionId, TimestampS, error::Result, identity::Identity};
 
@@ -17,33 +18,14 @@ pub use v3::Action as LogAction;
 /// How a log commit is stored. Logs last as long as their repository, so a format never changes
 /// once a Cabaret has written it: storing anything differently takes a new one, read by
 /// converting from the format before, which earlier Cabarets refuse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// Displayed as a commit of it names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
+#[strum(serialize_all = "lowercase")]
 pub enum Format {
     V1,
     V2,
     V3,
-}
-
-impl Format {
-    /// The format of a log commit that names `name`; `None` when this Cabaret knows no such
-    /// format, as of one a later Cabaret wrote.
-    pub fn named(name: &str) -> Option<Self> {
-        match name {
-            "v1" => Some(Self::V1),
-            "v2" => Some(Self::V2),
-            "v3" => Some(Self::V3),
-            _ => None,
-        }
-    }
-
-    /// What a commit of this format names it as.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::V1 => "v1",
-            Self::V2 => "v2",
-            Self::V3 => "v3",
-        }
-    }
 }
 
 impl LogAction {
