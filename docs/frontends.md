@@ -16,7 +16,7 @@ Ideally any keybindings and approximate flows should be similar between formats,
 
 ## What Each Is Built From
 
-Everything shared is Rust. An arrow points from a crate to one it depends on:
+Everything shared is Rust. An arrow points from a crate to one it depends on, and `server` also calls `lib` directly:
 
 ```
    crates/cli       server/          vscode/
