@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "server"]
+members = ["crates/*"]
 
 [workspace.package]
 version = "0.0.0"
@@ -27,6 +27,7 @@ multiple_crate_versions = "allow"
 new_without_default = "allow"
 
 [workspace.dependencies]
+cabaret-api = { path = "crates/api" }
 cabaret-config = { path = "crates/config" }
 cabaret-forge = { path = "crates/forge" }
 cabaret-html = { path = "crates/html" }
@@ -48,11 +49,12 @@ gix = { version = "0.91.0", features = ["blocking-network-client", "blocking-htt
 napi = { version = "3.17.0", default-features = false, features = ["napi8", "tokio_rt"] }
 napi-build = "2.7.0"
 napi-derive = "3.8.0"
-nonempty-collections = "1.5.0"
+nonempty-collections = { version = "1.5.0", features = ["serde"] }
 ref-cast = "1.0.27"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 strum = { version = "0.28.0", features = ["derive"] }
 tempfile = "3.27.0"
 tiny_http = "0.12.0"
+ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }

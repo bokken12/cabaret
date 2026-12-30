@@ -1,0 +1,75 @@
+//! What frontends ask of the core, and what it answers: a JSON object each way, whose types are
+//! written out for TypeScript by [`typescript`].
+
+mod action;
+mod typescript;
+
+pub use action::{Action, Done, Perform, Performed, Refusal, Refused};
+use cabaret_lib::{Cabaret, Concerns, Result};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use ts_rs::TS;
+pub use typescript::typescript;
+
+/// Something asked of the core.
+trait Call: DeserializeOwned + TS + 'static {
+    type Response: Serialize + TS + 'static;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<Self::Response>;
+
+    /// Whether answering changed anything, which origin is then to hear of.
+    fn wrote(_: &Self::Response) -> bool { false }
+}
+
+/// The JSON a call was answered with.
+#[derive(Debug)]
+pub struct Answer {
+    pub json: String,
+    pub wrote: bool,
+}
+
+#[derive(Debug)]
+pub enum Failure {
+    /// Nothing the UI built with this asks.
+    Malformed(String),
+    Failed(cabaret_lib::Error),
+}
+
+fn answer_as<C: Call>(cabaret: &Cabaret, body: &str) -> std::result::Result<Answer, Failure> {
+    let call: C = serde_json::from_str(body).map_err(|error| Failure::Malformed(error.to_string()))?;
+    let response = call.answer(cabaret).map_err(Failure::Failed)?;
+    let json = serde_json::to_string(&response).expect("responses have only string keys");
+    Ok(Answer { json, wrote: C::wrote(&response) })
+}
+
+/// Every call, by the name it is asked under.
+macro_rules! calls {
+    ($($name:literal => $call:ty),* $(,)?) => {
+        /// Answer the call `name` makes with `body`, as whoever `cabaret` acts as.
+        pub fn answer(cabaret: &Cabaret, name: &str, body: &str) -> std::result::Result<Answer, Failure> {
+            match name {
+                $($name => answer_as::<$call>(cabaret, body),)*
+                _ => Err(Failure::Malformed(format!("nothing is called {name}"))),
+            }
+        }
+
+        fn declare(declarations: &mut typescript::Declarations) {
+            $(declarations.call::<$call>($name);)*
+        }
+    };
+}
+
+calls! {
+    "concerns" => GetConcerns,
+    "perform" => Perform,
+}
+
+/// The changes that concern the viewer.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct GetConcerns {}
+
+impl Call for GetConcerns {
+    type Response = Concerns;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<Concerns> { cabaret.concerns() }
+}

@@ -10,7 +10,9 @@ use std::{
 };
 
 use cabaret_types::{ChangeId, Identity, Result, RevisionId};
+use serde::Serialize;
 use strum::{Display, EnumString};
+use ts_rs::TS;
 
 use crate::page::NextStep;
 
@@ -59,6 +61,8 @@ pub enum HomeStatus {
     Workspace { path: PathBuf, state: WorkspaceState },
 }
 
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub enum WorkspaceState {
     Clean,
     /// Holding changes not yet committed.

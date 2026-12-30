@@ -1,6 +1,6 @@
 # Server
 
-The server in `server/` is the host `monorepo-deployment.md` describes: it keeps one clone synced and serves the web UI from it. It adds no behaviour of its own. Review logic, page content and sync are the core's; the server schedules them, says who is asking, and writes pages as HTML.
+The server in `crates/server` is the host `monorepo-deployment.md` describes: it keeps one clone synced and serves the web UI from it. It adds no behaviour of its own. Review logic, page content and sync are the core's; the server schedules them, says who is asking, and writes pages as HTML.
 
 ## Shape
 

@@ -1,0 +1,607 @@
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#ffffff, #101216);
+  --raised: light-dark(#ffffff, #1b1e24);
+  --hover: light-dark(#f4f5f7, #181b21);
+  --current: light-dark(#eceff4, #20242c);
+  --chosen: light-dark(#dde8fb, #1d3050);
+  --border: light-dark(#e2e5ea, #2a2e37);
+  --text: light-dark(#1c2026, #e4e7ec);
+  --muted: light-dark(#69707d, #8b93a1);
+  --line: light-dark(#c3c9d3, #434a57);
+  --accent: light-dark(#2563c9, #6ea8fe);
+  --on-accent: light-dark(#ffffff, #0c1420);
+  --warn: light-dark(#a15c00, #e0a243);
+  --bad: light-dark(#c4313a, #f2777a);
+  --sans: system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --size: 14px;
+  --radius: 6px;
+}
+
+:root.editor {
+  --background: var(--vscode-editor-background);
+  --raised: var(--vscode-menu-background);
+  --hover: var(--vscode-list-hoverBackground);
+  --current: var(--vscode-list-inactiveSelectionBackground);
+  --chosen: var(--vscode-list-activeSelectionBackground);
+  --border: var(--vscode-panel-border, var(--vscode-contrastBorder, transparent));
+  --text: var(--vscode-foreground);
+  --muted: var(--vscode-descriptionForeground);
+  --line: var(--vscode-tree-indentGuidesStroke);
+  --accent: var(--vscode-textLink-foreground);
+  --warn: var(--vscode-list-warningForeground);
+  --bad: var(--vscode-list-errorForeground);
+  --sans: var(--vscode-font-family);
+  --mono: var(--vscode-editor-font-family);
+  --size: var(--vscode-font-size);
+  --radius: 3px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--background);
+  color: var(--text);
+  font: var(--size) / 1.45 var(--sans);
+}
+
+h2,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+h2 {
+  font-size: 1.1em;
+  font-weight: 600;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.editor :focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+button {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.3em 0.85em;
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--hover);
+}
+
+button.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+button.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.editor button {
+  border-color: var(--vscode-button-border, transparent);
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+
+.editor button.primary {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.45em 0.6em;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
+
+.editor button.danger {
+  border-color: transparent;
+  background: var(--vscode-inputValidation-errorBackground);
+  color: var(--vscode-inputValidation-errorForeground, var(--text));
+}
+
+.editor input {
+  border-color: var(--vscode-input-border, var(--border));
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 0.35em;
+  color: var(--muted);
+  font: 0.82em / 1.5 var(--sans);
+  text-align: center;
+}
+
+.keys {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.failed {
+  color: var(--bad);
+}
+
+/* The bar over a page. */
+
+.bar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0 max(1rem, calc(50vw - 36rem));
+  background: var(--background);
+}
+
+.bar nav {
+  display: flex;
+  gap: 1.25rem;
+}
+
+.bar [role="tab"] {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 0.85rem 0 calc(0.85rem - 2px);
+  background: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.bar [role="tab"]:hover,
+.bar [aria-selected="true"] {
+  color: var(--text);
+}
+
+.bar [aria-selected="true"] {
+  border-color: var(--accent);
+}
+
+.count {
+  margin-left: 0.15em;
+  color: var(--muted);
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
+}
+
+.aside {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  justify-content: end;
+  gap: 1rem;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.92em;
+  white-space: nowrap;
+}
+
+.editor .bar {
+  padding: 0 1rem;
+}
+
+.editor .bar [role="tab"] {
+  padding: 0.5rem 0 calc(0.5rem - 2px);
+}
+
+.editor .bar .primary {
+  padding: 0.15em 0.75em;
+}
+
+main {
+  margin: 0 auto;
+  max-width: 74rem;
+  padding: 0.75rem 1rem 4rem;
+}
+
+.editor main {
+  max-width: none;
+  padding: 0.35rem 0 3rem;
+}
+
+.empty {
+  padding: 5rem 1rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty h2 {
+  color: var(--text);
+}
+
+/* Changes as a graph. */
+
+.graph {
+  position: relative;
+}
+
+.graph svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.graph path {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+.graph path.lit {
+  stroke: var(--accent);
+}
+
+.graph circle {
+  fill: var(--muted);
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+.graph circle.context {
+  fill: var(--background);
+  stroke: var(--line);
+}
+
+.graph circle:is(.sole, .shared) {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.graph circle:is(.asked, .broken) {
+  fill: var(--warn);
+  stroke: var(--warn);
+}
+
+.graph circle.catchUp {
+  fill: var(--background);
+  stroke: var(--accent);
+}
+
+.graph circle.context.lit {
+  stroke: var(--accent);
+}
+
+.graph li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: var(--radius);
+  padding-right: 0.35rem;
+  white-space: nowrap;
+}
+
+.editor .graph li {
+  border-radius: 0;
+}
+
+.graph li:hover {
+  background: var(--hover);
+}
+
+.graph li.cursor {
+  background: var(--current);
+}
+
+.graph li.selected {
+  background: var(--chosen);
+}
+
+.graph .title {
+  color: inherit;
+  overflow: hidden;
+  min-width: 6em;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.graph .title:hover {
+  text-decoration: underline;
+}
+
+.graph .context .title {
+  color: var(--muted);
+}
+
+.tag {
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 1em;
+  padding: 0 0.55em;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.tag.warn {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: var(--warn);
+}
+
+/* Columns, so that they can be read down. */
+.graph .name {
+  display: flex;
+  overflow: hidden;
+  flex: 1;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.detail {
+  display: flex;
+  overflow: hidden;
+  flex: 0 1 21rem;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.detail > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.theirs,
+.owners,
+.path {
+  color: var(--muted);
+}
+
+.path {
+  font: 0.9em var(--mono);
+}
+
+.owners {
+  overflow: hidden;
+  flex: 0 0 7rem;
+  font-size: 0.92em;
+  text-overflow: ellipsis;
+}
+
+.more {
+  visibility: hidden;
+  border: 0;
+  padding: 0 0.4em;
+  background: none;
+  color: var(--muted);
+}
+
+:is(li:hover, li.cursor) .more {
+  visibility: visible;
+}
+
+@media (max-width: 45rem) {
+  .owners,
+  .aside {
+    display: none;
+  }
+
+  .bar {
+    justify-content: space-between;
+  }
+}
+
+/* Over the page. */
+
+dialog {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.6);
+  margin-top: 16vh;
+  padding: 0;
+  width: min(30rem, calc(100vw - 2rem));
+  background: var(--raised);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 28%);
+  color: inherit;
+}
+
+dialog:has(.help) {
+  margin-top: 8vh;
+  width: min(44rem, calc(100vw - 2rem));
+}
+
+/* Focused itself only when nothing in it can be. */
+dialog:focus-visible,
+.editor dialog:focus-visible {
+  outline: none;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.dialog {
+  padding: 1.1rem 1.25rem 1.25rem;
+}
+
+.dialog h2 {
+  margin-bottom: 0.8rem;
+}
+
+.dialog footer {
+  display: flex;
+  justify-content: end;
+  gap: 0.5rem;
+  margin-top: 1.1rem;
+}
+
+.note {
+  margin-top: 0.5rem;
+  color: var(--muted);
+}
+
+.reasons {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.reasons li {
+  border-left: 3px solid var(--warn);
+  padding-left: 0.7rem;
+}
+
+.help {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem;
+}
+
+.help div {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.2rem 0;
+}
+
+[role="menu"] {
+  position: fixed;
+  z-index: 2;
+  display: grid;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.3);
+  padding: 4px;
+  min-width: 15rem;
+  max-width: 24rem;
+  background: var(--raised);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 20%);
+}
+
+[role="menu"] header {
+  overflow: hidden;
+  padding: 0.3em 0.7em;
+  color: var(--muted);
+  font-size: 0.88em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[role="menuitem"],
+.editor [role="menuitem"] {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+[role="menuitem"]:focus,
+.editor [role="menuitem"]:focus {
+  outline: none;
+  background: var(--current);
+}
+
+.editor [role="menuitem"]:focus {
+  background: var(--vscode-menu-selectionBackground);
+  color: var(--vscode-menu-selectionForeground);
+}
+
+.pending,
+.toast {
+  position: fixed;
+  z-index: 3;
+  bottom: 1.25rem;
+  left: 50%;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.3);
+  padding: 0.55em 1em;
+  max-width: calc(100vw - 2rem);
+  background: var(--raised);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 20%);
+  transform: translateX(-50%);
+}
+
+.pending {
+  align-items: baseline;
+  gap: 1.1rem;
+  width: max-content;
+  /* Only for whoever pauses. */
+  animation: appear 0.1s 0.25s both;
+}
+
+.pending > .keys kbd {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pending ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.toast {
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.toast.failed {
+  border-color: var(--bad);
+}
+
+.toast button,
+.editor .toast button {
+  border: 0;
+  padding: 0 0.3em;
+  background: none;
+  color: var(--muted);
+}
+
+.working {
+  position: fixed;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  width: 30%;
+  height: 2px;
+  background: var(--accent);
+  animation: working 1s infinite ease-in-out alternate;
+}
+
+@keyframes working {
+  to {
+    left: 70%;
+  }
+}

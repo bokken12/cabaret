@@ -24,6 +24,7 @@ pub fn app(fixture: &Fixture) -> App {
         schedule: Arc::new(schedule),
         exports: Arc::default(),
         auth: Auth::Local,
+        ui: None,
     }
 }
 
@@ -490,7 +491,8 @@ fn stepping_leads_to_the_changes_next_to_one() {
         <h1>Children of “top”</h1>
         <p class="empty">no children</p>
         <a rel="up" href="/change?id=top">Cancel</a>
-    "#]].assert_eq(&step("of=top&to=children"));
+    "#]]
+    .assert_eq(&step("of=top&to=children"));
 }
 
 /// A change's id may hold anything a branch name does, so it travels in the query.

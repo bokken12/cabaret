@@ -10,8 +10,9 @@ use std::{
     sync::Arc,
 };
 
+use cabaret_api::Failure;
 use cabaret_html::{
-    action::{Action, Done, Submission},
+    action::{self, Action, Done, Submission},
     command::Host,
     markup, render,
     sequence::Each,
@@ -325,6 +326,17 @@ impl CabaretJs {
         .await
     }
 
+    /// Answer the call `name` the UI makes with `body`, both JSON.
+    #[napi]
+    pub async fn call(&self, name: String, body: String) -> napi::Result<String> {
+        self.blocking(move |cabaret| match cabaret_api::answer(cabaret, &name, &body) {
+            Ok(answer) => Ok(answer.json),
+            Err(Failure::Malformed(why)) => Err(format!("{name}: {why}").into()),
+            Err(Failure::Failed(error)) => Err(error),
+        })
+        .await
+    }
+
     /// Do what the form that posts `body` asks, with the safeguards in `allow` allowed.
     #[napi]
     pub async fn act(&self, body: String, allow: BTreeSet<SafeguardKind>) -> napi::Result<Either<Acted, Refused>> {
@@ -333,7 +345,7 @@ impl CabaretJs {
             let done = action.perform(cabaret, &allow);
             attempt(
                 || action.command(cabaret),
-                done.map(|done| Acted { back: done.next(&back).href(), report: done.report }),
+                done.map(|done| Acted { back: action::next(&done, &back).href(), report: done.report }),
             )
         })
         .await

@@ -3,7 +3,9 @@
 use std::{collections::BTreeSet, fmt};
 
 use nonempty_collections::NEBTreeSet;
+use serde::{Deserialize, Serialize};
 use strum::{Display, EnumDiscriminants, EnumString, VariantNames};
+use ts_rs::TS;
 
 use crate::{
     change_id::ChangeId, identity::Identity, named_change::NamedChange, repo_path::RepoPath, workspace_id::WorkspaceId,
@@ -21,8 +23,9 @@ pub const MIN_CHOSEN_ID: usize = 10;
 #[strum_discriminants(
     name(SafeguardKind),
     doc = "A safeguard without its particulars, as frontends name one to allow it.",
-    derive(PartialOrd, Ord, Display, EnumString, VariantNames),
+    derive(PartialOrd, Ord, Display, EnumString, VariantNames, Serialize, Deserialize, TS),
     strum(serialize_all = "kebab-case"),
+    serde(rename_all = "kebab-case"),
     cfg_attr(feature = "napi", napi_derive::napi(string_enum = "kebab-case"))
 )]
 pub enum Safeguard {

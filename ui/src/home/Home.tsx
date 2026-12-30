@@ -1,0 +1,289 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type MouseEvent, useCallback, useMemo, useState } from "react";
+
+import type { Action, ChangeId, Concern, Concerns, Done, Refused, SafeguardKind } from "../api.generated";
+import { type Command, Pending, useCommands } from "../commands";
+import { host } from "../host";
+import { Help, Menu, type Notice, type Point, Prompt, Refusal, Toast } from "../overlays";
+import { count, phrase, shortName, synced, WHY } from "../words";
+import { Graph } from "./Graph";
+import { layout } from "./layout";
+import { namer, type Section, type SectionName, sections } from "./sections";
+
+const HEADINGS: Record<SectionName, string> = { inbox: "Inbox", outbox: "Outbox", workspaces: "Workspaces" };
+
+const EMPTY: Record<SectionName, [string, string]> = {
+  inbox: ["All clear", "Nothing is waiting on you."],
+  outbox: ["Nothing in flight", "Changes you own show here until they land."],
+  workspaces: ["No workspaces", "Changes checked out on this device show here."],
+};
+
+function Detail({ section, concern, home }: { section: SectionName; concern: Concern; home: Concerns }) {
+  const { task, shepherding, asking, awaited, workspace, owners } = concern;
+  const step = shepherding?.nextStep ?? null;
+  const next = step === null ? undefined : phrase(step, home.viewer, namer(home));
+  const crs = section === "inbox" ? asking : section === "outbox" ? awaited : 0;
+  const what = () => {
+    if (section === "workspaces") {
+      return workspace !== null && <span className="path">{workspace.path}</span>;
+    }
+    if (section === "inbox" && task !== null) {
+      switch (task.what.kind) {
+        case "review":
+          return <span className="yours">Review {count(task.what.files, "file")}</span>;
+        case "endorse":
+          return <span className="yours">Endorse</span>;
+        case "fixCrs":
+          return <span className="yours">Fix CRs</span>;
+        case "nextStep":
+          return <span className="yours">{next}</span>;
+      }
+    }
+    return <span className={task === null ? "theirs" : "yours"}>{next}</span>;
+  };
+  const why = section === "inbox" && task !== null ? WHY[task.urgency] : undefined;
+  const others = owners.filter((owner) => owner !== home.viewer);
+  return (
+    <>
+      <span className="detail" title={why}>
+        {section === "workspaces" && workspace !== null && workspace.state !== "clean" && (
+          <span className="tag warn">{workspace.state}</span>
+        )}
+        {crs > 0 && <span className="tag warn">{count(crs, "CR")}</span>}
+        {what()}
+      </span>
+      <span className="owners">{others.map(shortName).join(", ")}</span>
+    </>
+  );
+}
+
+type Over =
+  | { kind: "help" }
+  | { kind: "menu"; at: Point }
+  | { kind: "create"; title: string; note: string; action(title: string): Action }
+  | { kind: "refused"; refused: Refused; left: Action[]; allow: SafeguardKind[] };
+
+export function Home() {
+  const query = useQuery({ queryKey: ["concerns"], queryFn: () => host.call("concerns", {}) });
+  if (query.data === undefined) {
+    return query.error === null ? null : <main className="failed">{query.error.message}</main>;
+  }
+  return <Loaded home={query.data} stale={query.error} />;
+}
+
+function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
+  const queries = useQueryClient();
+  const all = useMemo(() => sections(home), [home]);
+  const [shown, setShown] = useState<SectionName>(() => (all[0]!.count > 0 ? "inbox" : "outbox"));
+  const section: Section = all.find(({ name }) => name === shown) ?? all[0]!;
+  const rows = useMemo(() => layout(section.nodes).rows.map(({ node }) => node), [section]);
+
+  const [cursors, setCursors] = useState<Partial<Record<SectionName, string>>>({});
+  const kept = rows.find(({ key }) => key === cursors[section.name]);
+  const cursor = kept ?? rows.find(({ about }) => about) ?? rows[0];
+  const [anchor, setAnchor] = useState<string>();
+  const [over, setOver] = useState<Over>();
+  const [notice, setNotice] = useState<Notice>();
+  const close = useCallback(() => setOver(undefined), []);
+  const dismiss = useCallback(() => setNotice(undefined), []);
+
+  const index = rows.findIndex(({ key }) => key === cursor?.key);
+  const anchored = rows.findIndex(({ key }) => key === anchor);
+  const range = anchored < 0 ? [] : rows.slice(Math.min(anchored, index), Math.max(anchored, index) + 1);
+  const selected = range.filter(({ about, concern }) => about && concern.land === null);
+  const targets = anchored >= 0 ? selected : cursor === undefined || cursor.concern.land !== null ? [] : [cursor];
+
+  const moveTo = (key: string) => setCursors({ ...cursors, [section.name]: key });
+  const move = (to: number) => {
+    const row = rows[Math.max(0, Math.min(rows.length - 1, to))];
+    if (row !== undefined) {
+      moveTo(row.key);
+    }
+  };
+  const go = (name: SectionName) => {
+    setShown(name);
+    setAnchor(undefined);
+  };
+  const open = (key: string) => host.open(rows.find((row) => row.key === key)!.concern.change);
+
+  const work = useMutation({
+    /** Do `actions` one after another, up to one refused, `allow` being for the first. */
+    async mutationFn({ actions, allow }: { actions: Action[]; allow: SafeguardKind[] }) {
+      const done: Done[] = [];
+      for (const [at, action] of actions.entries()) {
+        const performed = await host.call("perform", { action, allow: at === 0 ? allow : [] });
+        if (performed.kind === "refused") {
+          return { done, refused: performed, left: actions.slice(at) };
+        }
+        done.push(performed);
+        if (!performed.complete) {
+          break;
+        }
+      }
+      return { done };
+    },
+    onSuccess({ done, refused, left }, { allow }) {
+      if (done.length > 0) {
+        setNotice({ text: done.map(({ report }) => report).join("; "), failed: false });
+        setAnchor(undefined);
+      }
+      if (refused !== undefined) {
+        // Those already allowed count for the action they were allowed for alone.
+        const before = done.length === 0 ? allow : [];
+        setOver({ kind: "refused", refused, left, allow: [...before, ...refused.safeguards.map(({ kind }) => kind)] });
+      }
+    },
+    onError: (error) => setNotice({ text: error.message, failed: true }),
+    onSettled: () => queries.invalidateQueries(),
+  });
+  const perform = (actions: Action[], allow: SafeguardKind[] = []) => work.mutate({ actions, allow });
+
+  const called = namer(home);
+  const create = (kind: "createChild" | "createParent", change: ChangeId) =>
+    setOver({
+      kind: "create",
+      title: "New change",
+      note: kind === "createChild" ? `On ${called(change)}` : `Between ${called(change)} and what it is on`,
+      action: (title) => ({ kind, change, title }),
+    });
+  const each = (
+    keys: string[],
+    label: string,
+    action: (concern: Concern) => Action,
+    // Rows have parents first, as most actions are to.
+    ordered = targets,
+  ): Command => ({
+    keys,
+    label,
+    onChange: true,
+    run: () => ordered.length > 0 && perform(ordered.map(({ concern }) => action(concern))),
+  });
+  const archived = cursor?.concern.archived ?? false;
+  const commands: Command[] = [
+    { keys: ["j"], label: "Down", run: () => move(index + 1) },
+    { keys: ["k"], label: "Up", run: () => move(index - 1) },
+    { keys: ["g", "g"], label: "To the top", run: () => move(0) },
+    { keys: ["G"], label: "To the bottom", run: () => move(rows.length - 1) },
+    ...all.map(({ name }, at) => ({ keys: [String(at + 1)], label: HEADINGS[name], run: () => go(name) })),
+    {
+      keys: ["V"],
+      label: "Select from here",
+      run: () => setAnchor(anchor === undefined ? cursor?.key : undefined),
+    },
+    { keys: ["Escape"], label: "Clear", run: () => (notice === undefined ? setAnchor(undefined) : dismiss()) },
+    { keys: ["R"], label: "Reload", run: () => void queries.invalidateQueries() },
+    { keys: ["?"], label: "Keys", run: () => setOver({ kind: "help" }) },
+    { keys: ["!", "n"], label: "New change", run: () => create("createChild", home.trunk) },
+    { keys: ["Enter"], label: "Open", onChange: true, run: () => cursor !== undefined && open(cursor.key) },
+    {
+      keys: ["!", "c"],
+      label: "New change on this",
+      onChange: true,
+      run: () => cursor !== undefined && create("createChild", cursor.concern.change),
+    },
+    {
+      keys: ["!", "p", "c"],
+      label: "New change under this",
+      onChange: true,
+      run: () => cursor !== undefined && create("createParent", cursor.concern.change),
+    },
+    each(["!", "r"], "Rebase", ({ change }) => ({ kind: "rebase", change })),
+    each(["!", "l"], "Land", ({ change }) => ({ kind: "land", change })),
+    each(
+      ["!", "a"],
+      archived ? "Unarchive" : "Archive",
+      ({ change }) => ({ kind: archived ? "unarchive" : "archive", change }),
+      // A change with open children is not to be archived.
+      archived ? targets : targets.toReversed(),
+    ),
+  ];
+  const aliases = [
+    { ...commands[0]!, keys: ["ArrowDown"] },
+    { ...commands[1]!, keys: ["ArrowUp"] },
+  ];
+  const pressed = useCommands(over === undefined ? [...commands, ...aliases] : []);
+
+  const onMenu = (key: string, event: MouseEvent) => {
+    event.stopPropagation();
+    if (!selected.some((row) => row.key === key)) {
+      setAnchor(undefined);
+      moveTo(key);
+    }
+    setOver({ kind: "menu", at: { x: event.clientX, y: event.clientY } });
+  };
+  const freshness = synced(home.synced, new Date());
+  const [heading, note] = EMPTY[section.name];
+  return (
+    <>
+      <header className="bar">
+        <nav role="tablist">
+          {all.map(({ name, count }) => (
+            <button key={name} role="tab" aria-selected={name === section.name} onClick={() => go(name)}>
+              {HEADINGS[name]} <span className="count">{count}</span>
+            </button>
+          ))}
+        </nav>
+        <span className="aside">
+          {stale !== null && <span className="failed">Out of date: {stale.message}</span>}
+          {freshness !== undefined && <span>{freshness}</span>}
+          <span>{shortName(home.viewer)}</span>
+        </span>
+        <button className="primary" title="New change (!n)" onClick={() => create("createChild", home.trunk)}>
+          New change
+        </button>
+      </header>
+      <main>
+        {section.count === 0 ? (
+          <div className="empty">
+            <h2>{heading}</h2>
+            <p>{note}</p>
+          </div>
+        ) : (
+          <Graph
+            nodes={section.nodes}
+            cursor={cursor?.key}
+            selected={new Set(selected.map(({ key }) => key))}
+            detail={(concern, about) => about && <Detail section={section.name} concern={concern} home={home} />}
+            onCursor={moveTo}
+            onOpen={open}
+            onMenu={onMenu}
+          />
+        )}
+      </main>
+      <Pending pressed={pressed} commands={commands} />
+      {work.isPending && <div className="working" role="progressbar" aria-label="Working" />}
+      {notice !== undefined && <Toast notice={notice} onClose={dismiss} />}
+      {over?.kind === "help" && <Help commands={commands} onClose={close} />}
+      {over?.kind === "menu" && (
+        <Menu
+          at={over.at}
+          title={selected.length > 1 ? count(selected.length, "change") : (cursor?.concern.title ?? cursor?.key ?? "")}
+          commands={commands.filter(({ onChange }) => onChange)}
+          onClose={close}
+        />
+      )}
+      {over?.kind === "create" && (
+        <Prompt
+          title={over.title}
+          note={over.note}
+          confirm="Create"
+          onClose={close}
+          onDone={(title) => {
+            close();
+            perform([over.action(title)]);
+          }}
+        />
+      )}
+      {over?.kind === "refused" && (
+        <Refusal
+          refused={over.refused}
+          onClose={close}
+          onProceed={() => {
+            close();
+            perform(over.left, over.allow);
+          }}
+        />
+      )}
+    </>
+  );
+}

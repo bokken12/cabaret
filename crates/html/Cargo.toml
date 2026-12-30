@@ -7,9 +7,10 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-napi = ["dep:napi", "dep:napi-derive", "cabaret-lib/napi"]
+napi = ["dep:napi", "dep:napi-derive", "cabaret-api/napi", "cabaret-lib/napi"]
 
 [dependencies]
+cabaret-api.workspace = true
 cabaret-lib.workspace = true
 form_urlencoded.workspace = true
 napi = { workspace = true, optional = true }

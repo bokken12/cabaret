@@ -5,6 +5,7 @@ mod napi;
 pub mod safeguard;
 
 mod actor;
+mod branded;
 mod change_id;
 mod change_snapshot;
 mod changed_file;

@@ -1,5 +1,6 @@
 mod archive;
 mod cabaret;
+mod concerns;
 mod config;
 mod crs;
 mod review;
@@ -21,6 +22,7 @@ pub use cabaret_types::{
     NamedChange, Pathspec, RepoPath, RepoPaths, Result, Reviewing, RevisionId, Roles, TreeId, ViewDiff, WorkspaceId,
     WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
+pub use concerns::{CheckedOutAt, Concern, Concerns, Freshness, Shepherding, Task, What};
 pub use gix;
 pub use sync::{Edit, Exported, ForgeExport, ForgeFields, ForgeMerge, ForgeWrite, Synced};
 pub use transaction::{ForgeChange, ForgeState};

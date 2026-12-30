@@ -2,6 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use cabaret_api::{Answer, Failure};
 use cabaret_html::{
     KEYS, STYLE,
     action::{self, Submission},
@@ -22,8 +23,12 @@ use crate::{
     document,
     exports::{self, Exports},
     sync::Schedule,
+    ui::Ui,
     viewing, welcome,
 };
+
+/// What every call is posted under, by name.
+const API: &str = "/api/";
 
 const HTML: &str = "text/html; charset=utf-8";
 
@@ -114,6 +119,7 @@ pub struct App {
     pub schedule: Arc<Schedule>,
     pub exports: Arc<Exports>,
     pub auth: Auth,
+    pub ui: Option<Ui>,
 }
 
 impl App {
@@ -124,6 +130,11 @@ impl App {
         match (request.method(), path) {
             (&Method::GET, "/style.css") => return asset("text/css; charset=utf-8", STYLE),
             (&Method::GET, "/keys.js") => return asset("text/javascript; charset=utf-8", KEYS),
+            (&Method::GET, _) => {
+                if let Some((content_type, body)) = self.ui.as_ref().and_then(|ui| ui.asset(path)) {
+                    return asset(content_type, body);
+                }
+            }
             _ => {}
         }
         let stranger = |status: StatusCode, text: &str| {
@@ -220,6 +231,14 @@ struct Visit<'a> {
 impl Visit<'_> {
     fn respond(&self, request: &Request<String>) -> Response<String> {
         let (path, query) = (request.uri().path(), request.uri().query().unwrap_or_default());
+        if let Some(page) = self.app.ui.as_ref().and_then(|ui| ui.page(path))
+            && request.method() == Method::GET
+        {
+            return response(StatusCode::OK, HTML, page.to_owned());
+        }
+        if let Some(name) = path.strip_prefix(API) {
+            return self.call(name, request);
+        }
         match (request.method(), path) {
             (&Method::GET, viewing::PATH) => match viewing::back(path, query) {
                 Some(back) => match self.choose_viewer(&back) {
@@ -281,6 +300,27 @@ impl Visit<'_> {
         }
     }
 
+    /// Answer the call `name`, having asked for a sync if it wrote, so that others soon see what.
+    fn call(&self, name: &str, request: &Request<String>) -> Response<String> {
+        let plain = |status, text: String| response(status, "text/plain; charset=utf-8", text);
+        if request.method() != Method::POST {
+            return plain(StatusCode::METHOD_NOT_ALLOWED, "calls are posted".to_owned());
+        }
+        if Provenance::of(request.headers()) == Provenance::Elsewhere {
+            return plain(StatusCode::FORBIDDEN, "that call was made from another site".to_owned());
+        }
+        match cabaret_api::answer(&self.cabaret, name, request.body()) {
+            Ok(Answer { json, wrote }) => {
+                if wrote {
+                    self.app.schedule.hasten();
+                }
+                response(StatusCode::OK, "application/json", json)
+            }
+            Err(Failure::Malformed(why)) => plain(StatusCode::BAD_REQUEST, why),
+            Err(Failure::Failed(error)) => plain(StatusCode::INTERNAL_SERVER_ERROR, format!("{error:?}")),
+        }
+    }
+
     /// The document of what syncing has exported, and has yet to.
     fn exports(&self) -> Result<String> {
         let App { cabaret, exports, .. } = self.app;
@@ -309,7 +349,7 @@ impl Visit<'_> {
         match action.perform(&self.cabaret, allow) {
             Ok(done) => {
                 self.app.schedule.hasten();
-                with_cookie(redirect(&done.next(back).href()), &leave_notice(&done.report))
+                with_cookie(redirect(&action::next(&done, back).href()), &leave_notice(&done.report))
             }
             Err(Error::Refused(refused)) => {
                 let allow = allow.iter().copied().chain(refused.iter().map(SafeguardKind::from)).collect();
@@ -341,7 +381,8 @@ impl Visit<'_> {
                 let left = left.iter().map(|change| self.cabaret.called(change)).collect::<Result<Vec<_>>>();
                 left.map(|left| {
                     if !left.is_empty() {
-                        done = format!("{}; stopped before {}", reports.last().expect("one stopped it"), left.join(", "));
+                        done =
+                            format!("{}; stopped before {}", reports.last().expect("one stopped it"), left.join(", "));
                     }
                     None
                 })

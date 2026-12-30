@@ -1,0 +1,302 @@
+//! What frontends can do to a change.
+
+use std::{collections::BTreeSet, fmt::Write as _};
+
+use cabaret_lib::{
+    Cabaret, ChangeAt, ChangeId, Error, Identity, Landing, Pathspec, Rebase, RepoPaths, Result, Reviewing, RevisionId,
+    safeguard::SafeguardKind,
+};
+use nonempty_collections::NEBTreeSet;
+use serde::{Deserialize, Serialize};
+use strum::Display;
+use ts_rs::TS;
+
+use crate::Call;
+
+/// One call into the core, as whoever submitted it, displayed as forms name it.
+// CR-someday: each is about one change, so this could be a struct of that change and what is done to
+// it. That would not fit one about several changes, or about none.
+#[derive(Debug, Clone, PartialEq, Eq, Display, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
+#[strum(serialize_all = "kebab-case")]
+#[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind", object_to_js = false))]
+pub enum Action {
+    /// Mark `paths` reviewed up to `tip`, the tip the reader was shown, so that commits arriving
+    /// since are left to review: of the change as it now is, or as the land that the commit
+    /// `land` made left it.
+    Mark {
+        change: ChangeId,
+        land: Option<RevisionId>,
+        tip: RevisionId,
+        paths: RepoPaths,
+    },
+    Endorse {
+        change: ChangeId,
+    },
+    Unendorse {
+        change: ChangeId,
+    },
+    /// Merge in every parent it lags behind.
+    Rebase {
+        change: ChangeId,
+    },
+    /// Merge it into its parent, through the forge where origin is on one.
+    Land {
+        change: ChangeId,
+    },
+    SetReviewing {
+        change: ChangeId,
+        reviewing: Reviewing,
+    },
+    Archive {
+        change: ChangeId,
+    },
+    Unarchive {
+        change: ChangeId,
+    },
+    SetPermanent {
+        change: ChangeId,
+        permanent: bool,
+    },
+    AddParent {
+        change: ChangeId,
+        parent: ChangeId,
+    },
+    RemoveParent {
+        change: ChangeId,
+        parent: ChangeId,
+    },
+    /// Replace its archived parents with their own, and drop those that others are on.
+    FixParents {
+        change: ChangeId,
+    },
+    AddOwner {
+        change: ChangeId,
+        owner: Identity,
+    },
+    RemoveOwner {
+        change: ChangeId,
+        owner: Identity,
+    },
+    /// Create a change titled `title` on `change`.
+    CreateChild {
+        change: ChangeId,
+        title: String,
+    },
+    /// Create a change titled `title` between `change` and its parents.
+    CreateParent {
+        change: ChangeId,
+        title: String,
+    },
+    SetTitle {
+        change: ChangeId,
+        title: Option<String>,
+    },
+    SetDescription {
+        change: ChangeId,
+        description: Option<String>,
+    },
+}
+
+/// What an action came to.
+#[derive(Serialize, TS)]
+#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
+pub struct Done {
+    /// In a line, for whoever asked.
+    pub report: String,
+    /// The change it made, to be shown instead of where it was asked from.
+    pub created: Option<ChangeId>,
+    /// Whether what follows from it may go ahead, rather than wait for conflicts or a queue.
+    pub complete: bool,
+}
+
+impl From<String> for Done {
+    fn from(report: String) -> Self { Self { report, created: None, complete: true } }
+}
+
+impl Action {
+    /// What it does, said as a command: "Rebase “Title”".
+    pub fn command(&self, cabaret: &Cabaret) -> Result<String> {
+        let words = self.to_string().replace('-', " ");
+        let (initial, rest) = words.split_at(1);
+        // Those of more than a verb act on something of the change's.
+        let of = if rest.contains(' ') { " of" } else { "" };
+        Ok(format!("{}{rest}{of} {}", initial.to_uppercase(), cabaret.called(self.change())?))
+    }
+
+    pub fn change(&self) -> &ChangeId {
+        match self {
+            Self::Mark { change, .. }
+            | Self::Endorse { change }
+            | Self::Unendorse { change }
+            | Self::Rebase { change }
+            | Self::Land { change }
+            | Self::SetReviewing { change, .. }
+            | Self::Archive { change }
+            | Self::Unarchive { change }
+            | Self::SetPermanent { change, .. }
+            | Self::AddParent { change, .. }
+            | Self::RemoveParent { change, .. }
+            | Self::FixParents { change }
+            | Self::AddOwner { change, .. }
+            | Self::RemoveOwner { change, .. }
+            | Self::CreateChild { change, .. }
+            | Self::CreateParent { change, .. }
+            | Self::SetTitle { change, .. }
+            | Self::SetDescription { change, .. } => change,
+        }
+    }
+
+    pub fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<Done> {
+        let words = |words: Vec<String>| words.join(", ");
+        let called = cabaret.called(self.change())?;
+        let report = match self {
+            Self::Mark { change, land, tip, paths } => {
+                let pathspecs: Vec<Pathspec> = paths.0.iter().map(Pathspec::literal).collect();
+                let marked = cabaret.mark(ChangeAt { change, land: *land }, &pathspecs, Some(*tip))?;
+                format!("marked {} of {called} reviewed", words(marked.iter().map(ToString::to_string).collect()))
+            }
+            Self::Endorse { change } => {
+                cabaret.endorse(change, allow)?;
+                format!("endorsed {called}")
+            }
+            Self::Unendorse { change } => {
+                cabaret.unendorse(change)?;
+                format!("withdrew endorsement of {called}")
+            }
+            Self::Land { change } => match cabaret.land(change, allow)? {
+                Landing::Landed { into } => format!("landed {called} into {}", cabaret.called(&into)?),
+                Landing::Queued { into } => {
+                    let report = format!("queued {called} to land into {}", cabaret.called(&into)?);
+                    return Ok(Done { report, created: None, complete: false });
+                }
+            },
+            Self::Rebase { change } => {
+                let Rebase { merged, conflicts, remaining } = cabaret.rebase(change, None, allow)?;
+                let all = |ids: BTreeSet<ChangeId>| -> Result<String> {
+                    Ok(words(ids.iter().map(|id| cabaret.called(id)).collect::<Result<_>>()?))
+                };
+                let mut done = match merged.is_empty() {
+                    true => format!("{called} is already up to date"),
+                    false => format!("rebased {called} onto {}", all(merged)?),
+                };
+                if !conflicts.is_empty() {
+                    let files = words(conflicts.iter().map(ToString::to_string).collect());
+                    write!(done, "; conflicts in {files}, to resolve in a workspace")
+                        .expect("writing to a string cannot fail");
+                }
+                if !remaining.is_empty() {
+                    write!(done, " before rebasing again onto {}", all(remaining.clone())?)
+                        .expect("writing to a string cannot fail");
+                }
+                let complete = conflicts.is_empty() && remaining.is_empty();
+                return Ok(Done { report: done, created: None, complete });
+            }
+            Self::SetReviewing { change, reviewing } => {
+                cabaret.set_reviewing(change, *reviewing, allow)?;
+                format!("{called} reviewing: {reviewing}")
+            }
+            Self::Archive { change } => {
+                cabaret.archive(change, allow)?;
+                format!("archived {called}")
+            }
+            Self::Unarchive { change } => {
+                cabaret.unarchive(change, allow)?;
+                format!("unarchived {called}")
+            }
+            Self::SetPermanent { change, permanent } => {
+                cabaret.set_permanent(change, *permanent, allow)?;
+                format!("{called} is {} permanent", if *permanent { "now" } else { "no longer" })
+            }
+            Self::AddParent { change, parent } => {
+                cabaret.add_parent(change, parent, allow)?;
+                format!("added {} as a parent of {called}", cabaret.called(parent)?)
+            }
+            Self::RemoveParent { change, parent } => {
+                cabaret.remove_parent(change, parent, allow)?;
+                format!("removed {} as a parent of {called}", cabaret.called(parent)?)
+            }
+            Self::FixParents { change } => {
+                cabaret.fix_parents(change, allow)?;
+                let parents = cabaret.snapshot(&**change)?.parents;
+                let parents = parents.iter().map(|parent| cabaret.called(parent)).collect::<Result<_>>()?;
+                format!("parents of {called} are now {}", words(parents))
+            }
+            Self::AddOwner { change, owner } => {
+                cabaret.add_owner(change, owner)?;
+                format!("added {owner} as an owner of {called}")
+            }
+            Self::RemoveOwner { change, owner } => {
+                cabaret.remove_owner(change, owner, allow)?;
+                format!("removed {owner} as an owner of {called}")
+            }
+            Self::CreateChild { change, title } => {
+                let (id, parents) = (cabaret.generate_id()?, NEBTreeSet::new(change.clone()));
+                cabaret.create(&id, title, &parents, &cabaret.identity()?, allow)?;
+                let report = format!("created {} with parent {called}", cabaret.called(&id)?);
+                return Ok(Done { report, created: Some(id), complete: true });
+            }
+            Self::CreateParent { change, title } => {
+                let id = cabaret.generate_id()?;
+                cabaret.create_parent(&id, title, change, &cabaret.identity()?, allow)?;
+                let report = format!("created {} as parent of {called}", cabaret.called(&id)?);
+                return Ok(Done { report, created: Some(id), complete: true });
+            }
+            Self::SetTitle { change, title } => {
+                cabaret.set_title(change, title.clone(), allow)?;
+                format!("set the title of {called}")
+            }
+            Self::SetDescription { change, description } => {
+                cabaret.set_description(change, description.clone())?;
+                format!("set the description of {called}")
+            }
+        };
+        Ok(report.into())
+    }
+}
+
+/// Do `action`, passing the safeguards in `allow` should they refuse it.
+#[derive(Debug, Deserialize, TS)]
+pub struct Perform {
+    pub action: Action,
+    pub allow: BTreeSet<SafeguardKind>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Performed {
+    Done(Done),
+    Refused(Refused),
+}
+
+/// The safeguards that refused to `command`.
+#[derive(Serialize, TS)]
+pub struct Refused {
+    pub command: String,
+    pub safeguards: Vec<Refusal>,
+}
+
+#[derive(Serialize, TS)]
+pub struct Refusal {
+    pub kind: SafeguardKind,
+    pub why: String,
+}
+
+impl Call for Perform {
+    type Response = Performed;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<Performed> {
+        let Self { action, allow } = self;
+        match action.perform(cabaret, &allow) {
+            Ok(done) => Ok(Performed::Done(done)),
+            Err(Error::Refused(refused)) => {
+                let refusal = |safeguard| Refusal { kind: SafeguardKind::from(&safeguard), why: safeguard.to_string() };
+                let safeguards = refused.into_iter().map(refusal).collect();
+                Ok(Performed::Refused(Refused { command: action.command(cabaret)?, safeguards }))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn wrote(response: &Performed) -> bool { matches!(response, Performed::Done(_)) }
+}

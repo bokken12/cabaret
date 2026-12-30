@@ -22,9 +22,10 @@ import { updatePageContext } from "./pageContext.js";
 import { registerPerspective } from "./perspective.js";
 import { onChange, parentForNewChange } from "./pickChange.js";
 import { syncPeriodically, watchRepository } from "./repository.js";
-import { HOME, type Location } from "./routes.js";
+import { type Location } from "./routes.js";
 import { action, doEach, sequence } from "./sequence.js";
 import { Pages } from "./pages.js";
+import { Ui } from "./ui.js";
 import { command, perform, reporting, viewedCabaret } from "./session.js";
 import { gotoWorkspace, openInWorkspace, takeHandoff } from "./workspaces.js";
 
@@ -33,17 +34,22 @@ export function activate(context: vscode.ExtensionContext) {
   const rendering = () => {
     // From the first page rendered, as a window not on a repository has none to watch or sync with.
     watching ??= vscode.Disposable.from(
-      watchRepository(() => pages.refreshOpen()),
+      watchRepository(async () => {
+        ui.moved();
+        await pages.refreshOpen();
+      }),
       syncPeriodically(),
     );
   };
   const pages: Pages = new Pages(context.extensionUri, rendering);
+  const ui = new Ui(context.extensionUri, rendering, (change) => pages.open({ kind: "Show", change }));
   const problems = new CrProblems();
   const highlights = new CrHighlights(problems.onDidFind);
   context.subscriptions.push(
     problems,
     highlights,
     pages.register(),
+    ui,
     new vscode.Disposable(() => watching?.dispose()),
     vscode.workspace.registerTextDocumentContentProvider(BLOB_SCHEME, new BlobProvider()),
     vscode.workspace.registerFileSystemProvider(DESCRIPTION_SCHEME, new DescriptionProvider(), {
@@ -52,6 +58,7 @@ export function activate(context: vscode.ExtensionContext) {
     // Coming back to the window, as from a terminal, is when changes made outside it show up.
     vscode.window.onDidChangeWindowState(({ focused }) => {
       if (focused) {
+        ui.moved();
         void reporting(() => pages.refreshOpen());
         void problems.refresh();
       }
@@ -69,7 +76,7 @@ export function activate(context: vscode.ExtensionContext) {
       reporting(() => openInWorkspace(context, viewedCabaret(), change, location)),
     ),
     registerPerspective(pages),
-    command("cabaret.home", () => pages.open(HOME)),
+    command("cabaret.home", async () => ui.show()),
     onChange("cabaret.showChange", pages, (_, change) => pages.open({ kind: "Show", change })),
     command("cabaret.diff", (cabaret) => switchView(cabaret, pages, "diff")),
     command("cabaret.review", (cabaret) => switchView(cabaret, pages, "review")),

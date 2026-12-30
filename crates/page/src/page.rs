@@ -1,13 +1,20 @@
 //! What pages show, as data for each frontend to present in its own way.
 
-use std::{collections::BTreeSet, fmt, num::NonZeroUsize, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    num::NonZeroUsize,
+    path::PathBuf,
+};
 
 use cabaret_types::{
     ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, Hunks, Identity, Land, Lands,
     LineCounts, RepoPath, RevisionId,
 };
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
+use serde::Serialize;
 use strum::{Display, EnumString};
+use ts_rs::TS;
 
 use crate::{
     home::{Home, HomeSection},
@@ -100,7 +107,8 @@ impl Overview {
 }
 
 /// The first thing standing between a change and landing, in the order they must be resolved.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum NextStep {
     /// It is archived, and its branch has since gained commits that nothing took in.
     Unarchive,
@@ -110,19 +118,23 @@ pub enum NextStep {
     FixParents,
     /// Files its tip holds conflict markers in; they are resolved before anything more is merged.
     ResolveConflicts {
+        #[ts(as = "Vec<RepoPath>")]
         files: NEBTreeSet<RepoPath>,
     },
     /// Parents it lags behind that hold conflict markers of their own, which a rebase would take on.
     ResolveParentConflicts {
+        #[ts(as = "Vec<ChangeId>")]
         parents: NEBTreeSet<ChangeId>,
     },
     /// Parents whose tips its bases lag behind.
     Rebase {
+        #[ts(as = "Vec<ChangeId>")]
         parents: NEBTreeSet<ChangeId>,
     },
     /// Obligations or role files at its tip that cannot be read, each with why; until they can,
     /// who must review is unknown.
     FixObligations {
+        #[ts(as = "BTreeMap<RepoPath, String>")]
         broken: NEBTreeMap<RepoPath, String>,
     },
     /// Origin's branch has commits this one does not, as where a workspace's uncommitted changes
@@ -137,16 +149,19 @@ pub enum NextStep {
     RequestReview,
     /// Owners with files left to review, since owners are to review every file of their changes.
     Review {
+        #[ts(as = "Vec<Identity>")]
         reviewers: NEBTreeSet<Identity>,
     },
     /// Its owners are done, and too few for it to go up for review by all.
     AddOwners,
     /// Owners yet to endorse it, since every owner is to approve a change before it lands.
     Endorse {
+        #[ts(as = "Vec<Identity>")]
         owners: NEBTreeSet<Identity>,
     },
     /// A change lands into one parent, so several must first coalesce by landing.
     LandParents {
+        #[ts(as = "Vec<ChangeId>")]
         parents: NEBTreeSet<ChangeId>,
     },
     Land {

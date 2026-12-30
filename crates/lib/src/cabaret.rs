@@ -60,7 +60,7 @@ pub struct Rebase {
 /// Cabaret provides the external-facing interface, with actions at the level a porcelain performs.
 pub struct Cabaret {
     pub(crate) store: Store,
-    audience: Audience,
+    pub(crate) audience: Audience,
     pub(crate) on_export: OnExport,
 }
 
@@ -1088,7 +1088,11 @@ impl Cabaret {
                 last_sync,
                 inbox: home_graph(&changes, &landed, inbox),
                 outbox: home_graph(&changes, &landed, outbox),
-                workspaces: checked_out.map(|checked_out| home_graph(&changes, &landed, checked_out)),
+                workspaces: checked_out.map(|checked_out| {
+                    let detail = |(path, state)| HomeStatus::Workspace { path, state }.into();
+                    let checked_out = checked_out.into_iter().map(|(id, at)| (id.into(), detail(at))).collect();
+                    home_graph(&changes, &landed, checked_out)
+                }),
             })
         })
     }
@@ -1170,7 +1174,7 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
 /// The lands of `change` since moved on from whose files `viewer` has yet to finish reviewing, in
 /// the order they were made: each with the change as it left it and how many files those are. One
 /// that `change` still stands at is not among them, being `change` itself.
-fn landed_left<'txn>(
+pub(crate) fn landed_left<'txn>(
     txn: &'txn Transaction<'txn>,
     change: &Change<'txn>,
     viewer: &Identity,
@@ -1273,10 +1277,10 @@ fn change_page<'txn>(
 }
 
 /// What each of `changes` checked out in one of this device's workspaces is to be found as there.
-fn checked_out<'txn, V>(
+pub(crate) fn checked_out<'txn, V>(
     txn: &'txn Transaction<'txn>,
     changes: &BTreeMap<ChangeId, V>,
-) -> Result<BTreeMap<HomeKey, HomeDetail>> {
+) -> Result<BTreeMap<ChangeId, (PathBuf, WorkspaceState)>> {
     let project = project_directory(&txn.repo)?;
     let mut checked_out = BTreeMap::new();
     for workspace in txn.workspaces()? {
@@ -1291,7 +1295,7 @@ fn checked_out<'txn, V>(
                 Err(error) => return Err(error.into()),
             };
             let path = path.strip_prefix(&project).map(Path::to_owned).unwrap_or(path);
-            checked_out.insert(id.clone().into(), HomeStatus::Workspace { path, state }.into());
+            checked_out.insert(id.clone(), (path, state));
         }
     }
     Ok(checked_out)
@@ -1322,7 +1326,7 @@ fn track_origin_head(repo: &gix::Repository) -> Result<()> {
 
 /// What stands between a change adding `crs` and landing; `None` for one that cannot land: a root,
 /// or an archived one, unless it was since pushed past.
-fn next_step<'txn>(
+pub(crate) fn next_step<'txn>(
     txn: &'txn Transaction<'txn>,
     change_id: &ChangeIdRef,
     viewer: &Identity,
