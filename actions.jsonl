@@ -1,6 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/command.rs","revision":"36833a746a3dfd3bf36fb28b0aab91ffa48a14bd"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/html/src/sequence.rs","revision":"36833a746a3dfd3bf36fb28b0aab91ffa48a14bd"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/node/src/lib.rs","revision":"36833a746a3dfd3bf36fb28b0aab91ffa48a14bd"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/actions.ts","revision":"36833a746a3dfd3bf36fb28b0aab91ffa48a14bd"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/extension.ts","revision":"36833a746a3dfd3bf36fb28b0aab91ffa48a14bd"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"vscode/src/sequence.ts","revision":"36833a746a3dfd3bf36fb28b0aab91ffa48a14bd"}
+{"action":"remove-parent","parent":"banter-lethargic-qsnyrgfe"}
+{"action":"add-parent","parent":"main"}
