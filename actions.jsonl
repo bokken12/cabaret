@@ -1,1 +1,1 @@
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"docs/agent/architecture.md","revision":"728ab9c6b7fd5f876a8af8089300f2bcb9cc104c"}
