@@ -4,9 +4,8 @@
 #[path = "../../../lib/tests/integration/fixture.rs"]
 mod fixture;
 
-mod actions;
 mod auth;
 mod calls;
 mod exports;
-mod pages;
+mod site;
 mod sync;

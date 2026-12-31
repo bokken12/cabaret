@@ -4,25 +4,28 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 
+import type { Identity } from "./api.generated";
 import { Change } from "./change/Change";
 import { Home, type HomePlace } from "./home/Home";
 import { host } from "./host";
 import { Navigation, useRoute } from "./routes";
+import { SignIn } from "./signing";
+import { Viewed } from "./viewing";
 
 // A failure is the core's answer, which asking again does not change.
 const queries = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
 host.onMoved(() => void queries.invalidateQueries());
 document.documentElement.classList.add(host.kind);
 
-function App() {
+function App({ viewer }: { viewer: Identity | null }) {
   const [route, navigate] = useRoute();
   const [place, setPlace] = useState<HomePlace>({ spots: {} });
   return (
     <Navigation value={navigate}>
       {route.kind === "home" ? (
-        <Home place={place} onPlace={setPlace} />
+        <Home key={viewer} place={place} onPlace={setPlace} />
       ) : (
-        <Change key={`${route.change}@${route.land}`} {...route} />
+        <Change key={`${route.change}@${route.land} ${viewer}`} {...route} />
       )}
     </Navigation>
   );
@@ -30,8 +33,12 @@ function App() {
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <QueryClientProvider client={queries}>
-      <App />
-    </QueryClientProvider>
+    {host.signing === "in" ? (
+      <SignIn />
+    ) : (
+      <QueryClientProvider client={queries}>
+        <Viewed queries={queries}>{(viewer) => <App viewer={viewer} />}</Viewed>
+      </QueryClientProvider>
+    )}
   </StrictMode>,
 );

@@ -4,7 +4,7 @@ import type { ChangeId } from "@cabaret/node";
 import type { FromWebview, Line, ToWebview } from "@cabaret/ui/messages";
 import * as vscode from "vscode";
 
-import { errorMessage, reporting, viewedCabaret } from "./session.js";
+import { errorMessage, reporting, openCabaret } from "./session.js";
 import { readTheme } from "./theme.js";
 
 /** The web UI in a panel, its calls answered from this window's repository. */
@@ -91,9 +91,9 @@ export class Ui implements vscode.Disposable {
     }
   }
 
-  private async answer({ id, name, body }: FromWebview & { kind: "call" }): Promise<void> {
+  private async answer({ id, name, body, viewer }: FromWebview & { kind: "call" }): Promise<void> {
     try {
-      this.post({ kind: "answer", id, json: await viewedCabaret().call(name, body) });
+      this.post({ kind: "answer", id, json: await openCabaret().call(name, body, viewer) });
     } catch (error) {
       this.post({ kind: "failure", id, why: errorMessage(error) });
     }

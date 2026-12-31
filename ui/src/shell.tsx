@@ -31,6 +31,8 @@ import {
   Refusal,
   Toast,
 } from "./overlays";
+import { signOut } from "./signing";
+import { useViewing } from "./viewing";
 import { count, isStale, shortName, synced, VERBS } from "./words";
 
 type Doing = Action | WorkspaceAction | ({ kind: "create" } & Omit<Create, "allow">);
@@ -56,6 +58,17 @@ function request(doing: Doing, allow: SafeguardKind[]) {
   return host.call("perform", { action: doing, allow });
 }
 
+/** What is to be done, and what was on the way to doing it. */
+type Todo = {
+  actions: Doing[];
+  /** What the first of them may go ahead despite. */
+  allow: SafeguardKind[];
+  /** Workspaces that what was already done left with nothing more to do. */
+  idle: Idle[];
+  /** Hears once all of it is done. */
+  onAll?(): void;
+};
+
 type Over =
   | { kind: "help" }
   | { kind: "menu"; at: Point; title: string }
@@ -63,7 +76,7 @@ type Over =
   | { kind: "create"; start: Place }
   | { kind: "choose"; choice: Choice }
   | { kind: "ask"; question: Question }
-  | { kind: "refused"; safeguards: Safeguard[]; left: Doing[]; allow: SafeguardKind[]; onAll?(): void };
+  | { kind: "refused"; safeguards: Safeguard[]; todo: Todo };
 
 export type Shell = ReturnType<typeof useShell>;
 
@@ -74,54 +87,85 @@ export function useShell(props: {
   onDone(done: Done[]): void;
 }) {
   const queries = useQueryClient();
+  const { as, viewAs } = useViewing();
   const [over, setOver] = useState<Over>();
   const [notice, setNotice] = useState<Notice>();
   const work = useMutation({
-    /** Do `actions` one after another, up to one refused, `allow` being for the first. */
-    async mutationFn({ actions, allow }: { actions: Doing[]; allow: SafeguardKind[]; onAll?(): void }) {
+    /** Do `actions` one after another, up to one refused, failing or yet to complete. */
+    async mutationFn({ actions, allow }: Todo) {
       const done: Done[] = [];
-      for (const [at, action] of actions.entries()) {
-        const performed = await request(action, at === 0 ? allow : []);
-        if (performed.kind === "refused") {
-          return { done, refused: performed.safeguards, left: actions.slice(at) };
+      try {
+        for (const [at, action] of actions.entries()) {
+          const performed = await request(action, at === 0 ? allow : []);
+          if (performed.kind === "refused") {
+            return { done, refused: performed.safeguards, left: actions.slice(at) };
+          }
+          done.push(performed);
+          if (!performed.complete) {
+            return { done, left: actions.slice(at + 1) };
+          }
         }
-        done.push(performed);
-        if (!performed.complete) {
-          return { done, left: actions.slice(at + 1) };
-        }
+      } catch (error) {
+        return { done, failure: (error as Error).message, left: [] };
       }
       return { done, left: [] };
     },
-    onSuccess({ done, refused, left }, { allow, onAll }) {
+    onSuccess({ done, refused, failure, left }, { allow, idle: before, onAll }) {
+      const reports = [...done.map(({ report }) => report), ...(failure === undefined ? [] : [failure])];
+      if (reports.length > 0) {
+        setNotice({ text: reports.join("; "), failed: failure !== undefined });
+      }
       if (done.length > 0) {
-        setNotice({ text: done.map(({ report }) => report).join("; "), failed: false });
         props.onDone(done);
       }
-      if (refused === undefined) {
-        if (done.at(-1)?.complete && left.length === 0) {
-          onAll?.();
-        }
-        const idle = done.flatMap(({ idle }) => idle ?? []);
-        if (idle.length > 0 && host.workspaces !== undefined) {
-          setOver({ kind: "ask", question: afterwards(idle) });
-        }
-      } else {
+      const idle = [...before, ...done.flatMap(({ idle }) => idle ?? [])];
+      if (refused !== undefined) {
         // Those already allowed count for the action they were allowed for alone.
-        const before = done.length === 0 ? allow : [];
-        setOver({
-          kind: "refused",
-          safeguards: refused,
-          left,
-          allow: [...before, ...refused.map(({ kind }) => kind)],
-          onAll,
-        });
+        const allowed = done.length === 0 ? allow : [];
+        const todo = { actions: left, allow: [...allowed, ...refused.map(({ kind }) => kind)], idle, onAll };
+        setOver({ kind: "refused", safeguards: refused, todo });
+        return;
       }
+      if (failure === undefined && done.at(-1)?.complete && left.length === 0) {
+        onAll?.();
+      }
+      offerToDelete(idle);
     },
-    onError: (error) => setNotice({ text: error.message, failed: true }),
     onSettled: () => queries.invalidateQueries(),
   });
+  const ask = (question: Question) => setOver({ kind: "ask", question });
+  /** Go on to change something, unless viewing as someone else, whose place it is not to. */
+  const changing = (then: () => void) =>
+    as === null
+      ? then()
+      : ask({
+          title: "Only looking",
+          subject: `Viewing as ${as}`,
+          text: "Nothing can be changed until you stop.",
+          answers: [{ label: "Stop viewing", run: () => viewAs(null) }],
+        });
+  const chooseViewer = () =>
+    setOver({
+      kind: "choose",
+      choice: {
+        title: "View as",
+        options: async () => {
+          const people = await host.call("people", {});
+          const others = people.filter((who) => who !== props.viewer).map((who) => ({ value: who, label: who }));
+          return as === null ? others : [{ value: "", label: "Yourself" }, ...others];
+        },
+        other: (text) => `View as ${text}`,
+        onChoose: (who) => {
+          if (/[<>]/.test(who)) {
+            setNotice({ text: `Nobody goes by ${who}`, failed: true });
+          } else if (who !== props.viewer) {
+            viewAs(who === "" ? null : (who as Identity));
+          }
+        },
+      },
+    });
   const perform = (actions: Doing[], allow: SafeguardKind[] = [], onAll?: () => void) =>
-    work.mutate({ actions, allow, onAll });
+    changing(() => work.mutate({ actions, allow, idle: [], onAll }));
   /** Delete those workspaces, last any open here, which there is then nothing to show of. */
   const removeWorkspaces = (these: Idle[]) => {
     const here = these.filter(({ here }) => here);
@@ -145,7 +189,12 @@ export function useShell(props: {
       answers: [{ label: "Delete", run: () => removeWorkspaces(idle) }],
     };
   };
-  const ask = (question: Question) => setOver({ kind: "ask", question });
+  /** Ask whether workspaces with nothing left to do are to go, if any here are. */
+  const offerToDelete = (idle: Idle[]) => {
+    if (idle.length > 0 && host.workspaces !== undefined) {
+      ask(afterwards(idle));
+    }
+  };
   return {
     viewer: props.viewer,
     called: props.called,
@@ -156,7 +205,14 @@ export function useShell(props: {
     working: work.isPending,
     /** Do `actions`, hearing `onAll` once all were. */
     perform,
+    /** Go on with what was refused, now allowed. */
+    proceed: (todo: Todo) => work.mutate(todo),
+    offerToDelete,
     ask,
+    changing,
+    chooseViewer,
+    viewing: as,
+    viewAs,
     /** Delete workspaces, once sure of any that is open here. */
     deleteWorkspaces: (these: Idle[]) =>
       these.some(({ here }) => here)
@@ -167,7 +223,7 @@ export function useShell(props: {
             answers: [{ label: "Delete and close", danger: true, run: () => removeWorkspaces(these) }],
           })
         : removeWorkspaces(these),
-    create: (start: Place) => setOver({ kind: "create", start }),
+    create: (start: Place) => changing(() => setOver({ kind: "create", start })),
     choose: (choice: Choice) => setOver({ kind: "choose", choice }),
     menu: (at: Point, title: string) => setOver({ kind: "menu", at, title }),
     reload: () => void queries.invalidateQueries(),
@@ -205,6 +261,11 @@ export function Frame(props: {
     { keys: ["Escape"], label: escape.label, run: () => (notice === undefined ? escape.run() : dismiss()) },
     { keys: ["R"], label: "Reload", onPage: true, run: shell.reload },
     { keys: ["?"], label: "Keys", onPage: true, run: () => setOver({ kind: "help" }) },
+    { keys: ["@"], label: "View as someone else", onPage: true, run: shell.chooseViewer },
+    ...(shell.viewing === null
+      ? []
+      : [{ keys: [], label: "Stop viewing", onPage: true, run: () => shell.viewAs(null) }]),
+    ...(host.signing === "out" ? [{ keys: [], label: "Sign out", onPage: true, run: signOut }] : []),
     { keys: ["!", "n"], label: "New change", onPage: true, run: create },
   ];
   const aliases = commands.flatMap((command) => {
@@ -214,7 +275,7 @@ export function Frame(props: {
   const pressed = useCommands(over === undefined ? [...commands, ...aliases] : []);
   const now = new Date();
   const freshness = synced(props.freshness, now);
-  const doing = over?.kind === "refused" ? over.left[0]! : undefined;
+  const doing = over?.kind === "refused" ? over.todo.actions[0]! : undefined;
   return (
     <>
       <header className="bar">
@@ -234,6 +295,11 @@ export function Frame(props: {
         <button className="quiet" title="New change (!n)" aria-label="New change" onClick={create}>
           +
         </button>
+        {shell.viewing !== null && (
+          <button className="viewing" title="Stop viewing as them" onClick={() => shell.viewAs(null)}>
+            Viewing as {shell.viewing} ×
+          </button>
+        )}
         <button
           className="person"
           title={viewer}
@@ -281,11 +347,14 @@ export function Frame(props: {
           change={doing.kind === "create" ? doing.title : called(doing.change)}
           viewer={viewer}
           safeguards={over.safeguards}
-          then={over.left.length - 1}
-          onClose={close}
+          then={over.todo.actions.length - 1}
+          onClose={() => {
+            close();
+            shell.offerToDelete(over.todo.idle);
+          }}
           onProceed={() => {
             close();
-            perform(over.left, over.allow, over.onAll);
+            shell.proceed(over.todo);
           }}
         />
       )}

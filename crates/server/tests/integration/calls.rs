@@ -1,12 +1,15 @@
 //! What the UI asks over HTTP.
 
-use std::fmt::Write;
+use std::{fmt::Write, fs};
 
 use cabaret_server::app::App;
 use expect_test::{Expect, expect};
 use http::{Method, StatusCode};
 
-use super::pages::{app, request, stack};
+use super::{
+    fixture::id,
+    site::{app, request, stack},
+};
 
 fn call(app: &App, name: &str, body: &str) -> (StatusCode, String) {
     let request = request(Method::POST, &format!("/api/{name}")).body(body.to_owned()).unwrap();
@@ -135,7 +138,12 @@ fn creates_changes_where_placed() {
 #[test]
 fn what_the_ui_would_not_ask_is_malformed() {
     let app = app(&stack());
-    check(&app, "nonsense", "{}", &expect!["400 nothing is called nonsense"]);
+    check(
+        &app,
+        "nonsense",
+        "{}",
+        &expect!["400 nothing is called nonsense"],
+    );
     check(
         &app,
         "concerns",
@@ -155,11 +163,8 @@ fn other_sites_cannot_call() {
     let app = app(&stack());
     let elsewhere = request(Method::POST, "/api/concerns").header("sec-fetch-site", "cross-site");
     let response = app.respond(&elsewhere.body("{}".to_owned()).unwrap());
-    expect!["403 that call was made from another site"].assert_eq(&format!(
-        "{} {}",
-        response.status().as_u16(),
-        response.body()
-    ));
+    expect!["403 that was posted from another site"]
+    .assert_eq(&format!("{} {}", response.status().as_u16(), response.body()));
 }
 
 #[test]
@@ -187,4 +192,80 @@ fn workspaces_of_the_server_are_nobodys_to_act_on() {
         400 nothing is called performHere
     "#]]
     .assert_eq(&out);
+}
+
+/// So that what was written reaches others without waiting out the interval.
+#[test]
+fn only_what_writes_asks_for_a_sync() {
+    let fixture = stack();
+    let (schedule, woken) = cabaret_server::sync::Schedule::new();
+    let app = App { schedule: std::sync::Arc::new(schedule), ..app(&fixture) };
+    let asks = |name: &str, body: &str| {
+        assert_eq!(call(&app, name, body).0, 200);
+        woken.try_recv().is_ok()
+    };
+    assert!(!asks("concerns", "{}"));
+    assert!(!asks("perform", r#"{"action":{"kind":"archive","change":"bottom"},"allow":[]}"#));
+    assert!(asks("perform", r#"{"action":{"kind":"setTitle","change":"bottom","title":"Bottom"},"allow":[]}"#));
+}
+
+/// Commits arriving since are left to review.
+#[test]
+fn marking_reaches_only_what_the_reader_was_shown() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let shown = fixture.tip("bottom").to_string();
+    fixture.commit("bottom", &[("greeting.txt", "hello again\n")]);
+    let paths = r#"["greeting.txt","src/new.txt"]"#;
+    let mark = format!(
+        r#"{{"action":{{"kind":"mark","change":"bottom","land":null,"tip":"{shown}","paths":{paths}}},"allow":[]}}"#
+    );
+    assert_eq!(call(&app, "perform", &mark).0, 200);
+    let (_, left) = call(&app, "files", r#"{"change":"bottom","land":null,"view":"review"}"#);
+    assert!(left.contains("greeting.txt") && !left.contains("src/new.txt"), "{left}");
+}
+
+/// With thousands of changes, a page of one that read the others would be slow, so one it has no
+/// need of is made unreadable.
+#[test]
+fn what_a_change_is_reads_no_unrelated_change() {
+    let fixture = stack();
+    let app = app(&fixture);
+    fs::write(fixture.path("main/.git/refs/cabaret/changes/behind"), "1".repeat(40)).unwrap();
+    let statuses = [
+        ("change", r#"{"change":"top","land":null}"#),
+        ("files", r#"{"change":"top","land":null,"view":"review"}"#),
+        ("diff", r#"{"change":"bottom","land":null,"view":"diff","paths":["greeting.txt"]}"#),
+        ("changes", "{}"),
+        ("concerns", "{}"),
+    ]
+    .map(|(name, body)| format!("{} {name}", call(&app, name, body).0.as_u16()));
+    expect![[r#"
+        200 change
+        200 files
+        200 diff
+        500 changes
+        500 concerns"#]]
+    .assert_eq(&statuses.join("\n"));
+}
+
+#[test]
+fn viewing_as_someone_else_shows_what_they_see_and_changes_nothing() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let as_viewer = |viewer: &str, name: &str, body: &str| {
+        let request = request(Method::POST, &format!("/api/{name}")).header("Cabaret-Viewer", viewer);
+        let response = app.respond(&request.body(body.to_owned()).unwrap());
+        format!("{} {}\n", response.status().as_u16(), response.body())
+    };
+    let concerns = as_viewer("bob%40example.com", "concerns", "{}");
+    assert!(concerns.contains(r#""viewer":"bob@example.com""#), "{concerns}");
+    let title = fixture.cabaret.title(&id("bottom")).unwrap();
+    let set = r#"{"action":{"kind":"setTitle","change":"bottom","title":"Bob's"},"allow":[]}"#;
+    expect![[r#"
+        500 nothing can be changed while viewing as bob@example.com
+        400 nobody goes by that to view as
+    "#]]
+    .assert_eq(&[as_viewer("bob%40example.com", "perform", set), as_viewer("%3Cbob", "concerns", "{}")].concat());
+    assert_eq!(fixture.cabaret.title(&id("bottom")).unwrap(), title);
 }

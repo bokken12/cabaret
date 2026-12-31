@@ -326,13 +326,17 @@ impl CabaretJs {
         .await
     }
 
-    /// Answer the call `name` the UI makes with `body`, both JSON.
+    /// Answer the call `name` the UI makes with `body`, both JSON, as `viewer` sees things when given.
     #[napi]
-    pub async fn call(&self, name: String, body: String) -> napi::Result<String> {
-        self.blocking(move |cabaret| match cabaret_api::answer_here(cabaret, &name, &body) {
-            Ok(answer) => Ok(answer.json),
-            Err(Failure::Malformed(why)) => Err(format!("{name}: {why}").into()),
-            Err(Failure::Failed(error)) => Err(error),
+    pub async fn call(&self, name: String, body: String, viewer: Option<String>) -> napi::Result<String> {
+        let viewer = viewer.map(|viewer| viewer.parse::<Identity>()).transpose()?;
+        self.blocking(move |cabaret| {
+            let viewed = viewer.map(|viewer| cabaret.acting_as(Actor::Viewer(viewer)));
+            match cabaret_api::answer_here(viewed.as_ref().unwrap_or(cabaret), &name, &body) {
+                Ok(answer) => Ok(answer.json),
+                Err(Failure::Malformed(why)) => Err(format!("{name}: {why}").into()),
+                Err(Failure::Failed(error)) => Err(error),
+            }
         })
         .await
     }

@@ -285,12 +285,31 @@ button.person,
   text-transform: uppercase;
 }
 
+button.viewing {
+  overflow: hidden;
+  border-color: transparent;
+  border-radius: 1em;
+  padding: 0.15em 0.75em;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-size: 0.92em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .bar > button.quiet {
   margin-right: -0.75rem;
 }
 
 .bar > .keys {
   opacity: 0.7;
+}
+
+.welcome {
+  display: grid;
+  justify-items: center;
+  gap: 1.5rem;
+  padding-top: 30vh;
 }
 
 /* Changes as a graph. */

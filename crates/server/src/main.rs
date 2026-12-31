@@ -42,7 +42,7 @@ fn main() -> Result<()> {
         schedule: Arc::clone(&schedule),
         exports,
         auth: config.auth(),
-        ui: Some(Ui::read(&config.ui)?),
+        ui: Ui::read(&config.ui)?,
     };
     thread::scope(|scope| {
         let (cabaret, schedule, interval) = (&cabaret, &*schedule, config.sync_interval());

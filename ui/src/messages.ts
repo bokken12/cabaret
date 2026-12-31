@@ -1,6 +1,6 @@
 /** What passes between the UI in a webview and the extension around it. */
 
-import type { Calls, ChangeId, RepoPath } from "./api.generated.js";
+import type { Calls, ChangeId, Identity, RepoPath } from "./api.generated.js";
 
 export type CallName = keyof Calls;
 
@@ -16,7 +16,8 @@ export type Theme = {
 
 /** What the UI in a webview says to the extension. */
 export type FromWebview =
-  | { kind: "call"; id: number; name: CallName; body: string }
+  /** Asked as `viewer` where that is someone else. */
+  | { kind: "call"; id: number; name: CallName; body: string; viewer: Identity | null }
   | ({ kind: "line" } & Line)
   /** To open the workspace a change is checked out in, on that change. */
   | { kind: "open"; change: ChangeId }

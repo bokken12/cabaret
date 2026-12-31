@@ -10,7 +10,6 @@ license.workspace = true
 [dependencies]
 cabaret-api.workspace = true
 cabaret-forge.workspace = true
-cabaret-html.workspace = true
 cabaret-lib.workspace = true
 clap = { workspace = true, features = ["env"] }
 form_urlencoded.workspace = true

@@ -99,6 +99,7 @@ function Loaded(props: {
   const { change, land, now, viewer, parents } = detail;
   const navigate = useNavigate();
   const [editing, setEditing] = useState<"title" | "description">();
+  const edit = (what: "title" | "description") => shell.changing(() => setEditing(what));
   const [spots, setSpots] = useState<Partial<Record<Tab, Spot>>>({});
 
   const titles = useMemo(
@@ -503,14 +504,14 @@ function Loaded(props: {
     }),
     ...only(
       now !== null,
-      { keys: ["!", "t"], label: "Edit title", onChange, run: () => setEditing("title") },
+      { keys: ["!", "t"], label: "Edit title", onChange, run: () => edit("title") },
       {
         keys: ["!", "d"],
         label: "Edit description",
         onChange,
         run: () => {
           show("overview");
-          setEditing("description");
+          edit("description");
         },
       },
       ...only(wider !== undefined, {
@@ -649,7 +650,7 @@ function Loaded(props: {
               <h1
                 className={now === null ? undefined : "editable"}
                 title={now === null ? undefined : "Edit (!t)"}
-                onClick={() => now !== null && setEditing("title")}
+                onClick={() => now !== null && edit("title")}
               >
                 {title}
               </h1>
@@ -721,8 +722,11 @@ function Loaded(props: {
                         className={`description ${now === null ? "" : "editable"}`}
                         title={now === null ? undefined : "Edit (!d)"}
                         // Selecting some of it to copy is no wish to edit it.
-                        onClick={() => now !== null && getSelection()?.isCollapsed && setEditing("description")}
+                        onClick={() => now !== null && getSelection()?.isCollapsed && edit("description")}
                       >
+                        {/* CR-someday(joel): decide what descriptions are written in. Markdown is what people type and
+                            what GitHub, which exports go to, renders. HTML could hold more, such as diagrams or mock-ups,
+                            but has to be sanitised and is poor to edit as text. */}
                         {detail.description ?? <span className="note">Add a description</span>}
                       </div>
                     )

@@ -12,6 +12,16 @@ pub const SPLIT_OFF: &str = "/assets/";
 
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
+/// What of signing a visitor can do, which their page offers.
+#[derive(Debug, Clone, Copy)]
+pub enum Signing {
+    In,
+    Out,
+}
+
+/// What the UI is drawn in, which says what of signing it offers.
+const ROOT: &str = "<div id=\"root\"";
+
 pub struct Ui {
     document: String,
     /// By the path each is served at, with its type.
@@ -34,12 +44,22 @@ impl Ui {
             );
             assets.insert(format!("{SPLIT_OFF}{name}"), (SCRIPT, read(&path)?));
         }
-        Ok(Self { document: read(&dir.join("index.html"))?, assets })
+        let document = read(&dir.join("index.html"))?;
+        assert_eq!(document.matches(ROOT).count(), 1, "the UI is drawn in one place");
+        Ok(Self { document, assets })
     }
 
-    /// The one document of every page, where `path` is one of them.
-    pub fn page(&self, path: &str) -> Option<&str> {
-        (path == "/" || path.starts_with(CHANGES)).then_some(&*self.document)
+    /// Whether the UI has a page at `path`.
+    pub fn has_page(path: &str) -> bool { path == "/" || path.starts_with(CHANGES) }
+
+    /// The one document of every page, for a visitor who can do `signing`.
+    pub fn document(&self, signing: Option<Signing>) -> String {
+        let signing = match signing {
+            None => return self.document.clone(),
+            Some(Signing::In) => "in",
+            Some(Signing::Out) => "out",
+        };
+        self.document.replacen(ROOT, &format!("{ROOT} data-signing=\"{signing}\""), 1)
     }
 
     /// What is at `path`, with its type.

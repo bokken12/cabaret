@@ -1,16 +1,15 @@
 //! What syncing has lately written to the forge, for whoever runs the server to keep an eye on.
-//! Nothing links to the page, and a restart forgets what it shows; the log has it still.
+//! Nothing links to the page, which is text, and a restart forgets what it shows; the log has it still.
 
 use std::{
     collections::VecDeque,
     sync::{Mutex, MutexGuard},
 };
 
-use cabaret_html::markup::{escape, id_link};
-use cabaret_lib::{Edit, Exported, ForgeChangeId, ForgeExport};
+use cabaret_lib::{Exported, ForgeChangeId, ForgeExport, ago};
 use jiff::Timestamp;
 
-use crate::log::log;
+use crate::{log::log, sync::Status};
 
 /// Where the page is.
 pub const PATH: &str = "/exports";
@@ -29,28 +28,10 @@ struct Record {
 #[derive(Default)]
 pub struct Exports(Mutex<VecDeque<Record>>);
 
-/// `export` as a page has it, with `before` and `after` around what it does, both HTML.
-fn item(before: &str, export: &ForgeExport, number: Option<ForgeChangeId>, after: &str) -> String {
-    let edits: String = export
-        .edits()
-        .into_iter()
-        .map(|Edit { field, from, to }| {
-            let from = from.map_or_default(|from| format!("<pre class=\"deleted\">{}</pre>", escape(&from)));
-            format!(
-                "<div class=\"fact\"><dt>{field}</dt><dd>{from}<pre class=\"added\">{}</pre></dd></div>\n",
-                escape(&to)
-            )
-        })
-        .collect();
-    let (verb, change) = (export.verb(number), id_link(&export.change));
-    format!("<li><p>{before}{verb} {change}{after}</p>\n<dl>\n{edits}</dl></li>\n")
-}
-
-fn section(heading: &str, empty: &str, items: &str) -> String {
-    match items {
-        "" => format!("<h2>{heading}</h2>\n<p class=\"empty\">{empty}</p>\n"),
-        items => format!("<h2>{heading}</h2>\n<ul>\n{items}</ul>\n"),
-    }
+fn section(heading: &str, lines: impl Iterator<Item = String>) -> String {
+    let lines: Vec<String> = lines.map(|line| format!("  {line}\n")).collect();
+    let lines = if lines.is_empty() { "  none\n".to_owned() } else { lines.concat() };
+    format!("{heading}:\n{lines}")
 }
 
 impl Exports {
@@ -71,27 +52,23 @@ impl Exports {
         records.push_back(Record { at: Timestamp::now(), export: (*export).clone(), outcome });
     }
 
-    /// The page of them, latest first, under those `pending`: what the next sync would write were it
-    /// to export.
-    pub fn page(&self, pending: &[ForgeExport]) -> String {
-        let pending: String = pending.iter().map(|export| item("", export, None, "")).collect();
-        let recent: String = self
-            .records()
-            .iter()
-            .rev()
-            .map(|Record { at, export, outcome }| {
-                let failed = outcome
-                    .as_ref()
-                    .err()
-                    .map_or_default(|why| format!(" <span class=\"blocked\">failed: {}</span>", escape(why)));
-                let at = at.strftime("%Y-%m-%d %H:%M:%SZ");
-                item(&format!("<time>{at}</time> "), export, outcome.as_ref().ok().copied(), &failed)
-            })
-            .collect();
+    /// The page of them, latest first, under how syncing stands and those `pending`: what the next
+    /// sync would write were it to export.
+    pub fn page(&self, Status { synced, failing }: &Status, pending: &[ForgeExport]) -> String {
+        let synced = synced.map_or_else(|| "never".to_owned(), |at| ago(at.elapsed()));
+        let failing = failing.as_ref().map_or_default(|why| format!("Failing: {why}\n"));
+        let records = self.records();
+        let latest = records.iter().rev().map(|Record { at, export, outcome }| {
+            let outcome = match outcome {
+                Ok(number) => format!("wrote #{number}"),
+                Err(why) => format!("failed: {why}"),
+            };
+            format!("{} {outcome}: {export}", at.strftime("%Y-%m-%d %H:%M:%SZ"))
+        });
         format!(
-            "<main class=\"page\">\n<h1>Exports</h1>\n{}{}</main>\n",
-            section("Pending, if exporting", "nothing", &pending),
-            section("Latest since the server started", "none", &recent),
+            "Synced: {synced}\n{failing}\n{}\n{}",
+            section("Pending, if exporting", pending.iter().map(ToString::to_string)),
+            section("Latest since the server started", latest),
         )
     }
 }
