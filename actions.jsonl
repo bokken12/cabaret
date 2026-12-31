@@ -1,3 +1,1 @@
-{"action":"set-title","title":"Fix a clippy warning in the tests"}
-{"action":"add-parent","parent":"main"}
-{"action":"add-owner","owner":"me@joel.place"}
+{"action":"set-title","title":"Fix clippy warnings"}
