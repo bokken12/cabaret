@@ -266,7 +266,7 @@ fn concern<'txn>(
     // Those of a change no longer open went with it, or were dropped.
     let mut crs = if change.archived { Vec::new() } else { crs::added(change)? };
     crs.retain(|cr| cr.kind == CrKind::Now);
-    let next_step = if pending { next_step(txn, change.id(), viewer, &crs)? } else { None };
+    let next_step = if pending { next_step(change, &crs)? } else { None };
     let reviewing = change.up_for_review_by();
     let asked = match owner {
         true => reviewing != Reviewing::None,
@@ -278,8 +278,9 @@ fn concern<'txn>(
     let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
     let awaited = crs.iter().filter(|cr| cr.awaited_by(viewer, &change.owners)).count();
     let what = match (next_step.as_ref().filter(|step| step.awaits(viewer)), files) {
-        (Some(NextStep::Review { .. }) | None, Some(files)) => Some(What::Review { files }),
         (Some(NextStep::Endorse { .. }), _) => Some(What::Endorse),
+        (Some(NextStep::Review { endorsers, .. }), _) if endorsers.contains(viewer) => Some(What::Endorse),
+        (Some(NextStep::Review { .. }) | None, Some(files)) => Some(What::Review { files }),
         (Some(NextStep::FixCrs { .. }), _) => Some(What::FixCrs),
         (Some(_), _) => Some(What::NextStep),
         (None, None) => (asking > 0).then_some(What::FixCrs),

@@ -20,14 +20,14 @@ The server in `crates/server` is the host `monorepo-deployment.md` describes: it
 
 All of it comes from flags or the environment, so that nothing of a deployment lives in this repository. `cabaret-server --help` lists it.
 
-| Environment | Meaning |
-| --- | --- |
-| `CABARET_REPO` | The clone to sync and serve. It needs an origin. |
-| `CABARET_SYNC_INTERVAL` | Seconds between syncs, 60 unless told. |
-| `CABARET_LISTEN` | Address to serve on, `127.0.0.1:8137` unless told. |
-| `CABARET_AUTH` | `local` or `github`; see below. |
-| `CABARET_GITHUB_CLIENT_ID`, `CABARET_GITHUB_CLIENT_SECRET` | The OAuth app to sign in through, for `github`. |
-| `GITHUB_TOKEN` | What forge import authenticates with, as for `cab sync`. Leave it out to use git's credential helpers, as a GitHub App must: its tokens last an hour, and a helper can make each when asked. |
+| Environment                                                | Meaning                                                                                                                                                                                      |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CABARET_REPO`                                             | The clone to sync and serve. It needs an origin.                                                                                                                                             |
+| `CABARET_SYNC_INTERVAL`                                    | Seconds between syncs, 60 unless told.                                                                                                                                                       |
+| `CABARET_LISTEN`                                           | Address to serve on, `127.0.0.1:8137` unless told.                                                                                                                                           |
+| `CABARET_AUTH`                                             | `local` or `github`; see below.                                                                                                                                                              |
+| `CABARET_GITHUB_CLIENT_ID`, `CABARET_GITHUB_CLIENT_SECRET` | The OAuth app to sign in through, for `github`.                                                                                                                                              |
+| `GITHUB_TOKEN`                                             | What forge import authenticates with, as for `cab sync`. Leave it out to use git's credential helpers, as a GitHub App must: its tokens last an hour, and a helper can make each when asked. |
 
 What syncing exchanges with the forge is the clone's own setting: `cab config forge-sync set import` there. `import-export-all` also exports everyone's changes; `/exports` shows what that would do before it is set. Whether it posts the review check is another: `cab config forge-check set true`.
 

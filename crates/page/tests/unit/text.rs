@@ -363,8 +363,14 @@ fn next_steps_name_whom_and_what_they_are_to_do_with() {
         NextStep::ResolveConflicts { files: nebts!["a.txt".parse().unwrap(), "b.txt".parse().unwrap()] },
         NextStep::ResolveParentConflicts { parents: nebts![change("lexer")] },
         NextStep::Rebase { parents: nebts![change("lexer"), change("tokens")] },
-        NextStep::Review { reviewers: nebts![identity("alice@example.com"), identity("bob@example.com")] },
-        NextStep::Review { reviewers: nebts![identity("bob@example.com")] },
+        NextStep::Review {
+            reviewers: nebts![identity("alice@example.com"), identity("bob@example.com")],
+            endorsers: BTreeSet::new(),
+        },
+        NextStep::Review {
+            reviewers: nebts![identity("bob@example.com")],
+            endorsers: BTreeSet::from([identity("alice@example.com")]),
+        },
         NextStep::LandParents { parents: nebts![change("lexer"), change("tokens")] },
         NextStep::Land { into: "lexer".parse().unwrap() },
     ];
@@ -376,7 +382,7 @@ fn next_steps_name_whom_and_what_they_are_to_do_with() {
         resolve conflicts in lexer
         rebase onto lexer, tokens
         review by alice@example.com, bob@example.com
-        review by bob@example.com
+        review by bob@example.com and endorsement by alice@example.com
         land parents lexer, tokens
         land into lexer
     "#]]

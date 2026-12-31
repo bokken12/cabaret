@@ -543,7 +543,7 @@ fn landed_versions_with_review_left_stay_listed_until_each_is_reviewed() {
         Second batch (as landed) (archived) on main: 1 to review · CatchUp
         main
         ---
-        Next step: rebase onto main
+        Next step: review by alice@example.com
         Left to review: First batch · as landed  2 files
         Left to review: Second batch · as landed  1 file
     "#]]
@@ -561,7 +561,7 @@ fn landed_versions_with_review_left_stay_listed_until_each_is_reviewed() {
         First batch (as landed) (archived) on main: 2 to review · CatchUp
         main
         ---
-        Next step: rebase onto main
+        Next step: review by alice@example.com
         Left to review: First batch · as landed  2 files
     "#]]
     .assert_eq(&asked_of_bob(&fixture));

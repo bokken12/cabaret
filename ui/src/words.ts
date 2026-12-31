@@ -52,7 +52,10 @@ export function phrase(step: NextStep, viewer: Identity, called: (change: Change
     case "requestReview":
       return "Request review";
     case "review":
-      return `Review by ${people(step.reviewers, viewer)}`;
+      return listed.format([
+        `Review by ${people(step.reviewers, viewer)}`,
+        ...(step.endorsers.length === 0 ? [] : [`endorsement by ${people(step.endorsers, viewer)}`]),
+      ]);
     case "addOwners":
       return "Add owners";
     case "endorse":

@@ -12,15 +12,7 @@ crate-type = ["cdylib"]
 # Off by default, as Node-API's symbols are only there to link against inside Node: with it on for
 # the whole workspace, no test could link.
 [features]
-napi = [
-  "dep:cabaret-api",
-  "dep:cabaret-lib",
-  "dep:gix",
-  "dep:libc",
-  "dep:napi",
-  "dep:napi-build",
-  "dep:napi-derive",
-]
+napi = ["dep:cabaret-api", "dep:cabaret-lib", "dep:gix", "dep:libc", "dep:napi", "dep:napi-build", "dep:napi-derive"]
 
 [dependencies]
 cabaret-api = { workspace = true, optional = true }

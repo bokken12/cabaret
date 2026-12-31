@@ -68,21 +68,22 @@ fn each_actor_sees_their_own_pages() {
         Outbox
         alices on main: add code
         main
-        shared on main: endorsement by alice@example.com, carol@example.com"#]]
+        shared on main: review by carol@example.com and endorsement by alice@example.com"#]]
     .assert_eq(&owned(&fixture.cabaret));
     expect![[r#"
         Outbox
         carols on main: add code
         main
-        shared on main: review by carol@example.com"#]]
+        shared on main: review by carol@example.com and endorsement by alice@example.com"#]]
     .assert_eq(&owned(&as_carol));
 
     let next_step = |cabaret: &Cabaret| {
         let page = cabaret.show_text(&id("shared")).unwrap();
         page.lines().find(|line| line.starts_with("Next step: ")).unwrap().to_owned()
     };
-    expect!["Next step: endorsement by alice@example.com, carol@example.com"].assert_eq(&next_step(&fixture.cabaret));
-    expect!["Next step: review by carol@example.com"].assert_eq(&next_step(&as_carol));
+    expect!["Next step: review by carol@example.com and endorsement by alice@example.com"]
+        .assert_eq(&next_step(&fixture.cabaret));
+    assert_eq!(next_step(&fixture.cabaret), next_step(&as_carol));
 
     let left = |cabaret: &Cabaret| cabaret.view_files(&id("shared"), DiffView::Review, &[]).unwrap().len();
     assert_eq!((left(&fixture.cabaret), left(&as_carol)), (0, 1));

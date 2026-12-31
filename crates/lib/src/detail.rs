@@ -325,7 +325,7 @@ fn now<'txn>(
         true => (Vec::new(), BTreeSet::new()),
         false => (crs::added(change)?, change.conflicts()?),
     };
-    let next_step = next_step(txn, change.id(), viewer, &crs)?;
+    let next_step = next_step(change, &crs)?;
     let left_landed = landed_left(txn, change, viewer)?.into_iter().map(|(land, landed, files)| {
         let title = landed.title.clone().unwrap_or_else(|| change.id().to_string());
         LeftLand { land: Land { change: change.id().to_owned(), commit: land, title }, files }
