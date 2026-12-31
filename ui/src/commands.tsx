@@ -63,7 +63,7 @@ export function useCommands(commands: Command[]): string[] {
 }
 
 /** What the keys that only lead to others are for, by all those pressed to get there. */
-const GROUPS: Record<string, string> = { "! o": "Owners", "! p": "Parents" };
+const GROUPS: Record<string, string> = { "! o": "Owners", "! p": "Parents", "! w": "Workspace", "! -": "Undo" };
 
 /**
  * What may be pressed next, once a command's first keys have been: a reminder for whoever pauses

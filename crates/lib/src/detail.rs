@@ -7,20 +7,18 @@ use std::{
 
 use cabaret_page::{DiffView, NextStep};
 use cabaret_types::{
-    ChangeAt, ChangeId, ChangedFile, ConflictMarker, CrKind, FileVersion, Hunks, Identity, Land, Lands, LineCounts,
-    NamedChange, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
+    ChangeAt, ChangeId, ChangeIdRef, ChangedFile, ConflictMarker, CrKind, FileVersion, Hunks, Identity, Land, Lands,
+    LineCounts, NamedChange, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
 };
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::{
-    cabaret::{
-        Audience, Cabaret, behind, checked_out, landed_left, listed_files, next_step, sides, unordered_view_diff,
-        viewed,
-    },
-    concerns::{CheckedOutAt, Freshness},
+    cabaret::{Audience, Cabaret, behind, landed_left, listed_files, next_step, sides, unordered_view_diff, viewed},
+    concerns::{CheckedOutAt, Freshness, checked_out_at},
     crs,
     transaction::{Change, Transaction},
+    workspace::is_dedicated,
 };
 
 /// A change as it now is, or as a land left it.
@@ -69,7 +67,19 @@ pub struct Now {
     pub conflicts: BTreeSet<ConflictMarker>,
     /// Those its tip adds that are to be fixed before it lands, in file then line order: not those put off for later.
     pub crs: Vec<AddedCr>,
-    pub workspace: Option<CheckedOutAt>,
+    /// Nothing for a viewer elsewhere, whose workspaces these are not.
+    pub placement: Option<Placement>,
+}
+
+/// Whether a change is checked out on this device.
+#[derive(Debug, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Placement {
+    CheckedOut(CheckedOutAt),
+    Nowhere {
+        /// Whether the workspace that the asker has open could check it out, not being another change's own.
+        switchable: bool,
+    },
 }
 
 /// Someone who owns or reviews a change.
@@ -244,6 +254,17 @@ fn named<'txn>(txn: &'txn Transaction<'txn>, changes: &BTreeSet<ChangeId>) -> Re
     changes.iter().map(|change| txn.named(change)).collect()
 }
 
+fn placement<'txn>(txn: &'txn Transaction<'txn>, change: &ChangeIdRef) -> Result<Placement> {
+    if let Some(at) = checked_out_at(txn, |id| **id == *change)?.into_values().next() {
+        return Ok(Placement::CheckedOut(at));
+    }
+    let switchable = match txn.current_workspace()? {
+        Some(current) => !is_dedicated(txn, txn.workspace(current.to_ref())?),
+        None => false,
+    };
+    Ok(Placement::Nowhere { switchable })
+}
+
 fn now<'txn>(
     txn: &'txn Transaction<'txn>,
     change: &Change<'txn>,
@@ -260,9 +281,9 @@ fn now<'txn>(
         let title = landed.title.clone().unwrap_or_else(|| change.id().to_string());
         LeftLand { land: Land { change: change.id().to_owned(), commit: land.commit, title }, files }
     });
-    let workspace = match audience {
+    let placement = match audience {
         Audience::Elsewhere => None,
-        Audience::Here => checked_out(txn, |id| **id == *change.id())?.into_values().next(),
+        Audience::Here => Some(placement(txn, change.id())?),
     };
     Ok(Now {
         yours: change.owners.contains(viewer) && next_step.as_ref().is_some_and(|step| step.awaits(viewer)),
@@ -280,7 +301,7 @@ fn now<'txn>(
                 text: cr.text,
             })
             .collect(),
-        workspace: workspace.map(|(path, state)| CheckedOutAt { path: path.display().to_string(), state }),
+        placement,
     })
 }
 

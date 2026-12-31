@@ -329,7 +329,7 @@ impl CabaretJs {
     /// Answer the call `name` the UI makes with `body`, both JSON.
     #[napi]
     pub async fn call(&self, name: String, body: String) -> napi::Result<String> {
-        self.blocking(move |cabaret| match cabaret_api::answer(cabaret, &name, &body) {
+        self.blocking(move |cabaret| match cabaret_api::answer_here(cabaret, &name, &body) {
             Ok(answer) => Ok(answer.json),
             Err(Failure::Malformed(why)) => Err(format!("{name}: {why}").into()),
             Err(Failure::Failed(error)) => Err(error),

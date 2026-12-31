@@ -10,22 +10,48 @@ import type {
   Done,
   Freshness,
   Identity,
+  Idle,
   Place,
   Safeguard,
   SafeguardKind,
+  WorkspaceAction,
 } from "./api.generated";
 import { type Command, Keys, Pending, useCommands } from "./commands";
 import { CreateDialog } from "./create";
 import { host } from "./host";
-import { Choose, type Choice, Help, Menu, type Notice, type Point, Refusal, Toast } from "./overlays";
-import { isStale, shortName, synced, VERBS } from "./words";
+import {
+  Ask,
+  Choose,
+  type Choice,
+  Help,
+  Menu,
+  type Notice,
+  type Point,
+  type Question,
+  Refusal,
+  Toast,
+} from "./overlays";
+import { count, isStale, shortName, synced, VERBS } from "./words";
 
-type Doing = Action | ({ kind: "create" } & Omit<Create, "allow">);
+type Doing = Action | WorkspaceAction | ({ kind: "create" } & Omit<Create, "allow">);
 
-function ask(doing: Doing, allow: SafeguardKind[]) {
+/** What only a host with workspaces is asked for. */
+const HERE: Record<WorkspaceAction["kind"], true> = {
+  commit: true,
+  discard: true,
+  addWorkspace: true,
+  removeWorkspace: true,
+  checkOut: true,
+};
+const isHere = (doing: Doing): doing is WorkspaceAction => doing.kind in HERE;
+
+function request(doing: Doing, allow: SafeguardKind[]) {
   if (doing.kind === "create") {
     const { title, place } = doing;
     return host.call("create", { title, place, allow });
+  }
+  if (isHere(doing)) {
+    return host.call("performHere", { action: doing, allow });
   }
   return host.call("perform", { action: doing, allow });
 }
@@ -36,7 +62,8 @@ type Over =
   | { kind: "page menu"; at: Point }
   | { kind: "create"; start: Place }
   | { kind: "choose"; choice: Choice }
-  | { kind: "refused"; safeguards: Safeguard[]; left: Doing[]; allow: SafeguardKind[] };
+  | { kind: "ask"; question: Question }
+  | { kind: "refused"; safeguards: Safeguard[]; left: Doing[]; allow: SafeguardKind[]; onAll?(): void };
 
 export type Shell = ReturnType<typeof useShell>;
 
@@ -54,16 +81,16 @@ export function useShell(props: {
     async mutationFn({ actions, allow }: { actions: Doing[]; allow: SafeguardKind[]; onAll?(): void }) {
       const done: Done[] = [];
       for (const [at, action] of actions.entries()) {
-        const performed = await ask(action, at === 0 ? allow : []);
+        const performed = await request(action, at === 0 ? allow : []);
         if (performed.kind === "refused") {
           return { done, refused: performed.safeguards, left: actions.slice(at) };
         }
         done.push(performed);
         if (!performed.complete) {
-          break;
+          return { done, left: actions.slice(at + 1) };
         }
       }
-      return { done };
+      return { done, left: [] };
     },
     onSuccess({ done, refused, left }, { allow, onAll }) {
       if (done.length > 0) {
@@ -71,17 +98,54 @@ export function useShell(props: {
         props.onDone(done);
       }
       if (refused === undefined) {
-        onAll?.();
-      }
-      if (refused !== undefined) {
+        if (done.at(-1)?.complete && left.length === 0) {
+          onAll?.();
+        }
+        const idle = done.flatMap(({ idle }) => idle ?? []);
+        if (idle.length > 0 && host.workspaces !== undefined) {
+          setOver({ kind: "ask", question: afterwards(idle) });
+        }
+      } else {
         // Those already allowed count for the action they were allowed for alone.
         const before = done.length === 0 ? allow : [];
-        setOver({ kind: "refused", safeguards: refused, left, allow: [...before, ...refused.map(({ kind }) => kind)] });
+        setOver({
+          kind: "refused",
+          safeguards: refused,
+          left,
+          allow: [...before, ...refused.map(({ kind }) => kind)],
+          onAll,
+        });
       }
     },
     onError: (error) => setNotice({ text: error.message, failed: true }),
     onSettled: () => queries.invalidateQueries(),
   });
+  const perform = (actions: Doing[], allow: SafeguardKind[] = [], onAll?: () => void) =>
+    work.mutate({ actions, allow, onAll });
+  /** Delete those workspaces, last any open here, which there is then nothing to show of. */
+  const removeWorkspaces = (these: Idle[]) => {
+    const here = these.filter(({ here }) => here);
+    const last = [...these.filter(({ here }) => !here), ...here];
+    perform(
+      last.map(({ change }) => ({ kind: "removeWorkspace", change })),
+      [],
+      here.length > 0 ? host.workspaces!.leave : undefined,
+    );
+  };
+  const about = (these: Idle[]) =>
+    these.length === 1 ? props.called(these[0]!.change) : count(these.length, "change");
+  const afterwards = (idle: Idle[]): Question => {
+    const one = idle.length === 1;
+    const closing = `${one ? "It" : "One"} is open in this window, which would close it.`;
+    return {
+      title: one ? "Delete its workspace too?" : "Delete their workspaces too?",
+      subject: about(idle),
+      text: `Nothing is left to do there. ${idle.some(({ here }) => here) ? closing : ""}`.trim(),
+      otherwise: "Keep",
+      answers: [{ label: "Delete", run: () => removeWorkspaces(idle) }],
+    };
+  };
+  const ask = (question: Question) => setOver({ kind: "ask", question });
   return {
     viewer: props.viewer,
     called: props.called,
@@ -91,8 +155,18 @@ export function useShell(props: {
     setNotice,
     working: work.isPending,
     /** Do `actions`, hearing `onAll` once all were. */
-    perform: (actions: Doing[], allow: SafeguardKind[] = [], onAll?: () => void) =>
-      work.mutate({ actions, allow, onAll }),
+    perform,
+    ask,
+    /** Delete workspaces, once sure of any that is open here. */
+    deleteWorkspaces: (these: Idle[]) =>
+      these.some(({ here }) => here)
+        ? ask({
+            title: "Delete the workspace open here?",
+            subject: about(these),
+            text: "This window closes it once it is deleted.",
+            answers: [{ label: "Delete and close", danger: true, run: () => removeWorkspaces(these) }],
+          })
+        : removeWorkspaces(these),
     create: (start: Place) => setOver({ kind: "create", start }),
     choose: (choice: Choice) => setOver({ kind: "choose", choice }),
     menu: (at: Point, title: string) => setOver({ kind: "menu", at, title }),
@@ -189,6 +263,7 @@ export function Frame(props: {
         />
       )}
       {over?.kind === "choose" && <Choose {...over.choice} onClose={close} />}
+      {over?.kind === "ask" && <Ask {...over.question} onClose={close} />}
       {over?.kind === "create" && (
         <CreateDialog
           start={over.start}
@@ -210,7 +285,7 @@ export function Frame(props: {
           onClose={close}
           onProceed={() => {
             close();
-            perform(over.left, over.allow);
+            perform(over.left, over.allow, over.onAll);
           }}
         />
       )}

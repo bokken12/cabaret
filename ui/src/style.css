@@ -1290,6 +1290,34 @@ button.small {
   font: 0.95em var(--mono);
 }
 
+.workspace {
+  margin-bottom: 1.6rem;
+}
+
+.workspace p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  margin: 0;
+}
+
+.workspace .path {
+  overflow-wrap: anywhere;
+  font: 0.9em var(--mono);
+}
+
+.workspace footer {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0.2rem 0 0 -0.45em;
+}
+
+.workspace button.quiet {
+  padding: 0.3em 0.45em;
+  font-size: 0.93em;
+}
+
 /* Files. */
 
 .change > .files {

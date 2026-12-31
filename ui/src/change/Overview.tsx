@@ -2,7 +2,7 @@
 
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 
-import type { Detail, Identity, Reviewing } from "../api.generated";
+import type { Detail, Identity, Placement, Reviewing } from "../api.generated";
 import type { Layout } from "../graph/layout";
 import { indent, Lines, ROW } from "../graph/Lines";
 import { count, shortName } from "../words";
@@ -279,5 +279,49 @@ export function Troubles({ detail, onLine }: { detail: Detail; onLine(at: FileAt
         </Section>
       )}
     </>
+  );
+}
+
+/** Where a change is checked out, or could be. */
+export function Workspace(props: {
+  placement: Placement;
+  /** Each left out where it cannot be done. */
+  onOpen?(): void;
+  onUncommitted(): void;
+  onCheckOut?(): void;
+  onCreate?(): void;
+  onDelete?(): void;
+}) {
+  const { placement, onOpen, onUncommitted, onCheckOut, onCreate, onDelete } = props;
+  const button = (label: string, run?: () => void) =>
+    run !== undefined && (
+      <button className="quiet" onClick={run}>
+        {label}
+      </button>
+    );
+  return (
+    <section className="workspace">
+      <h3>Workspace</h3>
+      {placement.kind === "nowhere" ? (
+        <p className="note">Not checked out</p>
+      ) : (
+        <p>
+          <span className="path">{placement.path}</span>
+          {placement.here && <span className="note">open here</span>}
+          {placement.state === "uncommitted" && (
+            <button className="tag warn" onClick={onUncommitted}>
+              uncommitted
+            </button>
+          )}
+          {placement.state === "missing" && <span className="tag warn">missing</span>}
+        </p>
+      )}
+      <footer>
+        {button("Open", onOpen)}
+        {button("Check out here", onCheckOut)}
+        {button("Create", onCreate)}
+        {button("Delete", onDelete)}
+      </footer>
+    </section>
   );
 }

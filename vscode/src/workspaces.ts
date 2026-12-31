@@ -4,15 +4,16 @@ import * as vscode from "vscode";
 import { type FileDiff, focusedFileDiff } from "./fileDiffs.js";
 import { type Pages, show } from "./pages.js";
 import { activeChange } from "./pickChange.js";
-import { type Destination, type Location, openFile } from "./routes.js";
+import { type Destination, type InUi, type Location, openFile } from "./routes.js";
 import { despite, workspaceFolder } from "./session.js";
+import type { Ui } from "./ui.js";
 
 /**
  * What a window opened on another workspace should show first, in global state since a new
  * window starts its own extension host. Dated, as the window never starts when the folder is
  * already open elsewhere, and a handoff must not surprise a later start.
  */
-type Handoff = { destination: Destination; at: number };
+type Handoff = { destination: Destination | InUi; at: number };
 
 const HANDOFF_TTL = 60_000;
 
@@ -22,7 +23,7 @@ const handoffKey = (dir: string): string => `handoff:${dir}`;
 async function openWorkspace(
   context: vscode.ExtensionContext,
   dir: string,
-  destination: Destination | undefined,
+  destination: Destination | InUi | undefined,
 ): Promise<void> {
   if (destination !== undefined) {
     const handoff: Handoff = { destination, at: Date.now() };
@@ -32,7 +33,7 @@ async function openWorkspace(
 }
 
 /** On startup, show what a window elsewhere left for this window's workspace. */
-export async function takeHandoff(context: vscode.ExtensionContext, pages: Pages): Promise<void> {
+export async function takeHandoff(context: vscode.ExtensionContext, pages: Pages, ui: Ui): Promise<void> {
   if (vscode.workspace.workspaceFolders === undefined) {
     return;
   }
@@ -43,7 +44,12 @@ export async function takeHandoff(context: vscode.ExtensionContext, pages: Pages
   }
   await context.globalState.update(handoffKey(dir), undefined);
   if (Date.now() - handoff.at < HANDOFF_TTL) {
-    await show(pages, handoff.destination);
+    const { destination } = handoff;
+    if (destination.kind === "Ui") {
+      ui.show(destination.change);
+    } else {
+      await show(pages, destination);
+    }
   }
 }
 
@@ -119,20 +125,23 @@ export async function enterFile(context: vscode.ExtensionContext, cabaret: Cabar
   await openInWorkspace(context, cabaret, fileDiff.change, cursorLocation(fileDiff));
 }
 
-/** Open `location` in `change`'s workspace, in this window if it is the one here. */
+/** Show `destination` in `change`'s workspace, in this window if it is the one here. */
 export async function openInWorkspace(
   context: vscode.ExtensionContext,
   cabaret: Cabaret,
   change: ChangeId,
-  location: Location,
+  destination: Location | InUi,
 ): Promise<void> {
   const workspace = await workspaceFor(cabaret, change);
   if (workspace === undefined) {
     return;
   }
   if (workspace.kind === "Here") {
-    await openFile(location);
+    // The UI is what asked, so is up already.
+    if (destination.kind === "file") {
+      await openFile(destination);
+    }
   } else {
-    await openWorkspace(context, workspace.path, location);
+    await openWorkspace(context, workspace.path, destination);
   }
 }

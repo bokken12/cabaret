@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, fs};
 
-use cabaret_lib::{WorkspaceId, safeguard::SafeguardKind};
+use cabaret_lib::{Audience, Cabaret, ChangeAt, WorkspaceId, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, id, open_cabaret, open_repo, shown, worktree};
@@ -375,4 +375,39 @@ fn prune_keeps_main_workspace() {
     expect![[r#"Prune { removed: {}, kept: {"main": "the main workspace cannot be removed"} }"#]]
         .assert_eq(&format!("{prune:?}"));
     expect![[r#"{"main": Some("one")}"#]].assert_eq(&workspaces(&fixture));
+}
+
+#[test]
+fn placement_says_what_can_be_done_from_here() {
+    let fixture = two_changes();
+    let placed = |cabaret: &Cabaret, change: &str| {
+        let placement = cabaret.detail(ChangeAt::from(&*id(change))).unwrap().now.unwrap().placement;
+        format!("{change}: {placement:?}\n")
+    };
+    let from_main = open_cabaret(fixture.path("main"));
+    let mut out = placed(&from_main, "one") + &placed(&from_main, "two");
+    let two = fixture.add_workspace("two");
+    let from_two = open_cabaret(two.workdir().unwrap());
+    out += &(placed(&from_main, "two") + &placed(&from_two, "two") + &placed(&from_two, "main"));
+    out += &placed(&from_two.rendering_for(Audience::Elsewhere), "two");
+    expect![[r#"
+        one: Some(CheckedOut(CheckedOutAt { path: "main", state: Clean, here: true, role: Main }))
+        two: Some(Nowhere { switchable: true })
+        two: Some(CheckedOut(CheckedOutAt { path: "main-two", state: Clean, here: false, role: Dedicated }))
+        two: Some(CheckedOut(CheckedOutAt { path: "main-two", state: Clean, here: true, role: Dedicated }))
+        main: Some(Nowhere { switchable: false })
+        two: None
+    "#]]
+    .assert_eq(&out);
+}
+
+#[test]
+fn archived_change_leaves_its_own_workspace_over() {
+    let fixture = two_changes();
+    fixture.add_workspace("two");
+    let left_over = |change: &str| fixture.cabaret.workspace_left_over(&id(change)).unwrap().map(|at| at.path);
+    assert_eq!(left_over("two"), None);
+    fixture.archive("two");
+    fixture.archive("one");
+    assert_eq!([left_over("two").as_deref(), left_over("one").as_deref()], [Some("main-two"), None]);
 }

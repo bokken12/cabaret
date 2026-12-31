@@ -53,6 +53,9 @@ export function enclosing(route: Route): Route | undefined {
 /** A file in the workspace, as Enter on a file diff leads to. */
 export type Location = { kind: "file"; path: RepoPath; line: number };
 
+/** A change in the web UI. */
+export type InUi = { kind: "Ui"; change: ChangeId };
+
 export type Destination = Route | Location;
 
 /** Go to the line numbered `line`, from one, of the file `change` has at `path`, in its workspace. */

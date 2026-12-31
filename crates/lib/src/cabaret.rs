@@ -16,6 +16,7 @@ use cabaret_page::{
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Error, FileDiff, FileVersion,
     Hunks, Identity, Land, Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
+    WorkspaceId,
     log::LogAction,
     reading_order,
     safeguard::{MIN_CHOSEN_ID, Safeguard, SafeguardKind},
@@ -1103,7 +1104,7 @@ impl Cabaret {
                 inbox: home_graph(&changes, &landed, inbox),
                 outbox: home_graph(&changes, &landed, outbox),
                 workspaces: checked_out.map(|checked_out| {
-                    let detail = |(path, state)| HomeStatus::Workspace { path, state }.into();
+                    let detail = |(_, path, state)| HomeStatus::Workspace { path, state }.into();
                     let checked_out = checked_out.into_iter().map(|(id, at)| (id.into(), detail(at))).collect();
                     home_graph(&changes, &landed, checked_out)
                 }),
@@ -1306,11 +1307,11 @@ fn change_page<'txn>(
 pub(crate) fn checked_out<'txn>(
     txn: &'txn Transaction<'txn>,
     wanted: impl Fn(&ChangeId) -> bool,
-) -> Result<BTreeMap<ChangeId, (PathBuf, WorkspaceState)>> {
+) -> Result<BTreeMap<ChangeId, (WorkspaceId, PathBuf, WorkspaceState)>> {
     let project = project_directory(&txn.repo)?;
     let mut checked_out = BTreeMap::new();
-    for workspace in txn.workspaces()? {
-        let workspace = txn.workspace(workspace.to_ref())?;
+    for workspace_id in txn.workspaces()? {
+        let workspace = txn.workspace(workspace_id.to_ref())?;
         if let Some(id) = workspace.change().filter(|id| wanted(id)) {
             let (path, state) = match fs::canonicalize(workspace.path()) {
                 Ok(path) if workspace.status()? == Status::Clean => (path, WorkspaceState::Clean),
@@ -1321,7 +1322,7 @@ pub(crate) fn checked_out<'txn>(
                 Err(error) => return Err(error.into()),
             };
             let path = path.strip_prefix(&project).map(Path::to_owned).unwrap_or(path);
-            checked_out.insert(id.clone(), (path, state));
+            checked_out.insert(id.clone(), (workspace_id, path, state));
         }
     }
     Ok(checked_out)

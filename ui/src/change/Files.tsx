@@ -47,10 +47,10 @@ export function Files(props: {
   onCursor?(key: string): void;
   onOpen(file: ChangedFile): void;
   onFold(folder: string): void;
-  /** Mark some reviewed, where that is what the list is for. */
-  onMark?(files: ChangedFile[]): void;
+  /** What may be done to some of them. */
+  acts?: { sign: string; label: string; run(files: ChangedFile[]): void }[];
 }) {
-  const { rows, cursor, selected = [], onOpen, onFold, onMark } = props;
+  const { rows, cursor, selected = [], onOpen, onFold, acts = [] } = props;
   const current = useRef<HTMLLIElement>(null);
   useEffect(() => {
     void current.current?.scrollIntoView({ block: "nearest" });
@@ -94,16 +94,17 @@ export function Files(props: {
               </span>
             )}
             {lines?.kind === "binary" && <span className="lines">binary</span>}
-            {onMark !== undefined && (
+            {acts.map(({ sign, label, run }) => (
               <button
+                key={label}
                 className="more"
                 tabIndex={-1}
-                title="Mark reviewed (!m)"
-                onClick={() => onMark(row.kind === "file" ? [row.file] : row.files)}
+                title={label}
+                onClick={() => run(row.kind === "file" ? [row.file] : row.files)}
               >
-                ✓
+                {sign}
               </button>
-            )}
+            ))}
           </li>
         );
       })}

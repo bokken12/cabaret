@@ -29,7 +29,11 @@ export type CheckedOutAt = {
 /**
  * From the directory workspaces are laid out in, when under it.
  */
-path: string, state: WorkspaceState, };
+path: string, state: WorkspaceState, 
+/**
+ * Whether it is the one the asker has open.
+ */
+here: boolean, role: WorkspaceRole, };
 
 /**
  * A change with what of it concerns the viewer; one of which nothing does is there as an ancestor.
@@ -160,7 +164,11 @@ created: ChangeId | null,
 /**
  * Whether what follows from it may go ahead, rather than wait for conflicts or a queue.
  */
-complete: boolean, };
+complete: boolean, 
+/**
+ * The change whose own workspace it left with nothing more to do.
+ */
+idle: Idle | null, };
 
 /**
  * The files a view diffs.
@@ -207,6 +215,12 @@ export type GetFiles = { change: ChangeId, land: RevisionId | null, view: DiffVi
 export type GetPeople = Record<symbol, never>;
 
 export type Identity = string & { readonly is: "Identity" };
+
+export type Idle = { change: ChangeId, 
+/**
+ * Whether the asker has the workspace open.
+ */
+here: boolean, };
 
 /**
  * One land of a change into another, as the commit that landed it tells of it.
@@ -273,7 +287,11 @@ leftLanded: Array<LeftLand>, conflicts: Array<ConflictMarker>,
 /**
  * Those its tip adds that are to be fixed before it lands, in file then line order: not those put off for later.
  */
-crs: Array<AddedCr>, workspace: CheckedOutAt | null, };
+crs: Array<AddedCr>, 
+/**
+ * Nothing for a viewer elsewhere, whose workspaces these are not.
+ */
+placement: Placement | null, };
 
 /**
  * A change that can be the parent or the child of others.
@@ -285,12 +303,26 @@ export type OpenChange = { change: ChangeId, title: string | null, parents: Arra
  */
 export type Perform = { action: Action, allow: Array<SafeguardKind>, };
 
+/**
+ * Do `action`, passing the safeguards in `allow` should they refuse it.
+ */
+export type PerformHere = { action: WorkspaceAction, allow: Array<SafeguardKind>, };
+
 export type Performed = { "kind": "done" } & Done | { "kind": "refused", safeguards: Array<Safeguard>, };
 
 /**
  * [`cabaret_lib::Place`], as the UI gives it.
  */
 export type Place = { "kind": "childOf", parents: Array<ChangeId>, } | { "kind": "parentOf", child: ChangeId, };
+
+/**
+ * Whether a change is checked out on this device.
+ */
+export type Placement = { "kind": "checkedOut" } & CheckedOutAt | { "kind": "nowhere", 
+/**
+ * Whether the workspace that the asker has open could check it out, not being another change's own.
+ */
+switchable: boolean, };
 
 export type RepoPath = string & { readonly is: "RepoPath" };
 
@@ -349,6 +381,13 @@ export type Urgency = "catchUp" | "chore" | "shared" | "sole" | "broken" | "aske
 
 export type What = { "kind": "review", files: number, } | { "kind": "endorse" } | { "kind": "fixCrs" } | { "kind": "nextStep" };
 
+/**
+ * Something done in the workspaces of the asker's own device.
+ */
+export type WorkspaceAction = { "kind": "commit", change: ChangeId, paths: RepoPaths, } | { "kind": "discard", change: ChangeId, paths: RepoPaths, } | { "kind": "addWorkspace", change: ChangeId, } | { "kind": "removeWorkspace", change: ChangeId, } | { "kind": "checkOut", change: ChangeId, };
+
+export type WorkspaceRole = "main" | "dedicated" | "shared";
+
 export type WorkspaceState = "clean" | "uncommitted" | "missing";
 
 /** Everything the core can be asked, by name. */
@@ -361,4 +400,5 @@ export type Calls = {
   files: { request: GetFiles; response: Files };
   people: { request: GetPeople; response: Array<Identity> };
   perform: { request: Perform; response: Performed };
+  performHere: { request: PerformHere; response: Performed };
 };

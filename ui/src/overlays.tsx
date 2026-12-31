@@ -77,6 +77,48 @@ export function Refusal(props: {
   );
 }
 
+/** Something to be sure of, or to choose how to go about. */
+export type Question = {
+  title: string;
+  /** What it is about. */
+  subject: string;
+  text: string;
+  /** What to call doing nothing. */
+  otherwise?: string;
+  answers: { label: string; danger?: boolean; run(): void }[];
+};
+
+export function Ask({ title, subject, text, otherwise = "Cancel", answers, onClose }: Question & { onClose(): void }) {
+  const first = useRef<HTMLButtonElement>(null);
+  // Enter does what there is to do, unless that cannot be undone. Opening the dialog, before this, focuses otherwise.
+  const cautious = answers.some(({ danger }) => danger);
+  useEffect(() => first.current!.focus(), []);
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <p className="subject">{subject}</p>
+      <p>{text}</p>
+      <footer>
+        <button ref={cautious ? first : undefined} onClick={onClose}>
+          {otherwise}
+        </button>
+        {answers.map(({ label, danger, run }, at) => (
+          <button
+            key={label}
+            ref={!cautious && at === answers.length - 1 ? first : undefined}
+            className={danger ? "danger" : at === answers.length - 1 ? "primary" : undefined}
+            onClick={() => {
+              onClose();
+              run();
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </footer>
+    </Dialog>
+  );
+}
+
 export function Help({ commands, onClose }: { commands: Command[]; onClose(): void }) {
   const list = (some: Command[]) => (
     <dl>

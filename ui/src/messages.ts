@@ -18,6 +18,10 @@ export type Theme = {
 export type FromWebview =
   | { kind: "call"; id: number; name: CallName; body: string }
   | ({ kind: "line" } & Line)
+  /** To open the workspace a change is checked out in, on that change. */
+  | { kind: "open"; change: ChangeId }
+  /** To close the workspace open here, it being gone. */
+  | { kind: "leave" }
   /** Asks how the theme in use highlights code. */
   | { kind: "theme"; id: string };
 

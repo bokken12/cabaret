@@ -42,9 +42,14 @@ export function activate(context: vscode.ExtensionContext) {
     );
   };
   const pages: Pages = new Pages(context.extensionUri, rendering);
-  const ui = new Ui(context.extensionUri, rendering, ({ change, path, line }) =>
-    openInWorkspace(context, viewedCabaret(), change, { kind: "file", path, line: line - 1 }),
-  );
+  const ui = new Ui(context.extensionUri, rendering, {
+    line: ({ change, path, line }) =>
+      openInWorkspace(context, viewedCabaret(), change, { kind: "file", path, line: line - 1 }),
+    open: (change) => openInWorkspace(context, viewedCabaret(), change, { kind: "Ui", change }),
+    leave: async () => {
+      await vscode.commands.executeCommand("workbench.action.closeFolder");
+    },
+  });
   const problems = new CrProblems();
   const highlights = new CrHighlights(problems.onDidFind);
   context.subscriptions.push(
@@ -67,6 +72,7 @@ export function activate(context: vscode.ExtensionContext) {
     }),
     // Saving a file changes what the workspace page shows, saving a description the show page.
     vscode.workspace.onDidSaveTextDocument(() => {
+      ui.moved();
       void reporting(() => pages.refreshOpen());
       void problems.refresh();
     }),
@@ -127,5 +133,5 @@ export function activate(context: vscode.ExtensionContext) {
     void vscode.commands.executeCommand("leaderkey.refreshConfigs").then(undefined, () => undefined);
   }
   problems.start();
-  void reporting(() => takeHandoff(context, pages));
+  void reporting(() => takeHandoff(context, pages, ui));
 }

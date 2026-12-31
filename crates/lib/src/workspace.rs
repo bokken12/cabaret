@@ -11,7 +11,8 @@ use cabaret_types::{
 use gix::bstr::ByteSlice;
 
 use crate::{
-    cabaret::Cabaret,
+    cabaret::{Audience, Cabaret},
+    concerns::{CheckedOutAt, WorkspaceRole, checked_out_at},
     transaction::{ChangeOp, Status, Transaction, Workspace},
 };
 
@@ -107,7 +108,7 @@ impl Cabaret {
     pub fn workspace_add(&self, change_id: &ChangeIdRef, path: Option<PathBuf>) -> Result<PathBuf> {
         let path = match path {
             Some(path) => std::path::absolute(path)?,
-            None => self.default_workspace_path(change_id)?,
+            None => default_workspace_path(&self.store.repo.to_thread_local(), change_id)?,
         };
         self.store.update(&BTreeSet::new(), change_id, |txn, _change| {
             txn.check_branch(change_id)?;
@@ -116,34 +117,6 @@ impl Cabaret {
             Ok(())
         })?;
         Ok(path)
-    }
-
-    /// Beside the main workspace as `<name>-<change>`, so checkouts of several repositories can
-    /// share a parent directory. A bare repository has no main workspace; its workspaces go
-    /// beside its git dir as `<change>`, in the project directory a `.git` file marks as its own.
-    fn default_workspace_path(&self, change_id: &ChangeIdRef) -> Result<PathBuf> {
-        let main = self.store.repo.to_thread_local().main_repo()?;
-        // `~` for the slashes a directory name cannot hold; git forbids it in branch names, so no
-        // two changes share a directory
-        let change = gix::path::from_bstring(change_id.as_bstr().replace("/", "~"))?;
-        let Some(workdir) = main.workdir() else {
-            // Canonical, as a linked workspace reaches its common dir through `..` segments.
-            let git_dir = fs::canonicalize(main.git_dir())?;
-            let project = git_dir.parent().ok_or("bare repository has no parent directory")?;
-            let marked = gix::open(project).ok().and_then(|repo| fs::canonicalize(repo.git_dir()).ok());
-            if marked.as_deref() != Some(&*git_dir) {
-                Err(format!(
-                    "no .git file marks {} as the bare repository's own directory; pass a path, or lay the \
-                     repository out as <dir>/.bare with a .git file pointing at it",
-                    project.display()
-                ))?;
-            }
-            return Ok(project.join(change));
-        };
-        let mut name = workdir.file_name().ok_or("main workspace has no directory name")?.to_os_string();
-        name.push("-");
-        name.push(change.as_os_str());
-        Ok(workdir.parent().ok_or("main workspace has no parent directory")?.join(name))
     }
 
     /// Remove `workspace_id`; allowing uncommitted changes deletes them with it.
@@ -220,13 +193,55 @@ impl Cabaret {
     /// Whether a workspace sits at the default location for the change it holds, which names it
     /// as that change's own rather than one to switch between changes.
     pub fn workspace_is_dedicated(&self, workspace_id: WorkspaceIdRef<'_>) -> Result<bool> {
-        let (path, held) = self.store.query(|txn| {
-            let workspace = txn.workspace(workspace_id)?;
-            Ok((workspace.path().to_owned(), workspace.change().cloned()))
-        })?;
-        let Some(held) = held else { return Ok(false) };
-        let path = fs::canonicalize(path)?;
-        // A default location that does not exist cannot be where the workspace is.
-        Ok(fs::canonicalize(self.default_workspace_path(&held)?).is_ok_and(|default| default == path))
+        self.store.query(|txn| Ok(is_dedicated(txn, txn.workspace(workspace_id)?)))
     }
+
+    /// The workspace that was `change_id`'s own, when that is archived and so has no more use for it.
+    pub fn workspace_left_over(&self, change_id: &ChangeIdRef) -> Result<Option<CheckedOutAt>> {
+        if self.audience == Audience::Elsewhere {
+            return Ok(None);
+        }
+        self.store.query(|txn| {
+            let archived = txn.change(change_id)?.archived;
+            Ok(checked_out_at(txn, |id| archived && **id == *change_id)?
+                .into_values()
+                .find(|at| at.role == WorkspaceRole::Dedicated))
+        })
+    }
+}
+
+/// See [`Cabaret::workspace_is_dedicated`].
+pub(crate) fn is_dedicated(txn: &Transaction<'_>, workspace: &Workspace<'_>) -> bool {
+    let Some(held) = workspace.change() else { return false };
+    // Where there is no default location, or nothing at it, it cannot be where the workspace is.
+    let default = default_workspace_path(&txn.repo, held).and_then(|path| Ok(fs::canonicalize(path)?));
+    default.is_ok_and(|default| fs::canonicalize(workspace.path()).is_ok_and(|path| path == default))
+}
+
+/// Beside the main workspace as `<name>-<change>`, so checkouts of several repositories can
+/// share a parent directory. A bare repository has no main workspace; its workspaces go
+/// beside its git dir as `<change>`, in the project directory a `.git` file marks as its own.
+fn default_workspace_path(repo: &gix::Repository, change_id: &ChangeIdRef) -> Result<PathBuf> {
+    let main = repo.main_repo()?;
+    // `~` for the slashes a directory name cannot hold; git forbids it in branch names, so no
+    // two changes share a directory
+    let change = gix::path::from_bstring(change_id.as_bstr().replace("/", "~"))?;
+    let Some(workdir) = main.workdir() else {
+        // Canonical, as a linked workspace reaches its common dir through `..` segments.
+        let git_dir = fs::canonicalize(main.git_dir())?;
+        let project = git_dir.parent().ok_or("bare repository has no parent directory")?;
+        let marked = gix::open(project).ok().and_then(|repo| fs::canonicalize(repo.git_dir()).ok());
+        if marked.as_deref() != Some(&*git_dir) {
+            Err(format!(
+                "no .git file marks {} as the bare repository's own directory; pass a path, or lay the \
+                 repository out as <dir>/.bare with a .git file pointing at it",
+                project.display()
+            ))?;
+        }
+        return Ok(project.join(change));
+    };
+    let mut name = workdir.file_name().ok_or("main workspace has no directory name")?.to_os_string();
+    name.push("-");
+    name.push(change.as_os_str());
+    Ok(workdir.parent().ok_or("main workspace has no parent directory")?.join(name))
 }

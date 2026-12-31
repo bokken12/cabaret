@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 
+import type { ChangeId } from "@cabaret/node";
 import type { FromWebview, Line, ToWebview } from "@cabaret/ui/messages";
 import * as vscode from "vscode";
 
@@ -14,14 +15,18 @@ export class Ui implements vscode.Disposable {
   constructor(
     private readonly extension: vscode.Uri,
     private readonly rendering: () => void,
-    /** Goes to a line of the code. */
-    private readonly goTo: (line: Line) => Promise<void>,
+    private readonly workspaces: {
+      line(line: Line): Promise<void>;
+      open(change: ChangeId): Promise<void>;
+      leave(): Promise<void>;
+    },
   ) {}
 
-  show(): void {
+  /** Show it, on `change` where it is not already up. */
+  show(change?: ChangeId): void {
     this.rendering();
     if (this.panel === undefined) {
-      this.panel = this.create();
+      this.panel = this.create(change === undefined ? "/" : `/changes/${encodeURIComponent(change)}`);
     }
     this.panel.reveal();
   }
@@ -39,7 +44,7 @@ export class Ui implements vscode.Disposable {
     void this.panel?.webview.postMessage(message);
   }
 
-  private create(): vscode.WebviewPanel {
+  private create(start: string): vscode.WebviewPanel {
     const files = vscode.Uri.joinPath(this.extension, "out", "ui");
     const panel = vscode.window.createWebviewPanel("cabaret.ui", "Cabaret", vscode.ViewColumn.Active, {
       enableScripts: true,
@@ -63,7 +68,7 @@ export class Ui implements vscode.Disposable {
 <link rel="stylesheet" href="${file("ui.css")}">
 </head>
 <body>
-<div id="root"></div>
+<div id="root" data-start="${start}"></div>
 <script nonce="${nonce}" type="module" src="${file("ui.js")}"></script>
 </body>
 </html>`;
@@ -71,15 +76,22 @@ export class Ui implements vscode.Disposable {
   }
 
   private async receive(message: FromWebview): Promise<void> {
-    if (message.kind === "line") {
-      await this.goTo(message);
-      return;
+    switch (message.kind) {
+      case "line":
+        return this.workspaces.line(message);
+      case "open":
+        return this.workspaces.open(message.change);
+      case "leave":
+        return this.workspaces.leave();
+      case "theme":
+        this.post({ kind: "theme", id: message.id, theme: (await readTheme(message.id)) ?? null });
+        return;
+      case "call":
+        await this.answer(message);
     }
-    if (message.kind === "theme") {
-      this.post({ kind: "theme", id: message.id, theme: (await readTheme(message.id)) ?? null });
-      return;
-    }
-    const { id, name, body } = message;
+  }
+
+  private async answer({ id, name, body }: FromWebview & { kind: "call" }): Promise<void> {
     try {
       this.post({ kind: "answer", id, json: await viewedCabaret().call(name, body) });
     } catch (error) {

@@ -108,10 +108,26 @@ pub struct Done {
     pub created: Option<ChangeId>,
     /// Whether what follows from it may go ahead, rather than wait for conflicts or a queue.
     pub complete: bool,
+    /// The change whose own workspace it left with nothing more to do.
+    pub idle: Option<Idle>,
+}
+
+#[derive(Serialize, TS)]
+#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
+pub struct Idle {
+    pub change: ChangeId,
+    /// Whether the asker has the workspace open.
+    pub here: bool,
 }
 
 impl From<String> for Done {
-    fn from(report: String) -> Self { Self { report, created: None, complete: true } }
+    fn from(report: String) -> Self { Self { report, created: None, complete: true, idle: None } }
+}
+
+fn pathspecs(paths: &RepoPaths) -> Vec<Pathspec> { paths.0.iter().map(Pathspec::literal).collect() }
+
+fn idle(cabaret: &Cabaret, change: &ChangeId) -> Result<Option<Idle>> {
+    Ok(cabaret.workspace_left_over(change)?.map(|at| Idle { change: change.clone(), here: at.here }))
 }
 
 impl Action {
@@ -152,8 +168,7 @@ impl Action {
         let called = cabaret.called(self.change())?;
         let report = match self {
             Self::Mark { change, land, tip, paths } => {
-                let pathspecs: Vec<Pathspec> = paths.0.iter().map(Pathspec::literal).collect();
-                let marked = cabaret.mark(ChangeAt { change, land: *land }, &pathspecs, Some(*tip))?;
+                let marked = cabaret.mark(ChangeAt { change, land: *land }, &pathspecs(paths), Some(*tip))?;
                 format!("marked {} of {called} reviewed", words(marked.iter().map(ToString::to_string).collect()))
             }
             Self::Endorse { change } => {
@@ -165,10 +180,13 @@ impl Action {
                 format!("withdrew endorsement of {called}")
             }
             Self::Land { change } => match cabaret.land(change, allow)? {
-                Landing::Landed { into } => format!("landed {called} into {}", cabaret.called(&into)?),
+                Landing::Landed { into } => {
+                    let report = format!("landed {called} into {}", cabaret.called(&into)?);
+                    return Ok(Done { idle: idle(cabaret, change)?, ..report.into() });
+                }
                 Landing::Queued { into } => {
                     let report = format!("queued {called} to land into {}", cabaret.called(&into)?);
-                    return Ok(Done { report, created: None, complete: false });
+                    return Ok(Done { complete: false, ..report.into() });
                 }
             },
             Self::Rebase { change } => {
@@ -190,7 +208,7 @@ impl Action {
                         .expect("writing to a string cannot fail");
                 }
                 let complete = conflicts.is_empty() && remaining.is_empty();
-                return Ok(Done { report: done, created: None, complete });
+                return Ok(Done { complete, ..done.into() });
             }
             Self::SetReviewing { change, reviewing } => {
                 cabaret.set_reviewing(change, *reviewing, allow)?;
@@ -198,7 +216,7 @@ impl Action {
             }
             Self::Archive { change } => {
                 cabaret.archive(change, allow)?;
-                format!("archived {called}")
+                return Ok(Done { idle: idle(cabaret, change)?, ..format!("archived {called}").into() });
             }
             Self::Unarchive { change } => {
                 cabaret.unarchive(change, allow)?;
@@ -234,13 +252,13 @@ impl Action {
                 let (id, parents) = (cabaret.generate_id()?, NEBTreeSet::new(change.clone()));
                 cabaret.create(&id, title, &parents, &cabaret.identity()?, allow)?;
                 let report = format!("created {} with parent {called}", cabaret.called(&id)?);
-                return Ok(Done { report, created: Some(id), complete: true });
+                return Ok(Done { created: Some(id), ..report.into() });
             }
             Self::CreateParent { change, title } => {
                 let id = cabaret.generate_id()?;
                 cabaret.create_parent(&id, title, change, &cabaret.identity()?, allow)?;
                 let report = format!("created {} as parent of {called}", cabaret.called(&id)?);
-                return Ok(Done { report, created: Some(id), complete: true });
+                return Ok(Done { created: Some(id), ..report.into() });
             }
             Self::SetTitle { change, title } => {
                 cabaret.set_title(change, title.clone(), allow)?;
@@ -291,6 +309,76 @@ impl Call for Perform {
     fn wrote(response: &Performed) -> bool { matches!(response, Performed::Done(_)) }
 }
 
+/// Something done in the workspaces of the asker's own device.
+#[derive(Debug, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum WorkspaceAction {
+    /// Record what its workspace has on disk at `paths`, which has both of those of a file moved.
+    Commit { change: ChangeId, paths: RepoPaths },
+    /// Put `paths` in its workspace back as its tip has them, losing what was there.
+    Discard { change: ChangeId, paths: RepoPaths },
+    /// Make a workspace of its own for it.
+    AddWorkspace { change: ChangeId },
+    /// Delete the workspace it is checked out in.
+    RemoveWorkspace { change: ChangeId },
+    /// Check it out in the workspace that the asker has open.
+    CheckOut { change: ChangeId },
+}
+
+impl WorkspaceAction {
+    fn perform(&self, cabaret: &Cabaret, allow: &BTreeSet<SafeguardKind>) -> Result<Done> {
+        let (Self::Commit { change, .. }
+        | Self::Discard { change, .. }
+        | Self::AddWorkspace { change }
+        | Self::RemoveWorkspace { change }
+        | Self::CheckOut { change }) = self;
+        let called = cabaret.called(change)?;
+        let listed = |paths: &RepoPaths| paths.0.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        let report = match self {
+            Self::Commit { change, paths } => {
+                cabaret.commit(change, &pathspecs(paths), allow)?;
+                format!("committed {} to {called}", listed(paths))
+            }
+            Self::Discard { change, paths } => {
+                cabaret.discard(change, &pathspecs(paths))?;
+                format!("discarded {} from {called}", listed(paths))
+            }
+            Self::AddWorkspace { change } => {
+                format!("created a workspace for {called} at {}", cabaret.workspace_add(change, None)?.display())
+            }
+            Self::RemoveWorkspace { change } => {
+                cabaret.workspace_remove(cabaret.workspace_of(change)?.to_ref(), allow)?;
+                format!("deleted the workspace of {called}")
+            }
+            Self::CheckOut { change } => {
+                let current = cabaret.workspace_current()?.ok_or("not opened inside a workspace")?;
+                cabaret.workspace_switch(current.to_ref(), change, allow)?;
+                format!("checked out {called}")
+            }
+        };
+        Ok(report.into())
+    }
+}
+
+/// Do `action`, passing the safeguards in `allow` should they refuse it.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct PerformHere {
+    pub action: WorkspaceAction,
+    pub allow: BTreeSet<SafeguardKind>,
+}
+
+impl Call for PerformHere {
+    type Response = Performed;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<Performed> {
+        let Self { action, allow } = self;
+        performed(action.perform(cabaret, &allow))
+    }
+
+    fn wrote(response: &Performed) -> bool { matches!(response, Performed::Done(_)) }
+}
+
 /// Create a change titled `title`, passing the safeguards in `allow` should they refuse it.
 #[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -324,7 +412,7 @@ impl Call for Create {
         };
         performed(cabaret.create_placed(&id, &title, place, &cabaret.identity()?, &allow).and_then(|()| {
             let report = format!("created {}", cabaret.called(&id)?);
-            Ok(Done { report, created: Some(id), complete: true })
+            Ok(Done { created: Some(id), ..report.into() })
         }))
     }
 

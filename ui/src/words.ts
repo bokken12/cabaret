@@ -2,6 +2,7 @@
 
 import type {
   Action,
+  WorkspaceAction,
   Concern,
   ChangeId,
   Freshness,
@@ -177,7 +178,7 @@ export function synced(freshness: Freshness, now: Date): string | undefined {
 }
 
 /** What an action does, as a button says it. */
-export const VERBS: Record<Action["kind"] | "create", string> = {
+export const VERBS: Record<(Action | WorkspaceAction)["kind"] | "create", string> = {
   create: "Create",
   mark: "Mark",
   endorse: "Endorse",
@@ -197,6 +198,11 @@ export const VERBS: Record<Action["kind"] | "create", string> = {
   createParent: "Create",
   setTitle: "Set title",
   setDescription: "Set description",
+  commit: "Commit",
+  discard: "Discard",
+  addWorkspace: "Create workspace",
+  removeWorkspace: "Delete workspace",
+  checkOut: "Check out",
 };
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

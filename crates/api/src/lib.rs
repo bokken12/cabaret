@@ -6,7 +6,7 @@ mod typescript;
 
 use std::collections::BTreeSet;
 
-pub use action::{Action, Create, Done, Perform, Performed};
+pub use action::{Action, Create, Done, Perform, PerformHere, Performed, WorkspaceAction};
 use cabaret_lib::{
     Cabaret, ChangeAt, ChangeId, Concerns, Detail, DiffView, Diffed, Files, Identity, OpenChange, RepoPath, Result,
     RevisionId,
@@ -46,24 +46,23 @@ fn answer_as<C: Call>(cabaret: &Cabaret, body: &str) -> std::result::Result<Answ
     Ok(Answer { json, wrote: C::wrote(&response) })
 }
 
-/// Every call, by the name it is asked under.
+/// The calls there are, by the name each is asked under.
 macro_rules! calls {
-    ($($name:literal => $call:ty),* $(,)?) => {
-        /// Answer the call `name` makes with `body`, as whoever `cabaret` acts as.
-        pub fn answer(cabaret: &Cabaret, name: &str, body: &str) -> std::result::Result<Answer, Failure> {
+    ($answer:ident, $declare:ident: $($name:literal => $call:ty),* $(,)?) => {
+        fn $answer(cabaret: &Cabaret, name: &str, body: &str) -> Option<std::result::Result<Answer, Failure>> {
             match name {
-                $($name => answer_as::<$call>(cabaret, body),)*
-                _ => Err(Failure::Malformed(format!("nothing is called {name}"))),
+                $($name => Some(answer_as::<$call>(cabaret, body)),)*
+                _ => None,
             }
         }
 
-        fn declare(declarations: &mut typescript::Declarations) {
+        fn $declare(declarations: &mut typescript::Declarations) {
             $(declarations.call::<$call>($name);)*
         }
     };
 }
 
-calls! {
+calls! { answer_anywhere, declare_anywhere:
     "change" => GetChange,
     "changes" => GetChanges,
     "concerns" => GetConcerns,
@@ -72,6 +71,30 @@ calls! {
     "files" => GetFiles,
     "people" => GetPeople,
     "perform" => Perform,
+}
+
+// Those that need the asker to be on this device.
+calls! { answer_here_alone, declare_here_alone:
+    "performHere" => PerformHere,
+}
+
+fn unknown(name: &str) -> std::result::Result<Answer, Failure> {
+    Err(Failure::Malformed(format!("nothing is called {name}")))
+}
+
+/// Answer the call `name` makes with `body`, as whoever `cabaret` acts as, wherever they are.
+pub fn answer(cabaret: &Cabaret, name: &str, body: &str) -> std::result::Result<Answer, Failure> {
+    answer_anywhere(cabaret, name, body).unwrap_or_else(|| unknown(name))
+}
+
+/// [`answer`] someone on this device, who may also act on its workspaces.
+pub fn answer_here(cabaret: &Cabaret, name: &str, body: &str) -> std::result::Result<Answer, Failure> {
+    answer_here_alone(cabaret, name, body).unwrap_or_else(|| answer(cabaret, name, body))
+}
+
+fn declare(declarations: &mut typescript::Declarations) {
+    declare_anywhere(declarations);
+    declare_here_alone(declarations);
 }
 
 /// The changes that concern the viewer.

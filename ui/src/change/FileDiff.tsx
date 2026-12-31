@@ -83,10 +83,12 @@ export function FileDiff(props: {
   onNext?(): void;
   /** Go to the file itself, at the cursor. */
   onFile?(): void;
-  /** Mark what is shown reviewed, where that is what the view is for. */
-  onMark?(): void;
+  /** What to do with what is shown, once read. */
+  act?: { label: string; title: string; run(): void };
+  /** What to say once the view has none of it. */
+  gone: string;
 }) {
-  const { file, others, diffed, drawn: Drawn, place, split, cursor, onPrevious, onNext, onFile, onMark } = props;
+  const { file, others, diffed, drawn: Drawn, place, split, cursor, onPrevious, onNext, onFile, act, gone } = props;
   const { files } = diffed;
   const together = others.length > 0;
   const [first] = files;
@@ -133,14 +135,14 @@ export function FileDiff(props: {
             Open file
           </button>
         )}
-        {onMark !== undefined && files.length > 0 && (
-          <button className="primary" title="Mark reviewed (!m)" onClick={onMark}>
-            {together ? `Mark ${count(files.length, "file")} reviewed` : "Mark reviewed"}
+        {act !== undefined && files.length > 0 && (
+          <button className="primary" title={act.title} onClick={act.run}>
+            {act.label}
           </button>
         )}
       </header>
       {files.length === 0 ? (
-        <Empty>{onMark === undefined ? "No longer changed" : "Nothing left to review here"}</Empty>
+        <Empty>{gone}</Empty>
       ) : why !== undefined ? (
         <Empty>{why}</Empty>
       ) : (

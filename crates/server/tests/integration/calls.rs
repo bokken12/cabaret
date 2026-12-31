@@ -1,5 +1,7 @@
 //! What the UI asks over HTTP.
 
+use std::fmt::Write;
+
 use cabaret_server::app::App;
 use expect_test::{Expect, expect};
 use http::{Method, StatusCode};
@@ -73,7 +75,7 @@ fn a_change_comes_with_who_reviews_it() {
         "leftLanded":[],
         "conflicts":[],
         "crs":[],
-        "workspace":null}}"#]]
+        "placement":null}}"#]]
     .assert_eq(&body.replace(&tip, "<tip>").replace(&base, "<base>").replace(",\"", ",\n\""));
     let (_, body) = call(&app, "files", r#"{"change":"bottom","land":null,"view":"review"}"#);
     expect![[r#"{"tip":"<tip>","files":[{"file":{"kind":"Modified","path":"greeting.txt"},"lines":{"kind":"text","added":1,"removed":0}},{"file":{"kind":"Added","path":"src/new.txt"},"lines":{"kind":"text","added":1,"removed":0}}]}"#]].assert_eq(&body.replace(&tip, "<tip>"));
@@ -97,7 +99,7 @@ fn safeguards_refuse_until_allowed() {
         &app,
         "perform",
         &archive(r#""open-children""#),
-        &expect![[r#"200 {"kind":"done","report":"archived “bottom”","created":null,"complete":true}"#]],
+        &expect![[r#"200 {"kind":"done","report":"archived “bottom”","created":null,"complete":true,"idle":null}"#]],
     );
 }
 
@@ -114,7 +116,7 @@ fn creates_changes_where_placed() {
     );
     let (_, made) = call(&app, "create", &create(r#"{"kind":"parentOf","child":"top"}"#));
     let id = made.split(r#""created":""#).nth(1).and_then(|rest| rest.split('"').next()).expect(&made);
-    expect![[r#"{"kind":"done","report":"created “New”","created":"<id>","complete":true}"#]]
+    expect![[r#"{"kind":"done","report":"created “New”","created":"<id>","complete":true,"idle":null}"#]]
         .assert_eq(&made.replace(id, "<id>"));
     // By id, which is random for the new one.
     let (_, changes) = call(&app, "changes", "{}");
@@ -158,4 +160,31 @@ fn other_sites_cannot_call() {
         response.status().as_u16(),
         response.body()
     ));
+}
+
+#[test]
+fn workspaces_of_the_server_are_nobodys_to_act_on() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let before = fixture.cabaret.workspaces().unwrap();
+    let mut out = String::new();
+    for action in [
+        r#"{"kind":"commit","change":"bottom","paths":["greeting.txt"]}"#,
+        r#"{"kind":"discard","change":"bottom","paths":["greeting.txt"]}"#,
+        r#"{"kind":"addWorkspace","change":"bottom"}"#,
+        r#"{"kind":"removeWorkspace","change":"bottom"}"#,
+        r#"{"kind":"checkOut","change":"bottom"}"#,
+    ] {
+        let (status, body) = call(&app, "performHere", &format!(r#"{{"action":{action},"allow":[]}}"#));
+        writeln!(out, "{} {body}", status.as_u16()).unwrap();
+    }
+    assert_eq!(fixture.cabaret.workspaces().unwrap(), before);
+    expect![[r#"
+        400 nothing is called performHere
+        400 nothing is called performHere
+        400 nothing is called performHere
+        400 nothing is called performHere
+        400 nothing is called performHere
+    "#]]
+    .assert_eq(&out);
 }

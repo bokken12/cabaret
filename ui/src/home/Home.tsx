@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type MouseEvent, useMemo, useState } from "react";
 
-import type { Action, Concern, Concerns } from "../api.generated";
+import type { Action, Concern, Concerns, WorkspaceAction } from "../api.generated";
 import type { Command } from "../commands";
 import { layout } from "../graph/layout";
 import { host } from "../host";
@@ -129,7 +129,7 @@ function Loaded({ home, stale, place, onPlace }: { home: Concerns; stale: Error 
   const each = (
     keys: string[],
     label: string,
-    action: (concern: Concern) => Action,
+    action: (concern: Concern) => Action | WorkspaceAction,
     // Rows have parents first, as most actions are to.
     ordered = targets,
   ): Command => ({
@@ -139,6 +139,35 @@ function Loaded({ home, stale, place, onPlace }: { home: Concerns; stale: Error 
     run: () => ordered.length > 0 && perform(ordered.map(({ concern }) => action(concern))),
   });
   const archived = cursor?.concern.archived ?? false;
+  const workspaces = (): Command[] => {
+    if (host.workspaces === undefined) {
+      return [];
+    }
+    const { open } = host.workspaces;
+    const without = targets.filter(({ concern }) => concern.workspace === null && !concern.archived);
+    const removable = targets.flatMap(({ concern: { change, workspace } }) =>
+      workspace === null || workspace.role === "main" ? [] : [{ change, here: workspace.here }],
+    );
+    return [
+      each(["!", "w", "c"], "Create workspace", ({ change }) => ({ kind: "addWorkspace", change }), without),
+      {
+        keys: ["!", "w", "g"],
+        label: "Go to workspace",
+        onChange: true,
+        run: () => {
+          if (cursor?.concern.workspace?.here === false) {
+            open(cursor.concern.change);
+          }
+        },
+      },
+      {
+        keys: ["!", "w", "d"],
+        label: "Delete workspace",
+        onChange: true,
+        run: () => removable.length > 0 && shell.deleteWorkspaces(removable),
+      },
+    ];
+  };
   const commands: Command[] = [
     ...list.commands,
     { keys: ["Enter"], label: "Open", onChange: true, run: () => cursor !== undefined && open(cursor.key) },
@@ -163,6 +192,7 @@ function Loaded({ home, stale, place, onPlace }: { home: Concerns; stale: Error 
       // A change with open children is not to be archived.
       archived ? targets : targets.toReversed(),
     ),
+    ...workspaces(),
   ];
 
   const onMenu = (key: string, event: MouseEvent) => {

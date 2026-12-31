@@ -7,7 +7,7 @@ use std::{
 
 use cabaret_config::SyncedAt;
 use cabaret_page::{NextStep, WorkspaceState};
-use cabaret_types::{ChangeId, Cr, CrKind, Identity, Result, Reviewing, RevisionId};
+use cabaret_types::{ChangeId, Cr, CrKind, Identity, Result, Reviewing, RevisionId, WorkspaceId};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -15,6 +15,7 @@ use crate::{
     cabaret::{Audience, Cabaret, checked_out, landed_left, next_step},
     crs,
     transaction::{Change, Transaction},
+    workspace::is_dedicated,
 };
 
 /// The changes that concern `viewer`, and every ancestor of those.
@@ -118,6 +119,20 @@ pub struct CheckedOutAt {
     /// From the directory workspaces are laid out in, when under it.
     pub path: String,
     pub state: WorkspaceState,
+    /// Whether it is the one the asker has open.
+    pub here: bool,
+    pub role: WorkspaceRole,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkspaceRole {
+    /// The repository's own, which cannot be deleted.
+    Main,
+    /// One change's own; see [`Cabaret::workspace_is_dedicated`].
+    Dedicated,
+    /// One to switch between changes.
+    Shared,
 }
 
 /// A change that can be the parent or the child of others.
@@ -170,15 +185,14 @@ impl Cabaret {
             }
             let mut workspaces = match self.audience {
                 Audience::Elsewhere => BTreeMap::new(),
-                Audience::Here => checked_out(txn, |id| known.contains_key(id))?,
+                Audience::Here => checked_out_at(txn, |id| known.contains_key(id))?,
             };
             // TODO-someday(joel): a next step, the files left to review and a workspace's status are each worked out
             // afresh for every change on every request; keep them by the refs they were read from.
             let mut current = BTreeMap::new();
             let mut landed = Vec::new();
             for (id, change) in &known {
-                let workspace =
-                    workspaces.remove(id).map(|(path, state)| CheckedOutAt { path: path.display().to_string(), state });
+                let workspace = workspaces.remove(id);
                 current.insert(id.clone(), Concern { workspace, ..concern(txn, change, &viewer, &known)? });
                 for (land, version, files) in landed_left(txn, change, &viewer)? {
                     let task = Some(Task { what: What::Review { files }, urgency: Urgency::CatchUp });
@@ -283,4 +297,22 @@ fn urgency(change: &Change<'_>, viewer: &Identity, what: What, blocked: bool, cr
     }
     awaited.extend(crs.iter().flat_map(|cr| cr.asked_of(&change.owners)).cloned());
     Ok(if awaited.len() == 1 { Urgency::Sole } else { Urgency::Shared })
+}
+
+/// Where each of the changes `wanted` that is checked out is.
+pub(crate) fn checked_out_at<'txn>(
+    txn: &'txn Transaction<'txn>,
+    wanted: impl Fn(&ChangeId) -> bool,
+) -> Result<BTreeMap<ChangeId, CheckedOutAt>> {
+    let current = txn.current_workspace()?;
+    let at = checked_out(txn, wanted)?.into_iter().map(|(change, (workspace, path, state))| {
+        let role = match &workspace {
+            WorkspaceId::Main => WorkspaceRole::Main,
+            _ if is_dedicated(txn, txn.workspace(workspace.to_ref())?) => WorkspaceRole::Dedicated,
+            WorkspaceId::Linked(_) => WorkspaceRole::Shared,
+        };
+        let here = current.as_ref() == Some(&workspace);
+        Ok((change, CheckedOutAt { path: path.display().to_string(), state, here, role }))
+    });
+    at.collect()
 }

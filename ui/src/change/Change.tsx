@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   Action,
+  WorkspaceAction,
   ChangedFile,
   ChangeId,
   Detail,
@@ -25,7 +26,7 @@ import { count, phrase, stepTone, why } from "../words";
 import type { Cursor } from "./Drawn";
 import { FileDiff } from "./FileDiff";
 import { Files } from "./Files";
-import { Editor, Review, Stack, Track, Troubles } from "./Overview";
+import { Editor, Review, Stack, Track, Troubles, Workspace } from "./Overview";
 import { tree } from "./tree";
 import { LIMITS, type Limits, relatives, stack } from "./stack";
 
@@ -48,6 +49,20 @@ export function Change(route: Shown) {
   const { file, others } = route.tab === "overview" ? {} : route;
   return <Loaded detail={detail.data} open={open.data} stale={failure} tab={tab} file={file} others={others} />;
 }
+
+/** What to say in place of a view's files once it has none. */
+const EMPTY: Record<DiffView, [string, string]> = {
+  diff: ["No files", "It is the same as its parents."],
+  review: ["Nothing left to review", "You have read all that is asked of you."],
+  workspace: ["Nothing uncommitted", "Its workspace is as its latest commit."],
+};
+
+/** What to say of files asked for that a view does not have. */
+const GONE: Record<DiffView, string> = {
+  diff: "Not changed",
+  review: "Nothing left to review here",
+  workspace: "Nothing uncommitted here",
+};
 
 /** The most files to diff together. */
 const TOGETHER = 100;
@@ -117,7 +132,7 @@ function Loaded(props: {
     },
   });
   const { perform, choose, create } = shell;
-  const act = (action: Action) => perform([action]);
+  const act = (action: Action | WorkspaceAction) => perform([action]);
 
   // Keyed by the tip too, as what is listed is of it.
   const view: DiffView | undefined = tab === "overview" ? undefined : tab;
@@ -185,22 +200,67 @@ function Loaded(props: {
     }
     showFile(undefined, "replace");
   };
+  const placement = host.workspaces === undefined ? null : (now?.placement ?? null);
+  const checkOut = (then?: () => void) => perform([{ kind: "checkOut", change }], [], then);
+  const addWorkspace = (then?: () => void) => perform([{ kind: "addWorkspace", change }], [], then);
+  /** Do what needs the change checked out, once it is. */
+  const inWorkspace = (then: () => void) => {
+    if (placement?.kind !== "nowhere") {
+      then();
+      return;
+    }
+    const answers = [{ label: "Create workspace", run: () => addWorkspace(then) }];
+    if (placement.switchable) {
+      answers.push({ label: "Check out here", run: () => checkOut(then) });
+    }
+    shell.ask({
+      title: "Not checked out",
+      subject: called(change),
+      text: placement.switchable
+        ? "Check it out in this window, or in a workspace and window of its own."
+        : "It would get a workspace and window of its own.",
+      answers,
+    });
+  };
+  const deleteWorkspace =
+    placement?.kind === "checkedOut" && placement.role !== "main"
+      ? () => shell.deleteWorkspaces([{ change, here: placement.here }])
+      : undefined;
+  const openWorkspace = () => inWorkspace(() => host.workspaces!.open(change));
+  /** Both paths of a file that moved, so that it is the move that is recorded or undone. */
+  const pathsOf = (files: ChangedFile[]) =>
+    files.flatMap((file) => ("from" in file ? [file.from, file.path] : [file.path]));
+  const commit = (files: ChangedFile[], then?: () => void) =>
+    files.length > 0 && perform([{ kind: "commit", change, paths: pathsOf(files) }], [], then);
+  const discard = (files: ChangedFile[]) =>
+    files.length > 0 &&
+    shell.ask({
+      title: "Discard uncommitted work?",
+      subject: files.length === 1 ? files[0]!.path : count(files.length, "file"),
+      text: "It is recorded nowhere else, so this cannot be undone.",
+      answers: [{ label: "Discard", danger: true, run: () => act({ kind: "discard", change, paths: pathsOf(files) }) }],
+    });
+  /** Go on from the files shown, to what is left, from the first again after the last. */
+  const goOn = (paths: RepoPath[]) => () =>
+    stepTo(next ?? files.map(({ file }) => file.path).find((path) => !paths.includes(path)));
+  const commitShown = () => {
+    const shown = diffed.data?.files.map(({ file }) => file) ?? [];
+    commit(shown, goOn(shown.map(({ path }) => path)));
+  };
   const markShown = () => {
     if (diffed.data === undefined || diffed.data.files.length === 0) {
       return;
     }
     const { tip } = diffed.data;
     const paths = diffed.data.files.map(({ file }) => file.path);
-    // Then on to what is left, from the first again after the last.
-    const then = next ?? files.map(({ file }) => file.path).find((path) => !paths.includes(path));
-    perform([{ kind: "mark", change, land, tip, paths }], [], () => stepTo(then));
+    perform([{ kind: "mark", change, land, tip, paths }], [], goOn(paths));
   };
   const deleted = new Set(
     diffed.data?.files.filter(({ file }) => file.kind === "Deleted").map(({ file }) => file.path),
   );
   /** In the file itself, which one deleted has not, and a land is of no workspace. */
   const goToFile =
-    host.line === undefined || land !== null || deleted.size === (diffed.data?.files.length ?? 0)
+    placement === null || deleted.size === (diffed.data?.files.length ?? 0)
       ? undefined
       : () => {
           const at = cursor.current?.at() ?? { path: file!.path, line: 1 };
@@ -266,7 +326,7 @@ function Loaded(props: {
     });
   };
   const goToLine = (at: Required<FileAt>) =>
-    host.line === undefined ? showFile(at, "push", "diff") : host.line({ change, ...at });
+    placement === null ? showFile(at, "push", "diff") : inWorkspace(() => host.workspaces!.line({ change, ...at }));
   const mark = (files: ChangedFile[]) => {
     if (files.length > 0) {
       act({ kind: "mark", change, land, tip: listed.data!.tip, paths: files.map(({ path }) => path) });
@@ -305,7 +365,24 @@ function Loaded(props: {
   const review = { label: `Review ${count(detail.left, "file")}`, run: () => show("review") };
   /** The one thing to do now, where the UI can. */
   const main = (): { label: string; run(): void } | undefined => {
+    if (view === "workspace") {
+      const some = list.selected.length > 0 ? targets : files.map(({ file }) => file);
+      return some.length === 0 ? undefined : { label: `Commit ${count(some.length, "file")}`, run: () => commit(some) };
+    }
     switch (step?.kind) {
+      case "addCode":
+        if (placement?.kind === "nowhere") {
+          return placement.switchable
+            ? { label: "Check out here", run: checkOut }
+            : { label: "Create workspace", run: openWorkspace };
+        }
+        if (placement?.state === "uncommitted") {
+          return { label: "See uncommitted files", run: () => show("workspace") };
+        }
+        if (placement?.here === false) {
+          return { label: "Open workspace", run: openWorkspace };
+        }
+        break;
       case "unarchive":
         return { label: "Unarchive", run: () => act({ kind: "unarchive", change }) };
       case "fixParents":
@@ -345,6 +422,24 @@ function Loaded(props: {
     return tab !== "review" && detail.left > 0 && (land !== null || detail.reviewing !== "none") ? review : undefined;
   };
   const primary = main();
+  /** What to do with the files whose diffs are shown. */
+  const shownAct = () => {
+    const many = others.length > 0 ? count(diffed.data?.files.length ?? 0, "file") : undefined;
+    switch (view) {
+      case "review":
+        return {
+          label: many === undefined ? "Mark reviewed" : `Mark ${many} reviewed`,
+          title: "Mark reviewed (!m)",
+          run: markShown,
+        };
+      case "workspace":
+        return {
+          label: many === undefined ? "Commit" : `Commit ${many}`,
+          title: "Commit (!c)",
+          run: commitShown,
+        };
+    }
+  };
 
   const onChange = true;
   const only = (when: boolean, ...commands: Command[]) => (when ? commands : []);
@@ -371,6 +466,40 @@ function Loaded(props: {
       keys: ["!", "m"],
       label: "Mark reviewed",
       run: () => (file === undefined ? mark(targets) : markShown()),
+    }),
+    ...only(
+      view === "workspace",
+      {
+        keys: ["!", "c"],
+        label: "Commit",
+        run: () => (file === undefined ? commit(targets) : commitShown()),
+      },
+      { keys: ["!", "C"], label: "Commit all", run: () => commit(files.map(({ file }) => file)) },
+      ...only(file === undefined, { keys: ["!", "-", "c"], label: "Discard", run: () => discard(targets) }),
+    ),
+    ...only(placement?.kind === "nowhere" && !detail.archived, {
+      keys: ["!", "w", "c"],
+      label: "Create workspace",
+      onChange,
+      run: () => addWorkspace(),
+    }),
+    ...only(placement?.kind === "nowhere" && placement.switchable && !detail.archived, {
+      keys: ["!", "w", "o"],
+      label: "Check out here",
+      onChange,
+      run: () => checkOut(),
+    }),
+    ...only(placement?.kind === "checkedOut" && !placement.here, {
+      keys: ["!", "w", "g"],
+      label: "Go to workspace",
+      onChange,
+      run: openWorkspace,
+    }),
+    ...only(deleteWorkspace !== undefined, {
+      keys: ["!", "w", "d"],
+      label: "Delete workspace",
+      onChange,
+      run: () => deleteWorkspace!(),
     }),
     ...only(
       now !== null,
@@ -417,7 +546,8 @@ function Loaded(props: {
       }),
       { keys: ["!", "p", "f"], label: "Fix parents", run: () => act({ kind: "fixParents", change }) },
       {
-        keys: ["!", "c"],
+        // Where files are committed, that is what `c` is for.
+        keys: view === "workspace" ? [] : ["!", "c"],
         label: "Create child",
         onChange,
         run: () => create({ kind: "childOf", parents: [change] }),
@@ -448,7 +578,7 @@ function Loaded(props: {
     ["diff", "Diff", detail.files],
     ["review", "Review", detail.left],
   ];
-  if (now?.workspace?.state === "uncommitted" || tab === "workspace") {
+  if ((placement?.kind === "checkedOut" && placement.state === "uncommitted") || tab === "workspace") {
     names.push(["workspace", "Uncommitted"]);
   }
   const save = (action: Action) => act(action);
@@ -500,7 +630,8 @@ function Loaded(props: {
             onPrevious={previous && (() => stepTo(previous))}
             onNext={next && (() => stepTo(next))}
             onFile={goToFile}
-            onMark={view === "review" ? markShown : undefined}
+            act={shownAct()}
+            gone={GONE[view ?? "diff"]}
           />
         )
       ) : (
@@ -663,16 +794,17 @@ function Loaded(props: {
                     onAddParent={now === null ? undefined : addParent}
                     onRemoveParent={now === null ? undefined : (key) => removeParent(key as ChangeId)}
                   />
+                  {placement !== null && !(placement.kind === "nowhere" && detail.archived) && (
+                    <Workspace
+                      placement={placement}
+                      onOpen={placement.kind === "checkedOut" && !placement.here ? openWorkspace : undefined}
+                      onUncommitted={() => show("workspace")}
+                      onCheckOut={placement.kind === "nowhere" && placement.switchable ? () => checkOut() : undefined}
+                      onCreate={placement.kind === "nowhere" ? () => addWorkspace() : undefined}
+                      onDelete={deleteWorkspace}
+                    />
+                  )}
                   <dl className="facts">
-                    {now?.workspace != null && (
-                      <div>
-                        <dt>Workspace</dt>
-                        <dd>
-                          {now.workspace.path}
-                          {now.workspace.state !== "clean" && <span className="tag warn">{now.workspace.state}</span>}
-                        </dd>
-                      </div>
-                    )}
                     <div>
                       <dt>Tip</dt>
                       <dd title={detail.tip}>{detail.tip.slice(0, 10)}</dd>
@@ -695,8 +827,8 @@ function Loaded(props: {
             listed.error !== null && <p className="failed">{listed.error.message}</p>
           ) : files.length === 0 ? (
             <div className="empty">
-              <h2>{view === "review" ? "Nothing left to review" : "No files"}</h2>
-              <p>{view === "review" ? "You have read all that is asked of you." : "It is the same as its parents."}</p>
+              <h2>{EMPTY[view][0]}</h2>
+              <p>{EMPTY[view][1]}</p>
             </div>
           ) : (
             <Files
@@ -706,7 +838,16 @@ function Loaded(props: {
               onCursor={list.moveTo}
               onOpen={(file) => diff([file])}
               onFold={fold}
-              onMark={view === "review" ? mark : undefined}
+              acts={
+                view === "review"
+                  ? [{ sign: "✓", label: "Mark reviewed (!m)", run: mark }]
+                  : view === "workspace"
+                    ? [
+                        { sign: "↩", label: "Discard (!-c)", run: discard },
+                        { sign: "✓", label: "Commit (!c)", run: commit },
+                      ]
+                    : undefined
+              }
             />
           )}
         </main>
