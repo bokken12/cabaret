@@ -1,3 +1,2 @@
-{"action":"mark","reviewer":"me+claude@joel.place","file":"clippy.toml","revision":"f79725d65d2c9ef51f599c49690611b56d92530c"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/transaction/change.rs","revision":"f79725d65d2c9ef51f599c49690611b56d92530c"}
-{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/tests/integration/rebase.rs","revision":"f79725d65d2c9ef51f599c49690611b56d92530c"}
+{"action":"endorse","endorser":"me+claude@joel.place"}
+{"action":"set-reviewing","reviewing":"owners"}
