@@ -131,6 +131,16 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     staleTime: Infinity,
   });
   const diffed = useQuery({ ...diffOf(file?.path ?? ("" as RepoPath)), enabled: file !== undefined });
+  // Most of the UI's code, so loaded apart, but by when a file is opened. Suspense would hold it
+  // back for a while, to not flicker.
+  const drawn = useQuery({
+    queryKey: ["drawn"],
+    queryFn: () => import("./Drawn"),
+    enabled: view !== undefined && host.diff === undefined,
+    staleTime: Infinity,
+    structuralSharing: false,
+  });
+  const unshown = diffed.error ?? drawn.error;
   const nth = files.findIndex(({ file: { path } }) => path === file?.path);
   const beside = (by: number) => (nth < 0 ? undefined : files[nth + by]?.file.path);
   const [previous, next] = [beside(-1), beside(1)];
@@ -405,13 +415,14 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
       stale={stale}
     >
       {file !== undefined ? (
-        diffed.data === undefined ? (
-          <main>{diffed.error !== null && <p className="failed">{diffed.error.message}</p>}</main>
+        diffed.data === undefined || drawn.data === undefined ? (
+          <main>{unshown !== null && <p className="failed">{unshown.message}</p>}</main>
         ) : (
           <FileDiff
             path={file.path}
             line={file.line}
             diffed={diffed.data}
+            drawn={drawn.data.default}
             place={nth < 0 ? undefined : { nth: nth + 1, of: files.length }}
             split={split}
             scroller={scroller}

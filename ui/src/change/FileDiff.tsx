@@ -1,13 +1,11 @@
 /** How one file differs, with the rest of its view a step away. */
 
-import { lazy, type RefObject, Suspense } from "react";
+import type { RefObject } from "react";
 
 import type { ChangedFile, Diffed } from "../api.generated";
+import type Drawn from "./Drawn";
 import type { Text } from "./Drawn";
 import { KINDS, Name } from "./Files";
-
-// Highlighting is most of the UI's code, for pages of which most have none.
-const Drawn = lazy(() => import("./Drawn"));
 
 /** What there is to say of a diff without lines. */
 function unchanged(file: ChangedFile, { before }: Text): string {
@@ -37,6 +35,7 @@ export function FileDiff(props: {
   line?: number;
   /** `null` when the view does not diff the file, or no longer does. */
   diffed: Diffed | null;
+  drawn: typeof Drawn;
   /** Counted from one, among all of the view's files. */
   place?: { nth: number; of: number };
   split: boolean;
@@ -48,7 +47,7 @@ export function FileDiff(props: {
   /** Mark it reviewed, where that is what the view is for. */
   onMark?(): void;
 }) {
-  const { path, line, diffed, place, split, scroller, onPrevious, onNext, onMark } = props;
+  const { path, line, diffed, drawn: Drawn, place, split, scroller, onPrevious, onNext, onMark } = props;
   const contents = diffed?.contents;
   const body = () => {
     switch (contents?.kind) {
@@ -62,10 +61,8 @@ export function FileDiff(props: {
         return contents.hunks === "" ? (
           <Empty>{unchanged(diffed!.file, contents)}</Empty>
         ) : (
-          <Suspense>
-            {/* Another file starts from its own top. */}
-            <Drawn key={path} path={diffed!.file.path} text={contents} split={split} line={line} scroller={scroller} />
-          </Suspense>
+          // Another file starts from its own top.
+          <Drawn key={path} path={diffed!.file.path} text={contents} split={split} line={line} scroller={scroller} />
         );
     }
   };
