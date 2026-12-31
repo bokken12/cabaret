@@ -106,7 +106,7 @@ fn driver_runs_once_for_a_merge_that_review_makes_again() {
     let mut fixture = Fixture::new();
     fixture.root("main", &[(".gitattributes", "* merge=counted\n"), ("greeting.txt", "hello\n")]);
     let runs = fixture.outside("runs", "");
-    fixture.append_config(&format!("[merge \"counted\"]\n\tdriver = echo ran >> {} && cat %B >> %A\n", runs));
+    fixture.append_config(&format!("[merge \"counted\"]\n\tdriver = echo ran >> {runs} && cat %B >> %A\n"));
     fixture.create("child", "main", &alice());
     fixture.commit("child", &[("greeting.txt", "hi\n")]);
     fixture.mark_all("child");

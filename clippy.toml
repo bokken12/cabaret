@@ -1,2 +1,2 @@
 # the CLI dispatch match grows one arm per subcommand
-too-many-lines-threshold = 150
+too-many-lines-threshold = 200

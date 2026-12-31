@@ -283,6 +283,8 @@ pub struct LabeledRevision {
     revision: RevisionId,
 }
 
+type TipAndBases = (RevisionId, BTreeSet<RevisionId>);
+
 /// What was worked out of objects, which is the same each time but slow to work out.
 // TODO-someday(joel): these only grow; bound them, by the files listed rather than the diffs, if a server's do too far.
 #[derive(Default)]
@@ -296,7 +298,7 @@ pub struct Memos {
     /// What the log ending at each commit folds to.
     logs: Mutex<BTreeMap<ObjectId, Logged>>,
     /// The conflict markers a tip holds, by it and its bases.
-    conflicts: Mutex<BTreeMap<(RevisionId, BTreeSet<RevisionId>), BTreeSet<ConflictMarker>>>,
+    conflicts: Mutex<BTreeMap<TipAndBases, BTreeSet<ConflictMarker>>>,
 }
 
 impl<'txn> Change<'txn> {
