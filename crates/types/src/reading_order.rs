@@ -15,6 +15,9 @@ const UNNAMED: [&str; 5] = ["mod", "index", "lib", "main", "init"];
 /// Shorter names are too often ordinary words.
 const SHORTEST_NAME: usize = 3;
 
+/// Beyond this many bytes, what a diff adds is data, slow to look through and mentioning nothing.
+const LONGEST_READ: usize = 1 << 20;
+
 /// What files declaring an interface end in. Its implementation may never mention it, as
 /// `store.ml` does not `store.mli`.
 const INTERFACES: [&str; 5] = [".h", ".hpp", ".mli", ".pyi", ".d.ts"];
@@ -30,7 +33,8 @@ pub fn reading_order<T>(files: Vec<(T, String)>, path: impl Fn(&T) -> &RepoPath)
         root.at(components).files.push(index);
     }
     let named = named(&paths);
-    for ((_, added), mentioner) in files.iter().zip(&paths) {
+    let read = files.iter().zip(&paths).filter(|((_, added), _)| added.len() <= LONGEST_READ);
+    for ((_, added), mentioner) in read {
         for mentioned in words(added).iter().filter_map(|word| named.get(word)).flatten() {
             if mentioner.starts_with(mentioned) {
                 continue;

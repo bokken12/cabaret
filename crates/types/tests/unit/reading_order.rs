@@ -57,6 +57,18 @@ fn what_is_mentioned_is_pulled_up_to_just_before_its_first_mention() {
 }
 
 #[test]
+fn data_mentions_nothing() {
+    let weights = "zebra ".repeat(200_000);
+    check(
+        &[("model.onnx", &weights), ("zebra.rs", "")],
+        &expect![[r#"
+            model.onnx
+            zebra.rs
+        "#]],
+    );
+}
+
+#[test]
 fn mention_across_folders_orders_the_folders() {
     check(
         &[
