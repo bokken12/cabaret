@@ -1,0 +1,1 @@
+Page Up and Page Down scroll a diff, of one file or several, by what is in view less a little, and take the cursor to the first line then in view. Space does too: it used to move the cursor by a page and scroll only as far as that needed, which from the top was hardly at all.
