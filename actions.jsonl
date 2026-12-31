@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"pnpm-workspace.yaml","revision":"9e32cabb60b1fe99d3689778092c6eadc8cfb32a"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
