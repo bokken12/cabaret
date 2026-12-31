@@ -1,57 +1,39 @@
-/** Making a change, on some and under others. */
+/** Making a change, as a child of some or the parent of one. */
 
 import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useId, useState } from "react";
 
-import type { ChangeId, OpenChange } from "./api.generated";
+import type { ChangeId, OpenChange, Place } from "./api.generated";
 import { host } from "./host";
 import { Dialog } from "./overlays";
 
-/** What to start a new change from: those it is to go on, or those it is to go under. */
-export type Start = { on: ChangeId[] } | { under: ChangeId[] };
-
-/** `from` and all that is reached from it by `next`. */
-function reach(from: ChangeId[], next: (change: ChangeId) => ChangeId[]): Set<ChangeId> {
-  const reached = new Set(from);
-  // A set goes on to those added to it on the way.
-  for (const change of reached) {
-    next(change).forEach((each) => reached.add(each));
-  }
-  return reached;
-}
-
-export function placing(open: OpenChange[]) {
-  const parents = new Map(open.map(({ change, parents }) => [change, parents]));
-  const parentsOf = (change: ChangeId) => parents.get(change) ?? [];
-  const childrenOf = (of: ChangeId) => open.filter(({ parents }) => parents.includes(of)).map(({ change }) => change);
-  const above = (from: ChangeId[]) => reach(from, childrenOf);
-  const below = (from: ChangeId[]) => reach(from, parentsOf);
-  /** Those of `changes` that `reached` from no other gets to. */
-  const outermost = (changes: ChangeId[], reached: typeof above) =>
-    changes.filter((change) => !changes.some((other) => other !== change && reached([other]).has(change)));
+/** Which of `open` can be the parents of a new change together. */
+export function parentage(open: OpenChange[]) {
+  const parentsOf = new Map(open.map(({ change, parents }) => [change, parents]));
+  const ancestors = (changes: ChangeId[]): Set<ChangeId> => {
+    const found = new Set(changes.flatMap((change) => parentsOf.get(change) ?? []));
+    // A set iterates over what is added to it on the way.
+    for (const change of found) {
+      parentsOf.get(change)?.forEach((parent) => found.add(parent));
+    }
+    return found;
+  };
   return {
-    /** `parents` without any that another of them is on, to be landed into by way of it. */
-    parents: (parents: ChangeId[]) => outermost(parents, below),
-    /** `children` without any on another of them. */
-    children: (children: ChangeId[]) => outermost(children, above),
-    /** What else a change on `parents` and under `children` could be on. */
-    otherParents(parents: ChangeId[], children: ChangeId[]): OpenChange[] {
-      const not = above(children).union(below(parents));
-      return open.filter(({ change }) => !not.has(change));
+    /** `parents` without the ancestors of others, which it has as ancestors anyway. */
+    settle: (parents: ChangeId[]) => parents.filter((parent) => !ancestors(parents).has(parent)),
+    /** What could be a parent besides `parents`. */
+    others(parents: ChangeId[]): OpenChange[] {
+      const taken = ancestors(parents).union(new Set(parents));
+      return open.filter(({ change }) => !taken.has(change));
     },
-    otherChildren(parents: ChangeId[], children: ChangeId[]): OpenChange[] {
-      const not = below(parents).union(above(children));
-      return open.filter(({ change }) => !not.has(change));
-    },
-    /** What `children` are on now, for a change to go between. */
-    between: (children: ChangeId[]) => outermost([...new Set(children.flatMap(parentsOf))], below),
   };
 }
 
 function Picker(props: {
   label: string;
   chosen: ChangeId[];
-  offered: OpenChange[];
+  /** What else to choose from, or nothing where what is chosen is settled elsewhere. */
+  offered: OpenChange[] | undefined;
   called(change: ChangeId): string;
   onChange(chosen: ChangeId[]): void;
 }) {
@@ -62,7 +44,7 @@ function Picker(props: {
   // None until asked for, so that Enter in a field left alone creates the change.
   const [at, setAt] = useState<number>();
   const words = text.toLowerCase().split(/\s+/);
-  const matching = offered.filter(({ change, title }) => {
+  const matching = (offered ?? []).filter(({ change, title }) => {
     const name = `${title ?? ""} ${change}`.toLowerCase();
     return words.every((word) => name.includes(word));
   });
@@ -97,38 +79,42 @@ function Picker(props: {
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <div className="picker">
+      <div className={offered === undefined ? "picker settled" : "picker"}>
         {chosen.map((change) => (
           <span key={change} className="chip">
             <span>{called(change)}</span>
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={`Remove ${called(change)}`}
-              onClick={() => onChange(chosen.filter((each) => each !== change))}
-            >
-              ×
-            </button>
+            {offered !== undefined && (
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={`Remove ${called(change)}`}
+                onClick={() => onChange(chosen.filter((each) => each !== change))}
+              >
+                ×
+              </button>
+            )}
           </span>
         ))}
-        <input
-          id={id}
-          role="combobox"
-          autoComplete="off"
-          aria-expanded={open}
-          aria-controls={`${id}-list`}
-          aria-activedescendant={active === undefined ? undefined : `${id}-${active.change}`}
-          placeholder={chosen.length === 0 ? "None" : ""}
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            setOpen(true);
-            setAt(event.target.value === "" ? undefined : 0);
-          }}
-          onMouseDown={() => setOpen(true)}
-          onBlur={reset}
-          onKeyDown={onKeyDown}
-        />
+        {offered !== undefined && (
+          <input
+            id={id}
+            role="combobox"
+            autoComplete="off"
+            aria-expanded={open}
+            aria-controls={`${id}-list`}
+            aria-activedescendant={active === undefined ? undefined : `${id}-${active.change}`}
+            placeholder={chosen.length === 0 ? "None" : ""}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              setOpen(true);
+              setAt(event.target.value === "" ? undefined : 0);
+            }}
+            onMouseDown={() => setOpen(true)}
+            onBlur={reset}
+            onKeyDown={onKeyDown}
+          />
+        )}
         {open && (
           // Focus stays in the input, whose leaving closes this.
           <ul id={`${id}-list`} role="listbox" aria-label={label} onMouseDown={(event) => event.preventDefault()}>
@@ -157,23 +143,19 @@ function Picker(props: {
 }
 
 export function CreateDialog(props: {
-  start: Start;
-  trunk: ChangeId;
+  start: Place;
   called(change: ChangeId): string;
-  onDone(made: { title: string; parents: ChangeId[]; children: ChangeId[] }): void;
+  onDone(made: { title: string; place: Place }): void;
   onClose(): void;
 }) {
-  const { start, trunk } = props;
-  const { data: open, error } = useQuery({ queryKey: ["changes"], queryFn: () => host.call("changes", {}) });
+  const { start } = props;
+  const { data: open = [], error } = useQuery({ queryKey: ["changes"], queryFn: () => host.call("changes", {}) });
   const [title, setTitle] = useState("");
-  const [under, setUnder] = useState("under" in start ? start.under : []);
-  // Until chosen, they follow from the children.
-  const [picked, setPicked] = useState("on" in start ? start.on : undefined);
-  const places = placing(open ?? []);
-  const children = places.children(under);
-  const parents =
-    picked !== undefined ? places.parents(picked) : children.length === 0 ? [trunk] : places.between(children);
-  const titles = new Map(open?.map(({ change, title }) => [change, title]));
+  const [chosen, setChosen] = useState(start.kind === "childOf" ? start.parents : []);
+  const [child, setChild] = useState(start.kind === "parentOf" ? start.child : undefined);
+  const { settle, others } = parentage(open);
+  const parents = child === undefined ? settle(chosen) : (open.find(({ change }) => change === child)?.parents ?? []);
+  const titles = new Map(open.map(({ change, title }) => [change, title]));
   const called = (change: ChangeId) => titles.get(change) ?? props.called(change);
   return (
     <Dialog title="New change" onClose={props.onClose}>
@@ -181,7 +163,8 @@ export function CreateDialog(props: {
         className="create"
         onSubmit={(event) => {
           event.preventDefault();
-          props.onDone({ title: title.trim(), parents, children });
+          const place: Place = child === undefined ? { kind: "childOf", parents } : { kind: "parentOf", child };
+          props.onDone({ title: title.trim(), place });
         }}
       >
         <input
@@ -194,17 +177,18 @@ export function CreateDialog(props: {
         <Picker
           label="Parents"
           chosen={parents}
-          offered={places.otherParents(parents, children)}
+          offered={child === undefined ? others(parents) : undefined}
           called={called}
-          onChange={setPicked}
+          onChange={setChosen}
         />
         <Picker
-          label="Children"
-          chosen={children}
-          offered={places.otherChildren(picked === undefined ? [] : parents, children)}
+          label="Child"
+          chosen={child === undefined ? [] : [child]}
+          offered={open.filter(({ change, parents }) => change !== child && parents.length > 0)}
           called={called}
-          onChange={setUnder}
+          onChange={(chosen) => setChild(chosen.at(-1))}
         />
+        {child !== undefined && <p className="note">Takes the parents of {called(child)}, and becomes its parent.</p>}
         {error !== null && <p className="failed">{error.message}</p>}
         <footer>
           <button type="button" onClick={props.onClose}>

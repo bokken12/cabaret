@@ -44,11 +44,6 @@ pub enum Place<'a> {
     ChildOf(&'a NEBTreeSet<ChangeId>),
     /// Goes between this change and its present parents.
     ParentOf(&'a ChangeIdRef),
-    /// Goes on `parents` and under `children`, which land through it into whatever it lands into.
-    Between {
-        parents: &'a NEBTreeSet<ChangeId>,
-        children: &'a BTreeSet<ChangeId>,
-    },
 }
 
 /// What [`Cabaret::rebase`] did.
@@ -484,14 +479,9 @@ impl Cabaret {
         allow: &BTreeSet<SafeguardKind>,
         fill: impl FnOnce(&mut Change<'_>) -> Result<T>,
     ) -> Result<T> {
-        let child_ids = match place {
-            Place::ChildOf(_) => BTreeSet::new(),
-            Place::ParentOf(child_id) => BTreeSet::from([child_id.to_owned()]),
-            Place::Between { children, .. } => children.clone(),
-        };
         let (parent_ids, tip) = self.store.query(|txn| {
             let parent_ids = match place {
-                Place::ChildOf(parents) | Place::Between { parents, .. } => parents.clone(),
+                Place::ChildOf(parent_ids) => parent_ids.clone(),
                 Place::ParentOf(child_id) => NEBTreeSet::try_from_set(txn.change(child_id)?.parents.clone())
                     .ok_or_else(|| format!("{child_id} has no base to create a parent from"))?,
             };
@@ -499,10 +489,13 @@ impl Cabaret {
             Ok((parent_ids, tip))
         })?;
         let mut ops = vec![ChangeOp::Insert { id: change_id, tip }];
-        ops.extend(child_ids.iter().map(|child_id| ChangeOp::Update(child_id)));
+        if let Place::ParentOf(child_id) = place {
+            ops.push(ChangeOp::Update(child_id));
+        }
         self.store.transact_(allow, &ops, |txn, changes| {
             let (change, children) = changes.split_first_mut().expect("the new change is inserted");
-            if let (Place::ParentOf(_), [child]) = (place, &*children)
+            let child = children.first_mut();
+            if let Some(child) = &child
                 && child.parents != *parent_ids.as_ref()
             {
                 Err(format!(
@@ -511,13 +504,6 @@ impl Cabaret {
                 ))?;
             }
             check_id(txn, change_id)?;
-            let mut ancestors = BTreeSet::new();
-            for parent_id in &parent_ids {
-                ancestors.append(&mut txn.ancestors(parent_id)?);
-            }
-            if let Some(child_id) = ancestors.intersection(&child_ids).next() {
-                Err(format!("{change_id} cannot be both on and under {child_id}"))?;
-            }
             let (_, rest) = parent_ids.nonempty_iter().next();
             for parent_id in rest {
                 change.merge(parent_id, txn.tip(parent_id)?, "create")?;
@@ -525,13 +511,9 @@ impl Cabaret {
             let filled = fill(change)?;
             change.set_parents(parent_ids.as_ref());
             change.record(LogAction::AddOwner { owner: owner.clone() });
-            if !matches!(place, Place::ParentOf(_)) {
-                change.check_parents_fixed()?;
-            }
-            for child in children {
-                let mut parents = &child.parents - &ancestors;
-                parents.insert(change_id.to_owned());
-                child.set_parents(&parents);
+            match child {
+                Some(child) => child.set_parents(&BTreeSet::from([change_id.to_owned()])),
+                None => change.check_parents_fixed()?,
             }
             Ok(filled)
         })

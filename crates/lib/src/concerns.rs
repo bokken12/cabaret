@@ -23,7 +23,7 @@ use crate::{
 pub struct Concerns {
     pub viewer: Identity,
     pub synced: Freshness,
-    /// The change that others are made on unless told otherwise.
+    /// The parent of a new change unless told otherwise.
     pub trunk: ChangeId,
     /// By id, each as it now is before as lands left it.
     pub changes: Vec<Concern>,
@@ -120,7 +120,7 @@ pub struct CheckedOutAt {
     pub state: WorkspaceState,
 }
 
-/// A change that others can be put on or under.
+/// A change that can be the parent or the child of others.
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenChange {
@@ -202,7 +202,7 @@ impl Cabaret {
     }
 }
 
-/// The changes among `current` that concern the viewer, or that those or `landed` are on.
+/// The changes among `current` that concern the viewer, or that are ancestors of those or of `landed`.
 fn with_ancestors(current: &BTreeMap<ChangeId, Concern>, landed: &[Concern]) -> BTreeSet<ChangeId> {
     let concerning = current.values().filter(|concern| concern.concerns()).map(|concern| concern.change.clone());
     let mut frontier: VecDeque<ChangeId> =

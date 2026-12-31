@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, useCallback, useMemo, useState } from "react";
 
-import type { Action, Concern, Create, Concerns, Done, Safeguard, SafeguardKind } from "../api.generated";
+import type { Action, Concern, Create, Concerns, Done, Place, Safeguard, SafeguardKind } from "../api.generated";
 import { type Command, Keys, Pending, useCommands } from "../commands";
-import { CreateDialog, type Start } from "../create";
+import { CreateDialog } from "../create";
 import { host } from "../host";
 import { Help, Menu, type Notice, type Point, Refusal, Toast } from "../overlays";
 import { count, isStale, phrase, shortName, synced, tone, VERBS, WHY } from "../words";
@@ -13,7 +13,7 @@ import { namer, type Section, type SectionName, sections } from "./sections";
 
 const HEADINGS: Record<SectionName, string> = { inbox: "Inbox", outbox: "Outbox", workspaces: "Workspaces" };
 
-/** Over what each section says of a change, and who else is on it. */
+/** Over what each section says of a change, and who else owns it. */
 const LABELS: Record<SectionName, [string, string]> = {
   inbox: ["Your move", "Other owners"],
   outbox: ["Next step", "Other owners"],
@@ -73,8 +73,8 @@ type Doing = Action | ({ kind: "create" } & Omit<Create, "allow">);
 
 function ask(doing: Doing, allow: SafeguardKind[]) {
   if (doing.kind === "create") {
-    const { title, parents, children } = doing;
-    return host.call("create", { title, parents, children, allow });
+    const { title, place } = doing;
+    return host.call("create", { title, place, allow });
   }
   return host.call("perform", { action: doing, allow });
 }
@@ -83,7 +83,7 @@ type Over =
   | { kind: "help" }
   | { kind: "menu"; at: Point }
   | { kind: "page menu"; at: Point }
-  | { kind: "create"; start: Start }
+  | { kind: "create"; start: Place }
   | { kind: "refused"; safeguards: Safeguard[]; left: Doing[]; allow: SafeguardKind[] };
 
 export function Home() {
@@ -172,7 +172,7 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
   const perform = (actions: Doing[], allow: SafeguardKind[] = []) => work.mutate({ actions, allow });
 
   const called = namer(home);
-  const create = (start: Start) => setOver({ kind: "create", start });
+  const create = (start: Place) => setOver({ kind: "create", start });
   const these = targets.map(({ concern }) => concern.change);
   const each = (
     keys: string[],
@@ -202,19 +202,24 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
     { keys: ["Escape"], label: "Clear", run: () => (notice === undefined ? setAnchor(undefined) : dismiss()) },
     { keys: ["R"], label: "Reload", onPage: true, run: () => void queries.invalidateQueries() },
     { keys: ["?"], label: "Keys", onPage: true, run: () => setOver({ kind: "help" }) },
-    { keys: ["!", "n"], label: "New change", onPage: true, run: () => create({ under: [] }) },
+    {
+      keys: ["!", "n"],
+      label: "New change",
+      onPage: true,
+      run: () => create({ kind: "childOf", parents: [home.trunk] }),
+    },
     { keys: ["Enter"], label: "Open", onChange: true, run: () => cursor !== undefined && open(cursor.key) },
     {
       keys: ["!", "c"],
-      label: "New change on this",
+      label: "Create child",
       onChange: true,
-      run: () => these.length > 0 && create({ on: these }),
+      run: () => these.length > 0 && create({ kind: "childOf", parents: these }),
     },
     {
       keys: ["!", "p", "c"],
-      label: "New change under this",
+      label: "Create parent",
       onChange: true,
-      run: () => these.length > 0 && create({ under: these }),
+      run: () => cursor !== undefined && create({ kind: "parentOf", child: cursor.concern.change }),
     },
     each(["!", "r"], "Rebase", ({ change }) => ({ kind: "rebase", change })),
     each(["!", "l"], "Land", ({ change }) => ({ kind: "land", change })),
@@ -263,7 +268,7 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
           className="quiet"
           title="New change (!n)"
           aria-label="New change"
-          onClick={() => create({ under: [] })}
+          onClick={() => create({ kind: "childOf", parents: [home.trunk] })}
         >
           +
         </button>
@@ -321,7 +326,6 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
       {over?.kind === "create" && (
         <CreateDialog
           start={over.start}
-          trunk={home.trunk}
           called={called}
           onClose={close}
           onDone={(made) => {

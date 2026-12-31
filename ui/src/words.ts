@@ -186,7 +186,7 @@ export function concerning(safeguard: Safeguard, viewer: Identity): Concerning {
         more: safeguard.owners.length === 0 ? "Nobody owns it." : `It belongs to ${who(safeguard.owners)}.`,
       };
     case "open-children":
-      return { what: "Other changes are on it", more: `Still to land into it: ${changes(safeguard.children)}.` };
+      return { what: "It has open children", more: `Still to land into it: ${changes(safeguard.children)}.` };
     case "ownerless":
       return { what: "Nobody would own it" };
     case "parent-conflicted":

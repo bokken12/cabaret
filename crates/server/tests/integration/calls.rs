@@ -50,15 +50,19 @@ fn safeguards_refuse_until_allowed() {
 }
 
 #[test]
-fn creates_between_changes() {
+fn creates_changes_where_placed() {
     let fixture = stack();
     let app = app(&fixture);
-    let create =
-        |parents: &str| format!(r#"{{"title":"Between","parents":[{parents}],"children":["top"],"allow":[]}}"#);
-    check(&app, "create", &create(""), &expect!["400 Given collection was empty at line 1 column 31"]);
-    let (_, made) = call(&app, "create", &create(r#""bottom""#));
+    let create = |place: &str| format!(r#"{{"title":"New","place":{place},"allow":[]}}"#);
+    check(
+        &app,
+        "create",
+        &create(r#"{"kind":"childOf","parents":[]}"#),
+        &expect!["400 Given collection was empty at line 1 column 54"],
+    );
+    let (_, made) = call(&app, "create", &create(r#"{"kind":"parentOf","child":"top"}"#));
     let id = made.split(r#""created":""#).nth(1).and_then(|rest| rest.split('"').next()).expect(&made);
-    expect![[r#"{"kind":"done","report":"created “Between”","created":"<id>","complete":true}"#]]
+    expect![[r#"{"kind":"done","report":"created “New”","created":"<id>","complete":true}"#]]
         .assert_eq(&made.replace(id, "<id>"));
     // By id, which is random for the new one.
     let (_, changes) = call(&app, "changes", "{}");
@@ -66,7 +70,7 @@ fn creates_between_changes() {
     let mut changes: Vec<_> = changes.trim_matches(['[', ']']).lines().collect();
     changes.sort_unstable();
     expect![[r#"
-        {"change":"<id>","title":"Between","parents":["bottom"]}
+        {"change":"<id>","title":"New","parents":["bottom"]}
         {"change":"behind","title":"behind","parents":["bottom"]}
         {"change":"bottom","title":"bottom","parents":["main"]}
         {"change":"main","title":null,"parents":[]}

@@ -620,7 +620,7 @@ dialog:has(.create) {
   outline-offset: 1px;
 }
 
-.editor .picker {
+.editor .picker:not(.settled) {
   border-color: var(--vscode-input-border, var(--border));
   background: var(--vscode-input-background);
   color: var(--vscode-input-foreground);
@@ -641,6 +641,11 @@ dialog:has(.create) {
   background: none;
 }
 
+.picker.settled {
+  border-color: transparent;
+  background: none;
+}
+
 .chip {
   display: flex;
   max-width: 100%;
@@ -653,6 +658,10 @@ dialog:has(.create) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.settled .chip {
+  padding-right: 0.5em;
 }
 
 .chip button,

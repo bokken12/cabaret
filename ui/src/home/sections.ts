@@ -8,7 +8,7 @@ export type HomeNode = {
   key: string;
   parents: string[];
   concern: Concern;
-  /** Whether the section is about it, rather than about something on it. */
+  /** Whether the section is about it, rather than about a descendant of it. */
   about: boolean;
 };
 

@@ -110,7 +110,7 @@ export function layout<N extends GraphNode>(nodes: N[]): Layout<N> {
   return { rows, edges };
 }
 
-/** Everything `key` is on or that is on it, itself included. */
+/** The ancestors and descendants of `key`, itself included. */
 export function stackOf(edges: Edge[], key: string): Set<string> {
   const reach = (from: "parent" | "child", to: "parent" | "child") => {
     const found = new Set([key]);

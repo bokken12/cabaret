@@ -3,8 +3,7 @@
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, Error, Identity, Landing, Pathspec, Place, Rebase, RepoPaths, Result, Reviewing,
-    RevisionId,
+    Cabaret, ChangeAt, ChangeId, Error, Identity, Landing, Pathspec, Rebase, RepoPaths, Result, Reviewing, RevisionId,
     safeguard::{Safeguard, SafeguardKind},
 };
 use nonempty_collections::NEBTreeSet;
@@ -67,7 +66,7 @@ pub enum Action {
         change: ChangeId,
         parent: ChangeId,
     },
-    /// Replace its archived parents with their own, and drop those that others are on.
+    /// Replace its archived parents with their own, and drop those that are ancestors of others.
     FixParents {
         change: ChangeId,
     },
@@ -292,25 +291,37 @@ impl Call for Perform {
     fn wrote(response: &Performed) -> bool { matches!(response, Performed::Done(_)) }
 }
 
-/// Create a change titled `title` on `parents` and under `children`, passing the safeguards in
-/// `allow` should they refuse it.
+/// Create a change titled `title`, passing the safeguards in `allow` should they refuse it.
 #[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct Create {
     pub title: String,
-    #[ts(as = "BTreeSet<ChangeId>")]
-    pub parents: NEBTreeSet<ChangeId>,
-    pub children: BTreeSet<ChangeId>,
+    pub place: Place,
     pub allow: BTreeSet<SafeguardKind>,
+}
+
+/// [`cabaret_lib::Place`], as the UI gives it.
+#[derive(Debug, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Place {
+    ChildOf {
+        #[ts(as = "BTreeSet<ChangeId>")]
+        parents: NEBTreeSet<ChangeId>,
+    },
+    /// Its parents become those of the new change, which becomes its only one.
+    ParentOf { child: ChangeId },
 }
 
 impl Call for Create {
     type Response = Performed;
 
     fn answer(self, cabaret: &Cabaret) -> Result<Performed> {
-        let Self { title, parents, children, allow } = self;
+        let Self { title, place, allow } = self;
         let id = cabaret.generate_id()?;
-        let place = Place::Between { parents: &parents, children: &children };
+        let place = match &place {
+            Place::ChildOf { parents } => cabaret_lib::Place::ChildOf(parents),
+            Place::ParentOf { child } => cabaret_lib::Place::ParentOf(child),
+        };
         performed(cabaret.create_placed(&id, &title, place, &cabaret.identity()?, &allow).and_then(|()| {
             let report = format!("created {}", cabaret.called(&id)?);
             Ok(Done { report, created: Some(id), complete: true })

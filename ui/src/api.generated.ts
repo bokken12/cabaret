@@ -51,7 +51,7 @@ awaited: number, workspace: CheckedOutAt | null, };
  */
 export type Concerns = { viewer: Identity, synced: Freshness, 
 /**
- * The change that others are made on unless told otherwise.
+ * The parent of a new change unless told otherwise.
  */
 trunk: ChangeId, 
 /**
@@ -60,10 +60,9 @@ trunk: ChangeId,
 changes: Array<Concern>, };
 
 /**
- * Create a change titled `title` on `parents` and under `children`, passing the safeguards in
- * `allow` should they refuse it.
+ * Create a change titled `title`, passing the safeguards in `allow` should they refuse it.
  */
-export type Create = { title: string, parents: Array<ChangeId>, children: Array<ChangeId>, allow: Array<SafeguardKind>, };
+export type Create = { title: string, place: Place, allow: Array<SafeguardKind>, };
 
 /**
  * What an action came to.
@@ -110,7 +109,7 @@ export type NamedChange = { id: ChangeId, title: string | null, };
 export type NextStep = { "kind": "unarchive" } | { "kind": "addCode" } | { "kind": "fixParents" } | { "kind": "resolveConflicts", files: Array<RepoPath>, } | { "kind": "resolveParentConflicts", parents: Array<ChangeId>, } | { "kind": "rebase", parents: Array<ChangeId>, } | { "kind": "fixObligations", broken: { [key in RepoPath]: string }, } | { "kind": "sync" } | { "kind": "fixCrs", asked: Array<Identity>, } | { "kind": "requestReview" } | { "kind": "review", reviewers: Array<Identity>, } | { "kind": "addOwners" } | { "kind": "endorse", owners: Array<Identity>, } | { "kind": "landParents", parents: Array<ChangeId>, } | { "kind": "land", into: ChangeId, } | { "kind": "queued", into: ChangeId, } | { "kind": "landAgain", into: ChangeId, reason: string | null, };
 
 /**
- * A change that others can be put on or under.
+ * A change that can be the parent or the child of others.
  */
 export type OpenChange = { change: ChangeId, title: string | null, parents: Array<ChangeId>, };
 
@@ -120,6 +119,11 @@ export type OpenChange = { change: ChangeId, title: string | null, parents: Arra
 export type Perform = { action: Action, allow: Array<SafeguardKind>, };
 
 export type Performed = { "kind": "done" } & Done | { "kind": "refused", safeguards: Array<Safeguard>, };
+
+/**
+ * [`cabaret_lib::Place`], as the UI gives it.
+ */
+export type Place = { "kind": "childOf", parents: Array<ChangeId>, } | { "kind": "parentOf", child: ChangeId, };
 
 export type RepoPath = string & { readonly is: "RepoPath" };
 
