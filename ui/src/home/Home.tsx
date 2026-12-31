@@ -202,7 +202,7 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
     { keys: ["Escape"], label: "Clear", run: () => (notice === undefined ? setAnchor(undefined) : dismiss()) },
     { keys: ["R"], label: "Reload", onPage: true, run: () => void queries.invalidateQueries() },
     { keys: ["?"], label: "Keys", onPage: true, run: () => setOver({ kind: "help" }) },
-    { keys: ["!", "n"], label: "New change", onPage: true, run: () => create({ on: [home.trunk] }) },
+    { keys: ["!", "n"], label: "New change", onPage: true, run: () => create({ under: [] }) },
     { keys: ["Enter"], label: "Open", onChange: true, run: () => cursor !== undefined && open(cursor.key) },
     {
       keys: ["!", "c"],
@@ -263,7 +263,7 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
           className="quiet"
           title="New change (!n)"
           aria-label="New change"
-          onClick={() => create({ on: [home.trunk] })}
+          onClick={() => create({ under: [] })}
         >
           +
         </button>
