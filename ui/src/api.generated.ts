@@ -83,6 +83,16 @@ export type ConflictMarker = { path: RepoPath,
  */
 line: number, };
 
+export type Contents = { "kind": "binary" } | { "kind": "large" } | { "kind": "text", 
+/**
+ * Empty where the file is not on this side.
+ */
+before: string, after: string, 
+/**
+ * How they differ, as the hunks of a unified diff.
+ */
+hunks: string, };
+
 /**
  * Create a change titled `title`, passing the safeguards in `allow` should they refuse it.
  */
@@ -123,6 +133,15 @@ now: Now | null, };
  * what the workspace holding it has on disk.
  */
 export type DiffView = "diff" | "review" | "workspace";
+
+/**
+ * How a view diffs one file.
+ */
+export type Diffed = { 
+/**
+ * The tip it was diffed at, which is what reading it reviews.
+ */
+tip: RevisionId, file: ChangedFile, contents: Contents, };
 
 /**
  * What an action came to.
@@ -169,6 +188,11 @@ export type GetChanges = Record<symbol, never>;
  * The changes that concern the viewer.
  */
 export type GetConcerns = Record<symbol, never>;
+
+/**
+ * How `view` diffs one file of what [`GetChange`] has, if it does.
+ */
+export type GetDiff = { change: ChangeId, land: RevisionId | null, view: DiffView, path: RepoPath, };
 
 /**
  * The files `view` diffs of what [`GetChange`] has.
@@ -331,6 +355,7 @@ export type Calls = {
   changes: { request: GetChanges; response: Array<OpenChange> };
   concerns: { request: GetConcerns; response: Concerns };
   create: { request: Create; response: Performed };
+  diff: { request: GetDiff; response: Diffed | null };
   files: { request: GetFiles; response: Files };
   people: { request: GetPeople; response: Array<Identity> };
   perform: { request: Perform; response: Performed };

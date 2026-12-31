@@ -1359,3 +1359,73 @@ section .files {
     gap: 1.6rem;
   }
 }
+
+/* A diff has the window to itself, and scrolls within it. */
+#root:has(> main.diff) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+main.diff {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin: 0;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+
+.diff > header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.35rem 1rem;
+  min-height: 2.75rem;
+}
+
+.diff h1 {
+  overflow: hidden;
+  flex: 1;
+  font: 0.93em var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff .kind,
+.diff .folder {
+  color: var(--muted);
+}
+
+.diff .kind {
+  font: 0.85em var(--mono);
+}
+
+.diff nav {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawn {
+  --diffs-font-family: var(--mono);
+  --diffs-addition-color-override: var(--good);
+  --diffs-deletion-color-override: var(--bad);
+  --diffs-light-bg: var(--background);
+  --diffs-dark-bg: var(--background);
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.diff button.quiet {
+  padding: 0.3em 0.45em;
+  font-size: 0.93em;
+}
+
+/* In line with a page as wide as the window. */
+#root:has(> main.diff) > .bar {
+  padding: 0 1rem;
+}

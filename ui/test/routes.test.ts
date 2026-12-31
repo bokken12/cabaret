@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import type { ChangeId, RevisionId } from "../src/api.generated";
+import type { ChangeId, RepoPath, RevisionId } from "../src/api.generated";
 import { href, parse, type Route } from "../src/routes";
 
 const change = "wip/50% faster" as ChangeId;
@@ -11,6 +11,16 @@ test.each<[Route, string]>([
   [
     { kind: "change", change, land: "5ba0304f" as RevisionId, tab: "review" },
     "/changes/wip%2F50%25%20faster/review?land=5ba0304f",
+  ],
+  [
+    {
+      kind: "change",
+      change,
+      land: null,
+      tab: "diff",
+      file: { path: "src/what? 100%/#1 [a].rs" as RepoPath, line: 12 },
+    },
+    "/changes/wip%2F50%25%20faster/diff/src/what%3F%20100%25/%231%20%5Ba%5D.rs?line=12",
   ],
 ])("%o is at %s", (route, at) => {
   expect(href(route)).toBe(at);

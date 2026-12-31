@@ -8,10 +8,10 @@ export type Host = {
   call<Name extends CallName>(name: Name, request: Calls[Name]["request"]): Promise<Calls[Name]["response"]>;
   /** Hear of anything the core is asked about having perhaps changed. */
   onMoved(moved: () => void): void;
-  /** Show how `files` differ. */
-  diff(diffing: Diffing): void;
-  /** Go to a line of the code. */
-  line(line: Line): void;
+  /** Show how `files` differ, where the host has diffs of its own. */
+  diff?(diffing: Diffing): void;
+  /** Go to a line of the code, where the host has code to go to. */
+  line?(line: Line): void;
 };
 
 /** A browser, whose server answers calls over HTTP. */
@@ -31,23 +31,6 @@ function browser(): Host {
           moved();
         }
       });
-    },
-    diff({ change, land, view, files }) {
-      const query = new URLSearchParams({ change, view });
-      if (land !== null) {
-        query.set("land", land);
-      }
-      for (const file of files) {
-        // Both ends of a rename, which is only seen as one with its source in view.
-        if ("from" in file) {
-          query.append("path", file.from);
-        }
-        query.append("path", file.path);
-      }
-      location.assign(`/diff?${query}`);
-    },
-    line({ change, path, line }) {
-      location.assign(`/line?${new URLSearchParams({ change, path, line: String(line) })}`);
     },
   };
 }

@@ -1242,6 +1242,18 @@ fn view_diff<'txn>(
     view: DiffView,
     pathspecs: &[Pathspec],
 ) -> Result<ViewDiff> {
+    let ViewDiff { tip, files } = unordered_view_diff(txn, audience, at, view, pathspecs)?;
+    Ok(ViewDiff { tip, files: in_reading_order(txn, files)? })
+}
+
+/// See [`Cabaret::view_diff`]. Ordering its files is most of the work, which one file has no use for.
+pub(crate) fn unordered_view_diff<'txn>(
+    txn: &'txn Transaction<'txn>,
+    audience: Audience,
+    at: ChangeAt<'_>,
+    view: DiffView,
+    pathspecs: &[Pathspec],
+) -> Result<ViewDiff> {
     let change = viewed(txn, at)?;
     let tip = change.tip;
     let files = match view {
@@ -1257,7 +1269,7 @@ fn view_diff<'txn>(
             workspace.saved_changes(tree)?.into_iter().map(|file| FileDiff::new(file, tip, saved)).collect()
         }
     };
-    Ok(ViewDiff { tip, files: in_reading_order(txn, files)? })
+    Ok(ViewDiff { tip, files })
 }
 
 /// `body` as a page of `at`. A land has no workspace to show.

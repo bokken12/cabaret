@@ -15,7 +15,7 @@ use cabaret_html::{
 use cabaret_lib::{Actor, Cabaret, Error, HomeSection, Result, Route, safeguard::SafeguardKind};
 use http::{
     HeaderMap, HeaderName, HeaderValue, Method, Request, Response, StatusCode,
-    header::{CONTENT_TYPE, COOKIE, HOST, LOCATION, ORIGIN, SET_COOKIE},
+    header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, HOST, LOCATION, ORIGIN, SET_COOKIE},
 };
 
 use crate::{
@@ -23,7 +23,7 @@ use crate::{
     document,
     exports::{self, Exports},
     sync::Schedule,
-    ui::Ui,
+    ui::{self, Ui},
     viewing, welcome,
 };
 
@@ -132,7 +132,12 @@ impl App {
             (&Method::GET, "/keys.js") => return asset("text/javascript; charset=utf-8", KEYS),
             (&Method::GET, _) => {
                 if let Some((content_type, body)) = self.ui.as_ref().and_then(|ui| ui.asset(path)) {
-                    return asset(content_type, body);
+                    let mut response = asset(content_type, body);
+                    if path.starts_with(ui::SPLIT_OFF) {
+                        let forever = HeaderValue::from_static("max-age=31536000, immutable");
+                        response.headers_mut().insert(CACHE_CONTROL, forever);
+                    }
+                    return response;
                 }
             }
             _ => {}

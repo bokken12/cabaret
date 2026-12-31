@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 
-import type { ChangeId, DiffView, RevisionId } from "./api.generated";
+import type { ChangeId, DiffView, RepoPath, RevisionId } from "./api.generated";
 import { host } from "./host";
 
 /** A change as it now is, or as the land that the commit `land` made left it. */
@@ -10,7 +10,13 @@ export type At = { change: ChangeId; land: RevisionId | null };
 
 export type Tab = "overview" | DiffView;
 
-export type Route = { kind: "home" } | ({ kind: "change"; tab: Tab } & At);
+/** A file one of a change's views diffs, and maybe a line of it, counted from one. */
+export type FileAt = { path: RepoPath; line?: number };
+
+export type Route = { kind: "home" } | ({ kind: "change"; tab: "overview" } & At) | FilesRoute;
+
+/** One of a change's views: its files, or one of them. */
+export type FilesRoute = { kind: "change"; tab: DiffView; file?: FileAt } & At;
 
 const TABS: Tab[] = ["overview", "diff", "review", "workspace"];
 const CHANGES = "/changes/";
@@ -21,8 +27,21 @@ export function href(route: Route): string {
   }
   const { change, land, tab } = route;
   // An id may hold slashes, which are not to be the path's own.
-  const path = `${CHANGES}${encodeURIComponent(change)}${tab === "overview" ? "" : `/${tab}`}`;
-  return land === null ? path : `${path}?land=${land}`;
+  let path = `${CHANGES}${encodeURIComponent(change)}`;
+  const query = new URLSearchParams();
+  if (land !== null) {
+    query.set("land", land);
+  }
+  if (tab !== "overview") {
+    path += `/${tab}`;
+    if (route.file !== undefined) {
+      path += `/${route.file.path.split("/").map(encodeURIComponent).join("/")}`;
+      if (route.file.line !== undefined) {
+        query.set("line", String(route.file.line));
+      }
+    }
+  }
+  return query.size === 0 ? path : `${path}?${query}`;
 }
 
 /** The page at a URL, home for one that is of none. */
@@ -30,13 +49,22 @@ export function parse({ pathname, searchParams }: URL): Route {
   if (!pathname.startsWith(CHANGES)) {
     return { kind: "home" };
   }
-  const [change = "", name = "overview"] = pathname.slice(CHANGES.length).split("/");
+  const [change = "", name = "overview", ...within] = pathname.slice(CHANGES.length).split("/");
   const tab = TABS.find((tab) => tab === name);
   if (change === "" || tab === undefined) {
     return { kind: "home" };
   }
   const land = searchParams.get("land") as RevisionId | null;
-  return { kind: "change", change: decodeURIComponent(change) as ChangeId, land, tab };
+  const at = { kind: "change", change: decodeURIComponent(change) as ChangeId, land } as const;
+  if (tab === "overview" || within.length === 0) {
+    return { ...at, tab };
+  }
+  const file: FileAt = { path: within.map(decodeURIComponent).join("/") as RepoPath };
+  const line = Number(searchParams.get("line"));
+  if (Number.isSafeInteger(line) && line > 0) {
+    file.line = line;
+  }
+  return { ...at, tab, file };
 }
 
 export type Navigate = (to: Route, how?: "push" | "replace") => void;

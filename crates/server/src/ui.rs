@@ -7,6 +7,11 @@ use cabaret_lib::Result;
 /// Under which each change has pages, home being at `/`.
 const CHANGES: &str = "/changes/";
 
+/// Under which are the scripts pages load once they need them, each named after what it holds.
+pub const SPLIT_OFF: &str = "/assets/";
+
+const SCRIPT: &str = "text/javascript; charset=utf-8";
+
 pub struct Ui {
     document: String,
     /// By the path each is served at, with its type.
@@ -18,9 +23,16 @@ impl Ui {
     pub fn read(dir: &Path) -> Result<Self> {
         let read = |path: &Path| fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()));
         let mut assets = BTreeMap::new();
-        for (name, content_type) in [("ui.js", "text/javascript; charset=utf-8"), ("ui.css", "text/css; charset=utf-8")]
-        {
-            assets.insert(format!("/{name}"), (content_type, read(&dir.join(name))?));
+        assets.insert("/ui.js".to_owned(), (SCRIPT, read(&dir.join("ui.js"))?));
+        assets.insert("/ui.css".to_owned(), ("text/css; charset=utf-8", read(&dir.join("ui.css"))?));
+        for entry in fs::read_dir(dir.join("assets"))? {
+            let path = entry?.path();
+            let name = path.file_name().and_then(|name| name.to_str()).expect("the build names files in ASCII");
+            assert!(
+                path.extension().is_some_and(|extension| extension == "js"),
+                "only scripts are split off, not {name}"
+            );
+            assets.insert(format!("{SPLIT_OFF}{name}"), (SCRIPT, read(&path)?));
         }
         Ok(Self { document: read(&dir.join("index.html"))?, assets })
     }

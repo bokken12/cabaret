@@ -51,7 +51,7 @@ export function useShell(props: {
   const [notice, setNotice] = useState<Notice>();
   const work = useMutation({
     /** Do `actions` one after another, up to one refused, `allow` being for the first. */
-    async mutationFn({ actions, allow }: { actions: Doing[]; allow: SafeguardKind[] }) {
+    async mutationFn({ actions, allow }: { actions: Doing[]; allow: SafeguardKind[]; onAll?(): void }) {
       const done: Done[] = [];
       for (const [at, action] of actions.entries()) {
         const performed = await ask(action, at === 0 ? allow : []);
@@ -65,10 +65,13 @@ export function useShell(props: {
       }
       return { done };
     },
-    onSuccess({ done, refused, left }, { allow }) {
+    onSuccess({ done, refused, left }, { allow, onAll }) {
       if (done.length > 0) {
         setNotice({ text: done.map(({ report }) => report).join("; "), failed: false });
         props.onDone(done);
+      }
+      if (refused === undefined) {
+        onAll?.();
       }
       if (refused !== undefined) {
         // Those already allowed count for the action they were allowed for alone.
@@ -87,7 +90,9 @@ export function useShell(props: {
     notice,
     setNotice,
     working: work.isPending,
-    perform: (actions: Doing[], allow: SafeguardKind[] = []) => work.mutate({ actions, allow }),
+    /** Do `actions`, hearing `onAll` once all were. */
+    perform: (actions: Doing[], allow: SafeguardKind[] = [], onAll?: () => void) =>
+      work.mutate({ actions, allow, onAll }),
     create: (start: Place) => setOver({ kind: "create", start }),
     choose: (choice: Choice) => setOver({ kind: "choose", choice }),
     menu: (at: Point, title: string) => setOver({ kind: "menu", at, title }),

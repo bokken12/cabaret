@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_lib::{DiffView, FileDiff, Pathspec, RepoPath, RevisionId};
+use cabaret_lib::{ChangeAt, DiffView, Diffed, FileDiff, Pathspec, RepoPath, RevisionId};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
@@ -240,4 +240,42 @@ fn files_are_in_reading_order_by_the_lines_the_change_adds() {
     let files = fixture.cabaret.view_files(&id("change"), DiffView::Diff, &[]).unwrap();
     expect![[r#"["store.rs", "app.rs"]"#]]
         .assert_eq(&format!("{:?}", files.iter().map(|file| file.path().to_string()).collect::<Vec<_>>()));
+}
+
+#[test]
+fn one_file_comes_with_its_hunks_until_it_is_reviewed() {
+    let fixture = edited(
+        &[("file.txt", "1\n2\n3\n4\n5\n6\n"), ("old.txt", "a\nb\nc\nd\n")],
+        &[
+            ("file.txt", "1\n2\n3\n4\n5\nsix"),
+            ("new.txt", "a\nb\nc\nd\n"),
+            ("data", "\0"),
+            ("large", &"x".repeat(5 << 20)),
+        ],
+    );
+    fixture.remove("change", &["old.txt"]);
+    let change = id("change");
+    let diffed = |view, path: &str| {
+        let diffed = fixture.cabaret.diffed(ChangeAt::from(&*change), view, &path.parse().unwrap()).unwrap();
+        diffed.map_or("not diffed\n".to_owned(), |Diffed { tip, file, contents }| {
+            assert_eq!(tip, fixture.tip("change"));
+            format!("{file:?}\n{contents:?}\n")
+        })
+    };
+    let mut out: String =
+        ["file.txt", "new.txt", "old.txt", "data", "large"].iter().map(|path| diffed(DiffView::Review, path)).collect();
+    fixture.cabaret.mark(&*change, &["file.txt".parse().unwrap()], None).unwrap();
+    out += &diffed(DiffView::Review, "file.txt");
+    expect![[r#"
+        Modified { path: "file.txt" }
+        Text { before: "1\n2\n3\n4\n5\n6\n", after: "1\n2\n3\n4\n5\nsix", hunks: "@@ -3,4 +3,4 @@\n 3\n 4\n 5\n-6\n+six\n\\ No newline at end of file\n" }
+        Renamed { from: "old.txt", path: "new.txt" }
+        Text { before: "a\nb\nc\nd\n", after: "a\nb\nc\nd\n", hunks: "" }
+        not diffed
+        Added { path: "data" }
+        Binary
+        Added { path: "large" }
+        Large
+        not diffed
+    "#]].assert_eq(&out);
 }

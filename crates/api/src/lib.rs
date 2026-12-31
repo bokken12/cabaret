@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 
 pub use action::{Action, Create, Done, Perform, Performed};
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, Concerns, Detail, DiffView, Files, Identity, OpenChange, Result, RevisionId,
+    Cabaret, ChangeAt, ChangeId, Concerns, Detail, DiffView, Diffed, Files, Identity, OpenChange, RepoPath, Result,
+    RevisionId,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use ts_rs::TS;
@@ -67,6 +68,7 @@ calls! {
     "changes" => GetChanges,
     "concerns" => GetConcerns,
     "create" => Create,
+    "diff" => GetDiff,
     "files" => GetFiles,
     "people" => GetPeople,
     "perform" => Perform,
@@ -124,6 +126,24 @@ impl Call for GetFiles {
 
     fn answer(self, cabaret: &Cabaret) -> Result<Files> {
         cabaret.files(ChangeAt { change: &self.change, land: self.land }, self.view)
+    }
+}
+
+/// How `view` diffs one file of what [`GetChange`] has, if it does.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct GetDiff {
+    pub change: ChangeId,
+    pub land: Option<RevisionId>,
+    pub view: DiffView,
+    pub path: RepoPath,
+}
+
+impl Call for GetDiff {
+    type Response = Option<Diffed>;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<Option<Diffed>> {
+        cabaret.diffed(ChangeAt { change: &self.change, land: self.land }, self.view, &self.path)
     }
 }
 

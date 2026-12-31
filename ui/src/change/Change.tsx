@@ -1,7 +1,7 @@
 /** A change: what it is, where it stands, and everything done to it. */
 
-import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   Action,
@@ -11,6 +11,7 @@ import type {
   DiffView,
   Identity,
   OpenChange,
+  RepoPath,
   Reviewing,
 } from "../api.generated";
 import type { Command } from "../commands";
@@ -18,16 +19,18 @@ import { parentage } from "../create";
 import { layout } from "../graph/layout";
 import { host } from "../host";
 import { listing, type Spot } from "../list";
-import { type At, type Tab, useNavigate } from "../routes";
+import { type FileAt, type FilesRoute, type Route, type Tab, useNavigate } from "../routes";
 import { Frame, useShell } from "../shell";
 import { count, phrase, stepTone, why } from "../words";
+import { FileDiff } from "./FileDiff";
 import { Files } from "./Files";
 import { Editor, Review, Stack, Track, Troubles } from "./Overview";
 import { LIMITS, type Limits, relatives, stack } from "./stack";
 
-type Shown = At & { tab: Tab };
+type Shown = Extract<Route, { kind: "change" }>;
 
-export function Change({ change, land, tab }: Shown) {
+export function Change(route: Shown) {
+  const { change, land, tab } = route;
   const navigate = useNavigate();
   const detail = useQuery({ queryKey: ["change", change, land], queryFn: () => host.call("change", { change, land }) });
   const open = useQuery({ queryKey: ["changes"], queryFn: () => host.call("changes", {}) });
@@ -40,11 +43,27 @@ export function Change({ change, land, tab }: Shown) {
       </main>
     );
   }
-  return <Loaded detail={detail.data} open={open.data} stale={failure} tab={tab} />;
+  const file = route.tab === "overview" ? undefined : route.file;
+  return <Loaded detail={detail.data} open={open.data} stale={failure} tab={tab} file={file} />;
 }
 
 /** How many more of its relatives to show at a time. */
 const MORE = 50;
+
+/** How far a key scrolls a diff, in pixels: three lines. */
+const STEP = 60;
+
+/** Where it is kept whether diffs have a side for each version. */
+const SPLIT = "cabaret.split";
+
+/** As last chosen, or else where both sides have room. */
+function prefersSplit(): boolean {
+  if (host.kind === "editor") {
+    return false;
+  }
+  const chosen = localStorage.getItem(SPLIT);
+  return chosen === null ? innerWidth >= 1200 : chosen === "true";
+}
 
 const NEXT: Record<Reviewing, { reviewing: Reviewing; label: string } | undefined> = {
   none: { reviewing: "owners", label: "Request review" },
@@ -52,8 +71,8 @@ const NEXT: Record<Reviewing, { reviewing: Reviewing; label: string } | undefine
   all: undefined,
 };
 
-function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null; tab: Tab }) {
-  const { detail, open, stale, tab } = props;
+function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null; tab: Tab; file?: FileAt }) {
+  const { detail, open, stale, tab, file } = props;
   const { change, land, now, viewer, parents } = detail;
   const navigate = useNavigate();
   const [editing, setEditing] = useState<"title" | "description">();
@@ -101,9 +120,85 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     (spot) => setSpots({ ...spots, [tab]: spot }),
     view === undefined ? change : undefined,
   );
+
+  const queries = useQueryClient();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [split, setSplit] = useState(prefersSplit);
+  const diffOf = (path: RepoPath) => ({
+    queryKey: ["diff", change, land, view, path, detail.tip],
+    queryFn: () => host.call("diff", { change, land, view: view!, path }),
+    // Until told that something moved, so that the next file is asked for once, ahead of time.
+    staleTime: Infinity,
+  });
+  const diffed = useQuery({ ...diffOf(file?.path ?? ("" as RepoPath)), enabled: file !== undefined });
+  const nth = files.findIndex(({ file: { path } }) => path === file?.path);
+  const beside = (by: number) => (nth < 0 ? undefined : files[nth + by]?.file.path);
+  const [previous, next] = [beside(-1), beside(1)];
+  useEffect(() => {
+    if (next !== undefined) {
+      void queries.prefetchQuery(diffOf(next));
+    }
+  });
+  const stepTo = (path: RepoPath | undefined) => {
+    if (path !== undefined) {
+      list.moveTo(path);
+    }
+    showFile(path === undefined ? undefined : { path }, "replace");
+  };
+  const upToFiles = () => {
+    if (nth >= 0) {
+      list.moveTo(file!.path);
+    }
+    showFile(undefined, "replace");
+  };
+  const markShown = () => {
+    if (diffed.data == null) {
+      return;
+    }
+    const { tip, file } = diffed.data;
+    // Then on to what is left, from the first again after the last.
+    const then = next ?? files.map(({ file }) => file.path).find((path) => path !== file.path);
+    perform([{ kind: "mark", change, land, tip, paths: [file.path] }], [], () => stepTo(then));
+  };
+  const scroll = (by: (page: HTMLDivElement) => number) => () =>
+    scroller.current?.scrollBy({ top: by(scroller.current), behavior: "instant" });
+  const inFile: Command[] = [
+    { keys: ["j"], label: "Scroll down", run: scroll(() => STEP) },
+    { keys: ["k"], label: "Scroll up", run: scroll(() => -STEP) },
+    { keys: [" "], label: "Page down", run: scroll(({ clientHeight }) => clientHeight - STEP) },
+    { keys: ["g", "g"], label: "To the top", run: scroll(({ scrollTop }) => -scrollTop) },
+    { keys: ["G"], label: "To the bottom", run: scroll(({ scrollHeight }) => scrollHeight) },
+    { keys: ["$"], label: "Next file", run: () => next !== undefined && stepTo(next) },
+    { keys: ["^"], label: "Previous file", run: () => previous !== undefined && stepTo(previous) },
+    { keys: ["s"], label: split ? "Unified" : "Split", run: () => toggleSplit() },
+  ];
+  const toggleSplit = () => {
+    localStorage.setItem(SPLIT, String(!split));
+    setSplit(!split);
+  };
+
   const chosen = list.selected.length > 0 ? list.selected : list.cursor === undefined ? [] : [list.cursor];
   const targets = files.map(({ file }) => file).filter(({ path }) => chosen.includes(path));
-  const diff = (files: ChangedFile[]) => files.length > 0 && host.diff({ change, land, view: view ?? "diff", files });
+  const showFile = (file: FileAt | undefined, how?: "push" | "replace", tab: DiffView = view ?? "diff") => {
+    const to: FilesRoute = { kind: "change", change, land, tab, file };
+    navigate(to, how);
+  };
+  const diff = (files: ChangedFile[]) => {
+    const [first] = files;
+    if (first === undefined) {
+      return;
+    }
+    if (host.diff !== undefined) {
+      host.diff({ change, land, view: view ?? "diff", files });
+      return;
+    }
+    if (view !== undefined) {
+      list.moveTo(first.path);
+    }
+    showFile({ path: first.path });
+  };
+  const goToLine = (at: Required<FileAt>) =>
+    host.line === undefined ? showFile(at, "push", "diff") : host.line({ change, ...at });
   const mark = (files: ChangedFile[]) => {
     if (files.length > 0) {
       act({ kind: "mark", change, land, tip: listed.data!.tip, paths: files.map(({ path }) => path) });
@@ -150,14 +245,14 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
       case "resolveConflicts": {
         const [conflict] = now!.conflicts;
         if (conflict !== undefined) {
-          return { label: "Go to conflict", run: () => host.line({ change, ...conflict }) };
+          return { label: "Go to conflict", run: () => goToLine(conflict) };
         }
         break;
       }
       case "fixCrs": {
         const cr = now!.crs.find(({ asked }) => asked.includes(viewer));
         if (cr !== undefined) {
-          return { label: "Go to CR", run: () => host.line({ change, path: cr.path, line: cr.line }) };
+          return { label: "Go to CR", run: () => goToLine({ path: cr.path, line: cr.line }) };
         }
         break;
       }
@@ -186,15 +281,19 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
   const onChange = true;
   const only = (when: boolean, ...commands: Command[]) => (when ? commands : []);
   const commands: Command[] = [
-    ...list.commands.filter(({ keys }) => view !== undefined || keys[0] !== "V"),
-    {
+    ...(file !== undefined ? inFile : list.commands.filter(({ keys }) => view !== undefined || keys[0] !== "V")),
+    ...only(file === undefined, {
       keys: ["Enter"],
       label: view === undefined ? "Go to change" : "Open diff",
       run: () => (view !== undefined ? diff(targets) : list.cursor !== change && go(list.cursor as ChangeId)),
-    },
+    }),
     { keys: ["d"], label: "Diff", run: () => show("diff") },
     { keys: ["r"], label: "Review", run: () => show("review") },
-    ...only(view === "review", { keys: ["!", "m"], label: "Mark reviewed", run: () => mark(targets) }),
+    ...only(view === "review", {
+      keys: ["!", "m"],
+      label: "Mark reviewed",
+      run: () => (file === undefined ? mark(targets) : markShown()),
+    }),
     ...only(
       now !== null,
       { keys: ["!", "t"], label: "Edit title", onChange, run: () => setEditing("title") },
@@ -293,219 +392,243 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
       }))}
       commands={commands}
       escape={
-        list.selected.length > 0
-          ? { label: "Clear", run: list.clear }
-          : land !== null
-            ? { label: "As it now is", run: () => go(change) }
-            : { label: "Home", run: () => navigate({ kind: "home" }) }
+        file !== undefined
+          ? { label: "All files", run: upToFiles }
+          : list.selected.length > 0
+            ? { label: "Clear", run: list.clear }
+            : land !== null
+              ? { label: "As it now is", run: () => go(change) }
+              : { label: "Home", run: () => navigate({ kind: "home" }) }
       }
       trunk={detail.trunk}
       freshness={detail.synced}
       stale={stale}
     >
-      <main className="change">
-        <header className="heading">
-          {editing === "title" ? (
-            <Editor
-              label="Title"
-              lines="one"
-              text={detail.title ?? ""}
-              onClose={() => setEditing(undefined)}
-              onSave={(text) => save({ kind: "setTitle", change, title: text === "" ? null : text })}
-            />
-          ) : (
-            <h1
-              className={now === null ? undefined : "editable"}
-              title={now === null ? undefined : "Edit (!t)"}
-              onClick={() => now !== null && setEditing("title")}
-            >
-              {title}
-            </h1>
-          )}
-          {land !== null && <span className="tag">as landed</span>}
-          {detail.archived && land === null && (
-            <span className="tag">{detail.landed === null ? "archived" : "landed"}</span>
-          )}
-          {detail.permanent && <span className="tag">permanent</span>}
-          {now !== null && (
-            <button
-              className="quiet menu"
-              aria-label="Actions"
-              onClick={({ currentTarget }) => {
-                const { right, bottom } = currentTarget.getBoundingClientRect();
-                shell.menu({ x: right, y: bottom + 4 }, title);
-              }}
-            >
-              ⋯
-            </button>
-          )}
-        </header>
-        {(step !== null || primary !== undefined || land !== null) && (
-          <div className="next">
-            <div>
-              {step !== null && (
-                <>
-                  <strong className={stepTone(step)}>{phrase(step, viewer, called)}</strong>
-                  <p className="note">{why(step)}</p>
-                </>
-              )}
-              {land !== null && <p className="note">How it was when it landed. It may have changed since.</p>}
-            </div>
-            {land !== null && <button onClick={() => go(change)}>As it now is</button>}
-            {primary !== undefined && (
-              <button className="primary" onClick={primary.run}>
-                {primary.label}
+      {file !== undefined ? (
+        diffed.data === undefined ? (
+          <main>{diffed.error !== null && <p className="failed">{diffed.error.message}</p>}</main>
+        ) : (
+          <FileDiff
+            path={file.path}
+            line={file.line}
+            diffed={diffed.data}
+            place={nth < 0 ? undefined : { nth: nth + 1, of: files.length }}
+            split={split}
+            scroller={scroller}
+            onSplit={toggleSplit}
+            onUp={upToFiles}
+            onPrevious={previous && (() => stepTo(previous))}
+            onNext={next && (() => stepTo(next))}
+            onMark={view === "review" ? markShown : undefined}
+          />
+        )
+      ) : (
+        <main className="change">
+          <header className="heading">
+            {editing === "title" ? (
+              <Editor
+                label="Title"
+                lines="one"
+                text={detail.title ?? ""}
+                onClose={() => setEditing(undefined)}
+                onSave={(text) => save({ kind: "setTitle", change, title: text === "" ? null : text })}
+              />
+            ) : (
+              <h1
+                className={now === null ? undefined : "editable"}
+                title={now === null ? undefined : "Edit (!t)"}
+                onClick={() => now !== null && setEditing("title")}
+              >
+                {title}
+              </h1>
+            )}
+            {land !== null && <span className="tag">as landed</span>}
+            {detail.archived && land === null && (
+              <span className="tag">{detail.landed === null ? "archived" : "landed"}</span>
+            )}
+            {detail.permanent && <span className="tag">permanent</span>}
+            {now !== null && (
+              <button
+                className="quiet menu"
+                aria-label="Actions"
+                onClick={({ currentTarget }) => {
+                  const { right, bottom } = currentTarget.getBoundingClientRect();
+                  shell.menu({ x: right, y: bottom + 4 }, title);
+                }}
+              >
+                ⋯
               </button>
             )}
-          </div>
-        )}
-        {view === undefined ? (
-          <>
-            {parents.length > 0 && (
-              <Track
-                detail={detail}
-                onStage={
-                  now === null || detail.archived
-                    ? undefined
-                    : (reviewing) => act({ kind: "setReviewing", change, reviewing })
-                }
-              />
-            )}
-            <div className="columns">
+          </header>
+          {(step !== null || primary !== undefined || land !== null) && (
+            <div className="next">
               <div>
-                {editing === "description" ? (
-                  <Editor
-                    label="Description"
-                    lines="many"
-                    text={detail.description ?? ""}
-                    onClose={() => setEditing(undefined)}
-                    onSave={(text) => save({ kind: "setDescription", change, description: text === "" ? null : text })}
-                  />
-                ) : (
-                  (detail.description !== null || now !== null) && (
-                    <div
-                      className={`description ${now === null ? "" : "editable"}`}
-                      title={now === null ? undefined : "Edit (!d)"}
-                      // Selecting some of it to copy is no wish to edit it.
-                      onClick={() => now !== null && getSelection()?.isCollapsed && setEditing("description")}
-                    >
-                      {detail.description ?? <span className="note">Add a description</span>}
-                    </div>
-                  )
+                {step !== null && (
+                  <>
+                    <strong className={stepTone(step)}>{phrase(step, viewer, called)}</strong>
+                    <p className="note">{why(step)}</p>
+                  </>
                 )}
-                <Troubles detail={detail} />
-                {/* A root has no diff of its own to review. */}
-                {parents.length > 0 && (
-                  <Review
-                    detail={detail}
-                    onAdd={now === null ? undefined : addOwner}
-                    onRemove={now === null ? undefined : removeOwner}
-                    onEndorse={now === null || detail.archived ? undefined : endorse}
-                  />
-                )}
-                {now !== null && now.leftLanded.length > 0 && (
-                  <section>
-                    <h3>Landed with files left for you</h3>
-                    <ul className="places">
-                      {now.leftLanded.map(({ land: { commit, title }, files }) => (
-                        <li key={commit}>
-                          <a
-                            role="link"
-                            onClick={() => navigate({ kind: "change", change, land: commit, tab: "review" })}
-                          >
-                            {title}
-                          </a>
-                          <span className="note">{count(files, "file")} left</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-                {detail.lands.latest.length > 0 && (
-                  <section>
-                    <h3>Landed in it</h3>
-                    <ul className="places">
-                      {detail.lands.latest.map(({ change, commit, title }) => (
-                        <li key={commit}>
-                          <a
-                            role="link"
-                            onClick={() => navigate({ kind: "change", change, land: commit, tab: "overview" })}
-                          >
-                            {title}
-                          </a>
-                        </li>
-                      ))}
-                      {detail.lands.earlier && <li className="note">and earlier ones</li>}
-                    </ul>
-                  </section>
-                )}
-                {files.length > 0 && (
-                  <section>
-                    <h3>Files</h3>
-                    <Files files={files} onOpen={(file) => diff([file])} />
-                  </section>
-                )}
+                {land !== null && <p className="note">How it was when it landed. It may have changed since.</p>}
               </div>
-              <aside>
-                <Stack
-                  detail={detail}
-                  layout={placed}
-                  more={{
-                    ancestors: Math.max(0, related.ancestors.length - limits.ancestors),
-                    descendants: Math.max(0, related.descendants.length - limits.descendants),
-                  }}
-                  onMore={(which) => setLimits({ ...limits, [which]: limits[which] + MORE })}
-                  cursor={list.cursor}
-                  onOpen={(key) => key !== change && go(key as ChangeId)}
-                  onAddParent={now === null ? undefined : addParent}
-                  onRemoveParent={now === null ? undefined : (key) => removeParent(key as ChangeId)}
-                />
-                <dl className="facts">
-                  {now?.workspace != null && (
-                    <div>
-                      <dt>Workspace</dt>
-                      <dd>
-                        {now.workspace.path}
-                        {now.workspace.state !== "clean" && <span className="tag warn">{now.workspace.state}</span>}
-                      </dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt>Tip</dt>
-                    <dd title={detail.tip}>{detail.tip.slice(0, 10)}</dd>
-                  </div>
-                  {detail.landed !== null && (
-                    <div>
-                      <dt>Landed</dt>
-                      <dd title={detail.landed}>{detail.landed.slice(0, 10)}</dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt>Id</dt>
-                    <dd>{change}</dd>
-                  </div>
-                </dl>
-              </aside>
+              {land !== null && <button onClick={() => go(change)}>As it now is</button>}
+              {primary !== undefined && (
+                <button className="primary" onClick={primary.run}>
+                  {primary.label}
+                </button>
+              )}
             </div>
-          </>
-        ) : listed.data === undefined ? (
-          listed.error !== null && <p className="failed">{listed.error.message}</p>
-        ) : files.length === 0 ? (
-          <div className="empty">
-            <h2>{view === "review" ? "Nothing left to review" : "No files"}</h2>
-            <p>{view === "review" ? "You have read all that is asked of you." : "It is the same as its parents."}</p>
-          </div>
-        ) : (
-          <Files
-            files={files}
-            cursor={list.cursor}
-            selected={list.selected}
-            onCursor={list.moveTo}
-            onOpen={(file) => diff([file])}
-            onMark={view === "review" ? (file) => mark([file]) : undefined}
-          />
-        )}
-      </main>
+          )}
+          {view === undefined ? (
+            <>
+              {parents.length > 0 && (
+                <Track
+                  detail={detail}
+                  onStage={
+                    now === null || detail.archived
+                      ? undefined
+                      : (reviewing) => act({ kind: "setReviewing", change, reviewing })
+                  }
+                />
+              )}
+              <div className="columns">
+                <div>
+                  {editing === "description" ? (
+                    <Editor
+                      label="Description"
+                      lines="many"
+                      text={detail.description ?? ""}
+                      onClose={() => setEditing(undefined)}
+                      onSave={(text) =>
+                        save({ kind: "setDescription", change, description: text === "" ? null : text })
+                      }
+                    />
+                  ) : (
+                    (detail.description !== null || now !== null) && (
+                      <div
+                        className={`description ${now === null ? "" : "editable"}`}
+                        title={now === null ? undefined : "Edit (!d)"}
+                        // Selecting some of it to copy is no wish to edit it.
+                        onClick={() => now !== null && getSelection()?.isCollapsed && setEditing("description")}
+                      >
+                        {detail.description ?? <span className="note">Add a description</span>}
+                      </div>
+                    )
+                  )}
+                  <Troubles detail={detail} onLine={goToLine} />
+                  {/* A root has no diff of its own to review. */}
+                  {parents.length > 0 && (
+                    <Review
+                      detail={detail}
+                      onAdd={now === null ? undefined : addOwner}
+                      onRemove={now === null ? undefined : removeOwner}
+                      onEndorse={now === null || detail.archived ? undefined : endorse}
+                    />
+                  )}
+                  {now !== null && now.leftLanded.length > 0 && (
+                    <section>
+                      <h3>Landed with files left for you</h3>
+                      <ul className="places">
+                        {now.leftLanded.map(({ land: { commit, title }, files }) => (
+                          <li key={commit}>
+                            <a
+                              role="link"
+                              onClick={() => navigate({ kind: "change", change, land: commit, tab: "review" })}
+                            >
+                              {title}
+                            </a>
+                            <span className="note">{count(files, "file")} left</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                  {detail.lands.latest.length > 0 && (
+                    <section>
+                      <h3>Landed in it</h3>
+                      <ul className="places">
+                        {detail.lands.latest.map(({ change, commit, title }) => (
+                          <li key={commit}>
+                            <a
+                              role="link"
+                              onClick={() => navigate({ kind: "change", change, land: commit, tab: "overview" })}
+                            >
+                              {title}
+                            </a>
+                          </li>
+                        ))}
+                        {detail.lands.earlier && <li className="note">and earlier ones</li>}
+                      </ul>
+                    </section>
+                  )}
+                  {files.length > 0 && (
+                    <section>
+                      <h3>Files</h3>
+                      <Files files={files} onOpen={(file) => diff([file])} />
+                    </section>
+                  )}
+                </div>
+                <aside>
+                  <Stack
+                    detail={detail}
+                    layout={placed}
+                    more={{
+                      ancestors: Math.max(0, related.ancestors.length - limits.ancestors),
+                      descendants: Math.max(0, related.descendants.length - limits.descendants),
+                    }}
+                    onMore={(which) => setLimits({ ...limits, [which]: limits[which] + MORE })}
+                    cursor={list.cursor}
+                    onOpen={(key) => key !== change && go(key as ChangeId)}
+                    onAddParent={now === null ? undefined : addParent}
+                    onRemoveParent={now === null ? undefined : (key) => removeParent(key as ChangeId)}
+                  />
+                  <dl className="facts">
+                    {now?.workspace != null && (
+                      <div>
+                        <dt>Workspace</dt>
+                        <dd>
+                          {now.workspace.path}
+                          {now.workspace.state !== "clean" && <span className="tag warn">{now.workspace.state}</span>}
+                        </dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt>Tip</dt>
+                      <dd title={detail.tip}>{detail.tip.slice(0, 10)}</dd>
+                    </div>
+                    {detail.landed !== null && (
+                      <div>
+                        <dt>Landed</dt>
+                        <dd title={detail.landed}>{detail.landed.slice(0, 10)}</dd>
+                      </div>
+                    )}
+                    <div>
+                      <dt>Id</dt>
+                      <dd>{change}</dd>
+                    </div>
+                  </dl>
+                </aside>
+              </div>
+            </>
+          ) : listed.data === undefined ? (
+            listed.error !== null && <p className="failed">{listed.error.message}</p>
+          ) : files.length === 0 ? (
+            <div className="empty">
+              <h2>{view === "review" ? "Nothing left to review" : "No files"}</h2>
+              <p>{view === "review" ? "You have read all that is asked of you." : "It is the same as its parents."}</p>
+            </div>
+          ) : (
+            <Files
+              files={files}
+              cursor={list.cursor}
+              selected={list.selected}
+              onCursor={list.moveTo}
+              onOpen={(file) => diff([file])}
+              onMark={view === "review" ? (file) => mark([file]) : undefined}
+            />
+          )}
+        </main>
+      )}
     </Frame>
   );
 }

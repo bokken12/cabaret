@@ -4,14 +4,17 @@ use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use cabaret_page::{DiffView, NextStep};
 use cabaret_types::{
-    ChangeAt, ChangeId, ChangedFile, ConflictMarker, CrKind, Identity, Land, Lands, LineCounts, NamedChange, RepoPath,
-    Result, Reviewing, RevisionId,
+    ChangeAt, ChangeId, ChangedFile, ConflictMarker, CrKind, FileVersion, Hunks, Identity, Land, Lands, LineCounts,
+    NamedChange, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
 };
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::{
-    cabaret::{Audience, Cabaret, behind, checked_out, landed_left, listed_files, next_step, viewed},
+    cabaret::{
+        Audience, Cabaret, behind, checked_out, landed_left, listed_files, next_step, sides, unordered_view_diff,
+        viewed,
+    },
     concerns::{CheckedOutAt, Freshness},
     crs,
     transaction::{Change, Transaction},
@@ -123,6 +126,48 @@ pub struct ListedFile {
     pub lines: Option<LineCounts>,
 }
 
+/// How a view diffs one file.
+#[derive(Debug, Serialize, TS)]
+pub struct Diffed {
+    /// The tip it was diffed at, which is what reading it reviews.
+    pub tip: RevisionId,
+    pub file: ChangedFile,
+    pub contents: Contents,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Contents {
+    Binary,
+    /// Too much to read.
+    Large,
+    Text {
+        /// Empty where the file is not on this side.
+        before: String,
+        after: String,
+        /// How they differ, as the hunks of a unified diff.
+        hunks: String,
+    },
+}
+
+/// The most bytes a side of a diff may have and still be shown.
+const LARGE: usize = 4 << 20;
+
+impl Contents {
+    fn new(before: Option<&FileVersion>, after: Option<&FileVersion>) -> Self {
+        if [before, after].into_iter().flatten().any(|side| side.data.len() > LARGE) {
+            return Self::Large;
+        }
+        let Hunks::Text(hunks) = Hunks::new(before, after) else { return Self::Binary };
+        let text = |side: Option<&FileVersion>| side.map_or_default(|side| side.data.to_string());
+        Self::Text {
+            before: text(before),
+            after: text(after),
+            hunks: hunks.iter().map(|hunk| hunk.unified().to_string()).collect(),
+        }
+    }
+}
+
 impl Cabaret {
     pub fn detail(&self, at: ChangeAt<'_>) -> Result<Detail> {
         let viewer = self.identity()?;
@@ -156,6 +201,17 @@ impl Cabaret {
                 now,
                 viewer,
             })
+        })
+    }
+
+    /// How `at`'s `view` diffs the file at `path`, or `None` when it does not, as once it is reviewed.
+    pub fn diffed(&self, at: ChangeAt<'_>, view: DiffView, path: &RepoPath) -> Result<Option<Diffed>> {
+        self.store.query(|txn| {
+            // All of them, as a rename is only seen as one with its source in view.
+            let ViewDiff { tip, files } = unordered_view_diff(txn, self.audience, at, view, &[])?;
+            let Some(diff) = files.into_iter().find(|diff| diff.file.path() == path) else { return Ok(None) };
+            let (before, after) = sides(txn, &diff)?;
+            Ok(Some(Diffed { tip, contents: Contents::new(before.as_ref(), after.as_ref()), file: diff.file }))
         })
     }
 

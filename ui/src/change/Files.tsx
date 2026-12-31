@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 
 import type { ChangedFile, ListedFile } from "../api.generated";
 
-const KINDS: Record<ChangedFile["kind"], string> = {
+export const KINDS: Record<ChangedFile["kind"], string> = {
   Added: "A",
   Deleted: "D",
   Modified: "M",
@@ -18,6 +18,21 @@ function Path({ path }: { path: string }) {
     <>
       <span className="folder">{path.slice(0, name)}</span>
       {path.slice(name)}
+    </>
+  );
+}
+
+/** Where a file is, and where it came from. */
+export function Name({ file }: { file: ChangedFile }) {
+  return (
+    <>
+      {"from" in file && (
+        <span className="folder">
+          {file.from}
+          {" → "}
+        </span>
+      )}
+      <Path path={file.path} />
     </>
   );
 }
@@ -51,13 +66,7 @@ export function Files(props: {
             {KINDS[file.kind]}
           </span>
           <a className="title" role="link" onClick={() => props.onOpen(file)}>
-            {"from" in file && (
-              <span className="folder">
-                {file.from}
-                {" → "}
-              </span>
-            )}
-            <Path path={file.path} />
+            <Name file={file} />
           </a>
           {lines?.kind === "text" && (
             <span className="lines">

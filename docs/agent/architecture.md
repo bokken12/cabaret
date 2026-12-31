@@ -89,7 +89,9 @@ What is kept, having been thought through:
 
 ### Diffs
 
-Rust says what a view diffs, and the UI draws it. The leaning is to draw with `@pierre/diffs`, behind a component of our own since its API is still moving.
+Rust says what a view diffs, down to the hunks, so that line counts and every frontend agree. The UI draws them with `@pierre/diffs`, behind a component of our own since its API is still moving. It draws only the lines in view, which keeps a diff of tens of thousands of lines smooth, and loads only once a diff is opened, with each language on its own.
+
+One file is shown at a time, across the whole window, with the rest of its view a key away. That keeps marking a file and moving to the next one motion, and is how native diffs work in VS Code.
 
 VS Code keeps its native diffs for now, since they can be edited in place and have go-to-definition. The page's own diff is built for the browser first. Whether it should replace the native one is a question for once it can be tried.
 

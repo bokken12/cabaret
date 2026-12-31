@@ -5,9 +5,9 @@ import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import type { Detail, Identity, Reviewing } from "../api.generated";
 import type { Layout } from "../graph/layout";
 import { indent, Lines, ROW } from "../graph/Lines";
-import { host } from "../host";
 import { count, shortName } from "../words";
 import { lifecycle, standings } from "./lifecycle";
+import type { FileAt } from "../routes";
 import type { Limits, StackNode } from "./stack";
 
 /** What putting a change at a stage asks of whom. */
@@ -241,12 +241,11 @@ export function Stack(props: {
 }
 
 /** What is in the code that wants doing something about. */
-export function Troubles({ detail }: { detail: Detail }) {
+export function Troubles({ detail, onLine }: { detail: Detail; onLine(at: FileAt): void }) {
   if (detail.now === null) {
     return null;
   }
   const { conflicts, crs } = detail.now;
-  const { change } = detail;
   return (
     <>
       {conflicts.length > 0 && (
@@ -254,7 +253,7 @@ export function Troubles({ detail }: { detail: Detail }) {
           <ul className="places broken">
             {conflicts.map(({ path, line }) => (
               <li key={`${path}:${line}`}>
-                <a role="link" onClick={() => host.line({ change, path, line })}>
+                <a role="link" onClick={() => onLine({ path, line })}>
                   {path}:{line}
                 </a>
               </li>
@@ -268,7 +267,7 @@ export function Troubles({ detail }: { detail: Detail }) {
             {crs.map(({ path, line, text, asked }) => (
               <li key={`${path}:${line}`} className="crs">
                 <p>{text}</p>
-                <a role="link" onClick={() => host.line({ change, path, line })}>
+                <a role="link" onClick={() => onLine({ path, line })}>
                   {path}:{line}
                 </a>
                 <span className="note">
