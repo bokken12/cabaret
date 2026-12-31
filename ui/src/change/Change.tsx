@@ -334,6 +334,8 @@ function Loaded(props: {
     { keys: ["j"], label: "Down", run: () => cursor.current?.move(1) },
     { keys: ["k"], label: "Up", run: () => cursor.current?.move(-1) },
     { keys: [" "], label: "Page down", run: () => cursor.current?.page(1) },
+    { keys: ["PageDown"], label: "Page down", run: () => cursor.current?.page(1) },
+    { keys: ["PageUp"], label: "Page up", run: () => cursor.current?.page(-1) },
     { keys: ["g", "g"], label: "To the top", run: () => cursor.current?.move(-Infinity) },
     { keys: ["G"], label: "To the bottom", run: () => cursor.current?.move(Infinity) },
     ...(goToFile === undefined ? [] : [{ keys: ["Enter"], label: "Go to the file", run: goToFile }]),

@@ -2,7 +2,7 @@ import { processFile } from "@pierre/diffs";
 import { expect, test } from "vitest";
 
 import type { RepoPath } from "../src/api.generated";
-import { besideFile, firstChange, type LineAt, moved, present, rows } from "../src/change/lines";
+import { besideFile, firstChange, type LineAt, lineFrom, moved, present, rows } from "../src/change/lines";
 
 const before = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
 const after = "1\n2\n3\nfour\n4.5\n5\n6\n7\n9\n";
@@ -55,6 +55,13 @@ test("a cursor on an unfolded line steps to the rows around it", () => {
     ["a+1", "a+9"],
     ["a+9", "b+1"],
   ]);
+});
+
+test("a line in view leads to the row there or next below, as it now is", () => {
+  const lines = [...rows(a, diff, false), ...rows(b, diff, false)];
+  const from = (path: RepoPath, side: LineAt["side"], line: number) => shown(lineFrom(lines, { path, side, line }));
+  expect([from(a, "deletions", 1), from(b, "deletions", 4), from(b, "additions", 9)]).toEqual(["a+1", "b-4", "b+9"]);
+  expect(from(a, "additions", 10)).toBeUndefined();
 });
 
 test("a line gone leads to what is now in its place", () => {

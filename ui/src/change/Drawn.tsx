@@ -17,12 +17,12 @@ import type { DiffedFile, RepoPath } from "../api.generated";
 import { host } from "../host";
 import type { FileAt } from "../routes";
 import { CR_CSS, clearCrs, paintCrs } from "./crs";
-import { besideFile, firstChange, type LineAt, moved, present, rows } from "./lines";
+import { besideFile, firstChange, type LineAt, lineFrom, moved, present, rows } from "./lines";
 
 export type Cursor = {
   /** Move by some lines, or beyond either end to it. */
   move(by: number): void;
-  /** Move by most of what is in view. */
+  /** Scroll by most of what is in view, to the first line then in view, or at either end to it. */
   page(direction: 1 | -1): void;
   /** Move to the next or previous of the files. */
   file(direction: 1 | -1): void;
@@ -89,7 +89,6 @@ export default function Drawn(props: {
 }) {
   const { files, split, line, heading } = props;
   const view = useRef<CodeViewHandle<undefined, undefined>>(null);
-  const scroller = useRef<HTMLDivElement>(null);
   const theme = useTheme();
   const diffs = useMemo(() => files.map((file) => ({ path: file.file.path, diff: parsed(file) })), [files]);
   // Without a new version, a file already drawn stays as it was.
@@ -153,9 +152,25 @@ export default function Drawn(props: {
       show(to, "nearest");
     }
   };
+  const page = (direction: 1 | -1) => {
+    const shown = view.current!.getInstance()!;
+    const from = shown.getScrollTop();
+    const by = Math.max(LINE_HEIGHT, shown.getHeight() - 2 * LINE_HEIGHT - (headed ? HEADER_HEIGHT : 0));
+    shown.scrollToAnchor({ type: "position", position: from + direction * by });
+    // Now rather than with the next frame, to tell what is then in view.
+    shown.render(true);
+    const top = shown.captureScrollAnchor();
+    if (shown.getScrollTop() === from || top.type === "position") {
+      move(direction * Infinity);
+      return;
+    }
+    const path = top.id as RepoPath;
+    const line = top.type === "line" ? top.lineNumber : 1;
+    setAt(lineFrom(lines, { path, side: (top.type === "line" && top.side) || "additions", line }) ?? at);
+  };
   useImperativeHandle(props.cursor, () => ({
     move,
-    page: (direction) => move(direction * Math.max(1, Math.floor(scroller.current!.clientHeight / LINE_HEIGHT) - 4)),
+    page,
     file(direction) {
       const to = at && besideFile(lines, at, direction);
       if (to !== undefined) {
@@ -175,7 +190,6 @@ export default function Drawn(props: {
   return (
     <CodeView
       ref={view}
-      containerRef={scroller}
       className="drawn"
       items={items}
       options={options}

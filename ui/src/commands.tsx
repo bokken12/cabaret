@@ -13,7 +13,14 @@ export type Command = {
   onPage?: boolean;
 };
 
-const SHOWN: Record<string, string> = { ArrowDown: "↓", ArrowUp: "↑", Enter: "↵", Escape: "esc" };
+const SHOWN: Record<string, string> = {
+  ArrowDown: "↓",
+  ArrowUp: "↑",
+  Enter: "↵",
+  Escape: "esc",
+  PageDown: "pgdn",
+  PageUp: "pgup",
+};
 
 export function Keys({ keys }: { keys: string[] }) {
   return (

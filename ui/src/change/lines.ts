@@ -55,6 +55,12 @@ export function firstChange(rows: Row[], path?: RepoPath): LineAt | undefined {
   return row && lineOf(row);
 }
 
+/** The first line at or after `line` of its file, where that is among `rows`. */
+export function lineFrom(rows: Row[], { path, side, line }: LineAt): LineAt | undefined {
+  const row = rows.find((row) => row.path === path && (row[side] ?? 0) >= line);
+  return row && lineOf(row);
+}
+
 /** Where moving by some rows leads from `at`, which may be on a line unfolded between those of `rows`. */
 export function moved(rows: Row[], { path, side, line }: LineAt, by: number): LineAt {
   const next = rows.findIndex((row) => row.path === path && (row[side] ?? 0) >= line);
