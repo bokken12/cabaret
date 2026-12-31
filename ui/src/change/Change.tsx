@@ -25,6 +25,7 @@ import { count, phrase, stepTone, why } from "../words";
 import { FileDiff } from "./FileDiff";
 import { Files } from "./Files";
 import { Editor, Review, Stack, Track, Troubles } from "./Overview";
+import { tree } from "./tree";
 import { LIMITS, type Limits, relatives, stack } from "./stack";
 
 type Shown = Extract<Route, { kind: "change" }>;
@@ -114,12 +115,20 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
   const related = useMemo(() => relatives(detail, open), [detail, open]);
   const [limits, setLimits] = useState<Limits>(LIMITS);
   const placed = useMemo(() => layout(stack(change, related, limits)), [change, related, limits]);
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const rows = useMemo(() => tree(listed.data?.files ?? [], folded), [listed.data, folded]);
+  const fold = (folder: string) => setFolded(folded.symmetricDifference(new Set([folder])));
   const list = listing(
-    view === undefined ? placed.rows.map(({ node }) => node.key) : files.map(({ file }) => file.path),
+    view === undefined ? placed.rows.map(({ node }) => node.key) : rows.map(({ key }) => key),
     spots[tab],
     (spot) => setSpots({ ...spots, [tab]: spot }),
-    view === undefined ? change : undefined,
+    // On a file, so that diffs can be read in order from the top.
+    view === undefined ? change : rows.find(({ kind }) => kind === "file")?.key,
   );
+  const moveToFile = (path: string) => {
+    setFolded(new Set([...folded].filter((folder) => !path.startsWith(folder))));
+    list.moveTo(path);
+  };
 
   const queries = useQueryClient();
   const scroller = useRef<HTMLDivElement>(null);
@@ -151,13 +160,13 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
   });
   const stepTo = (path: RepoPath | undefined) => {
     if (path !== undefined) {
-      list.moveTo(path);
+      moveToFile(path);
     }
     showFile(path === undefined ? undefined : { path }, "replace");
   };
   const upToFiles = () => {
     if (nth >= 0) {
-      list.moveTo(file!.path);
+      moveToFile(file!.path);
     }
     showFile(undefined, "replace");
   };
@@ -188,7 +197,11 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
   };
 
   const chosen = list.selected.length > 0 ? list.selected : list.cursor === undefined ? [] : [list.cursor];
-  const targets = files.map(({ file }) => file).filter(({ path }) => chosen.includes(path));
+  const folders = chosen.filter((key) => key.endsWith("/"));
+  const targets = files
+    .map(({ file }) => file)
+    .filter(({ path }) => chosen.includes(path) || folders.some((folder) => path.startsWith(folder)));
+  const onFolder = list.selected.length === 0 && folders[0];
   const showFile = (file: FileAt | undefined, how?: "push" | "replace", tab: DiffView = view ?? "diff") => {
     const to: FilesRoute = { kind: "change", change, land, tab, file };
     navigate(to, how);
@@ -203,7 +216,7 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
       return;
     }
     if (view !== undefined) {
-      list.moveTo(first.path);
+      moveToFile(first.path);
     }
     showFile({ path: first.path });
   };
@@ -294,8 +307,13 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     ...(file !== undefined ? inFile : list.commands.filter(({ keys }) => view !== undefined || keys[0] !== "V")),
     ...only(file === undefined, {
       keys: ["Enter"],
-      label: view === undefined ? "Go to change" : "Open diff",
-      run: () => (view !== undefined ? diff(targets) : list.cursor !== change && go(list.cursor as ChangeId)),
+      label: view === undefined ? "Go to change" : onFolder ? "Fold or unfold" : "Open diff",
+      run: () =>
+        onFolder
+          ? fold(onFolder)
+          : view !== undefined
+            ? diff(targets)
+            : list.cursor !== change && go(list.cursor as ChangeId),
     }),
     { keys: ["d"], label: "Diff", run: () => show("diff") },
     { keys: ["r"], label: "Review", run: () => show("review") },
@@ -575,7 +593,7 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
                   {files.length > 0 && (
                     <section>
                       <h3>Files</h3>
-                      <Files files={files} onOpen={(file) => diff([file])} />
+                      <Files rows={rows} onOpen={(file) => diff([file])} onFold={fold} />
                     </section>
                   )}
                 </div>
@@ -630,12 +648,13 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
             </div>
           ) : (
             <Files
-              files={files}
+              rows={rows}
               cursor={list.cursor}
               selected={list.selected}
               onCursor={list.moveTo}
               onOpen={(file) => diff([file])}
-              onMark={view === "review" ? (file) => mark([file]) : undefined}
+              onFold={fold}
+              onMark={view === "review" ? mark : undefined}
             />
           )}
         </main>

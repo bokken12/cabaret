@@ -1333,7 +1333,13 @@ section .files {
 }
 
 .files .kind {
+  width: 1ch;
   font: 0.85em var(--mono);
+}
+
+.files .origin {
+  margin-left: 1ch;
+  color: var(--muted);
 }
 
 .lines {

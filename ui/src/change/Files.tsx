@@ -1,8 +1,10 @@
-/** The files of one of a change's views, a row each. */
+/** The files of one of a change's views, within their folders. */
 
 import { useEffect, useRef } from "react";
 
-import type { ChangedFile, ListedFile } from "../api.generated";
+import type { ChangedFile } from "../api.generated";
+import { count } from "../words";
+import { origin, type TreeRow } from "./tree";
 
 export const KINDS: Record<ChangedFile["kind"], string> = {
   Added: "A",
@@ -38,50 +40,73 @@ export function Name({ file }: { file: ChangedFile }) {
 }
 
 export function Files(props: {
-  files: ListedFile[];
+  rows: TreeRow[];
   /** Left out where the page's keys are for something else. */
   cursor?: string;
   selected?: string[];
-  onCursor?(path: string): void;
+  onCursor?(key: string): void;
   onOpen(file: ChangedFile): void;
-  /** Mark one reviewed, where that is what the list is for. */
-  onMark?(file: ChangedFile): void;
+  onFold(folder: string): void;
+  /** Mark some reviewed, where that is what the list is for. */
+  onMark?(files: ChangedFile[]): void;
 }) {
-  const { files, cursor, selected = [], onMark } = props;
+  const { rows, cursor, selected = [], onOpen, onFold, onMark } = props;
   const current = useRef<HTMLLIElement>(null);
   useEffect(() => {
     void current.current?.scrollIntoView({ block: "nearest" });
   }, [cursor]);
   return (
     <ul className="files">
-      {files.map(({ file, lines }) => (
-        <li
-          key={file.path}
-          ref={file.path === cursor ? current : undefined}
-          className={`${file.path === cursor ? "cursor" : ""} ${selected.includes(file.path) ? "selected" : ""}`}
-          onClick={() => props.onCursor?.(file.path)}
-          onDoubleClick={() => props.onOpen(file)}
-        >
-          <span className="kind" title={file.kind}>
-            {KINDS[file.kind]}
-          </span>
-          <a className="title" role="link" onClick={() => props.onOpen(file)}>
-            <Name file={file} />
-          </a>
-          {lines?.kind === "text" && (
-            <span className="lines">
-              {lines.added > 0 && <span className="added">+{lines.added}</span>}
-              {lines.removed > 0 && <span className="removed">−{lines.removed}</span>}
-            </span>
-          )}
-          {lines?.kind === "binary" && <span className="lines">binary</span>}
-          {onMark !== undefined && (
-            <button className="more" tabIndex={-1} title="Mark reviewed (!m)" onClick={() => onMark(file)}>
-              ✓
-            </button>
-          )}
-        </li>
-      ))}
+      {rows.map((row) => {
+        const { key, name, depth, lines } = row;
+        const from = row.kind === "file" ? origin(row.file) : undefined;
+        const open = () => (row.kind === "file" ? onOpen(row.file) : onFold(key));
+        return (
+          <li
+            key={key}
+            ref={key === cursor ? current : undefined}
+            className={`${key === cursor ? "cursor" : ""} ${selected.includes(key) ? "selected" : ""}`}
+            style={{ paddingLeft: `${0.6 + depth * 1.3}rem` }}
+            onClick={() => props.onCursor?.(key)}
+            onDoubleClick={() => row.kind === "file" && onOpen(row.file)}
+          >
+            {row.kind === "file" ? (
+              <span className="kind" title={row.file.kind}>
+                {KINDS[row.file.kind]}
+              </span>
+            ) : (
+              <span className="kind">{row.folded ? "▸" : "▾"}</span>
+            )}
+            <a
+              className={`title ${row.kind === "folder" ? "folder" : ""}`}
+              role={row.kind === "file" ? "link" : "button"}
+              aria-expanded={row.kind === "folder" ? !row.folded : undefined}
+              onClick={open}
+            >
+              {name}
+              {from !== undefined && <span className="origin">{from}</span>}
+            </a>
+            {row.kind === "folder" && row.folded && <span className="lines">{count(row.files.length, "file")}</span>}
+            {lines?.kind === "text" && (
+              <span className="lines">
+                {lines.added > 0 && <span className="added">+{lines.added}</span>}
+                {lines.removed > 0 && <span className="removed">−{lines.removed}</span>}
+              </span>
+            )}
+            {lines?.kind === "binary" && <span className="lines">binary</span>}
+            {onMark !== undefined && (
+              <button
+                className="more"
+                tabIndex={-1}
+                title="Mark reviewed (!m)"
+                onClick={() => onMark(row.kind === "file" ? [row.file] : row.files)}
+              >
+                ✓
+              </button>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
