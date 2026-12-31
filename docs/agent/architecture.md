@@ -56,7 +56,7 @@ Leanings: JSON on the wire, a request type for each thing asked that names its r
 
 The UI does not know which transport it runs over. What differs between hosts, such as opening a file in an editor, it is given or not given, rather than given a stub.
 
-- **The browser** uses HTTP, from the Rust server, which also serves the UI's built files. Node builds those files but does not run in the deployment.
+- **The browser** uses HTTP, from the Rust server, which also serves the UI's built files. A release of the server has them built into it, so there is one file to deploy; Node builds them but does not run in the deployment.
 - **VS Code** uses NAPI, through the extension host. A local server would unify the transports, but needs starting, stopping, a port, authentication and version matching, for the reasons `vscode.md` chose NAPI. If NAPI proves the more awkward, this can be revisited without the UI noticing.
 
 `cab` may later serve the same UI locally.

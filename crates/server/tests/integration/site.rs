@@ -1,6 +1,6 @@
 //! What the server serves around the calls: the UI's one document, and its files.
 
-use std::{fs, sync::Arc};
+use std::sync::Arc;
 
 use cabaret_lib::Audience;
 use cabaret_server::{app::App, auth::Auth, sync::Schedule, ui::Ui};
@@ -14,14 +14,9 @@ use super::fixture::{Fixture, alice, bob, id, open_cabaret};
 
 /// A UI that is only what the server tells it.
 fn ui() -> Ui {
-    let dir = tempfile::tempdir().unwrap();
-    fs::create_dir(dir.path().join("assets")).unwrap();
-    for (name, text) in
-        [("index.html", "<div id=\"root\"></div>"), ("ui.js", "ui"), ("ui.css", "style"), ("assets/more.js", "more")]
-    {
-        fs::write(dir.path().join(name), text).unwrap();
-    }
-    Ui::read(dir.path()).unwrap()
+    let files =
+        [("index.html", "<div id=\"root\"></div>"), ("ui.js", "ui"), ("ui.css", "style"), ("assets/more.js", "more")];
+    Ui::new(files.map(|(path, text)| (path.to_owned(), text.into())))
 }
 
 /// A server on `fixture`'s repository that has yet to sync, and never will.

@@ -19,9 +19,6 @@ pub struct Config {
     /// Where to serve the web UI.
     #[arg(long, env = "CABARET_LISTEN", default_value = "127.0.0.1:8137")]
     pub listen: SocketAddr,
-    /// The web UI as built, in `ui/dist` of where it was.
-    #[arg(long, env = "CABARET_UI")]
-    pub ui: PathBuf,
     /// How to tell who is asking. `local` does not: whoever reaches the server acts as the
     /// clone's git identity, as on your own device. `github` has them sign in with GitHub, to
     /// act as `github:<login>`.

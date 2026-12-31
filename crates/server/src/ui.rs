@@ -1,16 +1,18 @@
-//! The web UI's files, as `pnpm --filter @cabaret/ui build` leaves them.
+//! The web UI's files, as its build leaves them.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{borrow::Cow, collections::BTreeMap};
 
 use cabaret_lib::Result;
+
+/// Its files by path, built along with this.
+#[cfg(embed_ui)]
+static EMBEDDED: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/ui.rs"));
 
 /// Under which each change has pages, home being at `/`.
 const CHANGES: &str = "/changes/";
 
 /// Under which are the scripts pages load once they need them, each named after what it holds.
 pub const SPLIT_OFF: &str = "/assets/";
-
-const SCRIPT: &str = "text/javascript; charset=utf-8";
 
 /// What of signing a visitor can do, which their page offers.
 #[derive(Debug, Clone, Copy)]
@@ -23,30 +25,58 @@ pub enum Signing {
 const ROOT: &str = "<div id=\"root\"";
 
 pub struct Ui {
-    document: String,
+    document: Cow<'static, str>,
     /// By the path each is served at, with its type.
-    assets: BTreeMap<String, (&'static str, String)>,
+    assets: BTreeMap<String, (&'static str, Cow<'static, str>)>,
 }
 
 impl Ui {
-    /// Read from `dir`, once, so that every page served is of one build.
-    pub fn read(dir: &Path) -> Result<Self> {
-        let read = |path: &Path| fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()));
-        let mut assets = BTreeMap::new();
-        assets.insert("/ui.js".to_owned(), (SCRIPT, read(&dir.join("ui.js"))?));
-        assets.insert("/ui.css".to_owned(), ("text/css; charset=utf-8", read(&dir.join("ui.css"))?));
-        for entry in fs::read_dir(dir.join("assets"))? {
-            let path = entry?.path();
-            let name = path.file_name().and_then(|name| name.to_str()).expect("the build names files in ASCII");
-            assert!(
-                path.extension().is_some_and(|extension| extension == "js"),
-                "only scripts are split off, not {name}"
-            );
-            assets.insert(format!("{SPLIT_OFF}{name}"), (SCRIPT, read(&path)?));
+    /// The one built into this.
+    #[cfg(embed_ui)]
+    pub fn built() -> Result<Self> {
+        Ok(Self::new(EMBEDDED.iter().map(|(path, text)| ((*path).to_owned(), Cow::Borrowed(*text)))))
+    }
+
+    /// The one last built where this was, read once, so that every page served is of one build.
+    #[cfg(not(embed_ui))]
+    pub fn built() -> Result<Self> {
+        use std::{fs, path::Path};
+
+        let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/dist");
+        let mut files = Vec::new();
+        for dir in [dist.clone(), dist.join("assets")] {
+            let entries = fs::read_dir(&dir)
+                .map_err(|error| format!("{}: {error}; run `pnpm --filter @cabaret/ui build`", dir.display()))?;
+            for entry in entries {
+                let path = entry?.path();
+                if path.is_file() {
+                    let name = path.strip_prefix(&dist)?.to_str().expect("the build names files in ASCII").to_owned();
+                    files.push((name, fs::read_to_string(&path)?.into()));
+                }
+            }
         }
-        let document = read(&dir.join("index.html"))?;
+        Ok(Self::new(files))
+    }
+
+    /// Of `files`, each by its path.
+    pub fn new(files: impl IntoIterator<Item = (String, Cow<'static, str>)>) -> Self {
+        let mut document = None;
+        let mut assets = BTreeMap::new();
+        for (path, text) in files {
+            let content_type = match path.rsplit_once('.') {
+                Some((_, "js")) => "text/javascript; charset=utf-8",
+                Some((_, "css")) => "text/css; charset=utf-8",
+                _ => {
+                    assert_eq!(path, "index.html", "only scripts and styles go with the document");
+                    document = Some(text);
+                    continue;
+                }
+            };
+            assets.insert(format!("/{path}"), (content_type, text));
+        }
+        let document = document.expect("the UI has a document");
         assert_eq!(document.matches(ROOT).count(), 1, "the UI is drawn in one place");
-        Ok(Self { document, assets })
+        Self { document, assets }
     }
 
     /// Whether the UI has a page at `path`.
@@ -55,7 +85,7 @@ impl Ui {
     /// The one document of every page, for a visitor who can do `signing`.
     pub fn document(&self, signing: Option<Signing>) -> String {
         let signing = match signing {
-            None => return self.document.clone(),
+            None => return self.document.clone().into_owned(),
             Some(Signing::In) => "in",
             Some(Signing::Out) => "out",
         };

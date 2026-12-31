@@ -24,6 +24,7 @@ impl Drop for AbortOnUnwind {
 
 fn main() -> Result<()> {
     let config = Config::parse();
+    let ui = Ui::built()?;
     let exports = Arc::new(Exports::default());
     let cabaret = Cabaret::open(&config.repo)?.telling_exports({
         let exports = Arc::clone(&exports);
@@ -42,7 +43,7 @@ fn main() -> Result<()> {
         schedule: Arc::clone(&schedule),
         exports,
         auth: config.auth(),
-        ui: Ui::read(&config.ui)?,
+        ui,
     };
     thread::scope(|scope| {
         let (cabaret, schedule, interval) = (&cabaret, &*schedule, config.sync_interval());
