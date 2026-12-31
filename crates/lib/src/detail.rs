@@ -61,7 +61,7 @@ pub struct Now {
     /// were made.
     pub left_landed: Vec<LeftLand>,
     pub conflicts: BTreeSet<ConflictMarker>,
-    /// Those its tip adds, in file then line order.
+    /// Those its tip adds that are to be fixed before it lands, in file then line order: not those put off for later.
     pub crs: Vec<AddedCr>,
     pub workspace: Option<CheckedOutAt>,
 }
@@ -103,7 +103,6 @@ pub struct AddedCr {
     pub path: RepoPath,
     /// Counted from one.
     pub line: u32,
-    pub kind: CrKind,
     pub text: String,
     /// Nobody, for a role without people.
     pub asked: BTreeSet<Identity>,
@@ -202,11 +201,11 @@ fn now<'txn>(
         conflicts,
         crs: crs
             .into_iter()
+            .filter(|cr| cr.kind == CrKind::Now)
             .map(|cr| AddedCr {
                 asked: cr.asked_of(&change.owners).clone(),
                 path: cr.path,
                 line: cr.line,
-                kind: cr.kind,
                 text: cr.text,
             })
             .collect(),

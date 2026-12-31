@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, fmt::Write, fs, path::Path};
 
-use cabaret_lib::{Asked, Cr, Identity, safeguard::SafeguardKind};
+use cabaret_lib::{Asked, ChangeAt, Cr, Identity, safeguard::SafeguardKind};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
@@ -390,4 +390,16 @@ fn a_broken_role_names_nobody() {
         file.rs:1: Now asking al: // XCR(al): alice's
     "#]]
     .assert_eq(&crs(&[], &edits));
+}
+
+#[test]
+fn a_change_details_only_those_to_fix_before_it_lands() {
+    let edits = [("file.rs", "// CR: now\n// XCR(bob@example.com): done\n// CR-soon: next\n// CR-someday: later\n")];
+    let change = id("change");
+    let detail = edited(&[], &edits).cabaret.detail(ChangeAt { change: &change, land: None }).unwrap();
+    let texts: Vec<String> = detail.now.unwrap().crs.into_iter().map(|cr| cr.text).collect();
+    expect![[r#"
+        // CR: now
+        // XCR(bob@example.com): done"#]]
+    .assert_eq(&texts.join("\n"));
 }

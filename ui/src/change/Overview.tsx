@@ -241,16 +241,14 @@ export function Troubles({ detail }: { detail: Detail }) {
       {crs.length > 0 && (
         <Section title="CRs">
           <ul className="places">
-            {crs.map(({ path, line, kind, text, asked }) => (
-              <li key={`${path}:${line}`} className={kind === "Now" ? "crs" : "later"}>
+            {crs.map(({ path, line, text, asked }) => (
+              <li key={`${path}:${line}`} className="crs">
                 <p>{text}</p>
                 <a role="link" onClick={() => host.line({ change, path, line })}>
                   {path}:{line}
                 </a>
                 <span className="note">
-                  {kind === "Now"
-                    ? asked.map((who) => (who === detail.viewer ? "you" : shortName(who))).join(", ")
-                    : kind.toLowerCase()}
+                  {asked.map((who) => (who === detail.viewer ? "you" : shortName(who))).join(", ")}
                 </span>
               </li>
             ))}

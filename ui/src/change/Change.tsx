@@ -150,7 +150,7 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
         break;
       }
       case "fixCrs": {
-        const cr = now!.crs.find(({ kind, asked }) => kind === "Now" && asked.includes(viewer));
+        const cr = now!.crs.find(({ asked }) => asked.includes(viewer));
         if (cr !== undefined) {
           return { label: "Go to CR", run: () => host.line({ change, path: cr.path, line: cr.line }) };
         }

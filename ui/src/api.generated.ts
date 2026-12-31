@@ -9,7 +9,7 @@ export type AddedCr = { path: RepoPath,
 /**
  * Counted from one.
  */
-line: number, kind: CrKind, text: string, 
+line: number, text: string, 
 /**
  * Nobody, for a role without people.
  */
@@ -82,11 +82,6 @@ export type ConflictMarker = { path: RepoPath,
  * Counted from one.
  */
 line: number, };
-
-/**
- * How soon a `CR` asks to be done, as what follows the word says.
- */
-export type CrKind = "Now" | "Soon" | "Someday";
 
 /**
  * Create a change titled `title`, passing the safeguards in `allow` should they refuse it.
@@ -250,7 +245,7 @@ behind: Array<NamedChange>,
  */
 leftLanded: Array<LeftLand>, conflicts: Array<ConflictMarker>, 
 /**
- * Those its tip adds, in file then line order.
+ * Those its tip adds that are to be fixed before it lands, in file then line order: not those put off for later.
  */
 crs: Array<AddedCr>, workspace: CheckedOutAt | null, };
 
