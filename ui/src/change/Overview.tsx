@@ -2,33 +2,46 @@
 
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 
-import type { Detail, Identity } from "../api.generated";
+import type { Detail, Identity, Reviewing } from "../api.generated";
 import type { Layout } from "../graph/layout";
 import { indent, Lines, ROW } from "../graph/Lines";
 import { host } from "../host";
 import { count, shortName } from "../words";
-import { lifecycle, type Stage, standings } from "./lifecycle";
+import { lifecycle, standings } from "./lifecycle";
 import type { StackNode } from "./stack";
 
-const MARKS: Record<Stage["state"], string> = { done: "✓", unfinished: "", current: "", ahead: "" };
+/** What putting a change at a stage asks of whom. */
+const MOVES: Record<Reviewing, string> = {
+  none: "Back to a draft",
+  owners: "Ask owners to review",
+  all: "Ask everyone to review",
+};
 
 /** The stages of a change's life, each a way to put it there. */
-export function Track({ detail, onStage }: { detail: Detail; onStage?(stage: Stage): void }) {
+export function Track({ detail, onStage }: { detail: Detail; onStage?(reviewing: Reviewing): void }) {
   return (
     <ol className="track">
-      {lifecycle(detail).map((stage) => (
-        <li key={stage.name} className={stage.state} aria-current={stage.state === "current" ? "step" : undefined}>
-          <span className="node">{MARKS[stage.state]}</span>
-          {stage.reviewing === undefined || onStage === undefined || stage.reviewing === detail.reviewing ? (
-            <strong>{stage.name}</strong>
-          ) : (
-            <button title={`Move to ${stage.name.toLowerCase()}`} onClick={() => onStage(stage)}>
-              {stage.name}
-            </button>
-          )}
-          <span className="note">{stage.note}</span>
-        </li>
-      ))}
+      {lifecycle(detail).map(({ name, note, state, reviewing }) => {
+        const inside = (
+          <>
+            <span className="node">{state === "done" ? "✓" : ""}</span>
+            <strong>{name}</strong>
+            <span className="note">{note}</span>
+          </>
+        );
+        return (
+          <li key={name} className={state} aria-current={state === "current" ? "step" : undefined}>
+            {reviewing === undefined || onStage === undefined || reviewing === detail.reviewing ? (
+              <div className="stage">{inside}</div>
+            ) : (
+              <button className="stage" onClick={() => onStage(reviewing)}>
+                {inside}
+                <span className="move">{MOVES[reviewing]}</span>
+              </button>
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }

@@ -362,7 +362,7 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
                 onStage={
                   now === null || detail.archived
                     ? undefined
-                    : ({ reviewing }) => act({ kind: "setReviewing", change, reviewing: reviewing! })
+                    : (reviewing) => act({ kind: "setReviewing", change, reviewing })
                 }
               />
             )}
