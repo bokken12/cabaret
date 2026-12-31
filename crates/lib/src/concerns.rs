@@ -1,4 +1,5 @@
 //! The changes that concern someone, with the facts of each that say why.
+// CR-someday(joel): clean up?
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},

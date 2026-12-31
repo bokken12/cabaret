@@ -1,4 +1,5 @@
 //! One change, with all there is to say of it.
+// CR-someday(joel): clean up?
 
 use std::{
     collections::{BTreeMap, BTreeSet},
