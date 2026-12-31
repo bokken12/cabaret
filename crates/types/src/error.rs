@@ -30,8 +30,3 @@ impl fmt::Debug for Error {
         }
     }
 }
-
-#[cfg(feature = "napi")]
-impl From<Error> for napi::Error {
-    fn from(error: Error) -> Self { Self::from_reason(format!("{error:?}")) }
-}

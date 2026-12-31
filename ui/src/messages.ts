@@ -2,6 +2,8 @@
 
 import type { Calls, ChangeId, Identity, RepoPath } from "./api.generated.js";
 
+export type { ChangeId, DiffView } from "./api.generated.js";
+
 export type CallName = keyof Calls;
 
 /** A line, counted from one, of a file of a change's. */
@@ -20,9 +22,11 @@ export type FromWebview =
   | { kind: "call"; id: number; name: CallName; body: string; viewer: Identity | null }
   | ({ kind: "line" } & Line)
   /** To open the workspace a change is checked out in, on that change. */
-  | { kind: "open"; change: ChangeId }
+  | { kind: "change"; change: ChangeId }
   /** To close the workspace open here, it being gone. */
   | { kind: "leave" }
+  /** What to call what it shows. */
+  | { kind: "title"; title: string }
   /** Asks how the theme in use highlights code. */
   | { kind: "theme"; id: string };
 
@@ -31,5 +35,7 @@ export type ToWebview =
   | { kind: "answer"; id: number; json: string }
   | { kind: "failure"; id: number; why: string }
   | { kind: "moved" }
+  /** To show another page, by the path a browser would have it at. */
+  | { kind: "go"; path: string }
   /** `null` where that cannot be read. */
   | { kind: "theme"; id: string; theme: Theme | null };

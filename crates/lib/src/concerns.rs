@@ -6,7 +6,7 @@ use std::{
 };
 
 use cabaret_config::SyncedAt;
-use cabaret_page::{NextStep, WorkspaceState};
+use cabaret_page::NextStep;
 use cabaret_types::{ChangeId, Cr, CrKind, Identity, Result, Reviewing, RevisionId, WorkspaceId};
 use serde::Serialize;
 use ts_rs::TS;
@@ -124,6 +124,16 @@ pub struct CheckedOutAt {
     pub role: WorkspaceRole,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkspaceState {
+    Clean,
+    /// Holding changes not yet committed.
+    Uncommitted,
+    /// Its directory is gone, leaving it to be pruned.
+    Missing,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkspaceRole {
@@ -196,7 +206,7 @@ impl Cabaret {
                 current.insert(id.clone(), Concern { workspace, ..concern(txn, change, &viewer, &known)? });
                 for (land, version, files) in landed_left(txn, change, &viewer)? {
                     let task = Some(Task { what: What::Review { files }, urgency: Urgency::CatchUp });
-                    landed.push(Concern { land: Some(land.commit), task, ..Concern::of(&version, &known) });
+                    landed.push(Concern { land: Some(land), task, ..Concern::of(&version, &known) });
                 }
             }
             let ancestry = with_ancestors(&current, &landed);

@@ -194,8 +194,6 @@ export const VERBS: Record<(Action | WorkspaceAction)["kind"] | "create", string
   fixParents: "Fix parents",
   addOwner: "Add owner",
   removeOwner: "Remove owner",
-  createChild: "Create",
-  createParent: "Create",
   setTitle: "Set title",
   setDescription: "Set description",
   commit: "Commit",

@@ -79,14 +79,8 @@ export const useNavigate = (): Navigate => useContext(Navigation);
 
 /** Where the UI is, kept in the URL where there is one. */
 export function useRoute(): [Route, Navigate] {
-  const [route, setRoute] = useState<Route>(() => parse(new URL(host.start())));
-  useEffect(() => {
-    if (host.kind === "browser") {
-      const back = () => setRoute(parse(new URL(location.href)));
-      addEventListener("popstate", back);
-      return () => removeEventListener("popstate", back);
-    }
-  }, []);
+  const [route, setRoute] = useState<Route>(() => parse(host.start()));
+  useEffect(() => host.onGo((to) => setRoute(parse(to))), []);
   const navigate: Navigate = (to, how = "push") => {
     if (host.kind === "browser") {
       history[how === "push" ? "pushState" : "replaceState"](null, "", href(to));

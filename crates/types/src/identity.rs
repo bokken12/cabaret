@@ -8,7 +8,6 @@ use crate::Error;
 /// such as `github:alice`. Either is accepted wherever a person is named.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
-#[cfg_attr(feature = "napi", napi_derive::napi(transparent))]
 pub struct Identity(pub String);
 
 impl From<String> for Identity {

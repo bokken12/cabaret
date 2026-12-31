@@ -7,7 +7,6 @@ use crate::{error::Error, repo_path::RepoPath};
 /// One file-level difference a change presents.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(tag = "kind")]
-#[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind"))]
 pub enum ChangedFile {
     Added { path: RepoPath },
     Deleted { path: RepoPath },

@@ -549,9 +549,9 @@ fn landed_versions_with_review_left_stay_listed_until_each_is_reviewed() {
     "#]]
     .assert_eq(&asked_of_bob(&fixture));
 
-    let home = fixture.cabaret.home(&bob()).unwrap();
+    let concerns = fixture.cabaret.acting_as(Actor::Viewer(bob())).concerns().unwrap();
     let lands: Vec<_> =
-        home.inbox.nodes.keys().filter_map(|key| Some((key.change.clone(), key.land?.commit))).collect();
+        concerns.changes.into_iter().filter_map(|concern| Some((concern.change, concern.land?))).collect();
     assert_eq!(lands, [(id("child"), first), (id("child"), second)]);
 
     mark(&fixture, &bob(), None, "shared.txt");

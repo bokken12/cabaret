@@ -1,7 +1,5 @@
 mod error;
 pub mod log;
-#[cfg(feature = "napi")]
-mod napi;
 pub mod safeguard;
 
 mod actor;
@@ -51,7 +49,7 @@ pub use named_change::NamedChange;
 pub use obligations::{Alternative, Demand, Obligations, Part, Rule};
 pub use pathspec::Pathspec;
 pub use reading_order::reading_order;
-pub use repo_path::{RepoPath, RepoPaths};
+pub use repo_path::RepoPath;
 pub use reviewing::Reviewing;
 pub use revision::RevisionId;
 pub use roles::{Member, Role, RoleName, Roles};

@@ -3,23 +3,20 @@
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, Error, Identity, Landing, Pathspec, Rebase, RepoPaths, Result, Reviewing, RevisionId,
+    Cabaret, ChangeAt, ChangeId, Error, Identity, Landing, Pathspec, Rebase, RepoPath, Result, Reviewing, RevisionId,
     safeguard::{Safeguard, SafeguardKind},
 };
 use nonempty_collections::NEBTreeSet;
 use serde::{Deserialize, Serialize};
-use strum::Display;
 use ts_rs::TS;
 
 use crate::Call;
 
-/// One call into the core, as whoever submitted it, displayed as forms name it.
+/// One call into the core, as whoever submitted it.
 // CR-someday: each is about one change, so this could be a struct of that change and what is done to
 // it. That would not fit one about several changes, or about none.
-#[derive(Debug, Clone, PartialEq, Eq, Display, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
-#[strum(serialize_all = "kebab-case")]
-#[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind", object_to_js = false))]
 pub enum Action {
     /// Mark `paths` reviewed up to `tip`, the tip the reader was shown, so that commits arriving
     /// since are left to review: of the change as it now is, or as the land that the commit
@@ -28,7 +25,8 @@ pub enum Action {
         change: ChangeId,
         land: Option<RevisionId>,
         tip: RevisionId,
-        paths: RepoPaths,
+        #[ts(as = "BTreeSet<RepoPath>")]
+        paths: NEBTreeSet<RepoPath>,
     },
     Endorse {
         change: ChangeId,
@@ -78,16 +76,6 @@ pub enum Action {
         change: ChangeId,
         owner: Identity,
     },
-    /// Create a change titled `title` on `change`.
-    CreateChild {
-        change: ChangeId,
-        title: String,
-    },
-    /// Create a change titled `title` between `change` and its parents.
-    CreateParent {
-        change: ChangeId,
-        title: String,
-    },
     SetTitle {
         change: ChangeId,
         title: Option<String>,
@@ -100,7 +88,6 @@ pub enum Action {
 
 /// What an action came to.
 #[derive(Serialize, TS)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Done {
     /// In a line, for whoever asked.
     pub report: String,
@@ -113,7 +100,6 @@ pub struct Done {
 }
 
 #[derive(Serialize, TS)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct Idle {
     pub change: ChangeId,
     /// Whether the asker has the workspace open.
@@ -124,22 +110,13 @@ impl From<String> for Done {
     fn from(report: String) -> Self { Self { report, created: None, complete: true, idle: None } }
 }
 
-fn pathspecs(paths: &RepoPaths) -> Vec<Pathspec> { paths.0.iter().map(Pathspec::literal).collect() }
+fn pathspecs(paths: &NEBTreeSet<RepoPath>) -> Vec<Pathspec> { paths.iter().map(Pathspec::literal).collect() }
 
 fn idle(cabaret: &Cabaret, change: &ChangeId) -> Result<Option<Idle>> {
     Ok(cabaret.workspace_left_over(change)?.map(|at| Idle { change: change.clone(), here: at.here }))
 }
 
 impl Action {
-    /// What it does, said as a command: "Rebase “Title”".
-    pub fn command(&self, cabaret: &Cabaret) -> Result<String> {
-        let words = self.to_string().replace('-', " ");
-        let (initial, rest) = words.split_at(1);
-        // Those of more than a verb act on something of the change's.
-        let of = if rest.contains(' ') { " of" } else { "" };
-        Ok(format!("{}{rest}{of} {}", initial.to_uppercase(), cabaret.called(self.change())?))
-    }
-
     pub fn change(&self) -> &ChangeId {
         match self {
             Self::Mark { change, .. }
@@ -156,8 +133,6 @@ impl Action {
             | Self::FixParents { change }
             | Self::AddOwner { change, .. }
             | Self::RemoveOwner { change, .. }
-            | Self::CreateChild { change, .. }
-            | Self::CreateParent { change, .. }
             | Self::SetTitle { change, .. }
             | Self::SetDescription { change, .. } => change,
         }
@@ -248,18 +223,6 @@ impl Action {
                 cabaret.remove_owner(change, owner, allow)?;
                 format!("removed {owner} as an owner of {called}")
             }
-            Self::CreateChild { change, title } => {
-                let (id, parents) = (cabaret.generate_id()?, NEBTreeSet::new(change.clone()));
-                cabaret.create(&id, title, &parents, &cabaret.identity()?, allow)?;
-                let report = format!("created {} with parent {called}", cabaret.called(&id)?);
-                return Ok(Done { created: Some(id), ..report.into() });
-            }
-            Self::CreateParent { change, title } => {
-                let id = cabaret.generate_id()?;
-                cabaret.create_parent(&id, title, change, &cabaret.identity()?, allow)?;
-                let report = format!("created {} as parent of {called}", cabaret.called(&id)?);
-                return Ok(Done { created: Some(id), ..report.into() });
-            }
             Self::SetTitle { change, title } => {
                 cabaret.set_title(change, title.clone(), allow)?;
                 format!("set the title of {called}")
@@ -314,9 +277,17 @@ impl Call for Perform {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum WorkspaceAction {
     /// Record what its workspace has on disk at `paths`, which has both of those of a file moved.
-    Commit { change: ChangeId, paths: RepoPaths },
+    Commit {
+        change: ChangeId,
+        #[ts(as = "BTreeSet<RepoPath>")]
+        paths: NEBTreeSet<RepoPath>,
+    },
     /// Put `paths` in its workspace back as its tip has them, losing what was there.
-    Discard { change: ChangeId, paths: RepoPaths },
+    Discard {
+        change: ChangeId,
+        #[ts(as = "BTreeSet<RepoPath>")]
+        paths: NEBTreeSet<RepoPath>,
+    },
     /// Make a workspace of its own for it.
     AddWorkspace { change: ChangeId },
     /// Delete the workspace it is checked out in.
@@ -333,7 +304,8 @@ impl WorkspaceAction {
         | Self::RemoveWorkspace { change }
         | Self::CheckOut { change }) = self;
         let called = cabaret.called(change)?;
-        let listed = |paths: &RepoPaths| paths.0.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+        let listed =
+            |paths: &NEBTreeSet<RepoPath>| paths.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
         let report = match self {
             Self::Commit { change, paths } => {
                 cabaret.commit(change, &pathspecs(paths), allow)?;

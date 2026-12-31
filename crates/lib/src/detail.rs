@@ -279,7 +279,7 @@ fn now<'txn>(
     let next_step = next_step(txn, change.id(), viewer, &crs)?;
     let left_landed = landed_left(txn, change, viewer)?.into_iter().map(|(land, landed, files)| {
         let title = landed.title.clone().unwrap_or_else(|| change.id().to_string());
-        LeftLand { land: Land { change: change.id().to_owned(), commit: land.commit, title }, files }
+        LeftLand { land: Land { change: change.id().to_owned(), commit: land, title }, files }
     });
     let placement = match audience {
         Audience::Elsewhere => None,

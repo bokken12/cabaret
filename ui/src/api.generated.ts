@@ -1,9 +1,9 @@
 // Generated from crates/api by `pnpm generate`.
 
 /**
- * One call into the core, as whoever submitted it, displayed as forms name it.
+ * One call into the core, as whoever submitted it.
  */
-export type Action = { "kind": "mark", change: ChangeId, land: RevisionId | null, tip: RevisionId, paths: RepoPaths, } | { "kind": "endorse", change: ChangeId, } | { "kind": "unendorse", change: ChangeId, } | { "kind": "rebase", change: ChangeId, } | { "kind": "land", change: ChangeId, } | { "kind": "setReviewing", change: ChangeId, reviewing: Reviewing, } | { "kind": "archive", change: ChangeId, } | { "kind": "unarchive", change: ChangeId, } | { "kind": "setPermanent", change: ChangeId, permanent: boolean, } | { "kind": "addParent", change: ChangeId, parent: ChangeId, } | { "kind": "removeParent", change: ChangeId, parent: ChangeId, } | { "kind": "fixParents", change: ChangeId, } | { "kind": "addOwner", change: ChangeId, owner: Identity, } | { "kind": "removeOwner", change: ChangeId, owner: Identity, } | { "kind": "createChild", change: ChangeId, title: string, } | { "kind": "createParent", change: ChangeId, title: string, } | { "kind": "setTitle", change: ChangeId, title: string | null, } | { "kind": "setDescription", change: ChangeId, description: string | null, };
+export type Action = { "kind": "mark", change: ChangeId, land: RevisionId | null, tip: RevisionId, paths: Array<RepoPath>, } | { "kind": "endorse", change: ChangeId, } | { "kind": "unendorse", change: ChangeId, } | { "kind": "rebase", change: ChangeId, } | { "kind": "land", change: ChangeId, } | { "kind": "setReviewing", change: ChangeId, reviewing: Reviewing, } | { "kind": "archive", change: ChangeId, } | { "kind": "unarchive", change: ChangeId, } | { "kind": "setPermanent", change: ChangeId, permanent: boolean, } | { "kind": "addParent", change: ChangeId, parent: ChangeId, } | { "kind": "removeParent", change: ChangeId, parent: ChangeId, } | { "kind": "fixParents", change: ChangeId, } | { "kind": "addOwner", change: ChangeId, owner: Identity, } | { "kind": "removeOwner", change: ChangeId, owner: Identity, } | { "kind": "setTitle", change: ChangeId, title: string | null, } | { "kind": "setDescription", change: ChangeId, description: string | null, };
 
 export type AddedCr = { path: RepoPath, 
 /**
@@ -327,11 +327,6 @@ switchable: boolean, };
 export type RepoPath = string & { readonly is: "RepoPath" };
 
 /**
- * Some files, never none, as a napi enum can hold them.
- */
-export type RepoPaths = Array<RepoPath>;
-
-/**
  * Someone who owns or reviews a change.
  */
 export type Reviewer = { who: Identity, owner: boolean, endorsed: boolean, 
@@ -384,7 +379,7 @@ export type What = { "kind": "review", files: number, } | { "kind": "endorse" } 
 /**
  * Something done in the workspaces of the asker's own device.
  */
-export type WorkspaceAction = { "kind": "commit", change: ChangeId, paths: RepoPaths, } | { "kind": "discard", change: ChangeId, paths: RepoPaths, } | { "kind": "addWorkspace", change: ChangeId, } | { "kind": "removeWorkspace", change: ChangeId, } | { "kind": "checkOut", change: ChangeId, };
+export type WorkspaceAction = { "kind": "commit", change: ChangeId, paths: Array<RepoPath>, } | { "kind": "discard", change: ChangeId, paths: Array<RepoPath>, } | { "kind": "addWorkspace", change: ChangeId, } | { "kind": "removeWorkspace", change: ChangeId, } | { "kind": "checkOut", change: ChangeId, };
 
 export type WorkspaceRole = "main" | "dedicated" | "shared";
 

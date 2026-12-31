@@ -36,7 +36,7 @@ fn home_says_when_this_device_last_synced() {
     let footer = |cabaret: &Cabaret| home_facts(cabaret, &bob()).lines().last().unwrap().to_owned();
     expect!["never synced with origin"].assert_eq(&footer(&earlier));
     assert!(clone.cabaret.sync().unwrap().apart.is_empty());
-    expect!["synced with origin just now"].assert_eq(&footer(&earlier));
+    expect!["synced with origin"].assert_eq(&footer(&earlier));
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn parent_without_branch_here_is_read_from_origin() {
         Workspaces
         main: in main
 
-        synced with origin just now
+        synced with origin
     "#]]
     .assert_eq(&home_facts(&clone.cabaret, &bob()));
     origin.commit("trunk", &[("trunk.txt", "trunk\n")]);
@@ -276,7 +276,7 @@ fn checking_out_change_without_branch_here_makes_one() {
         child on trunk: in main-child
         trunk: in main
 
-        synced with origin just now
+        synced with origin
     "#]]
     .assert_eq(&home_facts(&clone.cabaret, &bob()));
 }

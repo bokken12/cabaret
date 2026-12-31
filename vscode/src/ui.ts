@@ -1,32 +1,39 @@
 import { randomBytes } from "node:crypto";
 
-import type { ChangeId } from "@cabaret/node";
-import type { FromWebview, Line, ToWebview } from "@cabaret/ui/messages";
+import type { ChangeId, DiffView, FromWebview, ToWebview } from "@cabaret/ui/messages";
 import * as vscode from "vscode";
 
 import { errorMessage, reporting, openCabaret } from "./session.js";
 import { readTheme } from "./theme.js";
+import type { Destination } from "./workspaces.js";
+
+/** The UI's page of everything that concerns the viewer. */
+export const HOME = "/";
+
+/** The UI's page of `change`, or of what `tab` has of it. */
+export const changePage = (change: ChangeId, tab?: DiffView): string =>
+  `/changes/${encodeURIComponent(change)}${tab === undefined ? "" : `/${tab}`}`;
 
 /** The web UI in a panel, its calls answered from this window's repository. */
 export class Ui implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
 
-  /** `rendering` is told of each time the UI is about to be shown. */
   constructor(
     private readonly extension: vscode.Uri,
-    private readonly rendering: () => void,
-    private readonly workspaces: {
-      line(line: Line): Promise<void>;
-      open(change: ChangeId): Promise<void>;
-      leave(): Promise<void>;
+    private readonly around: {
+      /** Hears of each time it is about to be shown. */
+      onShow(): void;
+      goTo(destination: Destination): Promise<void>;
     },
   ) {}
 
-  /** Show it, on `change` where it is not already up. */
-  show(change?: ChangeId): void {
-    this.rendering();
+  /** Show the page at `path`. */
+  show(path: string): void {
+    this.around.onShow();
     if (this.panel === undefined) {
-      this.panel = this.create(change === undefined ? "/" : `/changes/${encodeURIComponent(change)}`);
+      this.panel = this.create(path);
+    } else {
+      this.post({ kind: "go", path });
     }
     this.panel.reveal();
   }
@@ -78,11 +85,14 @@ export class Ui implements vscode.Disposable {
   private async receive(message: FromWebview): Promise<void> {
     switch (message.kind) {
       case "line":
-        return this.workspaces.line(message);
-      case "open":
-        return this.workspaces.open(message.change);
+      case "change":
+        return this.around.goTo(message);
       case "leave":
-        return this.workspaces.leave();
+        await vscode.commands.executeCommand("workbench.action.closeFolder");
+        return;
+      case "title":
+        this.panel!.title = message.title;
+        return;
       case "theme":
         this.post({ kind: "theme", id: message.id, theme: (await readTheme(message.id)) ?? null });
         return;

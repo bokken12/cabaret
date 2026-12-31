@@ -587,6 +587,7 @@ function Loaded(props: {
   return (
     <Frame
       shell={shell}
+      title={detail.title ?? change}
       lead={
         <button className="quiet home" title="Home (esc)" aria-label="Home" onClick={() => navigate({ kind: "home" })}>
           ‹

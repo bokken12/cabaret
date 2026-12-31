@@ -17,7 +17,6 @@ use crate::{
 
 /// How soon a `CR` asks to be done, as what follows the word says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "lowercase"))]
 pub enum CrKind {
     /// A bare `CR`: within the change that adds it.
     Now,

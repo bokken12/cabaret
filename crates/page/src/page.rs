@@ -1,4 +1,4 @@
-//! What pages show, as data for each frontend to present in its own way.
+//! What there is to know of a change, as data.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -7,50 +7,13 @@ use std::{
     path::PathBuf,
 };
 
-use cabaret_types::{
-    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, Hunks, Identity, Land, Lands,
-    LineCounts, RepoPath, RevisionId,
-};
+use cabaret_types::{ChangeId, ChangeIdRef, ChangeSnapshot, ConflictMarker, Cr, Identity, Land, Lands, RepoPath};
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumString};
 use ts_rs::TS;
 
-use crate::{
-    home::{Home, HomeSection},
-    text,
-};
-
-/// What a [`Route`] leads to.
-pub enum Page {
-    Home { home: Home, section: HomeSection },
-    Change(ChangePage),
-}
-
-/// One page of a change, which its tabs lead between.
-pub struct ChangePage {
-    pub id: ChangeId,
-    /// The commit that made the land the change is shown as left by; `None` for as it now is.
-    pub land: Option<RevisionId>,
-    pub title: Option<String>,
-    pub tip: RevisionId,
-    pub counts: TabCounts,
-    pub body: ChangeBody,
-}
-
-pub enum ChangeBody {
-    Overview(Box<Overview>),
-    /// The files `view` diffs, with their line counts where they were counted.
-    Files {
-        view: DiffView,
-        files: Vec<(ChangedFile, Option<LineCounts>)>,
-    },
-    /// The lines `view` diffs in each file.
-    Diff {
-        view: DiffView,
-        files: Vec<(ChangedFile, Hunks)>,
-    },
-}
+use crate::text;
 
 /// A change as a whole, over the changes landed in it.
 pub struct Overview {
@@ -81,18 +44,6 @@ pub struct Standing {
 pub struct LeftLanded {
     pub land: Land,
     pub files: NonZeroUsize,
-}
-
-impl ChangePage {
-    pub fn at(&self) -> ChangeAt<'_> { ChangeAt { change: &self.id, land: self.land } }
-
-    /// The view it lists or diffs the files of; `None` for the overview.
-    pub fn view(&self) -> Option<DiffView> {
-        match &self.body {
-            ChangeBody::Overview(_) => None,
-            ChangeBody::Files { view, .. } | ChangeBody::Diff { view, .. } => Some(*view),
-        }
-    }
 }
 
 impl Overview {
@@ -208,7 +159,7 @@ impl NextStep {
     }
 
     /// What to do, followed by the changes it is to do with.
-    pub fn phrase(&self) -> (String, BTreeSet<ChangeId>) {
+    pub(crate) fn phrase(&self) -> (String, BTreeSet<ChangeId>) {
         match self {
             Self::Unarchive => ("unarchive for commits made since".to_owned(), BTreeSet::new()),
             Self::AddCode => ("add code".to_owned(), BTreeSet::new()),
@@ -246,7 +197,6 @@ impl NextStep {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
-#[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "lowercase"))]
 pub enum DiffView {
     Diff,
     Review,
@@ -264,18 +214,6 @@ impl DiffView {
     }
 }
 
-/// A page a frontend opens.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind"))]
-pub enum Route {
-    /// One section of the home page.
-    Home { section: HomeSection },
-    /// `change` as it now is, or as the land that the commit `land` made left it.
-    Show { change: ChangeId, land: Option<RevisionId> },
-    /// The page listing the files `change`'s `view` diffs, of the change as [`Self::Show`] has it.
-    Files { view: DiffView, change: ChangeId, land: Option<RevisionId> },
-}
-
 /// Something of the workspace holding a change, on the device rendering its pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckedOut<T> {
@@ -283,12 +221,4 @@ pub enum CheckedOut<T> {
     Hidden,
     Nowhere,
     In(T),
-}
-
-/// How many files each view of a change diffs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TabCounts {
-    pub diff: usize,
-    pub review: usize,
-    pub workspace: CheckedOut<usize>,
 }

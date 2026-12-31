@@ -14,28 +14,21 @@ crate-type = ["cdylib"]
 [features]
 napi = [
   "dep:cabaret-api",
-  "dep:cabaret-html",
   "dep:cabaret-lib",
   "dep:gix",
   "dep:libc",
   "dep:napi",
   "dep:napi-build",
   "dep:napi-derive",
-  "dep:nonempty-collections",
-  "cabaret-api/napi",
-  "cabaret-html/napi",
-  "cabaret-lib/napi",
 ]
 
 [dependencies]
 cabaret-api = { workspace = true, optional = true }
-cabaret-html = { workspace = true, optional = true }
 cabaret-lib = { workspace = true, optional = true }
 gix = { workspace = true, optional = true }
 libc = { workspace = true, optional = true }
 napi = { workspace = true, optional = true }
 napi-derive = { workspace = true, optional = true }
-nonempty-collections = { workspace = true, optional = true }
 
 [build-dependencies]
 napi-build = { workspace = true, optional = true }

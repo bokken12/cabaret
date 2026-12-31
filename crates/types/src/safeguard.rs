@@ -26,8 +26,7 @@ pub const MIN_CHOSEN_ID: usize = 10;
     doc = "A safeguard without its particulars, as frontends name one to allow it.",
     derive(PartialOrd, Ord, Display, EnumString, VariantNames, Serialize, Deserialize, TS),
     strum(serialize_all = "kebab-case"),
-    serde(rename_all = "kebab-case"),
-    cfg_attr(feature = "napi", napi_derive::napi(string_enum = "kebab-case"))
+    serde(rename_all = "kebab-case")
 )]
 pub enum Safeguard {
     /// Removing parents moves the change's base back (their work would be included in diff)

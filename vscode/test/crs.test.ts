@@ -50,10 +50,11 @@ suite("CRs", () => {
     const file = join(folder, "src/crs.txt");
     writeFileSync(file, "first\n// CR: second\n");
     try {
-      await vscode.commands.executeCommand("cabaret.openLine", feature, {
-        kind: "file",
+      await vscode.commands.executeCommand("cabaret.goTo", {
+        kind: "line",
+        change: feature,
         path: "src/crs.txt",
-        line: 1,
+        line: 2,
       });
       const editor = vscode.window.activeTextEditor;
       assert.equal(editor?.document.uri.fsPath, file);

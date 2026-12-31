@@ -1,7 +1,7 @@
 /** What every page has around it: its bar, its keys, and what is asked and said over it. */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import type {
   Action,
@@ -236,6 +236,8 @@ const ARROWS: Record<string, string> = { j: "ArrowDown", k: "ArrowUp", h: "Arrow
 
 export function Frame(props: {
   shell: Shell;
+  /** What to call the page. */
+  title?: string;
   tabs: TabItem[];
   commands: Command[];
   /** What Escape does, once there is nothing said to dismiss. */
@@ -250,6 +252,7 @@ export function Frame(props: {
 }) {
   const { shell, tabs, escape, trunk, stale } = props;
   const { over, setOver, notice, setNotice, viewer, called, perform } = shell;
+  useEffect(() => host.title(props.title), [props.title]);
   const close = useCallback(() => setOver(undefined), [setOver]);
   const dismiss = useCallback(() => setNotice(undefined), [setNotice]);
   const beside = (by: number) => tabs[tabs.findIndex(({ selected }) => selected) + by]?.onSelect();

@@ -23,19 +23,7 @@ const env = {
 };
 Object.assign(process.env, env);
 
-/** What `attempt` did, which safeguards must not have refused. */
-async function done(attempt) {
-  const result = await attempt;
-  if (result?.safeguards !== undefined) {
-    throw new Error(`refused: ${result.safeguards.map(({ message }) => message).join("; ")}`);
-  }
-  return result;
-}
-
-/**
- * A trunk `main` that `early` has landed in, and `feature` on it adding two files, checked out in
- * the `workspace` returned, with the id of each.
- */
+/** A trunk `main` and `feature`, its child adding two files, checked out in the `workspace` returned. */
 async function fixture() {
   const workspace = join(root, "main");
   mkdirSync(workspace, { recursive: true });
@@ -51,22 +39,20 @@ async function fixture() {
   git("add", ".");
   git("commit", "--message=initial");
   const cabaret = new Cabaret(workspace);
-  const perform = (action) => done(cabaret.perform(action, []));
-  const { created: early } = await perform({ kind: "CreateChild", change: "main", title: "early" });
-  await done(cabaret.workspaceSwitch(early, []));
-  write({ "early.txt": "early\n", "notes/early.md": "early\n" });
-  await done(cabaret.commit(early, [], []));
-  await done(cabaret.workspaceSwitch("main", []));
-  // Reviewed and endorsed, so that the land leaves nothing of it on the home page.
-  const { tip } = await cabaret.change(early);
-  await perform({ kind: "Mark", change: early, tip, paths: ["early.txt", "notes/early.md"] });
-  await perform({ kind: "Endorse", change: early });
-  await perform({ kind: "Land", change: early });
-  const { created: feature } = await perform({ kind: "CreateChild", change: "main", title: "feature" });
-  await done(cabaret.workspaceSwitch(feature, []));
-  write({ "src/a.txt": "a\n", "src/b.txt": "b\n" });
-  await done(cabaret.commit(feature, [], []));
-  return { workspace, early, feature };
+  const call = async (name, body) => {
+    const answer = JSON.parse(await cabaret.call(name, JSON.stringify({ ...body, allow: [] })));
+    if (answer.kind !== "done") {
+      throw new Error(`refused: ${JSON.stringify(answer)}`);
+    }
+    return answer;
+  };
+  const place = { kind: "childOf", parents: ["main"] };
+  const { created: feature } = await call("create", { title: "feature", place });
+  await call("performHere", { action: { kind: "checkOut", change: feature } });
+  const files = { "src/a.txt": "a\n", "src/b.txt": "b\n" };
+  write(files);
+  await call("performHere", { action: { kind: "commit", change: feature, paths: Object.keys(files) } });
+  return { workspace, feature };
 }
 
 /**
@@ -91,7 +77,7 @@ async function backgroundVSCode() {
 
 const useInstallation = process.platform === "darwin" ? { fromPath: await backgroundVSCode() } : undefined;
 
-const { workspace, early, feature } = await fixture();
+const { workspace, feature } = await fixture();
 
 export default defineConfig({
   files: "out/test/*.test.js",
@@ -100,6 +86,6 @@ export default defineConfig({
   // Valued, as test-cli appends the workspace folder, which a bare unknown flag would swallow.
   // Chromium reads it only on macOS.
   launchArgs: ["--disable-extensions", "--use-mock-keychain=true", `--user-data-dir=${join(root, "user")}`],
-  env: { ...env, EARLY: early, FEATURE: feature },
+  env: { ...env, FEATURE: feature },
   mocha: { ui: "tdd", timeout: 20_000 },
 });

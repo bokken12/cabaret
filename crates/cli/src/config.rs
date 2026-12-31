@@ -1,4 +1,4 @@
-use cabaret_lib::{Cabaret, ForgeCheck, ForgeSyncing, Hints, Identity, Prefix, Result, Scope, Setting, SyncInterval};
+use cabaret_lib::{Cabaret, ForgeCheck, ForgeSyncing, Identity, Prefix, Result, Scope, Setting, SyncInterval};
 use clap::Subcommand;
 
 #[derive(Subcommand)]
@@ -13,11 +13,6 @@ pub enum ConfigCommand {
     Prefix {
         #[command(subcommand)]
         command: SettingCommand<Prefix>,
-    },
-    /// Whether editors show keybinding hints, such as on a change's tabs; true unless set false.
-    Hints {
-        #[command(subcommand)]
-        command: SettingCommand<Hints>,
     },
     /// What syncing exchanges with origin's forge: off; import, reading its pull requests into
     /// changes' logs; import-export, also opening and editing pull requests to match your changes;
@@ -75,7 +70,6 @@ impl ConfigCommand {
             ConfigCommand::Prefix { command } => command.run(cabaret),
             ConfigCommand::ForgeSync { command } => command.run(cabaret),
             ConfigCommand::ForgeCheck { command } => command.run(cabaret),
-            ConfigCommand::Hints { command } => command.run(cabaret),
             ConfigCommand::SyncInterval { command } => command.run(cabaret),
         }
     }

@@ -138,12 +138,7 @@ fn creates_changes_where_placed() {
 #[test]
 fn what_the_ui_would_not_ask_is_malformed() {
     let app = app(&stack());
-    check(
-        &app,
-        "nonsense",
-        "{}",
-        &expect!["400 nothing is called nonsense"],
-    );
+    check(&app, "nonsense", "{}", &expect!["400 nothing is called nonsense"]);
     check(
         &app,
         "concerns",
@@ -163,8 +158,11 @@ fn other_sites_cannot_call() {
     let app = app(&stack());
     let elsewhere = request(Method::POST, "/api/concerns").header("sec-fetch-site", "cross-site");
     let response = app.respond(&elsewhere.body("{}".to_owned()).unwrap());
-    expect!["403 that was posted from another site"]
-    .assert_eq(&format!("{} {}", response.status().as_u16(), response.body()));
+    expect!["403 that was posted from another site"].assert_eq(&format!(
+        "{} {}",
+        response.status().as_u16(),
+        response.body()
+    ));
 }
 
 #[test]

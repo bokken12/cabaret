@@ -105,7 +105,7 @@ The same page is VS Code's diff too, rather than its native one, so that both ho
 
 HTML written in Rust, and what exists to work around it: forms as the encoding of actions, notices in cookies, pages fetched to find a button in, and rendering that branches on its host. Much of the NAPI surface should go with it.
 
-`cabaret-page` goes too, its facts moving to the API and what the CLI prints moving to the CLI.
+`cabaret-page` stays only for what `cab` prints: a change and its files, as text.
 
 ## Testing
 
