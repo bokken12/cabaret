@@ -1,1 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"docs/agent/architecture.md","revision":"1809bb30981a9414c97a638f51813a940d7b7f4e"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/concerns.rs","revision":"7f4e78dce0178b95eb6a6c15a39a11886a253036"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"crates/lib/src/detail.rs","revision":"7f4e78dce0178b95eb6a6c15a39a11886a253036"}
