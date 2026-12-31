@@ -4,8 +4,8 @@ use std::{collections::BTreeMap, fs, path::Path};
 
 use cabaret_lib::Result;
 
-/// The pages the UI has, each its one document at a path of its own.
-const PAGES: [&str; 1] = ["/"];
+/// Under which each change has pages, home being at `/`.
+const CHANGES: &str = "/changes/";
 
 pub struct Ui {
     document: String,
@@ -25,7 +25,10 @@ impl Ui {
         Ok(Self { document: read(&dir.join("index.html"))?, assets })
     }
 
-    pub fn page(&self, path: &str) -> Option<&str> { PAGES.contains(&path).then_some(&*self.document) }
+    /// The one document of every page, where `path` is one of them.
+    pub fn page(&self, path: &str) -> Option<&str> {
+        (path == "/" || path.starts_with(CHANGES)).then_some(&*self.document)
+    }
 
     /// What is at `path`, with its type.
     pub fn asset(&self, path: &str) -> Option<(&'static str, &str)> {

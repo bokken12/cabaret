@@ -60,7 +60,7 @@ impl Change<'_> {
     /// The files each reviewer has left to review. The reviewers are the owners, who review every
     /// file, and whoever else obligations ask or has marked files, who reviews what obligations
     /// still ask them for.
-    fn left_to_review(&self) -> Result<BTreeMap<Identity, BTreeSet<RepoPath>>> {
+    pub fn left_to_review(&self) -> Result<BTreeMap<Identity, BTreeSet<RepoPath>>> {
         let mut left: BTreeMap<Identity, BTreeSet<RepoPath>> =
             self.reviewers().into_iter().map(|reviewer| (reviewer.clone(), BTreeSet::new())).collect();
         let asked = self.asked()?;

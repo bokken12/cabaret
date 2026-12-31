@@ -1,10 +1,13 @@
+use serde::Serialize;
+use ts_rs::TS;
+
 use crate::{
     change_id::{ChangeId, ChangeIdRef},
     revision::RevisionId,
 };
 
 /// One land of a change into another, as the commit that landed it tells of it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct Land {
     pub change: ChangeId,
     /// The commit that landed it.

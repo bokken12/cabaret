@@ -1,0 +1,262 @@
+/** What there is to know of a change besides its code. */
+
+import type { FormEvent, KeyboardEvent, ReactNode } from "react";
+
+import type { Detail, Identity } from "../api.generated";
+import type { Layout } from "../graph/layout";
+import { indent, Lines, ROW } from "../graph/Lines";
+import { host } from "../host";
+import { count, shortName } from "../words";
+import { lifecycle, type Stage, standings } from "./lifecycle";
+import type { StackNode } from "./stack";
+
+const MARKS: Record<Stage["state"], string> = { done: "✓", unfinished: "", current: "", ahead: "" };
+
+/** The stages of a change's life, each a way to put it there. */
+export function Track({ detail, onStage }: { detail: Detail; onStage?(stage: Stage): void }) {
+  return (
+    <ol className="track">
+      {lifecycle(detail).map((stage) => (
+        <li key={stage.name} className={stage.state} aria-current={stage.state === "current" ? "step" : undefined}>
+          <span className="node">{MARKS[stage.state]}</span>
+          {stage.reviewing === undefined || onStage === undefined || stage.reviewing === detail.reviewing ? (
+            <strong>{stage.name}</strong>
+          ) : (
+            <button title={`Move to ${stage.name.toLowerCase()}`} onClick={() => onStage(stage)}>
+              {stage.name}
+            </button>
+          )}
+          <span className="note">{stage.note}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Text to edit where it stands, as a line or as many. */
+export function Editor(props: {
+  label: string;
+  text: string;
+  lines: "one" | "many";
+  onSave(text: string): void;
+  onClose(): void;
+}) {
+  const { label, text, onSave, onClose } = props;
+  const submit = (form: HTMLFormElement) => {
+    const next = String(new FormData(form).get("text")).trim();
+    if (next === text) {
+      onClose();
+    } else {
+      onSave(next);
+    }
+  };
+  const field = {
+    name: "text",
+    autoFocus: true,
+    "aria-label": label,
+    placeholder: label,
+    defaultValue: text,
+    onKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        submit(event.currentTarget.form!);
+      }
+    },
+  };
+  return (
+    <form
+      className={`editing ${props.lines}`}
+      onSubmit={(event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        submit(event.currentTarget);
+      }}
+    >
+      {props.lines === "one" ? <input {...field} /> : <textarea rows={8} {...field} />}
+      <button className="primary">Save</button>
+      <button type="button" onClick={onClose}>
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+function Section(props: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {
+  const { title, note, action, children } = props;
+  return (
+    <section>
+      <h3>
+        {title}
+        {note !== undefined && <span className="note">{note}</span>}
+        {action}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+/** How far each reviewer is, and so who the change waits on. */
+export function Review(props: {
+  detail: Detail;
+  onAdd?(): void;
+  onRemove?(owner: Identity): void;
+  /** Endorse, or take it back. */
+  onEndorse?(): void;
+}) {
+  const { detail, onAdd, onRemove, onEndorse } = props;
+  const rows = standings(detail);
+  const waiting = rows.filter(({ state }) => state === "waiting").length;
+  return (
+    <Section
+      title="Review"
+      note={waiting > 0 ? `waiting on ${waiting} of ${rows.length}` : undefined}
+      action={
+        onAdd !== undefined && (
+          <button className="quiet" title="Add owner (!oa)" aria-label="Add owner" onClick={onAdd}>
+            +
+          </button>
+        )
+      }
+    >
+      {rows.length === 0 && <p className="note">Nobody owns it</p>}
+      <ul className="review">
+        {rows.map(({ who, owner, endorsed, files, left, state }) => (
+          <li key={who} className={state}>
+            <span className="node">{state === "done" ? "✓" : ""}</span>
+            <span className="who" title={who}>
+              {shortName(who)}
+            </span>
+            <span className="note">{owner ? "owner" : "reviewer"}</span>
+            <span
+              className="progress"
+              role="progressbar"
+              aria-label={`Files read by ${shortName(who)}`}
+              aria-valuemax={files}
+              aria-valuenow={files - left}
+            >
+              <span style={{ width: `${files === 0 ? 0 : (100 * (files - left)) / files}%` }} />
+            </span>
+            <span className="note">{files === 0 ? "no files" : `${files - left} of ${count(files, "file")}`}</span>
+            <span className="note">
+              {endorsed ? "endorsed" : state === "unasked" ? "not asked yet" : owner && left === 0 ? "to endorse" : ""}
+            </span>
+            <span className="does">
+              {onEndorse !== undefined && owner && who === detail.viewer && (left === 0 || endorsed) && (
+                <button className="small" onClick={onEndorse}>
+                  {endorsed ? "Withdraw" : "Endorse"}
+                </button>
+              )}
+              {onRemove !== undefined && owner && (
+                <button className="more" aria-label={`Remove ${shortName(who)}`} onClick={() => onRemove(who)}>
+                  ×
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+/** Its ancestors and descendants, to go to. */
+export function Stack(props: {
+  detail: Detail;
+  layout: Layout<StackNode>;
+  cursor: string | undefined;
+  onOpen(key: string): void;
+  onAddParent?(): void;
+  onRemoveParent?(key: string): void;
+}) {
+  const { detail, layout, cursor, onOpen, onAddParent, onRemoveParent } = props;
+  const parents = new Set<string>(detail.parents.map(({ id }) => id));
+  const behind = new Set<string>(detail.now?.behind.map(({ id }) => id));
+  return (
+    <Section
+      title="Stack"
+      action={
+        onAddParent !== undefined && (
+          <button className="quiet" title="Add parent (!pa)" aria-label="Add parent" onClick={onAddParent}>
+            +
+          </button>
+        )
+      }
+    >
+      <div className="graph small">
+        <Lines
+          layout={layout}
+          lit={new Set([detail.change])}
+          className={({ key }) => (key === detail.change ? "about here" : "context")}
+        />
+        <ul>
+          {layout.rows.map(({ node: { key, title }, clear }) => (
+            <li
+              key={key}
+              className={`${key === detail.change ? "here" : ""} ${key === cursor ? "cursor" : ""}`}
+              style={{ height: ROW, paddingLeft: indent(clear) }}
+            >
+              <span className="name">
+                <a className="title" role="link" title={title} onClick={() => onOpen(key)}>
+                  {title}
+                </a>
+                {behind.has(key) && <span className="tag">moved on</span>}
+              </span>
+              {onRemoveParent !== undefined && parents.has(key) && (
+                <button className="more" aria-label={`Remove parent ${title}`} onClick={() => onRemoveParent(key)}>
+                  ×
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Section>
+  );
+}
+
+/** What is in the code that wants doing something about. */
+export function Troubles({ detail }: { detail: Detail }) {
+  if (detail.now === null) {
+    return null;
+  }
+  const { conflicts, crs } = detail.now;
+  const { change } = detail;
+  return (
+    <>
+      {conflicts.length > 0 && (
+        <Section title="Conflicts">
+          <ul className="places broken">
+            {conflicts.map(({ path, line }) => (
+              <li key={`${path}:${line}`}>
+                <a role="link" onClick={() => host.line({ change, path, line })}>
+                  {path}:{line}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {crs.length > 0 && (
+        <Section title="CRs">
+          <ul className="places">
+            {crs.map(({ path, line, kind, text, asked }) => (
+              <li key={`${path}:${line}`} className={kind === "Now" ? "crs" : "later"}>
+                <p>{text}</p>
+                <a role="link" onClick={() => host.line({ change, path, line })}>
+                  {path}:{line}
+                </a>
+                <span className="note">
+                  {kind === "Now"
+                    ? asked.map((who) => (who === detail.viewer ? "you" : shortName(who))).join(", ")
+                    : kind.toLowerCase()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+    </>
+  );
+}

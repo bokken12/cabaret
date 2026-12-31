@@ -1,9 +1,12 @@
 use gix::diff::tree_with_rewrites::Change as TreeChange;
+use serde::Serialize;
+use ts_rs::TS;
 
 use crate::{error::Error, repo_path::RepoPath};
 
 /// One file-level difference a change presents.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind")]
 #[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind"))]
 pub enum ChangedFile {
     Added { path: RepoPath },

@@ -5,11 +5,14 @@ use gix::{
         unified_diff::{ConsumeHunk, ContextSize, DiffLineKind, HunkHeader},
     },
 };
+use serde::Serialize;
+use ts_rs::TS;
 
 use crate::file_version::FileVersion;
 
 /// The lines a file's diff adds and removes, counted as its unified diff shows them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LineCounts {
     Binary,
     Text { added: u32, removed: u32 },

@@ -29,6 +29,58 @@ fn concerns_come_with_their_ancestors() {
 }
 
 #[test]
+fn a_change_comes_with_who_reviews_it() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let (_, body) = call(&app, "change", r#"{"change":"bottom","land":null}"#);
+    let [tip, base] = [fixture.tip("bottom"), fixture.tip("main")].map(|revision| revision.to_string());
+    expect![[r#"
+        {"viewer":"alice@example.com",
+        "synced":{"kind":"alone"},
+        "trunk":"main",
+        "change":"bottom",
+        "land":null,
+        "title":"bottom",
+        "description":"Says <more>.",
+        "archived":false,
+        "landed":null,
+        "permanent":false,
+        "reviewing":"owners",
+        "parents":[{"id":"main",
+        "title":null}],
+        "tip":"<tip>",
+        "bases":["<base>"],
+        "reviewers":[{"who":"alice@example.com",
+        "owner":true,
+        "endorsed":false,
+        "files":2,
+        "left":2,
+        "blocks":true},{"who":"bob@example.com",
+        "owner":true,
+        "endorsed":false,
+        "files":2,
+        "left":2,
+        "blocks":true}],
+        "files":2,
+        "left":2,
+        "lands":{"latest":[],
+        "earlier":false},
+        "now":{"nextStep":{"kind":"review",
+        "reviewers":["alice@example.com",
+        "bob@example.com"]},
+        "yours":true,
+        "behind":[],
+        "leftLanded":[],
+        "conflicts":[],
+        "crs":[],
+        "workspace":null}}"#]]
+    .assert_eq(&body.replace(&tip, "<tip>").replace(&base, "<base>").replace(",\"", ",\n\""));
+    let (_, body) = call(&app, "files", r#"{"change":"bottom","land":null,"view":"review"}"#);
+    expect![[r#"{"tip":"<tip>","files":[{"file":{"kind":"Modified","path":"greeting.txt"},"lines":{"kind":"text","added":1,"removed":0}},{"file":{"kind":"Added","path":"src/new.txt"},"lines":{"kind":"text","added":1,"removed":0}}]}"#]].assert_eq(&body.replace(&tip, "<tip>"));
+    check(&app, "people", "{}", &expect![[r#"200 ["alice@example.com","bob@example.com"]"#]]);
+}
+
+#[test]
 fn safeguards_refuse_until_allowed() {
     let fixture = stack();
     let app = app(&fixture);

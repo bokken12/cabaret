@@ -1,0 +1,241 @@
+//! One change, with all there is to say of it.
+
+use std::{collections::BTreeSet, num::NonZeroUsize};
+
+use cabaret_page::{DiffView, NextStep};
+use cabaret_types::{
+    ChangeAt, ChangeId, ChangedFile, ConflictMarker, CrKind, Identity, Land, Lands, LineCounts, NamedChange, RepoPath,
+    Result, Reviewing, RevisionId,
+};
+use serde::Serialize;
+use ts_rs::TS;
+
+use crate::{
+    cabaret::{Audience, Cabaret, behind, checked_out, landed_left, listed_files, next_step, viewed},
+    concerns::{CheckedOutAt, Freshness},
+    crs,
+    transaction::{Change, Transaction},
+};
+
+/// A change as it now is, or as a land left it.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Detail {
+    pub viewer: Identity,
+    pub synced: Freshness,
+    /// The parent of a new change unless told otherwise.
+    pub trunk: ChangeId,
+    pub change: ChangeId,
+    pub land: Option<RevisionId>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub archived: bool,
+    /// The commit that landed it, if it has not moved on from there.
+    pub landed: Option<RevisionId>,
+    pub permanent: bool,
+    pub reviewing: Reviewing,
+    pub parents: BTreeSet<NamedChange>,
+    pub tip: RevisionId,
+    pub bases: BTreeSet<RevisionId>,
+    pub reviewers: Vec<Reviewer>,
+    /// How many files it changes.
+    pub files: usize,
+    /// How many of those the viewer has left to review.
+    pub left: usize,
+    /// The changes landed in it.
+    pub lands: Landed,
+    /// `None` for a change as a land left it, which nothing changes.
+    pub now: Option<Now>,
+}
+
+/// Where a change stands, and what is to be done about it.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Now {
+    pub next_step: Option<NextStep>,
+    /// Whether that is the viewer's to take.
+    pub yours: bool,
+    /// The parents whose latest commits it has yet to take.
+    pub behind: BTreeSet<NamedChange>,
+    /// The lands since moved on from that the viewer has yet to finish reviewing, in the order they
+    /// were made.
+    pub left_landed: Vec<LeftLand>,
+    pub conflicts: BTreeSet<ConflictMarker>,
+    /// Those its tip adds, in file then line order.
+    pub crs: Vec<AddedCr>,
+    pub workspace: Option<CheckedOutAt>,
+}
+
+/// Someone who owns or reviews a change.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Reviewer {
+    pub who: Identity,
+    pub owner: bool,
+    pub endorsed: bool,
+    /// How many files are theirs to review or were reviewed by them, `left` included.
+    pub files: usize,
+    /// How many files they have left to review, whether or not it is yet up for review by them.
+    pub left: usize,
+    /// Whether a land waits for them to.
+    pub blocks: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LeftLand {
+    pub land: Land,
+    #[ts(as = "usize")]
+    pub files: NonZeroUsize,
+}
+
+#[derive(Debug, Serialize, TS)]
+pub struct Landed {
+    /// Latest first.
+    pub latest: Vec<Land>,
+    /// Whether earlier ones were left out.
+    pub earlier: bool,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AddedCr {
+    pub path: RepoPath,
+    /// Counted from one.
+    pub line: u32,
+    pub kind: CrKind,
+    pub text: String,
+    /// Nobody, for a role without people.
+    pub asked: BTreeSet<Identity>,
+}
+
+/// The files a view diffs.
+#[derive(Debug, Serialize, TS)]
+pub struct Files {
+    /// The tip they were diffed at, which is what reading them reviews.
+    pub tip: RevisionId,
+    pub files: Vec<ListedFile>,
+}
+
+/// A file a view diffs, with its lines counted unless there were too many files to.
+#[derive(Debug, Serialize, TS)]
+pub struct ListedFile {
+    pub file: ChangedFile,
+    pub lines: Option<LineCounts>,
+}
+
+impl Cabaret {
+    pub fn detail(&self, at: ChangeAt<'_>) -> Result<Detail> {
+        let viewer = self.identity()?;
+        let (synced, trunk) = (self.freshness()?, self.trunk()?);
+        self.store.query(|txn| {
+            let change = viewed(txn, at)?;
+            let snapshot = change.snapshot()?;
+            let now = match at.land {
+                Some(_) => None,
+                None => Some(now(txn, txn.change(at.change)?, &viewer, self.audience)?),
+            };
+            let Lands { latest, earlier } = change.lands()?;
+            Ok(Detail {
+                synced,
+                trunk,
+                change: at.change.to_owned(),
+                land: at.land,
+                title: snapshot.title,
+                description: snapshot.description,
+                archived: snapshot.archived,
+                landed: snapshot.landed,
+                permanent: snapshot.permanent,
+                reviewing: snapshot.reviewing,
+                parents: named(txn, &snapshot.parents)?,
+                tip: snapshot.tip,
+                bases: snapshot.bases,
+                reviewers: reviewers(&change)?,
+                files: change.changed_files(&[])?.len(),
+                left: change.review_diffs(&viewer, &[])?.len(),
+                lands: Landed { latest, earlier },
+                now,
+                viewer,
+            })
+        })
+    }
+
+    /// The files `at`'s `view` diffs, in the order to read them.
+    pub fn files(&self, at: ChangeAt<'_>, view: DiffView) -> Result<Files> {
+        self.store.query(|txn| {
+            let tip = viewed(txn, at)?.tip;
+            let files = listed_files(txn, self.audience, at, view, &[])?;
+            Ok(Files { tip, files: files.into_iter().map(|(file, lines)| ListedFile { file, lines }).collect() })
+        })
+    }
+}
+
+fn named<'txn>(txn: &'txn Transaction<'txn>, changes: &BTreeSet<ChangeId>) -> Result<BTreeSet<NamedChange>> {
+    changes.iter().map(|change| txn.named(change)).collect()
+}
+
+fn now<'txn>(
+    txn: &'txn Transaction<'txn>,
+    change: &Change<'txn>,
+    viewer: &Identity,
+    audience: Audience,
+) -> Result<Now> {
+    // Those of a change no longer open went with it, or were dropped.
+    let (crs, conflicts) = match change.archived {
+        true => (Vec::new(), BTreeSet::new()),
+        false => (crs::added(change)?, change.conflicts()?),
+    };
+    let next_step = next_step(txn, change.id(), viewer, &crs)?;
+    let left_landed = landed_left(txn, change, viewer)?.into_iter().map(|(land, landed, files)| {
+        let title = landed.title.clone().unwrap_or_else(|| change.id().to_string());
+        LeftLand { land: Land { change: change.id().to_owned(), commit: land.commit, title }, files }
+    });
+    let workspace = match audience {
+        Audience::Elsewhere => None,
+        Audience::Here => checked_out(txn, |id| **id == *change.id())?.into_values().next(),
+    };
+    Ok(Now {
+        yours: change.owners.contains(viewer) && next_step.as_ref().is_some_and(|step| step.awaits(viewer)),
+        next_step,
+        behind: named(txn, &behind(txn, change.id())?)?,
+        left_landed: left_landed.collect(),
+        conflicts,
+        crs: crs
+            .into_iter()
+            .map(|cr| AddedCr {
+                asked: cr.asked_of(&change.owners).clone(),
+                path: cr.path,
+                line: cr.line,
+                kind: cr.kind,
+                text: cr.text,
+            })
+            .collect(),
+        workspace: workspace.map(|(path, state)| CheckedOutAt { path: path.display().to_string(), state }),
+    })
+}
+
+/// Its owners, then whoever else reviews it.
+fn reviewers(change: &Change<'_>) -> Result<Vec<Reviewer>> {
+    let left = change.left_to_review()?;
+    let blocking = change.unreviewed()?;
+    let people = left.keys().chain(&change.owners).chain(&change.endorsers).collect::<BTreeSet<_>>();
+    let changed: BTreeSet<RepoPath> = change.changed_files(&[])?.iter().map(|file| file.path().clone()).collect();
+    let none = BTreeSet::new();
+    let mut reviewers = people
+        .into_iter()
+        .map(|who| {
+            let left = left.get(who).unwrap_or(&none);
+            let read = &changed - &change.unread(who)?;
+            Ok(Reviewer {
+                who: who.clone(),
+                owner: change.owners.contains(who),
+                endorsed: change.endorsers.contains(who),
+                files: (&read | left).len(),
+                left: left.len(),
+                blocks: blocking.contains(who),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    reviewers.sort_by_key(|reviewer| !reviewer.owner);
+    Ok(reviewers)
+}

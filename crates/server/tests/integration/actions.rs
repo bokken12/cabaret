@@ -100,10 +100,7 @@ fn files_are_marked_from_their_diffs_or_a_selection() {
     let (files, selection) = listed.split_once("<div class=\"selection actions\" hidden>").unwrap();
     assert!(!files.contains("<form"), "{files}");
     assert_eq!(selection.matches("<form").count(), 1, "{selection}");
-    for url in [
-        "/files?change=feature&view=diff",
-        "/diff?change=feature&view=diff&path=one.txt",
-    ] {
+    for url in ["/files?change=feature&view=diff", "/diff?change=feature&view=diff&path=one.txt"] {
         assert!(!get(&app, url).body().contains("<form"), "{url}");
     }
 }
@@ -338,9 +335,8 @@ fn changes_are_created_off_trunk_and_around_another() {
         let response = post(&app, &form(get(&app, url).body(), "Create", &[("title", title)]));
         let shown = location(&response).strip_prefix("/change?id=").unwrap();
         let id = id(shown);
-        let titled = |ids: BTreeSet<ChangeId>| {
-            ids.iter().map(|id| app.cabaret.name(id).unwrap()).collect::<Vec<_>>().join(", ")
-        };
+        let titled =
+            |ids: BTreeSet<ChangeId>| ids.iter().map(|id| app.cabaret.name(id).unwrap()).collect::<Vec<_>>().join(", ");
         format!(
             "{} on [{}] under [{}]",
             app.cabaret.name(&id).unwrap(),
@@ -383,7 +379,8 @@ fn which_owner_or_parent_to_remove_is_picked() {
         <h1>Remove parent of “top”</h1>
         <p class="empty">no parents</p>
         <a rel="up" href="/change?id=top">Cancel</a>
-    "#]].assert_eq(&asked("/remove-parent?of=top"));
+    "#]]
+    .assert_eq(&asked("/remove-parent?of=top"));
 }
 
 /// Fixing is offered only while there is something to fix.
@@ -454,7 +451,8 @@ fn a_sequence_goes_on_from_the_change_refused() {
         <ul>
         <li>files left to review by: alice@example.com</li>
         </ul>
-        <div class="actions"><span class="primary">"#]].assert_eq(&refused);
+        <div class="actions"><span class="primary">"#]]
+    .assert_eq(&refused);
     let (refused, again) = run(&app, &again.unwrap());
     expect![[r#"
         <p class="notice" role="status">endorsed “one”</p>
@@ -464,7 +462,8 @@ fn a_sequence_goes_on_from_the_change_refused() {
         <ul>
         <li>files left to review by: alice@example.com</li>
         </ul>
-        <div class="actions"><span class="primary">"#]].assert_eq(&refused);
+        <div class="actions"><span class="primary">"#]]
+    .assert_eq(&refused);
     expect!["303 cabaret_notice=endorsed+%E2%80%9Ctwo%E2%80%9D"].assert_eq(&run(&app, &again.unwrap()).0);
 }
 

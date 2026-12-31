@@ -200,3 +200,87 @@ export function Toast({ notice, onClose }: { notice: Notice; onClose(): void }) 
     </div>
   );
 }
+
+export type Choice = {
+  title: string;
+  options(): Promise<{ value: string; label: string }[]>;
+  /** What to make of text that no option has, where that may be chosen too. */
+  other?(text: string): string;
+  onChoose(value: string): void;
+};
+
+/** One of many, found by typing. */
+export function Choose({ title, ...props }: Choice & { onClose(): void }) {
+  const { options, other, onChoose, onClose } = props;
+  const [all, setAll] = useState<{ value: string; label: string }[]>();
+  const [failure, setFailure] = useState<string>();
+  const [text, setText] = useState("");
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    options().then(setAll, (error: Error) => setFailure(error.message));
+    // Those there were on opening it.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const words = text.toLowerCase().split(/\s+/);
+  const matching = (all ?? []).filter(({ value, label }) => {
+    const name = `${label} ${value}`.toLowerCase();
+    return words.every((word) => name.includes(word));
+  });
+  const typed = text.trim();
+  if (other !== undefined && typed !== "" && !matching.some(({ value }) => value === typed)) {
+    matching.push({ value: typed, label: other(typed) });
+  }
+  const active = matching[Math.min(at, matching.length - 1)];
+  const choose = (value: string) => {
+    onClose();
+    onChoose(value);
+  };
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <div className="choose">
+        <input
+          autoFocus
+          role="combobox"
+          aria-expanded
+          aria-controls="choices"
+          aria-label={title}
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            setAt(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              const by = event.key === "ArrowDown" ? 1 : -1;
+              setAt(Math.max(0, Math.min(matching.length - 1, at + by)));
+            } else if (event.key === "Enter" && active !== undefined) {
+              choose(active.value);
+            } else {
+              return;
+            }
+            event.preventDefault();
+          }}
+        />
+        {failure !== undefined && <p className="failed">{failure}</p>}
+        <ul id="choices" role="listbox" aria-label={title}>
+          {matching.map(({ value, label }) => (
+            <li
+              key={value}
+              ref={(item) => {
+                if (value === active?.value) {
+                  item?.scrollIntoView({ block: "nearest" });
+                }
+              }}
+              role="option"
+              aria-selected={value === active?.value}
+              onClick={() => choose(value)}
+            >
+              {label}
+            </li>
+          ))}
+          {all !== undefined && matching.length === 0 && <li className="none">Nothing to choose</li>}
+        </ul>
+      </div>
+    </Dialog>
+  );
+}

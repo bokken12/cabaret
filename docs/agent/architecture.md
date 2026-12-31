@@ -84,6 +84,7 @@ What is kept, having been thought through:
 
 - **An inbox and an outbox.** What waits on you, and what you wait on.
 - **Home as a graph.** Each change is one row, set in by its depth in the stack, with lines drawn to every one of its parents. No change is repeated, and no parent is left to a note beside it. Where each change has one parent this reads as a simple tree. Ancestors there only for context are set apart from the changes a section is about. `home.md` has the reasoning.
+- **A change's page answers "what now?" first.** Its next step comes with why and one button to take it, then its life as stages (draft, owners, everyone, land), each a way to put it there. Review shows how far each person is, those waited on standing out. Sections with nothing in them are left out, so that what there is stays findable. Everything is edited where it is shown.
 - **Keys for everything, and everything without keys.** As `keybindings.md` has it.
 
 ### Diffs

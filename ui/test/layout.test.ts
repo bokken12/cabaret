@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { type Edge, type GraphNode, layout, type Layout } from "../src/home/layout";
+import { type Edge, type GraphNode, layout, type Layout } from "../src/graph/layout";
 
 /** Nodes as `child: parent parent`, a line each. */
 function graph(text: string): GraphNode[] {

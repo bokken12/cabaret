@@ -3,29 +3,10 @@
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef } from "react";
 
 import type { Concern } from "../api.generated";
-import { host } from "../host";
+import { layout, stackOf } from "../graph/layout";
+import { indent, Lines, ROW } from "../graph/Lines";
 import { tone } from "../words";
-import { type Edge, layout, stackOf } from "./layout";
 import type { HomeNode } from "./sections";
-
-/** As dense as each host's own lists are. */
-const ROW = host.kind === "editor" ? 24 : 34;
-const RADIUS = 4;
-/** Room left of the first column for its nodes. */
-const LEFT = 12;
-const CORNER = 7;
-
-const middle = (row: number) => row * ROW + ROW / 2;
-
-/** Out of the parent, down its lane, and across to the child. */
-function path({ from, to, lane }: Edge, parentX: number, childX: number): string {
-  const [top, bottom, x] = [middle(from), middle(to), LEFT + lane];
-  const start =
-    lane === parentX
-      ? `M ${x} ${top + RADIUS}`
-      : `M ${LEFT + parentX + RADIUS} ${top} H ${x - CORNER} Q ${x} ${top} ${x} ${top + CORNER}`;
-  return `${start} V ${bottom - CORNER} Q ${x} ${bottom} ${x + CORNER} ${bottom} H ${LEFT + childX - RADIUS}`;
-}
 
 export function Graph(props: {
   /** Over the columns of `detail`. */
@@ -39,20 +20,16 @@ export function Graph(props: {
   onMenu(key: string, event: MouseEvent): void;
 }) {
   const { nodes, cursor, selected } = props;
-  const { rows, edges } = useMemo(() => layout(nodes), [nodes]);
-  const stack = useMemo(() => (cursor === undefined ? new Set<string>() : stackOf(edges, cursor)), [edges, cursor]);
-  const at = new Map(rows.map((row) => [row.node.key, row]));
+  const placed = useMemo(() => layout(nodes), [nodes]);
+  const stack = useMemo(
+    () => (cursor === undefined ? new Set<string>() : stackOf(placed.edges, cursor)),
+    [placed, cursor],
+  );
   const current = useRef<HTMLLIElement>(null);
   useEffect(() => {
     void current.current?.scrollIntoView({ block: "nearest" });
   }, [cursor]);
 
-  const lines = edges.map((edge) => ({
-    edge,
-    lit: stack.has(edge.parent) && stack.has(edge.child),
-    d: path(edge, at.get(edge.parent)!.x, at.get(edge.child)!.x),
-  }));
-  const width = LEFT + Math.max(0, ...rows.map(({ clear }) => clear)) + LEFT;
   return (
     <>
       <div className="labels">
@@ -65,29 +42,13 @@ export function Graph(props: {
         </button>
       </div>
       <div className="graph">
-        <svg width={width} height={rows.length * ROW} aria-hidden>
-          {/* Those lit last, to be over the lines they share a lane with. */}
-          {lines
-            .sort((a, b) => Number(a.lit) - Number(b.lit))
-            .map(({ edge, lit, d }) => (
-              <path key={`${edge.parent} ${edge.child}`} className={lit ? "lit" : undefined} d={d} />
-            ))}
-          {rows.map(({ node: { key, about, concern }, x }, row) => (
-            <circle
-              key={key}
-              className={[
-                about ? "about" : "context",
-                (about && tone(concern)) || "",
-                stack.has(key) ? "lit" : "",
-              ].join(" ")}
-              cx={LEFT + x}
-              cy={middle(row)}
-              r={RADIUS}
-            />
-          ))}
-        </svg>
+        <Lines
+          layout={placed}
+          lit={stack}
+          className={({ about, concern }) => (about ? `about ${tone(concern) ?? ""}` : "context")}
+        />
         <ul>
-          {rows.map(({ node: { key, about, concern }, clear }) => (
+          {placed.rows.map(({ node: { key, about, concern }, clear }) => (
             <li
               key={key}
               ref={key === cursor ? current : undefined}
@@ -96,7 +57,7 @@ export function Graph(props: {
                 key === cursor ? "cursor" : "",
                 selected.has(key) ? "selected" : "",
               ].join(" ")}
-              style={{ height: ROW, paddingLeft: LEFT + clear + LEFT }}
+              style={{ height: ROW, paddingLeft: indent(clear) }}
               onClick={() => props.onCursor(key)}
               onDoubleClick={() => props.onOpen(key)}
               onContextMenu={(event) => {

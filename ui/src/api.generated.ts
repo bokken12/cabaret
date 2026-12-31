@@ -5,7 +5,22 @@
  */
 export type Action = { "kind": "mark", change: ChangeId, land: RevisionId | null, tip: RevisionId, paths: RepoPaths, } | { "kind": "endorse", change: ChangeId, } | { "kind": "unendorse", change: ChangeId, } | { "kind": "rebase", change: ChangeId, } | { "kind": "land", change: ChangeId, } | { "kind": "setReviewing", change: ChangeId, reviewing: Reviewing, } | { "kind": "archive", change: ChangeId, } | { "kind": "unarchive", change: ChangeId, } | { "kind": "setPermanent", change: ChangeId, permanent: boolean, } | { "kind": "addParent", change: ChangeId, parent: ChangeId, } | { "kind": "removeParent", change: ChangeId, parent: ChangeId, } | { "kind": "fixParents", change: ChangeId, } | { "kind": "addOwner", change: ChangeId, owner: Identity, } | { "kind": "removeOwner", change: ChangeId, owner: Identity, } | { "kind": "createChild", change: ChangeId, title: string, } | { "kind": "createParent", change: ChangeId, title: string, } | { "kind": "setTitle", change: ChangeId, title: string | null, } | { "kind": "setDescription", change: ChangeId, description: string | null, };
 
+export type AddedCr = { path: RepoPath, 
+/**
+ * Counted from one.
+ */
+line: number, kind: CrKind, text: string, 
+/**
+ * Nobody, for a role without people.
+ */
+asked: Array<Identity>, };
+
 export type ChangeId = string & { readonly is: "ChangeId" };
+
+/**
+ * One file-level difference a change presents.
+ */
+export type ChangedFile = { "kind": "Added", path: RepoPath, } | { "kind": "Deleted", path: RepoPath, } | { "kind": "Modified", path: RepoPath, } | { "kind": "Renamed", from: RepoPath, path: RepoPath, } | { "kind": "Copied", from: RepoPath, path: RepoPath, };
 
 /**
  * Where a change is checked out on this device.
@@ -60,9 +75,59 @@ trunk: ChangeId,
 changes: Array<Concern>, };
 
 /**
+ * A line opening a conflict left in a file, as a conflicting merge writes.
+ */
+export type ConflictMarker = { path: RepoPath, 
+/**
+ * Counted from one.
+ */
+line: number, };
+
+/**
+ * How soon a `CR` asks to be done, as what follows the word says.
+ */
+export type CrKind = "Now" | "Soon" | "Someday";
+
+/**
  * Create a change titled `title`, passing the safeguards in `allow` should they refuse it.
  */
 export type Create = { title: string, place: Place, allow: Array<SafeguardKind>, };
+
+/**
+ * A change as it now is, or as a land left it.
+ */
+export type Detail = { viewer: Identity, synced: Freshness, 
+/**
+ * The parent of a new change unless told otherwise.
+ */
+trunk: ChangeId, change: ChangeId, land: RevisionId | null, title: string | null, description: string | null, archived: boolean, 
+/**
+ * The commit that landed it, if it has not moved on from there.
+ */
+landed: RevisionId | null, permanent: boolean, reviewing: Reviewing, parents: Array<NamedChange>, tip: RevisionId, bases: Array<RevisionId>, reviewers: Array<Reviewer>, 
+/**
+ * How many files it changes.
+ */
+files: number, 
+/**
+ * How many of those the viewer has left to review.
+ */
+left: number, 
+/**
+ * The changes landed in it.
+ */
+lands: Landed, 
+/**
+ * `None` for a change as a land left it, which nothing changes.
+ */
+now: Now | null, };
+
+/**
+ * The three diffs of a change: `Diff` from its base to its tip, `Review` from the merge of its
+ * bases with what the reviewer last marked reviewed to its tip, and `Workspace` from its tip to
+ * what the workspace holding it has on disk.
+ */
+export type DiffView = "diff" | "review" | "workspace";
 
 /**
  * What an action came to.
@@ -82,9 +147,23 @@ created: ChangeId | null,
 complete: boolean, };
 
 /**
+ * The files a view diffs.
+ */
+export type Files = { 
+/**
+ * The tip they were diffed at, which is what reading them reviews.
+ */
+tip: RevisionId, files: Array<ListedFile>, };
+
+/**
  * When this repository was last level with origin.
  */
 export type Freshness = { "kind": "alone" } | { "kind": "never" } | { "kind": "at", at: number, };
+
+/**
+ * `change` as it now is, or as the land that the commit `land` made left it.
+ */
+export type GetChange = { change: ChangeId, land: RevisionId | null, };
 
 /**
  * Every open change.
@@ -96,7 +175,52 @@ export type GetChanges = Record<symbol, never>;
  */
 export type GetConcerns = Record<symbol, never>;
 
+/**
+ * The files `view` diffs of what [`GetChange`] has.
+ */
+export type GetFiles = { change: ChangeId, land: RevisionId | null, view: DiffView, };
+
+/**
+ * Everyone who has had a part in a change.
+ */
+export type GetPeople = Record<symbol, never>;
+
 export type Identity = string & { readonly is: "Identity" };
+
+/**
+ * One land of a change into another, as the commit that landed it tells of it.
+ */
+export type Land = { change: ChangeId, 
+/**
+ * The commit that landed it.
+ */
+commit: RevisionId, 
+/**
+ * The change's title then, or its id without one.
+ */
+title: string, };
+
+export type Landed = { 
+/**
+ * Latest first.
+ */
+latest: Array<Land>, 
+/**
+ * Whether earlier ones were left out.
+ */
+earlier: boolean, };
+
+export type LeftLand = { land: Land, files: number, };
+
+/**
+ * The lines a file's diff adds and removes, counted as its unified diff shows them.
+ */
+export type LineCounts = { "kind": "binary" } | { "kind": "text", added: number, removed: number, };
+
+/**
+ * A file a view diffs, with its lines counted unless there were too many files to.
+ */
+export type ListedFile = { file: ChangedFile, lines: LineCounts | null, };
 
 /**
  * A change with what a sentence calls it: its title, quoted, or its id when it has none.
@@ -107,6 +231,28 @@ export type NamedChange = { id: ChangeId, title: string | null, };
  * The first thing standing between a change and landing, in the order they must be resolved.
  */
 export type NextStep = { "kind": "unarchive" } | { "kind": "addCode" } | { "kind": "fixParents" } | { "kind": "resolveConflicts", files: Array<RepoPath>, } | { "kind": "resolveParentConflicts", parents: Array<ChangeId>, } | { "kind": "rebase", parents: Array<ChangeId>, } | { "kind": "fixObligations", broken: { [key in RepoPath]: string }, } | { "kind": "sync" } | { "kind": "fixCrs", asked: Array<Identity>, } | { "kind": "requestReview" } | { "kind": "review", reviewers: Array<Identity>, } | { "kind": "addOwners" } | { "kind": "endorse", owners: Array<Identity>, } | { "kind": "landParents", parents: Array<ChangeId>, } | { "kind": "land", into: ChangeId, } | { "kind": "queued", into: ChangeId, } | { "kind": "landAgain", into: ChangeId, reason: string | null, };
+
+/**
+ * Where a change stands, and what is to be done about it.
+ */
+export type Now = { nextStep: NextStep | null, 
+/**
+ * Whether that is the viewer's to take.
+ */
+yours: boolean, 
+/**
+ * The parents whose latest commits it has yet to take.
+ */
+behind: Array<NamedChange>, 
+/**
+ * The lands since moved on from that the viewer has yet to finish reviewing, in the order they
+ * were made.
+ */
+leftLanded: Array<LeftLand>, conflicts: Array<ConflictMarker>, 
+/**
+ * Those its tip adds, in file then line order.
+ */
+crs: Array<AddedCr>, workspace: CheckedOutAt | null, };
 
 /**
  * A change that can be the parent or the child of others.
@@ -131,6 +277,23 @@ export type RepoPath = string & { readonly is: "RepoPath" };
  * Some files, never none, as a napi enum can hold them.
  */
 export type RepoPaths = Array<RepoPath>;
+
+/**
+ * Someone who owns or reviews a change.
+ */
+export type Reviewer = { who: Identity, owner: boolean, endorsed: boolean, 
+/**
+ * How many files are theirs to review or were reviewed by them, `left` included.
+ */
+files: number, 
+/**
+ * How many files they have left to review, whether or not it is yet up for review by them.
+ */
+left: number, 
+/**
+ * Whether a land waits for them to.
+ */
+blocks: boolean, };
 
 /**
  * Who a change is up for review by. Owners review every file of their changes; `All` also asks
@@ -169,8 +332,11 @@ export type WorkspaceState = "clean" | "uncommitted" | "missing";
 
 /** Everything the core can be asked, by name. */
 export type Calls = {
+  change: { request: GetChange; response: Detail };
   changes: { request: GetChanges; response: Array<OpenChange> };
   concerns: { request: GetConcerns; response: Concerns };
   create: { request: Create; response: Performed };
+  files: { request: GetFiles; response: Files };
+  people: { request: GetPeople; response: Array<Identity> };
   perform: { request: Perform; response: Performed };
 };

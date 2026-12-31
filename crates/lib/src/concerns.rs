@@ -161,14 +161,7 @@ impl Cabaret {
     /// not, since those are still active here.
     pub fn concerns(&self) -> Result<Concerns> {
         let viewer = self.identity()?;
-        let synced = match self.has_origin() {
-            // Reloaded, since another instance may have synced since this one read config.
-            true => match cabaret_config::get::<SyncedAt>(&self.reloaded()?)? {
-                Some(SyncedAt(at)) => Freshness::At { at },
-                None => Freshness::Never,
-            },
-            false => Freshness::Alone,
-        };
+        let synced = self.freshness()?;
         let changes = self.store.query(|txn| {
             let mut known = BTreeMap::new();
             for id in txn.changes()? {
@@ -176,7 +169,7 @@ impl Cabaret {
             }
             let mut workspaces = match self.audience {
                 Audience::Elsewhere => BTreeMap::new(),
-                Audience::Here => checked_out(txn, &known)?,
+                Audience::Here => checked_out(txn, |id| known.contains_key(id))?,
             };
             // TODO-someday(joel): a next step, the files left to review and a workspace's status are each worked out
             // afresh for every change on every request; keep them by the refs they were read from.
@@ -199,6 +192,17 @@ impl Cabaret {
             Ok(changes)
         })?;
         Ok(Concerns { viewer, synced, trunk: self.trunk()?, changes })
+    }
+
+    pub(crate) fn freshness(&self) -> Result<Freshness> {
+        Ok(match self.has_origin() {
+            // Reloaded, since another instance may have synced since this one read config.
+            true => match cabaret_config::get::<SyncedAt>(&self.reloaded()?)? {
+                Some(SyncedAt(at)) => Freshness::At { at },
+                None => Freshness::Never,
+            },
+            false => Freshness::Alone,
+        })
     }
 }
 

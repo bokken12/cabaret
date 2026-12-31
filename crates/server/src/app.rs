@@ -175,7 +175,9 @@ impl App {
                 let back = View::parse(path, query)
                     .or_else(|| viewing::back(path, query))
                     // No view leads back there.
-                    .or_else(|| (path == exports::PATH).then(home));
+                    .or_else(|| (path == exports::PATH).then(home))
+                    // TODO(joel): lead back to the page itself, once signing in is the UI's.
+                    .or_else(|| self.ui.as_ref().and_then(|ui| ui.page(path)).map(|_| home()));
                 match back {
                     Some(back) => {
                         let body = welcome::page(&back);

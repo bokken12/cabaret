@@ -4,8 +4,12 @@
 mod action;
 mod typescript;
 
+use std::collections::BTreeSet;
+
 pub use action::{Action, Create, Done, Perform, Performed};
-use cabaret_lib::{Cabaret, Concerns, OpenChange, Result};
+use cabaret_lib::{
+    Cabaret, ChangeAt, ChangeId, Concerns, Detail, DiffView, Files, Identity, OpenChange, Result, RevisionId,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use ts_rs::TS;
 pub use typescript::typescript;
@@ -59,9 +63,12 @@ macro_rules! calls {
 }
 
 calls! {
+    "change" => GetChange,
     "changes" => GetChanges,
     "concerns" => GetConcerns,
     "create" => Create,
+    "files" => GetFiles,
+    "people" => GetPeople,
     "perform" => Perform,
 }
 
@@ -85,4 +92,48 @@ impl Call for GetChanges {
     type Response = Vec<OpenChange>;
 
     fn answer(self, cabaret: &Cabaret) -> Result<Vec<OpenChange>> { cabaret.open_changes() }
+}
+
+/// `change` as it now is, or as the land that the commit `land` made left it.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct GetChange {
+    pub change: ChangeId,
+    pub land: Option<RevisionId>,
+}
+
+impl Call for GetChange {
+    type Response = Detail;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<Detail> {
+        cabaret.detail(ChangeAt { change: &self.change, land: self.land })
+    }
+}
+
+/// The files `view` diffs of what [`GetChange`] has.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct GetFiles {
+    pub change: ChangeId,
+    pub land: Option<RevisionId>,
+    pub view: DiffView,
+}
+
+impl Call for GetFiles {
+    type Response = Files;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<Files> {
+        cabaret.files(ChangeAt { change: &self.change, land: self.land }, self.view)
+    }
+}
+
+/// Everyone who has had a part in a change.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct GetPeople {}
+
+impl Call for GetPeople {
+    type Response = BTreeSet<Identity>;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<BTreeSet<Identity>> { cabaret.people() }
 }

@@ -1090,7 +1090,7 @@ impl Cabaret {
             }
             let checked_out = match self.audience {
                 Audience::Elsewhere => None,
-                Audience::Here => Some(checked_out(txn, &changes)?),
+                Audience::Here => Some(checked_out(txn, |id| changes.contains_key(id))?),
             };
             Ok(Home {
                 viewer: viewer.clone(),
@@ -1205,7 +1205,7 @@ pub(crate) fn landed_left<'txn>(
 
 /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty), with the lines of
 /// each counted unless they are many.
-fn listed_files<'txn>(
+pub(crate) fn listed_files<'txn>(
     txn: &'txn Transaction<'txn>,
     audience: Audience,
     at: ChangeAt<'_>,
@@ -1285,16 +1285,16 @@ fn change_page<'txn>(
     })
 }
 
-/// What each of `changes` checked out in one of this device's workspaces is to be found as there.
-pub(crate) fn checked_out<'txn, V>(
+/// The changes `wanted` that are checked out in this device's workspaces, each with where and how it is there.
+pub(crate) fn checked_out<'txn>(
     txn: &'txn Transaction<'txn>,
-    changes: &BTreeMap<ChangeId, V>,
+    wanted: impl Fn(&ChangeId) -> bool,
 ) -> Result<BTreeMap<ChangeId, (PathBuf, WorkspaceState)>> {
     let project = project_directory(&txn.repo)?;
     let mut checked_out = BTreeMap::new();
     for workspace in txn.workspaces()? {
         let workspace = txn.workspace(workspace.to_ref())?;
-        if let Some(id) = workspace.change().filter(|id| changes.contains_key(*id)) {
+        if let Some(id) = workspace.change().filter(|id| wanted(id)) {
             let (path, state) = match fs::canonicalize(workspace.path()) {
                 Ok(path) if workspace.status()? == Status::Clean => (path, WorkspaceState::Clean),
                 Ok(path) => (path, WorkspaceState::Uncommitted),
@@ -1458,7 +1458,7 @@ fn urgency(change: &Change<'_>, viewer: &Identity, status: &HomeStatus, crs: &[C
 }
 
 /// The parents of `change_id` that have moved on since it last took them in, none once archived.
-fn behind<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
+pub(crate) fn behind<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
     let change = txn.change(change_id)?;
     if change.archived { Ok(BTreeSet::new()) } else { stale(change) }
 }
@@ -1512,7 +1512,7 @@ fn open_children<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) ->
 }
 
 /// `at`'s change: as committed, or as its land left it; see [`Change::at_land`].
-fn viewed<'txn>(txn: &'txn Transaction<'txn>, at: ChangeAt<'_>) -> Result<Cow<'txn, Change<'txn>>> {
+pub(crate) fn viewed<'txn>(txn: &'txn Transaction<'txn>, at: ChangeAt<'_>) -> Result<Cow<'txn, Change<'txn>>> {
     let ChangeAt { change, land } = at;
     let Some(commit) = land else { return Ok(Cow::Borrowed(txn.change(change)?)) };
     let landed = Change::at_land(txn, change, commit)?;

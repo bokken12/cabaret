@@ -169,8 +169,16 @@ fn prefix_escapes_expand_to_creation_time() { check_prefix("joel/%Y%m%d-", &expe
 
 #[test]
 fn prefix_that_cannot_begin_an_id_is_refused() {
-    check_prefix("%H:%M-", &expect![[r#""%H:%M-" cannot prefix a change id: Reference name contains invalid byte: ":""#]]);
-    check_prefix("%J-", &expect![[r#""%J-" cannot prefix a change id: strftime formatting failed: found unrecognized specifier directive `J`"#]]);
+    check_prefix(
+        "%H:%M-",
+        &expect![[r#""%H:%M-" cannot prefix a change id: Reference name contains invalid byte: ":""#]],
+    );
+    check_prefix(
+        "%J-",
+        &expect![[
+            r#""%J-" cannot prefix a change id: strftime formatting failed: found unrecognized specifier directive `J`"#
+        ]],
+    );
 }
 
 #[test]

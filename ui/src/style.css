@@ -476,8 +476,12 @@ button.person,
     display: none;
   }
 
-  .bar {
-    justify-content: space-between;
+  .bar > .keys {
+    display: none;
+  }
+
+  .bar nav {
+    flex: 1;
   }
 }
 
@@ -837,5 +841,483 @@ dialog:has(.create) {
 @keyframes working {
   to {
     left: 70%;
+  }
+}
+
+.choose [role="listbox"] {
+  position: static;
+  border: 0;
+  margin-top: 0.5rem;
+  padding: 0;
+  max-height: 20rem;
+  background: none;
+  box-shadow: none;
+}
+
+/* A change. */
+
+h1,
+h3 {
+  margin: 0;
+}
+
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bar > button.home,
+.editor .bar > button.home {
+  margin-right: -0.5rem;
+  margin-left: -0.6rem;
+  font-size: 1.6em;
+}
+
+.change {
+  padding-top: 1.5rem;
+}
+
+.editor .change {
+  padding: 1rem 1rem 3rem;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.heading h1 {
+  font-size: 1.6em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.heading .menu {
+  margin-left: auto;
+}
+
+.editable {
+  border-radius: var(--radius);
+  margin: 0 -0.4rem;
+  padding: 0.1rem 0.4rem;
+  cursor: text;
+}
+
+.editable:hover {
+  background: var(--hover);
+}
+
+.editing {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* As the title it stands in for, so that nothing moves. */
+.editing.one {
+  margin-left: -0.4rem;
+}
+
+.editing input {
+  flex: 1;
+  padding: calc(0.1rem - 1px) calc(0.4rem - 1px);
+  width: 0;
+  font-size: 1.6em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+textarea {
+  flex: 1 0 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.6em 0.7em;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.editor textarea {
+  border-color: var(--vscode-input-border, var(--border));
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+
+.next {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.9rem;
+}
+
+.next > div {
+  flex: 1;
+}
+
+.next .note {
+  margin: 0;
+}
+
+.next strong {
+  font-weight: 600;
+}
+
+:is(.next, .places) .broken,
+.places.broken a {
+  color: var(--bad);
+}
+
+.next .crs {
+  color: var(--warn);
+}
+
+.next .ready {
+  color: var(--good);
+}
+
+.track {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 1.6rem;
+}
+
+.track li {
+  position: relative;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  padding-right: 0.75rem;
+}
+
+/* On to the next stage. */
+.track li:not(:last-child)::after {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.35rem;
+  left: 1.7rem;
+  height: 1.5px;
+  background: var(--line);
+  content: "";
+}
+
+.track .node {
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  margin-bottom: 0.45rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  color: var(--muted);
+  font-size: 0.8em;
+}
+
+.track .current .node {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 4px var(--background);
+}
+
+/* Passed by, and still to be seen to. */
+.track .unfinished .node {
+  border-color: var(--muted);
+  border-style: dashed;
+}
+
+.track strong {
+  font-weight: 600;
+}
+
+.track li:not(.current) strong,
+.track button {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.track button,
+.editor .track button {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+
+.track button:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.track .note {
+  margin: 0;
+  font-size: 0.92em;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: 3rem;
+  margin-top: 1.9rem;
+}
+
+.description {
+  margin-top: -0.1rem;
+  max-width: 48rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.columns .note {
+  margin: 0;
+}
+
+section + section,
+.description + section,
+section + .facts {
+  margin-top: 1.6rem;
+}
+
+h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.35rem;
+  min-height: 1.7em;
+  color: var(--muted);
+  font-size: 0.92em;
+  font-weight: 500;
+}
+
+.graph.small li {
+  gap: 0;
+}
+
+.graph li.here .title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.graph.small li:not(.here) .title {
+  color: var(--muted);
+}
+
+.graph circle.here {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+h3 .note {
+  flex: 1;
+  font-weight: 400;
+}
+
+h3 button:last-child {
+  margin-left: auto;
+}
+
+/* Its columns are the rows' too, so that how far each is can be compared. */
+.review {
+  display: grid;
+  grid-template-columns: 1em max-content max-content minmax(4rem, 1fr) max-content max-content max-content;
+  column-gap: 0.75rem;
+}
+
+.review li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 2.1em;
+  color: var(--muted);
+}
+
+.review .waiting .who {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.review .waiting .node,
+.review .unasked .node {
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  margin: 0 0.15em;
+  width: 0.7em;
+  height: 0.7em;
+}
+
+.review .note {
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  overflow: hidden;
+  border-radius: 3px;
+  height: 6px;
+  background: var(--current);
+}
+
+.progress span {
+  display: block;
+  border-radius: 3px;
+  height: 100%;
+  background: var(--line);
+}
+
+.waiting .progress span {
+  background: var(--muted);
+}
+
+.does {
+  display: flex;
+  justify-content: end;
+}
+
+button.small {
+  padding: 0.05em 0.6em;
+  font-size: 0.92em;
+}
+
+.places li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  padding: 0.3rem 0;
+}
+
+.places p {
+  flex: 1 0 100%;
+}
+
+/* VS Code colors links itself. */
+.places a,
+.files a {
+  color: inherit;
+  cursor: pointer;
+}
+
+.places a:hover {
+  text-decoration: underline;
+}
+
+.places:is(.broken) a,
+.places p + a {
+  font: 0.9em var(--mono);
+}
+
+.places p + a {
+  color: var(--muted);
+}
+
+.places .crs {
+  border-left: 2px solid var(--warn);
+  margin-bottom: 0.4rem;
+  padding: 0 0 0 0.75rem;
+}
+
+.places .later {
+  border-left: 2px solid var(--line);
+  margin-bottom: 0.4rem;
+  padding: 0 0 0 0.75rem;
+}
+
+.facts {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+.facts div {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.1rem 0;
+}
+
+.facts dt {
+  flex: 0 0 5rem;
+}
+
+.facts dd {
+  overflow-wrap: anywhere;
+  font: 0.95em var(--mono);
+}
+
+/* Files. */
+
+.change > .files {
+  margin-top: 1.25rem;
+}
+
+/* Its letters in line with the words around it. */
+section .files {
+  margin: 0 -0.6rem;
+}
+
+.files li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: var(--radius);
+  padding: 0 0.35rem 0 0.6rem;
+  min-height: 2.1em;
+}
+
+.files li:hover {
+  background: var(--hover);
+}
+
+.files li.cursor {
+  background: var(--current);
+}
+
+.editor .files li.cursor {
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+  outline-offset: -1px;
+}
+
+.files li.selected {
+  background: var(--chosen);
+}
+
+.files .title {
+  overflow: hidden;
+  flex: 1;
+  font: 0.93em var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files .kind,
+.files .folder {
+  color: var(--muted);
+}
+
+.files .kind {
+  font: 0.85em var(--mono);
+}
+
+.lines {
+  display: flex;
+  gap: 0.5rem;
+  color: var(--muted);
+  font: 0.88em var(--mono);
+}
+
+@media (max-width: 40rem) {
+  .review li > .note:nth-child(3) {
+    display: none;
+  }
+
+  .review {
+    grid-template-columns: 1em max-content minmax(3rem, 1fr) max-content max-content max-content;
+  }
+}
+
+@media (max-width: 55rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.6rem;
   }
 }

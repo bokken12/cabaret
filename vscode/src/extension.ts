@@ -16,7 +16,7 @@ import { commitAll, commitSelected, discardSelected } from "./commits.js";
 import { CrHighlights } from "./crHighlights.js";
 import { CrProblems } from "./crs.js";
 import { DESCRIPTION_SCHEME, DescriptionProvider, editDescription, editTitle } from "./descriptions.js";
-import { BLOB_SCHEME, BlobProvider } from "./fileDiffs.js";
+import { BLOB_SCHEME, BlobProvider, openFileDiffs } from "./fileDiffs.js";
 import { mark, step, stepIn, stepOut, switchView } from "./navigate.js";
 import { updatePageContext } from "./pageContext.js";
 import { registerPerspective } from "./perspective.js";
@@ -42,7 +42,12 @@ export function activate(context: vscode.ExtensionContext) {
     );
   };
   const pages: Pages = new Pages(context.extensionUri, rendering);
-  const ui = new Ui(context.extensionUri, rendering, (change) => pages.open({ kind: "Show", change }));
+  const ui = new Ui(context.extensionUri, rendering, {
+    diff: ({ change, land, view, files }) =>
+      openFileDiffs(viewedCabaret(), view, { change, land: land ?? undefined }, files),
+    line: ({ change, path, line }) =>
+      openInWorkspace(context, viewedCabaret(), change, { kind: "file", path, line: line - 1 }),
+  });
   const problems = new CrProblems();
   const highlights = new CrHighlights(problems.onDidFind);
   context.subscriptions.push(

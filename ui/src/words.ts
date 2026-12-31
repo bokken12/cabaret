@@ -74,7 +74,15 @@ export function phrase(step: NextStep, viewer: Identity, called: (change: Change
 export type Tone = "broken" | "crs" | "ready";
 
 export function tone({ task, shepherding, asking, awaited }: Concern): Tone | undefined {
-  switch (shepherding?.nextStep?.kind) {
+  const step = shepherding?.nextStep ?? null;
+  return (
+    (step === null ? undefined : stepTone(step)) ??
+    (task?.what.kind === "fixCrs" || asking + awaited > 0 ? "crs" : undefined)
+  );
+}
+
+export function stepTone({ kind }: NextStep): Tone | undefined {
+  switch (kind) {
     case "resolveConflicts":
     case "fixObligations":
     case "landAgain":
@@ -85,7 +93,46 @@ export function tone({ task, shepherding, asking, awaited }: Concern): Tone | un
     case "fixCrs":
       return "crs";
   }
-  return task?.what.kind === "fixCrs" || asking + awaited > 0 ? "crs" : undefined;
+}
+
+/** What `step` is for, to whoever has yet to learn a change's life. */
+export function why(step: NextStep): string {
+  switch (step.kind) {
+    case "unarchive":
+      return "It is archived, and has since gained commits.";
+    case "addCode":
+      return "It has nothing its parents lack.";
+    case "fixParents":
+      return "A parent is archived, or an ancestor of another.";
+    case "resolveConflicts":
+      return "Conflicts come before anything else.";
+    case "resolveParentConflicts":
+      return "A rebase would bring them along.";
+    case "rebase":
+      return "New commits have landed there since.";
+    case "fixObligations":
+      return `Who must review is unknown until ${listed.format(Object.keys(step.broken))} can be read.`;
+    case "sync":
+      return "Origin has commits that are not here.";
+    case "fixCrs":
+      return "CRs are fixed before a change lands.";
+    case "requestReview":
+      return "Nobody is asked to read a draft. Its owners go first.";
+    case "review":
+      return "Everyone asked reads their files before it lands.";
+    case "addOwners":
+      return "It has fewer than it is to have.";
+    case "endorse":
+      return "Every owner approves a change before it lands.";
+    case "landParents":
+      return "A change lands into one parent, and this has several.";
+    case "land":
+      return "Read by everyone asked, and endorsed by its owners.";
+    case "queued":
+      return "The merge queue lands it from here.";
+    case "landAgain":
+      return step.reason ?? "The queue gave no reason.";
+  }
 }
 
 /** Why something wants the viewer as soon as it does; nothing where it goes without saying. */

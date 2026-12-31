@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { type ChangeId } from "@cabaret/node";
-import type { FromWebview, ToWebview } from "@cabaret/ui/messages";
+import type { Diffing, FromWebview, Line, ToWebview } from "@cabaret/ui/messages";
 import * as vscode from "vscode";
 
 import { errorMessage, reporting, viewedCabaret } from "./session.js";
@@ -14,7 +13,8 @@ export class Ui implements vscode.Disposable {
   constructor(
     private readonly extension: vscode.Uri,
     private readonly rendering: () => void,
-    private readonly open: (change: ChangeId) => Promise<void>,
+    /** What the editor shows itself, being better at it. */
+    private readonly native: { diff(diffing: Diffing): Promise<void>; line(line: Line): Promise<void> },
   ) {}
 
   show(): void {
@@ -69,8 +69,12 @@ export class Ui implements vscode.Disposable {
   }
 
   private async receive(message: FromWebview): Promise<void> {
-    if (message.kind === "open") {
-      await this.open(message.change);
+    if (message.kind === "diff") {
+      await this.native.diff(message);
+      return;
+    }
+    if (message.kind === "line") {
+      await this.native.line(message);
       return;
     }
     const { id, name, body } = message;
