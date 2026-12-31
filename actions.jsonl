@@ -1,1 +1,5 @@
-{"action":"add-owner","owner":"me+claude@joel.place"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"ui/src/change/Change.tsx","revision":"afdd1fcc160bbd4f322e2843f922d4ef9f39e7d2"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"ui/src/change/Drawn.tsx","revision":"afdd1fcc160bbd4f322e2843f922d4ef9f39e7d2"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"ui/src/change/lines.ts","revision":"afdd1fcc160bbd4f322e2843f922d4ef9f39e7d2"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"ui/src/commands.tsx","revision":"afdd1fcc160bbd4f322e2843f922d4ef9f39e7d2"}
+{"action":"mark","reviewer":"me+claude@joel.place","file":"ui/test/lines.test.ts","revision":"afdd1fcc160bbd4f322e2843f922d4ef9f39e7d2"}
