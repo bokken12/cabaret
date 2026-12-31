@@ -44,6 +44,10 @@ export type Concern = { change: ChangeId,
  */
 land: RevisionId | null, title: string | null, archived: boolean, owners: Array<Identity>, 
 /**
+ * Whether the viewer has endorsed it.
+ */
+endorsed: boolean, 
+/**
  * Those of its parents that are changes, each among [`Concerns::changes`] as it now is.
  */
 parents: Array<ChangeId>, 

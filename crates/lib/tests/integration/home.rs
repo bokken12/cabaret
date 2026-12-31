@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, fs};
 
-use cabaret_lib::{Identity, Scope};
+use cabaret_lib::{Actor, Identity, Scope};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, home_facts, id};
@@ -555,4 +555,26 @@ block = "carol@example.com"
         shared on main: 1 to review · Shared
         sole on main: 1 to review · Sole"#]]
     .assert_eq(home.split("\n\n").next().unwrap());
+}
+
+#[test]
+fn each_viewer_is_told_what_they_endorsed() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("shared", "main", &alice());
+    fixture.cabaret.add_owner(&id("shared"), &bob()).unwrap();
+    let endorsed = |viewer: Identity| {
+        let concerns = fixture.cabaret.acting_as(Actor::Viewer(viewer)).concerns().unwrap();
+        concerns
+            .changes
+            .into_iter()
+            .filter(|concern| concern.endorsed)
+            .map(|concern| concern.change)
+            .collect::<Vec<_>>()
+    };
+    fixture.endorse("shared");
+    assert_eq!(endorsed(alice()), [id("shared")]);
+    assert_eq!(endorsed(bob()), []);
+    fixture.cabaret.unendorse(&id("shared")).unwrap();
+    assert_eq!(endorsed(alice()), []);
 }
