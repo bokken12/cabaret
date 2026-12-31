@@ -397,9 +397,6 @@ fn a_change_details_only_those_to_fix_before_it_lands() {
     let edits = [("file.rs", "// CR: now\n// XCR(bob@example.com): done\n// CR-soon: next\n// CR-someday: later\n")];
     let change = id("change");
     let detail = edited(&[], &edits).cabaret.detail(ChangeAt { change: &change, land: None }).unwrap();
-    let texts: Vec<String> = detail.now.unwrap().crs.into_iter().map(|cr| cr.text).collect();
-    expect![[r#"
-        // CR: now
-        // XCR(bob@example.com): done"#]]
-    .assert_eq(&texts.join("\n"));
+    let lines: Vec<String> = detail.now.unwrap().crs.into_iter().map(|cr| cr.line.to_string()).collect();
+    expect!["1, 2"].assert_eq(&lines.join(", "));
 }
