@@ -16,7 +16,8 @@ use ts_rs::TS;
 
 use crate::{
     cabaret::{
-        Audience, Cabaret, behind, diffs, landed_left, listed_files, next_step, sides, unordered_view_diff, viewed,
+        Audience, Cabaret, behind, diffs, landed_left, listed_files, next_step, sides, unordered_view_diff, view_diff,
+        viewed,
     },
     concerns::{CheckedOutAt, checked_out_at},
     crs,
@@ -61,8 +62,6 @@ pub struct Detail {
 #[serde(rename_all = "camelCase")]
 pub struct Now {
     pub next_step: Option<NextStep>,
-    /// Whether that is the viewer's to take.
-    pub yours: bool,
     /// The parents whose latest commits it has yet to take.
     pub behind: BTreeSet<NamedChange>,
     /// The lands since moved on from that the viewer has yet to finish reviewing, in the order they
@@ -133,6 +132,8 @@ pub struct AddedCr {
 pub struct Files {
     /// The tip they were diffed at, which is what reading them reviews.
     pub tip: RevisionId,
+    /// What the workspace had saved, where that is what is diffed: what discarding any is to lose.
+    pub saved: Option<RevisionId>,
     pub files: Vec<ListedFile>,
 }
 
@@ -148,6 +149,7 @@ pub struct ListedFile {
 pub struct Diffed {
     /// The tip they were diffed at, which is what reading them reviews.
     pub tip: RevisionId,
+    pub bases: BTreeSet<RevisionId>,
     pub files: Vec<DiffedFile>,
 }
 
@@ -256,7 +258,7 @@ impl Cabaret {
     pub fn diffed(&self, at: ChangeAt<'_>, view: DiffView, paths: &[RepoPath]) -> Result<Diffed> {
         self.store.query(|txn| {
             // All of them, as a rename is only seen as one with its source in view.
-            let ViewDiff { tip, files } = unordered_view_diff(txn, self.audience, at, view, &[])?;
+            let ViewDiff { tip, files, .. } = unordered_view_diff(txn, self.audience, at, view, &[])?;
             let mut diffs: BTreeMap<_, _> = files.into_iter().map(|diff| (diff.file.path().clone(), diff)).collect();
             let mut room = LARGE;
             let viewer = self.identity()?;
@@ -280,16 +282,18 @@ impl Cabaret {
                 let contents = Contents::new(before.as_ref(), after.as_ref(), crs, &mut room);
                 Ok(DiffedFile { file: diff.file, contents })
             });
-            Ok(Diffed { tip, files: files.collect::<Result<_>>()? })
+            let bases = change.snapshot()?.bases;
+            Ok(Diffed { tip, bases, files: files.collect::<Result<_>>()? })
         })
     }
 
     /// The files `at`'s `view` diffs, in the order to read them.
     pub fn files(&self, at: ChangeAt<'_>, view: DiffView) -> Result<Files> {
         self.store.query(|txn| {
-            let tip = viewed(txn, at)?.tip;
-            let files = listed_files(txn, self.audience, at, view, &[])?;
-            Ok(Files { tip, files: files.into_iter().map(|(file, lines)| ListedFile { file, lines }).collect() })
+            let diff = view_diff(txn, self.audience, at, view, &[])?;
+            let (tip, saved) = (diff.tip, diff.saved);
+            let files = listed_files(txn, diff.files)?;
+            Ok(Files { tip, saved, files: files.into_iter().map(|(file, lines)| ListedFile { file, lines }).collect() })
         })
     }
 }
@@ -330,7 +334,6 @@ fn now<'txn>(
         Audience::Here => Some(placement(txn, change.id())?),
     };
     Ok(Now {
-        yours: change.owners.contains(viewer) && next_step.as_ref().is_some_and(|step| step.awaits(viewer)),
         next_step,
         behind: named(txn, &behind(txn, change.id())?)?,
         left_landed: left_landed.collect(),

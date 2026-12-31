@@ -9,6 +9,7 @@ import type {
   ChangedFile,
   ChangeId,
   Detail,
+  Diffed,
   DiffView,
   Freshness,
   Identity,
@@ -47,10 +48,10 @@ export function Change(route: Shown) {
   // For its relatives, of which any might become one.
   const every = useLatest(null, open, [["changes"]]);
   const failure = detail.error ?? open.error ?? latest.error ?? every.error;
-  if (detail.data === undefined || open.data === undefined) {
-    return failure === null ? null : (
+  if (detail.data === undefined) {
+    return detail.error === null ? null : (
       <main className="failed">
-        <p>{failure.message}</p>
+        <p>{detail.error.message}</p>
         <button onClick={() => navigate({ kind: "home" })}>Home</button>
       </main>
     );
@@ -59,7 +60,7 @@ export function Change(route: Shown) {
   return (
     <Loaded
       detail={detail.data}
-      open={open.data.open}
+      open={open.data?.open ?? UNKNOWN}
       freshness={latest.data?.synced}
       stale={failure}
       tab={tab}
@@ -88,6 +89,9 @@ const TOGETHER = 100;
 
 const NONE: RepoPath[] = [];
 
+/** Until told, which a change is shown without. */
+const UNKNOWN: OpenChange[] = [];
+
 /** How many more of its relatives to show at a time. */
 const MORE = 50;
 
@@ -99,6 +103,10 @@ function prefersSplit(): boolean {
   const chosen = localStorage.getItem(SPLIT);
   return chosen === null ? innerWidth >= 1200 : chosen === "true";
 }
+
+/** Whether a diff is of what the change now is. */
+const isLatest = (diffed: Diffed, detail: Detail): boolean =>
+  diffed.tip === detail.tip && String(diffed.bases) === String(detail.bases);
 
 const NEXT: Record<Reviewing, { reviewing: Reviewing; label: string } | undefined> = {
   none: { reviewing: "owners", label: "Request review" },
@@ -144,7 +152,6 @@ function Loaded(props: {
     viewer,
     called,
     onDone(done) {
-      setEditing(undefined);
       list.clear();
       const created = done.at(-1)!.created;
       if (created !== null) {
@@ -180,6 +187,11 @@ function Loaded(props: {
   };
 
   const queries = useQueryClient();
+  const where = JSON.stringify([tab, file?.path, others]);
+  const reading = useRef(where);
+  useEffect(() => {
+    reading.current = where;
+  }, [where]);
   const cursor = useRef<Cursor>(null);
   const [split, setSplit] = useState(prefersSplit);
   const diffOf = (paths: RepoPath[]) => ({
@@ -187,7 +199,18 @@ function Loaded(props: {
     queryFn: () => host.call("diff", { change, land, view: view!, paths }),
     // Until told that something moved, so that the next file is asked for once, ahead of time.
     staleTime: Infinity,
+    // Kept for `readAt` to say what was read.
+    gcTime: 60 * 60 * 1000,
   });
+  /** The tip that the file at `path` was last diffed at here, if it was. */
+  const readAt = (path: RepoPath) =>
+    queries
+      .getQueryCache()
+      .findAll({ queryKey: ["diff", change, land], predicate: ({ queryKey: [, , , view] }) => view !== "workspace" })
+      .map(({ state }) => state as { data?: Diffed; dataUpdatedAt: number })
+      .filter(({ data }) => data?.files.some(({ file }) => file.path === path))
+      .sort((a, b) => a.dataUpdatedAt - b.dataUpdatedAt)
+      .at(-1)?.data!.tip;
   const diffed = useQuery({ ...diffOf(file === undefined ? [] : [file.path, ...others]), enabled: file !== undefined });
   // Most of the UI's code, so loaded apart, but by when a file is opened. Suspense would hold it
   // back for a while, to not flicker.
@@ -221,8 +244,8 @@ function Loaded(props: {
     showFile(undefined, "replace");
   };
   const placement = host.workspaces === undefined ? null : (now?.placement ?? null);
-  const checkOut = (then?: () => void) => perform([{ kind: "checkOut", change }], [], then);
-  const addWorkspace = (then?: () => void) => perform([{ kind: "addWorkspace", change }], [], then);
+  const checkOut = (then?: () => void) => perform([{ kind: "checkOut", change }], then);
+  const addWorkspace = (then?: () => void) => perform([{ kind: "addWorkspace", change }], then);
   /** Do what needs the change checked out, once it is. */
   const inWorkspace = (then: () => void) => {
     if (placement?.kind !== "nowhere") {
@@ -249,20 +272,30 @@ function Loaded(props: {
   const openWorkspace = () => inWorkspace(() => host.workspaces!.open(change));
   /** Both paths of a file that moved, so that it is the move that is recorded or undone. */
   const pathsOf = (files: ChangedFile[]) =>
-    files.flatMap((file) => ("from" in file ? [file.from, file.path] : [file.path]));
+    files.flatMap((file) => (file.kind === "Renamed" ? [file.from, file.path] : [file.path]));
   const commit = (files: ChangedFile[], then?: () => void) =>
-    files.length > 0 && perform([{ kind: "commit", change, paths: pathsOf(files) }], [], then);
-  const discard = (files: ChangedFile[]) =>
-    files.length > 0 &&
+    files.length > 0 && perform([{ kind: "commit", change, paths: pathsOf(files) }], then);
+  const discard = (files: ChangedFile[]) => {
+    const shown = listed.data?.saved;
+    if (files.length === 0 || shown == null) {
+      return;
+    }
     shell.ask({
       title: "Discard uncommitted work?",
       subject: files.length === 1 ? files[0]!.path : count(files.length, "file"),
       text: "It is recorded nowhere else, so this cannot be undone.",
-      answers: [{ label: "Discard", danger: true, run: () => act({ kind: "discard", change, paths: pathsOf(files) }) }],
+      answers: [
+        { label: "Discard", danger: true, run: () => act({ kind: "discard", change, shown, paths: pathsOf(files) }) },
+      ],
     });
+  };
   /** Go on from the files shown, to what is left, from the first again after the last. */
-  const goOn = (paths: RepoPath[]) => () =>
-    stepTo(next ?? files.map(({ file }) => file.path).find((path) => !paths.includes(path)));
+  const goOn = (paths: RepoPath[]) => () => {
+    // Unless the reader already went elsewhere.
+    if (reading.current === where) {
+      stepTo(next ?? files.map(({ file }) => file.path).find((path) => !paths.includes(path)));
+    }
+  };
   const commitShown = () => {
     const shown = diffed.data?.files.map(({ file }) => file) ?? [];
     commit(shown, goOn(shown.map(({ path }) => path)));
@@ -273,7 +306,7 @@ function Loaded(props: {
     }
     const { tip } = diffed.data;
     const paths = diffed.data.files.map(({ file }) => file.path);
-    perform([{ kind: "mark", change, land, tip, paths }], [], goOn(paths));
+    perform([{ kind: "mark", change, land, tip, paths }], goOn(paths));
   };
   const deleted = new Set(
     diffed.data?.files.filter(({ file }) => file.kind === "Deleted").map(({ file }) => file.path),
@@ -348,8 +381,12 @@ function Loaded(props: {
   const goToLine = (at: Required<FileAt>) =>
     placement === null ? showFile(at, "push", "diff") : inWorkspace(() => host.workspaces!.line({ change, ...at }));
   const mark = (files: ChangedFile[]) => {
-    if (files.length > 0) {
-      act({ kind: "mark", change, land, tip: listed.data!.tip, paths: files.map(({ path }) => path) });
+    // Up to what was read of each, where the list has since moved on.
+    const read = Map.groupBy(files, ({ path }) => readAt(path) ?? listed.data!.tip);
+    if (read.size > 0) {
+      perform(
+        [...read].map(([tip, files]) => ({ kind: "mark", change, land, tip, paths: files.map(({ path }) => path) })),
+      );
     }
   };
 
@@ -393,7 +430,7 @@ function Loaded(props: {
       case "addCode":
         if (placement?.kind === "nowhere") {
           return placement.switchable
-            ? { label: "Check out here", run: checkOut }
+            ? { label: "Check out here", run: () => checkOut() }
             : { label: "Create workspace", run: openWorkspace };
         }
         if (placement?.state === "uncommitted") {
@@ -601,7 +638,7 @@ function Loaded(props: {
   if ((placement?.kind === "checkedOut" && placement.state === "uncommitted") || tab === "workspace") {
     names.push(["workspace", "Uncommitted"]);
   }
-  const save = (action: Action) => act(action);
+  const save = (action: Action) => perform([action], () => setEditing(undefined));
   const title = called(change);
   return (
     <Frame
@@ -651,7 +688,7 @@ function Loaded(props: {
             onPrevious={previous && (() => stepTo(previous))}
             onNext={next && (() => stepTo(next))}
             onFile={goToFile}
-            onLatest={diffed.data.tip === detail.tip ? undefined : () => void diffed.refetch()}
+            onLatest={isLatest(diffed.data, detail) ? undefined : () => void diffed.refetch()}
             act={shownAct()}
             gone={GONE[view ?? "diff"]}
           />

@@ -147,7 +147,7 @@ export function FileDiff(props: {
           </button>
         )}
         {onLatest !== undefined && (
-          <button className="quiet warn" title="The change has new commits (R)" onClick={onLatest}>
+          <button className="quiet warn" title="The change has moved on (R)" onClick={onLatest}>
             Show latest
           </button>
         )}

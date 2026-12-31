@@ -7,10 +7,16 @@ use cabaret_lib::{
     safeguard::{Safeguard, SafeguardKind},
 };
 use nonempty_collections::NEBTreeSet;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
 use crate::Call;
+
+/// Someone who could be: [`Identity`] itself reads whatever logs hold.
+fn somebody<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Identity, D::Error> {
+    let who = String::deserialize(deserializer)?;
+    who.parse().map_err(|error: Error| serde::de::Error::custom(format!("{error:?}")))
+}
 
 /// One call into the core, as whoever submitted it.
 // CR-someday: each is about one change, so this could be a struct of that change and what is done to
@@ -70,6 +76,7 @@ pub enum Action {
     },
     AddOwner {
         change: ChangeId,
+        #[serde(deserialize_with = "somebody")]
         owner: Identity,
     },
     RemoveOwner {
@@ -282,9 +289,11 @@ pub enum WorkspaceAction {
         #[ts(as = "BTreeSet<RepoPath>")]
         paths: NEBTreeSet<RepoPath>,
     },
-    /// Put `paths` in its workspace back as its tip has them, losing what was there.
+    /// Put `paths` in its workspace back as its tip has them, losing what was there, unless that
+    /// is no longer what the reader was `shown`.
     Discard {
         change: ChangeId,
+        shown: RevisionId,
         #[ts(as = "BTreeSet<RepoPath>")]
         paths: NEBTreeSet<RepoPath>,
     },
@@ -311,8 +320,8 @@ impl WorkspaceAction {
                 cabaret.commit(change, &pathspecs(paths), allow)?;
                 format!("committed {} to {called}", listed(paths))
             }
-            Self::Discard { change, paths } => {
-                cabaret.discard(change, &pathspecs(paths))?;
+            Self::Discard { change, shown, paths } => {
+                cabaret.discard_shown(change, paths, *shown)?;
                 format!("discarded {} from {called}", listed(paths))
             }
             Self::AddWorkspace { change } => {

@@ -144,17 +144,10 @@ export function Help({ commands, onClose }: { commands: Command[]; onClose(): vo
 
 export type Point = { x: number; y: number };
 
-export function Menu({
-  at,
-  title,
-  commands,
-  onClose,
-}: {
-  at: Point;
-  title: string;
-  commands: Command[];
-  onClose(): void;
-}) {
+export function Menu(props: { at: Point; title: string; commands: Command[]; onClose(): void }) {
+  const { at, title, onClose } = props;
+  // As when opened, on what the title says, though the page may since have moved on to something else.
+  const [commands] = useState(props.commands);
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState(at);
   // Kept within the window, once it is known how big it is.

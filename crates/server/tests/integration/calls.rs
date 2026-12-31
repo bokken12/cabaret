@@ -73,7 +73,6 @@ fn a_change_comes_with_who_reviews_it() {
         "now":{"nextStep":{"kind":"review",
         "reviewers":["alice@example.com",
         "bob@example.com"]},
-        "yours":true,
         "behind":[],
         "leftLanded":[],
         "conflicts":[],
@@ -81,7 +80,7 @@ fn a_change_comes_with_who_reviews_it() {
         "placement":null}}"#]]
     .assert_eq(&body.replace(&tip, "<tip>").replace(&base, "<base>").replace(",\"", ",\n\""));
     let (_, body) = call(&app, "files", r#"{"change":"bottom","land":null,"view":"review"}"#);
-    expect![[r#"{"tip":"<tip>","files":[{"file":{"kind":"Modified","path":"greeting.txt"},"lines":{"kind":"text","added":1,"removed":0}},{"file":{"kind":"Added","path":"src/new.txt"},"lines":{"kind":"text","added":1,"removed":0}}]}"#]].assert_eq(&body.replace(&tip, "<tip>"));
+    expect![[r#"{"tip":"<tip>","saved":null,"files":[{"file":{"kind":"Modified","path":"greeting.txt"},"lines":{"kind":"text","added":1,"removed":0}},{"file":{"kind":"Added","path":"src/new.txt"},"lines":{"kind":"text","added":1,"removed":0}}]}"#]].assert_eq(&body.replace(&tip, "<tip>"));
     check(&app, "people", "{}", &expect![[r#"200 ["alice@example.com","bob@example.com"]"#]]);
 }
 
@@ -266,4 +265,15 @@ fn viewing_as_someone_else_shows_what_they_see_and_changes_nothing() {
     "#]]
     .assert_eq(&[as_viewer("bob%40example.com", "perform", set), as_viewer("%3Cbob", "concerns", "{}")].concat());
     assert_eq!(fixture.cabaret.title(&id("bottom")).unwrap(), title);
+}
+
+#[test]
+fn only_someone_who_could_be_is_made_an_owner() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let add = |owner: &str| {
+        let action = format!(r#"{{"action":{{"kind":"addOwner","change":"bottom","owner":"{owner}"}},"allow":[]}}"#);
+        call(&app, "perform", &action).0.as_u16()
+    };
+    assert_eq!(["", "Carol <carol@example.com>", "carol@example.com"].map(add), [400, 400, 200]);
 }

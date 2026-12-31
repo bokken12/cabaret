@@ -1,7 +1,16 @@
 /** What every page has around it: its bar, its keys, and what is asked and said over it. */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import type {
   Action,
@@ -19,6 +28,7 @@ import type {
 import { type Command, Keys, Pending, useCommands } from "./commands";
 import { CreateDialog } from "./create";
 import { host } from "./host";
+import { refresh } from "./live";
 import {
   Ask,
   Choose,
@@ -69,6 +79,37 @@ type Todo = {
   onAll?(): void;
 };
 
+/** That, and what hears how far it got. */
+type Work = Todo & { onSettled(outcome: Outcome): void };
+
+type Outcome = {
+  done: Done[];
+  refused?: Safeguard[];
+  failure?: string;
+  /** What is yet to be done, that refused first. */
+  left: Doing[];
+};
+
+/** Do `actions` one after another, up to one refused, failing or yet to complete. */
+async function work({ actions, allow }: Work): Promise<Outcome> {
+  const done: Done[] = [];
+  try {
+    for (const [at, action] of actions.entries()) {
+      const performed = await request(action, at === 0 ? allow : []);
+      if (performed.kind === "refused") {
+        return { done, refused: performed.safeguards, left: actions.slice(at) };
+      }
+      done.push(performed);
+      if (!performed.complete) {
+        return { done, left: actions.slice(at + 1) };
+      }
+    }
+  } catch (error) {
+    return { done, failure: (error as Error).message, left: [] };
+  }
+  return { done, left: [] };
+}
+
 type Over =
   | { kind: "help" }
   | { kind: "menu"; at: Point; title: string }
@@ -76,7 +117,26 @@ type Over =
   | { kind: "create"; start: Place }
   | { kind: "choose"; choice: Choice }
   | { kind: "ask"; question: Question }
-  | { kind: "refused"; safeguards: Safeguard[]; todo: Todo };
+  | { kind: "refused"; safeguards: Safeguard[]; todo: Todo; called(change: ChangeId): string };
+
+function useWork() {
+  const queries = useQueryClient();
+  const [over, setOver] = useState<Over>();
+  const [notice, setNotice] = useState<Notice>();
+  const { mutate, isPending } = useMutation({
+    mutationFn: work,
+    onSuccess: (outcome, { onSettled }) => onSettled(outcome),
+    onSettled: () => refresh(queries),
+  });
+  return { over, setOver, notice, setNotice, mutate, working: isPending };
+}
+
+const WorkContext = createContext<ReturnType<typeof useWork> | undefined>(undefined);
+
+/** Keeps what is being done, and what came of it, whichever of the pages in `children` is gone to meanwhile. */
+export function Working({ children }: { children: ReactNode }) {
+  return <WorkContext value={useWork()}>{children}</WorkContext>;
+}
 
 export type Shell = ReturnType<typeof useShell>;
 
@@ -88,51 +148,43 @@ export function useShell(props: {
 }) {
   const queries = useQueryClient();
   const { as, viewAs } = useViewing();
-  const [over, setOver] = useState<Over>();
-  const [notice, setNotice] = useState<Notice>();
-  const work = useMutation({
-    /** Do `actions` one after another, up to one refused, failing or yet to complete. */
-    async mutationFn({ actions, allow }: Todo) {
-      const done: Done[] = [];
-      try {
-        for (const [at, action] of actions.entries()) {
-          const performed = await request(action, at === 0 ? allow : []);
-          if (performed.kind === "refused") {
-            return { done, refused: performed.safeguards, left: actions.slice(at) };
-          }
-          done.push(performed);
-          if (!performed.complete) {
-            return { done, left: actions.slice(at + 1) };
-          }
+  const { over, setOver, notice, setNotice, mutate, working } = useContext(WorkContext)!;
+  // What is done can outlast the page it was asked from, which is then not to be moved or led on from.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      // All others go by what this page shows.
+      setOver((over) => (over?.kind === "refused" ? over : undefined));
+    };
+  }, [setOver]);
+  const start = (todo: Todo) =>
+    mutate({
+      ...todo,
+      onSettled({ done, refused, failure, left }) {
+        const reports = [...done.map(({ report }) => report), ...(failure === undefined ? [] : [failure])];
+        if (reports.length > 0) {
+          setNotice({ text: reports.join("; "), failed: failure !== undefined });
         }
-      } catch (error) {
-        return { done, failure: (error as Error).message, left: [] };
-      }
-      return { done, left: [] };
-    },
-    onSuccess({ done, refused, failure, left }, { allow, idle: before, onAll }) {
-      const reports = [...done.map(({ report }) => report), ...(failure === undefined ? [] : [failure])];
-      if (reports.length > 0) {
-        setNotice({ text: reports.join("; "), failed: failure !== undefined });
-      }
-      if (done.length > 0) {
-        props.onDone(done);
-      }
-      const idle = [...before, ...done.flatMap(({ idle }) => idle ?? [])];
-      if (refused !== undefined) {
-        // Those already allowed count for the action they were allowed for alone.
-        const allowed = done.length === 0 ? allow : [];
-        const todo = { actions: left, allow: [...allowed, ...refused.map(({ kind }) => kind)], idle, onAll };
-        setOver({ kind: "refused", safeguards: refused, todo });
-        return;
-      }
-      if (failure === undefined && done.at(-1)?.complete && left.length === 0) {
-        onAll?.();
-      }
-      offerToDelete(idle);
-    },
-    onSettled: () => queries.invalidateQueries(),
-  });
+        if (done.length > 0 && shown.current) {
+          props.onDone(done);
+        }
+        const { allow, idle: before, onAll } = todo;
+        const idle = [...before, ...done.flatMap(({ idle }) => idle ?? [])];
+        if (refused !== undefined) {
+          // Those already allowed count for the action they were allowed for alone.
+          const allowed = done.length === 0 ? allow : [];
+          const again = { actions: left, allow: [...allowed, ...refused.map(({ kind }) => kind)], idle, onAll };
+          setOver({ kind: "refused", safeguards: refused, todo: again, called: props.called });
+          return;
+        }
+        if (failure === undefined && done.at(-1)?.complete && left.length === 0) {
+          onAll?.();
+        }
+        offerToDelete(idle);
+      },
+    });
   const ask = (question: Question) => setOver({ kind: "ask", question });
   /** Go on to change something, unless viewing as someone else, whose place it is not to. */
   const changing = (then: () => void) =>
@@ -164,17 +216,20 @@ export function useShell(props: {
         },
       },
     });
-  const perform = (actions: Doing[], allow: SafeguardKind[] = [], onAll?: () => void) =>
-    changing(() => work.mutate({ actions, allow, idle: [], onAll }));
+  const perform = (actions: Doing[], onAll?: () => void) =>
+    changing(() => start({ actions, allow: [], idle: [], onAll: onAll && (() => shown.current && onAll()) }));
   /** Delete those workspaces, last any open here, which there is then nothing to show of. */
-  const removeWorkspaces = (these: Idle[]) => {
+  const removeWorkspaces = async (these: Idle[]) => {
     const here = these.filter(({ here }) => here);
+    // Which the core cannot see to refuse for.
+    if (here.length > 0 && (await host.workspaces!.unsaved())) {
+      setNotice({ text: "Save or close the unsaved files open here first", failed: true });
+      return;
+    }
     const last = [...these.filter(({ here }) => !here), ...here];
-    perform(
-      last.map(({ change }) => ({ kind: "removeWorkspace", change })),
-      [],
-      here.length > 0 ? host.workspaces!.leave : undefined,
-    );
+    const actions = last.map(({ change }) => ({ kind: "removeWorkspace" as const, change }));
+    const onAll = here.length > 0 ? host.workspaces!.leave : undefined;
+    changing(() => start({ actions, allow: [], idle: [], onAll }));
   };
   const about = (these: Idle[]) =>
     these.length === 1 ? props.called(these[0]!.change) : count(these.length, "change");
@@ -202,11 +257,11 @@ export function useShell(props: {
     setOver,
     notice,
     setNotice,
-    working: work.isPending,
+    working,
     /** Do `actions`, hearing `onAll` once all were. */
     perform,
     /** Go on with what was refused, now allowed. */
-    proceed: (todo: Todo) => work.mutate(todo),
+    proceed: start,
     offerToDelete,
     ask,
     changing,
@@ -222,7 +277,7 @@ export function useShell(props: {
             text: "This window closes it once it is deleted.",
             answers: [{ label: "Delete and close", danger: true, run: () => removeWorkspaces(these) }],
           })
-        : removeWorkspaces(these),
+        : void removeWorkspaces(these),
     create: (start: Place) => changing(() => setOver({ kind: "create", start })),
     choose: (choice: Choice) => setOver({ kind: "choose", choice }),
     menu: (at: Point, title: string) => setOver({ kind: "menu", at, title }),
@@ -336,7 +391,13 @@ export function Frame(props: {
       {notice !== undefined && <Toast notice={notice} onClose={dismiss} />}
       {over?.kind === "help" && <Help commands={commands.filter(({ keys }) => keys.length > 0)} onClose={close} />}
       {over?.kind === "menu" && (
-        <Menu at={over.at} title={over.title} commands={commands.filter(({ onChange }) => onChange)} onClose={close} />
+        <Menu
+          key={`${over.at.x} ${over.at.y}`}
+          at={over.at}
+          title={over.title}
+          commands={commands.filter(({ onChange }) => onChange)}
+          onClose={close}
+        />
       )}
       {over?.kind === "page menu" && (
         <Menu
@@ -362,7 +423,7 @@ export function Frame(props: {
       {over?.kind === "refused" && doing !== undefined && (
         <Refusal
           verb={VERBS[doing.kind]}
-          change={doing.kind === "create" ? doing.title : called(doing.change)}
+          change={doing.kind === "create" ? doing.title : over.called(doing.change)}
           viewer={viewer}
           safeguards={over.safeguards}
           then={over.todo.actions.length - 1}

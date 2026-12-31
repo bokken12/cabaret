@@ -5,7 +5,7 @@ Pages should feel instant on a repository with thousands of changes. Most slow p
 ## Principles
 
 - **Do what the page shows, and no more.** The cost of a page should follow what is on it, not how many changes the repository has. A page about one change reads that change and its relatives. Only home, and pickers, may read them all.
-- **Load choices once asked.** A menu of every change, person or file belongs on the page its button opens (see `View::Edit`), not hidden in every page that has the button. Hidden markup is still computed, sent and parsed.
+- **Load choices once asked.** A menu of every change, person or file is asked for by the dialog that shows it, not by every page that can open one.
 - **Ask once.** Each method of `Cabaret` is a transaction of its own, and transactions share little of what they read. Calling one per item of a list reads the same logs again for each. Add or widen a method so that one returns all a page needs, as `open_changes` returns names along with ids.
 - **Keep what cannot have changed.** Nearly everything is a function of commits and refs. In order of preference, keep a result by:
   1. the commits it was computed from, such as a base and tip. It is never wrong, so it can live on disk and outlast the process.
@@ -25,8 +25,7 @@ Pages should feel instant on a repository with thousands of changes. Most slow p
 
 Timings are too noisy to assert in tests. Assert the work instead, which is the same on every run:
 
-- **Make what should not be read unreadable.** `a_changes_pages_read_no_unrelated_change` breaks an unrelated change's log and loads a change's pages: one that reads it fails.
-- **See whether work was redone.** `home_is_read_again_only_once_a_ref_moves` removes what reading home leaves behind, and looks for whether it comes back.
+- **Make what should not be read unreadable.** `what_a_change_is_reads_no_unrelated_change` breaks an unrelated change's log and asks for a change, its files and their diffs: a call that reads it fails.
 - **Count, then grow.** Count an operation, add more data, and expect the same count. This is how web frameworks catch a query per row. Nothing counts reads here yet; logs read per request would be the count to start with.
 
 Check that such a test fails without the fix.

@@ -154,7 +154,7 @@ export type Diffed = {
 /**
  * The tip they were diffed at, which is what reading them reviews.
  */
-tip: RevisionId, files: Array<DiffedFile>, };
+tip: RevisionId, bases: Array<RevisionId>, files: Array<DiffedFile>, };
 
 /**
  * A `CR` in a file as it now is.
@@ -199,7 +199,11 @@ export type Files = {
 /**
  * The tip they were diffed at, which is what reading them reviews.
  */
-tip: RevisionId, files: Array<ListedFile>, };
+tip: RevisionId, 
+/**
+ * What the workspace had saved, where that is what is diffed: what discarding any is to lose.
+ */
+saved: RevisionId | null, files: Array<ListedFile>, };
 
 /**
  * When this repository was last level with origin.
@@ -303,10 +307,6 @@ export type NextStep = { "kind": "unarchive" } | { "kind": "addCode" } | { "kind
  * Where a change stands, and what is to be done about it.
  */
 export type Now = { nextStep: NextStep | null, 
-/**
- * Whether that is the viewer's to take.
- */
-yours: boolean, 
 /**
  * The parents whose latest commits it has yet to take.
  */
@@ -421,7 +421,7 @@ export type What = { "kind": "review", files: number, } | { "kind": "endorse" } 
 /**
  * Something done in the workspaces of the asker's own device.
  */
-export type WorkspaceAction = { "kind": "commit", change: ChangeId, paths: Array<RepoPath>, } | { "kind": "discard", change: ChangeId, paths: Array<RepoPath>, } | { "kind": "addWorkspace", change: ChangeId, } | { "kind": "removeWorkspace", change: ChangeId, } | { "kind": "checkOut", change: ChangeId, };
+export type WorkspaceAction = { "kind": "commit", change: ChangeId, paths: Array<RepoPath>, } | { "kind": "discard", change: ChangeId, shown: RevisionId, paths: Array<RepoPath>, } | { "kind": "addWorkspace", change: ChangeId, } | { "kind": "removeWorkspace", change: ChangeId, } | { "kind": "checkOut", change: ChangeId, };
 
 export type WorkspaceRole = "main" | "dedicated" | "shared";
 

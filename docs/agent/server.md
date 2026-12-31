@@ -4,7 +4,7 @@ The server in `crates/server` is the host `monorepo-deployment.md` describes: it
 
 ## Shape
 
-- **One process of blocking threads.** A sync thread, and a few workers answering HTTP. The core blocks, so a request is a call into it.
+- **One process.** A sync thread, and an async one for HTTP that hands each request to one of a few blocking workers, since the core blocks.
 - **The sync loop** runs `Cabaret::sync` at start, every interval, and soon after any write from the web UI. A failed sync is logged, shown on `/exports`, and retried; the UI says how old what it shows is. If the loop itself dies the process exits, so that nothing is served by a server that has stopped syncing.
 - **The UI** is the built files of `ui`. A release holds its own, built along with it by `build.rs`, so that the binary is all there is to deploy; other builds read `ui/dist`. Every page's URL answers with the same document, and the UI reads the URL.
 - **Calls** are posted to `/api/<name>` as JSON, each answered by `cabaret-api`. Only those from the server's own pages are taken. What needs the user's device, such as committing, is not among those it can be asked for.

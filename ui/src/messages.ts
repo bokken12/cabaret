@@ -23,6 +23,8 @@ export type FromWebview =
   | ({ kind: "line" } & Line)
   /** To open the workspace a change is checked out in, on that change. */
   | { kind: "change"; change: ChangeId }
+  /** Asks whether the workspace open here has edits yet to be saved. */
+  | { kind: "unsaved"; id: number }
   /** To close the workspace open here, it being gone. */
   | { kind: "leave" }
   /** What to call what it shows. */

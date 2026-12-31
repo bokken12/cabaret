@@ -257,7 +257,8 @@ fn files_come_with_their_hunks_until_reviewed() {
     let change = id("change");
     let diffed = |paths: &[&str]| {
         let paths: Vec<_> = paths.iter().map(|path| path.parse().unwrap()).collect();
-        let Diffed { tip, files } = fixture.cabaret.diffed(ChangeAt::from(&*change), DiffView::Review, &paths).unwrap();
+        let Diffed { tip, files, .. } =
+            fixture.cabaret.diffed(ChangeAt::from(&*change), DiffView::Review, &paths).unwrap();
         assert_eq!(tip, fixture.tip("change"));
         files.iter().fold(String::new(), |mut out, DiffedFile { file, contents }| {
             writeln!(out, "{file:?}\n{contents:?}").unwrap();

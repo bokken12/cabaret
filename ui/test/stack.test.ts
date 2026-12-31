@@ -58,3 +58,11 @@ test("a change between two others is reached once", () => {
     of 0 and 3"
   `);
 });
+
+test("a change and its parent read either side of trading places are still laid out", () => {
+  const before = [open("main", []), open("a", ["main"]), open("b", ["a"])];
+  const now = detail({ change: "a" as ChangeId, parents: [{ id: "b" as ChangeId, title: null }] });
+  const related = relatives(now, before);
+  const { rows } = layout(stack(now.change, related, { ancestors: 9, descendants: 9 }));
+  expect(rows.map(({ node }) => node.key)).toEqual(["b", "a"]);
+});

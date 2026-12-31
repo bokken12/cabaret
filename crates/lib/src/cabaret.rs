@@ -303,7 +303,7 @@ impl Cabaret {
     ) -> Result<String> {
         let at = at.into();
         self.store.query(|txn| {
-            let files = listed_files(txn, self.audience, at, view, pathspecs)?;
+            let files = listed_files(txn, view_diff(txn, self.audience, at, view, pathspecs)?.files)?;
             Ok(text::files(at, viewed(txn, at)?.title.as_deref(), view, &files))
         })
     }
@@ -516,6 +516,32 @@ impl Cabaret {
             txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.discard(&pathspecs));
             Ok(())
         })
+    }
+
+    /// [`Self::discard`] exactly `paths`, unless one is no longer as it was in `shown`, a
+    /// [`ViewDiff::saved`]: what was saved since is not what the reader chose to lose.
+    pub fn discard_shown(
+        &self,
+        change_id: &ChangeIdRef,
+        paths: &NEBTreeSet<RepoPath>,
+        shown: RevisionId,
+    ) -> Result<()> {
+        let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
+        self.store.query(|txn| {
+            let saved = txn.change(change_id)?.checked_out()?.saved_tree(&pathspecs)?;
+            let (saved, shown) = (txn.repo.find_tree(saved.0)?, txn.repo.find_commit(shown)?.tree()?);
+            for path in paths {
+                let at = |tree: &gix::Tree<'_>| -> Result<_> {
+                    let entry = tree.lookup_entry_by_path(gix::path::from_bstr(path.as_bstr())?)?;
+                    Ok(entry.map(|entry| (entry.object_id(), entry.mode())))
+                };
+                if at(&saved)? != at(&shown)? {
+                    Err(format!("{path} has changed since it was shown, so nothing was discarded"))?;
+                }
+            }
+            Ok(())
+        })?;
+        self.discard(change_id, &pathspecs)
     }
 
     /// Merge `change_id` into its one parent and archive it unless it is permanent. Conflicts landing in a root are
@@ -1076,14 +1102,10 @@ pub(crate) fn landed_left<'txn>(
 /// each counted unless they are many.
 pub(crate) fn listed_files<'txn>(
     txn: &'txn Transaction<'txn>,
-    audience: Audience,
-    at: ChangeAt<'_>,
-    view: DiffView,
-    pathspecs: &[Pathspec],
+    files: Vec<FileDiff>,
 ) -> Result<Vec<(ChangedFile, Option<LineCounts>)>> {
-    let diff = view_diff(txn, audience, at, view, pathspecs)?;
-    let counted = diff.files.len() <= COUNTED_FILES;
-    diff.files
+    let counted = files.len() <= COUNTED_FILES;
+    files
         .into_iter()
         .map(|diff| {
             let counts = match counted {
@@ -1099,15 +1121,15 @@ pub(crate) fn listed_files<'txn>(
 }
 
 /// See [`Cabaret::view_diff`].
-fn view_diff<'txn>(
+pub(crate) fn view_diff<'txn>(
     txn: &'txn Transaction<'txn>,
     audience: Audience,
     at: ChangeAt<'_>,
     view: DiffView,
     pathspecs: &[Pathspec],
 ) -> Result<ViewDiff> {
-    let ViewDiff { tip, files } = unordered_view_diff(txn, audience, at, view, pathspecs)?;
-    Ok(ViewDiff { tip, files: in_reading_order(txn, files)? })
+    let ViewDiff { tip, saved, files } = unordered_view_diff(txn, audience, at, view, pathspecs)?;
+    Ok(ViewDiff { tip, saved, files: in_reading_order(txn, files)? })
 }
 
 /// See [`Cabaret::view_diff`]. Ordering its files is most of the work, which one file has no use for.
@@ -1120,6 +1142,7 @@ pub(crate) fn unordered_view_diff<'txn>(
 ) -> Result<ViewDiff> {
     let change = viewed(txn, at)?;
     let tip = change.tip;
+    let mut saved = None;
     let files = match view {
         DiffView::Diff => diffs(&change, pathspecs)?,
         DiffView::Review => change.review_diffs(&txn.identity()?, pathspecs)?,
@@ -1129,11 +1152,12 @@ pub(crate) fn unordered_view_diff<'txn>(
             let workspace = change.checked_out()?;
             // One read of the disk, so every file listed is in the saved commit.
             let tree = workspace.saved_tree(pathspecs)?;
-            let saved = txn.commit(tree, vec![tip], change_id.as_bstr())?;
-            workspace.saved_changes(tree)?.into_iter().map(|file| FileDiff::new(file, tip, saved)).collect()
+            let commit = txn.commit(tree, vec![tip], change_id.as_bstr())?;
+            saved = Some(commit);
+            workspace.saved_changes(tree)?.into_iter().map(|file| FileDiff::new(file, tip, commit)).collect()
         }
     };
-    Ok(ViewDiff { tip, files })
+    Ok(ViewDiff { tip, saved, files })
 }
 
 /// The changes `wanted` that are checked out in this device's workspaces, each with where and how it is there.

@@ -44,11 +44,9 @@ export function relatives(detail: Detail, open: OpenChange[]): Relatives {
     }
     return [...found].slice(1);
   };
-  return {
-    known,
-    ancestors: reach((change) => known.get(change)!.parents),
-    descendants: reach((change) => (children.get(change) ?? []).map(({ change }) => change)),
-  };
+  const ancestors = reach((change) => known.get(change)!.parents);
+  const descendants = reach((change) => (children.get(change) ?? []).map(({ change }) => change));
+  return { known, ancestors, descendants: descendants.filter((change) => !ancestors.includes(change)) };
 }
 
 /** How many of each to show. */
@@ -62,10 +60,13 @@ export function stack(change: ChangeId, { known, ancestors, descendants }: Relat
   // Each is reached through one nearer, so what is cut short still hangs together.
   const nearest = [...ancestors.slice(0, limits.ancestors), change, ...descendants.slice(0, limits.descendants)];
   const shown = new Set(nearest);
+  // Not every parent known: each was read at its own moment, between which two may have traded places.
+  const above = new Set(ancestors);
+  const isParent = (parent: ChangeId, child: ChangeId) => shown.has(parent) && (!above.has(child) || above.has(parent));
   return nearest
     .map((change) => {
       const { title, parents } = known.get(change)!;
-      return { key: change, title: title ?? change, parents: parents.filter((parent) => shown.has(parent)) };
+      return { key: change, title: title ?? change, parents: parents.filter((parent) => isParent(parent, change)) };
     })
     .sort((a, b) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
 }

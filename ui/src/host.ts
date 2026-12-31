@@ -33,6 +33,8 @@ export type Host = {
     line(line: Line): void;
     /** Open the one a change is checked out in, on that change. */
     open(change: ChangeId): void;
+    /** Whether the one open here has edits yet to be saved. */
+    unsaved(): Promise<boolean>;
     /** Close the one open here, it being gone. */
     leave(): void;
   };
@@ -139,6 +141,13 @@ function webview(api: WebviewApi): Host {
         break;
     }
   });
+  const asked = async (message: (id: number) => FromWebview) => {
+    const id = calls++;
+    const answer = Promise.withResolvers<string>();
+    waiting.set(id, answer);
+    api.postMessage(message(id));
+    return JSON.parse(await answer.promise);
+  };
   return {
     kind: "editor",
     start: () => at(document.getElementById("root")!.dataset.start!),
@@ -148,13 +157,8 @@ function webview(api: WebviewApi): Host {
     viewAs(who) {
       viewing = who;
     },
-    async call(name, request) {
-      const id = calls++;
-      const answer = Promise.withResolvers<string>();
-      waiting.set(id, answer);
-      api.postMessage({ kind: "call", id, name, body: JSON.stringify(request), viewer: viewing });
-      return JSON.parse(await answer.promise);
-    },
+    call: (name, request) =>
+      asked((id) => ({ kind: "call", id, name, body: JSON.stringify(request), viewer: viewing })),
     title: (title) => api.postMessage({ kind: "title", title: title ?? "Cabaret" }),
     onGo(go) {
       onGo = go;
@@ -172,6 +176,7 @@ function webview(api: WebviewApi): Host {
     workspaces: {
       line: (line) => api.postMessage({ kind: "line", ...line }),
       open: (change) => api.postMessage({ kind: "change", change }),
+      unsaved: () => asked((id) => ({ kind: "unsaved", id })),
       leave: () => api.postMessage({ kind: "leave" }),
     },
   };

@@ -90,6 +90,13 @@ export class Ui implements vscode.Disposable {
       case "leave":
         await vscode.commands.executeCommand("workbench.action.closeFolder");
         return;
+      case "unsaved": {
+        const { textDocuments, notebookDocuments, getWorkspaceFolder } = vscode.workspace;
+        const open = [...textDocuments, ...notebookDocuments];
+        const unsaved = open.some(({ isDirty, uri }) => isDirty && getWorkspaceFolder(uri) !== undefined);
+        this.post({ kind: "answer", id: message.id, json: JSON.stringify(unsaved) });
+        return;
+      }
       case "title":
         this.panel!.title = message.title;
         return;
