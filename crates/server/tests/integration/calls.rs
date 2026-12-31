@@ -122,11 +122,11 @@ fn creates_changes_where_placed() {
     let mut changes: Vec<_> = changes.trim_matches(['[', ']']).lines().collect();
     changes.sort_unstable();
     expect![[r#"
-        {"change":"<id>","title":"New","parents":["bottom"]}
-        {"change":"behind","title":"behind","parents":["bottom"]}
-        {"change":"bottom","title":"bottom","parents":["main"]}
-        {"change":"main","title":null,"parents":[]}
-        {"change":"top","title":"top","parents":["<id>"]}"#]]
+        {"change":"<id>","title":"New","parents":["bottom"],"owners":["alice@example.com"]}
+        {"change":"behind","title":"behind","parents":["bottom"],"owners":["alice@example.com","bob@example.com"]}
+        {"change":"bottom","title":"bottom","parents":["main"],"owners":["alice@example.com","bob@example.com"]}
+        {"change":"main","title":null,"parents":[],"owners":[]}
+        {"change":"top","title":"top","parents":["<id>"],"owners":["alice@example.com"]}"#]]
     .assert_eq(&changes.join("\n"));
 }
 

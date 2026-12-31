@@ -23,7 +23,7 @@ import { Frame, useShell } from "../shell";
 import { count, phrase, stepTone, why } from "../words";
 import { Files } from "./Files";
 import { Editor, Review, Stack, Track, Troubles } from "./Overview";
-import { stack } from "./stack";
+import { LIMITS, type Limits, relatives, stack } from "./stack";
 
 type Shown = At & { tab: Tab };
 
@@ -42,6 +42,9 @@ export function Change({ change, land, tab }: Shown) {
   }
   return <Loaded detail={detail.data} open={open.data} stale={failure} tab={tab} />;
 }
+
+/** How many more of its relatives to show at a time. */
+const MORE = 50;
 
 const NEXT: Record<Reviewing, { reviewing: Reviewing; label: string } | undefined> = {
   none: { reviewing: "owners", label: "Request review" },
@@ -89,7 +92,9 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     queryFn: () => host.call("files", { change, land, view: view ?? "diff" }),
   });
   const files = listed.data?.files ?? [];
-  const placed = useMemo(() => layout(stack(detail, open)), [detail, open]);
+  const related = useMemo(() => relatives(detail, open), [detail, open]);
+  const [limits, setLimits] = useState<Limits>(LIMITS);
+  const placed = useMemo(() => layout(stack(change, related, limits)), [change, related, limits]);
   const list = listing(
     view === undefined ? placed.rows.map(({ node }) => node.key) : files.map(({ file }) => file.path),
     spots[tab],
@@ -120,7 +125,7 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     });
   const removeOwner = (owner: Identity) => act({ kind: "removeOwner", change, owner });
   const addParent = () => {
-    const descendants = new Set(stack({ ...detail, parents: [] }, open).map(({ key }) => key));
+    const descendants = new Set([change, ...related.descendants]);
     const offered = parentage(open)
       .others(parents.map(({ id }) => id))
       .filter(({ change }) => !descendants.has(change));
@@ -445,6 +450,11 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
                 <Stack
                   detail={detail}
                   layout={placed}
+                  more={{
+                    ancestors: Math.max(0, related.ancestors.length - limits.ancestors),
+                    descendants: Math.max(0, related.descendants.length - limits.descendants),
+                  }}
+                  onMore={(which) => setLimits({ ...limits, [which]: limits[which] + MORE })}
                   cursor={list.cursor}
                   onOpen={(key) => key !== change && go(key as ChangeId)}
                   onAddParent={now === null ? undefined : addParent}

@@ -8,7 +8,7 @@ import { indent, Lines, ROW } from "../graph/Lines";
 import { host } from "../host";
 import { count, shortName } from "../words";
 import { lifecycle, standings } from "./lifecycle";
-import type { StackNode } from "./stack";
+import type { Limits, StackNode } from "./stack";
 
 /** What putting a change at a stage asks of whom. */
 const MOVES: Record<Reviewing, string> = {
@@ -178,13 +178,22 @@ export function Review(props: {
 export function Stack(props: {
   detail: Detail;
   layout: Layout<StackNode>;
+  /** How many there are besides. */
+  more: Limits;
+  onMore(which: keyof Limits): void;
   cursor: string | undefined;
   onOpen(key: string): void;
   onAddParent?(): void;
   onRemoveParent?(key: string): void;
 }) {
-  const { detail, layout, cursor, onOpen, onAddParent, onRemoveParent } = props;
+  const { detail, layout, more, onMore, cursor, onOpen, onAddParent, onRemoveParent } = props;
   const parents = new Set<string>(detail.parents.map(({ id }) => id));
+  const rest = (which: keyof Limits) =>
+    more[which] > 0 && (
+      <button className="rest" onClick={() => onMore(which)}>
+        {count(more[which], `more ${which.slice(0, -1)}`)}
+      </button>
+    );
   const behind = new Set<string>(detail.now?.behind.map(({ id }) => id));
   return (
     <Section
@@ -197,6 +206,7 @@ export function Stack(props: {
         )
       }
     >
+      {rest("ancestors")}
       <div className="graph small">
         <Lines
           layout={layout}
@@ -225,6 +235,7 @@ export function Stack(props: {
           ))}
         </ul>
       </div>
+      {rest("descendants")}
     </Section>
   );
 }

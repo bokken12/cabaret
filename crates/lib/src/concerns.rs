@@ -127,6 +127,7 @@ pub struct OpenChange {
     pub change: ChangeId,
     pub title: Option<String>,
     pub parents: BTreeSet<ChangeId>,
+    pub owners: BTreeSet<Identity>,
 }
 
 impl Concern {

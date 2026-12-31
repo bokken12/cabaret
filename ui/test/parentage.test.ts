@@ -7,6 +7,7 @@ const id = (name: string) => name as ChangeId;
 const change = (name: string, ...parents: string[]): OpenChange => ({
   change: id(name),
   title: null,
+  owners: [],
   parents: parents.map(id),
 });
 const { settle, others } = parentage([

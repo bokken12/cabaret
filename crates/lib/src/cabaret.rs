@@ -156,7 +156,12 @@ impl Cabaret {
             for id in txn.changes()? {
                 let change = txn.change(&id)?;
                 if !change.archived {
-                    open.push(OpenChange { title: change.title.clone(), parents: change.parents.clone(), change: id });
+                    open.push(OpenChange {
+                        title: change.title.clone(),
+                        parents: change.parents.clone(),
+                        change: id,
+                        owners: change.owners.clone(),
+                    });
                 }
             }
             Ok(open)

@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 
-import type { ChangeId, Detail, Identity, Reviewer, Reviewing, RevisionId } from "../src/api.generated";
+import type { Detail, Identity, Reviewer, Reviewing, RevisionId } from "../src/api.generated";
 import { lifecycle, standings } from "../src/change/lifecycle";
+import { detail } from "./detail";
 
 const reviewer = (who: string, facts: Partial<Reviewer>): Reviewer => ({
   who: who as Identity,
@@ -13,34 +14,15 @@ const reviewer = (who: string, facts: Partial<Reviewer>): Reviewer => ({
   ...facts,
 });
 
-const change = (reviewing: Reviewing, reviewers: Reviewer[], landed: string | null = null): Detail => ({
-  viewer: "alice" as Identity,
-  synced: { kind: "alone" },
-  trunk: "main" as ChangeId,
-  change: "change" as ChangeId,
-  land: null,
-  title: null,
-  description: null,
-  archived: landed !== null,
-  landed: landed as RevisionId | null,
-  permanent: false,
-  reviewing,
-  parents: [{ id: "main" as ChangeId, title: null }],
-  tip: "tip" as RevisionId,
-  bases: [],
-  reviewers,
-  files: 3,
-  left: 0,
-  lands: { latest: [], earlier: false },
-  now: null,
-});
+const change = (reviewing: Reviewing, reviewers: Reviewer[], landed: string | null = null): Detail =>
+  detail({ reviewing, reviewers, landed: landed as RevisionId | null, archived: landed !== null });
 
-const told = (detail: Detail) =>
+const told = (change: Detail) =>
   [
-    lifecycle(detail)
+    lifecycle(change)
       .map(({ name, state, note }) => `${name}: ${state}${note === "" ? "" : ` (${note})`}`)
       .join(", "),
-    ...standings(detail).map(({ who, state }) => `${who} ${state}`),
+    ...standings(change).map(({ who, state }) => `${who} ${state}`),
   ].join("\n");
 
 const alice = reviewer("alice", { endorsed: true });

@@ -252,7 +252,7 @@ crs: Array<AddedCr>, workspace: CheckedOutAt | null, };
 /**
  * A change that can be the parent or the child of others.
  */
-export type OpenChange = { change: ChangeId, title: string | null, parents: Array<ChangeId>, };
+export type OpenChange = { change: ChangeId, title: string | null, parents: Array<ChangeId>, owners: Array<Identity>, };
 
 /**
  * Do `action`, passing the safeguards in `allow` should they refuse it.

@@ -1124,6 +1124,20 @@ h3 {
   min-width: 0;
 }
 
+button.rest,
+.editor button.rest {
+  border: 0;
+  padding: 0.3em 0.45rem;
+  background: none;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+button.rest:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
 .graph li.here .title {
   color: var(--text);
   font-weight: 600;
