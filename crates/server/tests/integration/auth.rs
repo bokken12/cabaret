@@ -153,8 +153,8 @@ fn everyone_asks_and_writes_as_themselves() {
         body.replace("},{\"change\"", "},\n{\"change\"")
     };
     expect![[r#"
-        {"viewer":"github:dana","version":"<version>","trunk":"main","changes":[{"change":"danas","land":null,"title":"danas","archived":false,"owners":["github:dana"],"parents":["main"],"task":{"what":{"kind":"nextStep"},"urgency":"chore"},"shepherding":{"nextStep":{"kind":"addCode"}},"asking":0,"awaited":0,"workspace":null},
-        {"change":"main","land":null,"title":null,"archived":false,"owners":[],"parents":[],"task":null,"shepherding":null,"asking":0,"awaited":0,"workspace":null}]}"#]].assert_eq(&concerns(&mut dana));
+        {"viewer":"github:dana","version":"<version>","trunk":"main","changes":[{"change":"danas","land":null,"title":"danas","archived":false,"owners":["github:dana"],"endorsed":false,"parents":["main"],"task":{"what":{"kind":"nextStep"},"urgency":"chore"},"shepherding":{"nextStep":{"kind":"addCode"}},"asking":0,"awaited":0,"workspace":null},
+        {"change":"main","land":null,"title":null,"archived":false,"owners":[],"endorsed":false,"parents":[],"task":null,"shepherding":null,"asking":0,"awaited":0,"workspace":null}]}"#]].assert_eq(&concerns(&mut dana));
     expect![[r#"{"viewer":"github:erin","version":"<version>","trunk":"main","changes":[]}"#]]
         .assert_eq(&concerns(&mut erin));
 

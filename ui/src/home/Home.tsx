@@ -142,6 +142,7 @@ function Loaded(props: { home: Concerns; freshness?: Freshness; stale: Error | n
     run: () => ordered.length > 0 && perform(ordered.map(({ concern }) => action(concern))),
   });
   const archived = cursor?.concern.archived ?? false;
+  const endorsed = targets.length > 0 && targets.every(({ concern }) => concern.endorsed);
   const workspaces = (): Command[] => {
     if (host.workspaces === undefined) {
       return [];
@@ -186,6 +187,10 @@ function Loaded(props: { home: Concerns; freshness?: Freshness; stale: Error | n
       onChange: true,
       run: () => cursor !== undefined && create({ kind: "parentOf", child: cursor.concern.change }),
     },
+    each(["!", "e"], endorsed ? "Withdraw endorsement" : "Endorse", ({ change }) => ({
+      kind: endorsed ? "unendorse" : "endorse",
+      change,
+    })),
     each(["!", "r"], "Rebase", ({ change }) => ({ kind: "rebase", change })),
     each(["!", "l"], "Land", ({ change }) => ({ kind: "land", change })),
     each(

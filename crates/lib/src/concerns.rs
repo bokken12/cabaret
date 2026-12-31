@@ -55,6 +55,8 @@ pub struct Concern {
     pub title: Option<String>,
     pub archived: bool,
     pub owners: BTreeSet<Identity>,
+    /// Whether the viewer has endorsed it.
+    pub endorsed: bool,
     /// Those of its parents that are changes, each among [`Concerns::changes`] as it now is.
     pub parents: BTreeSet<ChangeId>,
     /// What the viewer is to do about it.
@@ -165,13 +167,14 @@ pub struct OpenChange {
 }
 
 impl Concern {
-    fn of(change: &Change<'_>, known: &BTreeMap<ChangeId, &Change<'_>>) -> Self {
+    fn of(change: &Change<'_>, viewer: &Identity, known: &BTreeMap<ChangeId, &Change<'_>>) -> Self {
         Self {
             change: change.id().to_owned(),
             land: None,
             title: change.title.clone(),
             archived: change.archived,
             owners: change.owners.clone(),
+            endorsed: change.endorsers.contains(viewer),
             parents: change.parents.iter().filter(|parent| known.contains_key(*parent)).cloned().collect(),
             task: None,
             shepherding: None,
@@ -215,7 +218,7 @@ impl Cabaret {
                 current.insert(id.clone(), Concern { workspace, ..concern(txn, change, &viewer, &known)? });
                 for (land, version, files) in landed_left(txn, change, &viewer)? {
                     let task = Some(Task { what: What::Review { files }, urgency: Urgency::CatchUp });
-                    landed.push(Concern { land: Some(land), task, ..Concern::of(&version, &known) });
+                    landed.push(Concern { land: Some(land), task, ..Concern::of(&version, &viewer, &known) });
                 }
             }
             let ancestry = with_ancestors(&current, &landed);
@@ -291,7 +294,7 @@ fn concern<'txn>(
         None => None,
     };
     let shepherding = pending.then_some(Shepherding { next_step });
-    Ok(Concern { task, shepherding, asking, awaited, ..Concern::of(change, known) })
+    Ok(Concern { task, shepherding, asking, awaited, ..Concern::of(change, viewer, known) })
 }
 
 /// How soon `viewer` should do `what` about `change`, which adds `crs`, and whose next step is to mend it when
