@@ -1,15 +1,13 @@
 /** What the UI runs in: a browser, or an editor's webview. */
 
 import type { Calls } from "./api.generated";
-import type { CallName, Diffing, FromWebview, Line, ToWebview } from "./messages";
+import type { CallName, FromWebview, Line, ToWebview } from "./messages";
 
 export type Host = {
   kind: "browser" | "editor";
   call<Name extends CallName>(name: Name, request: Calls[Name]["request"]): Promise<Calls[Name]["response"]>;
   /** Hear of anything the core is asked about having perhaps changed. */
   onMoved(moved: () => void): void;
-  /** Show how `files` differ, where the host has diffs of its own. */
-  diff?(diffing: Diffing): void;
   /** Go to a line of the code, where the host has code to go to. */
   line?(line: Line): void;
 };
@@ -71,9 +69,6 @@ function webview(api: WebviewApi): Host {
     },
     onMoved(moved) {
       onMoved = moved;
-    },
-    diff(diffing) {
-      api.postMessage({ kind: "diff", ...diffing });
     },
     line(line) {
       api.postMessage({ kind: "line", ...line });

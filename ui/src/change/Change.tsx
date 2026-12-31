@@ -22,6 +22,7 @@ import { listing, type Spot } from "../list";
 import { type FileAt, type FilesRoute, type Route, type Tab, useNavigate } from "../routes";
 import { Frame, useShell } from "../shell";
 import { count, phrase, stepTone, why } from "../words";
+import type { Cursor } from "./Drawn";
 import { FileDiff } from "./FileDiff";
 import { Files } from "./Files";
 import { Editor, Review, Stack, Track, Troubles } from "./Overview";
@@ -51,17 +52,11 @@ export function Change(route: Shown) {
 /** How many more of its relatives to show at a time. */
 const MORE = 50;
 
-/** How far a key scrolls a diff, in pixels: three lines. */
-const STEP = 60;
-
 /** Where it is kept whether diffs have a side for each version. */
 const SPLIT = "cabaret.split";
 
 /** As last chosen, or else where both sides have room. */
 function prefersSplit(): boolean {
-  if (host.kind === "editor") {
-    return false;
-  }
   const chosen = localStorage.getItem(SPLIT);
   return chosen === null ? innerWidth >= 1200 : chosen === "true";
 }
@@ -131,7 +126,7 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
   };
 
   const queries = useQueryClient();
-  const scroller = useRef<HTMLDivElement>(null);
+  const cursor = useRef<Cursor>(null);
   const [split, setSplit] = useState(prefersSplit);
   const diffOf = (path: RepoPath) => ({
     queryKey: ["diff", change, land, view, path, detail.tip],
@@ -145,7 +140,7 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
   const drawn = useQuery({
     queryKey: ["drawn"],
     queryFn: () => import("./Drawn"),
-    enabled: view !== undefined && host.diff === undefined,
+    enabled: view !== undefined,
     staleTime: Infinity,
     structuralSharing: false,
   });
@@ -179,14 +174,19 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     const then = next ?? files.map(({ file }) => file.path).find((path) => path !== file.path);
     perform([{ kind: "mark", change, land, tip, paths: [file.path] }], [], () => stepTo(then));
   };
-  const scroll = (by: (page: HTMLDivElement) => number) => () =>
-    scroller.current?.scrollBy({ top: by(scroller.current), behavior: "instant" });
+  /** In the file itself, which one deleted has not, and a land is of no workspace. */
+  const goToFile =
+    host.line === undefined || land !== null || diffed.data == null || diffed.data.file.kind === "Deleted"
+      ? undefined
+      : () => goToLine({ path: file!.path, line: cursor.current?.line() ?? 1 });
   const inFile: Command[] = [
-    { keys: ["j"], label: "Scroll down", run: scroll(() => STEP) },
-    { keys: ["k"], label: "Scroll up", run: scroll(() => -STEP) },
-    { keys: [" "], label: "Page down", run: scroll(({ clientHeight }) => clientHeight - STEP) },
-    { keys: ["g", "g"], label: "To the top", run: scroll(({ scrollTop }) => -scrollTop) },
-    { keys: ["G"], label: "To the bottom", run: scroll(({ scrollHeight }) => scrollHeight) },
+    { keys: ["j"], label: "Down", run: () => cursor.current?.move(1) },
+    { keys: ["k"], label: "Up", run: () => cursor.current?.move(-1) },
+    { keys: [" "], label: "Page down", run: () => cursor.current?.page(1) },
+    { keys: ["g", "g"], label: "To the top", run: () => cursor.current?.move(-Infinity) },
+    { keys: ["G"], label: "To the bottom", run: () => cursor.current?.move(Infinity) },
+    ...(goToFile === undefined ? [] : [{ keys: ["Enter"], label: "Go to the file", run: goToFile }]),
+    { keys: ["/"], label: "Find", run: () => cursor.current?.find() },
     { keys: ["$"], label: "Next file", run: () => next !== undefined && stepTo(next) },
     { keys: ["^"], label: "Previous file", run: () => previous !== undefined && stepTo(previous) },
     { keys: ["s"], label: split ? "Unified" : "Split", run: () => toggleSplit() },
@@ -209,10 +209,6 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
   const diff = (files: ChangedFile[]) => {
     const [first] = files;
     if (first === undefined) {
-      return;
-    }
-    if (host.diff !== undefined) {
-      host.diff({ change, land, view: view ?? "diff", files });
       return;
     }
     if (view !== undefined) {
@@ -443,11 +439,12 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
             drawn={drawn.data.default}
             place={nth < 0 ? undefined : { nth: nth + 1, of: files.length }}
             split={split}
-            scroller={scroller}
+            cursor={cursor}
             onSplit={toggleSplit}
             onUp={upToFiles}
             onPrevious={previous && (() => stepTo(previous))}
             onNext={next && (() => stepTo(next))}
+            onFile={goToFile}
             onMark={view === "review" ? markShown : undefined}
           />
         )

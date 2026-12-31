@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import type { Diffing, FromWebview, Line, ToWebview } from "@cabaret/ui/messages";
+import type { FromWebview, Line, ToWebview } from "@cabaret/ui/messages";
 import * as vscode from "vscode";
 
 import { errorMessage, reporting, viewedCabaret } from "./session.js";
@@ -13,8 +13,8 @@ export class Ui implements vscode.Disposable {
   constructor(
     private readonly extension: vscode.Uri,
     private readonly rendering: () => void,
-    /** What the editor shows itself, being better at it. */
-    private readonly native: { diff(diffing: Diffing): Promise<void>; line(line: Line): Promise<void> },
+    /** Goes to a line of the code. */
+    private readonly goTo: (line: Line) => Promise<void>,
   ) {}
 
   show(): void {
@@ -52,12 +52,13 @@ export class Ui implements vscode.Disposable {
     panel.onDidDispose(() => {
       this.panel = undefined;
     });
+    // Highlighted code is styled inline, and scripts loaded by others have no nonce.
     webview.html = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy"
-  content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'">
+  content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource}">
 <link rel="stylesheet" href="${file("ui.css")}">
 </head>
 <body>
@@ -69,12 +70,8 @@ export class Ui implements vscode.Disposable {
   }
 
   private async receive(message: FromWebview): Promise<void> {
-    if (message.kind === "diff") {
-      await this.native.diff(message);
-      return;
-    }
     if (message.kind === "line") {
-      await this.native.line(message);
+      await this.goTo(message);
       return;
     }
     const { id, name, body } = message;

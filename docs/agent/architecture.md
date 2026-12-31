@@ -91,13 +91,13 @@ What is kept, having been thought through:
 
 Rust says what a view diffs, down to the hunks, so that line counts and every frontend agree. The UI draws them with `@pierre/diffs`, behind a component of our own since its API is still moving. It draws only the lines in view, which keeps a diff of tens of thousands of lines smooth, and loads only once a diff is opened, with each language on its own.
 
-One file is shown at a time, across the whole window, with the rest of its view a key away. That keeps marking a file and moving to the next one motion, and is how native diffs work in VS Code.
+One file is shown at a time, across the whole window, with the rest of its view a key away. That keeps marking a file and moving to the next one motion, and is how VS Code diffs a file.
 
-VS Code keeps its native diffs for now, since they can be edited in place and have go-to-definition. The page's own diff is built for the browser first. Whether it should replace the native one is a question for once it can be tried.
+The same page is VS Code's diff too, rather than its native one, so that both hosts look and work alike. What that gives up is editing in place and go-to-definition. In their stead a diff has a cursor, and Enter goes to its line in the file itself, in the change's workspace, offering to check the change out or create a workspace if it has none.
 
 ## The Hosts
 
-**The extension** becomes a host for the UI, along with what VS Code alone can do: native diffs and the keys on them, `CR` highlights, and palette commands. Where a command and a page do the same thing, it is written once, in the UI: a command that has something to ask, even one run from a native diff, brings up the UI to ask it.
+**The extension** becomes a host for the UI, along with what VS Code alone can do: opening a file to edit, `CR` highlights, and palette commands. Where a command and a page do the same thing, it is written once, in the UI: a command that has something to ask brings up the UI to ask it.
 
 **The server** keeps its auth, sync scheduling and exports. Pages it writes itself move to the UI. Telling open tabs of changes likely means holding a connection for each, which `tiny_http` and its few blocking workers are not suited to; `axum` is the likely replacement. A tab left open across a deployment must notice that its UI is old.
 

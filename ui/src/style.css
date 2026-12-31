@@ -20,6 +20,14 @@
   --radius: 6px;
 }
 
+:root.editor:has(> body:is(.vscode-light, .vscode-high-contrast-light)) {
+  color-scheme: light;
+}
+
+:root.editor:has(> body:is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light))) {
+  color-scheme: dark;
+}
+
 :root.editor {
   --background: var(--vscode-editor-background);
   --raised: var(--vscode-menu-background);
@@ -1416,14 +1424,21 @@ main.diff {
 }
 
 .drawn {
-  --diffs-font-family: var(--mono);
-  --diffs-addition-color-override: var(--good);
-  --diffs-deletion-color-override: var(--bad);
-  --diffs-light-bg: var(--background);
-  --diffs-dark-bg: var(--background);
   overflow: auto;
   flex: 1;
   min-height: 0;
+}
+
+/* As the page around it is, which it would otherwise not ask. */
+.drawn diffs-container {
+  --diffs-bg: var(--background);
+  --diffs-font-family: var(--mono);
+  --diffs-addition-color-override: var(--good);
+  --diffs-deletion-color-override: var(--bad);
+  --diffs-modified-color-override: var(--accent);
+  /* Light enough to read grey text on. */
+  --diffs-bg-selection-override: color-mix(in lab, var(--accent) 50%, var(--background));
+  color-scheme: inherit;
 }
 
 .diff button.quiet {

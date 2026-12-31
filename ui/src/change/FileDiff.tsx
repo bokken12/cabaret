@@ -4,7 +4,7 @@ import type { RefObject } from "react";
 
 import type { ChangedFile, Diffed } from "../api.generated";
 import type Drawn from "./Drawn";
-import type { Text } from "./Drawn";
+import type { Cursor, Text } from "./Drawn";
 import { KINDS, Name } from "./Files";
 
 /** What there is to say of a diff without lines. */
@@ -39,15 +39,17 @@ export function FileDiff(props: {
   /** Counted from one, among all of the view's files. */
   place?: { nth: number; of: number };
   split: boolean;
-  scroller: RefObject<HTMLDivElement | null>;
+  cursor: RefObject<Cursor | null>;
   onSplit(): void;
   onUp(): void;
   onPrevious?(): void;
   onNext?(): void;
+  /** Go to the file itself, at the cursor. */
+  onFile?(): void;
   /** Mark it reviewed, where that is what the view is for. */
   onMark?(): void;
 }) {
-  const { path, line, diffed, drawn: Drawn, place, split, scroller, onPrevious, onNext, onMark } = props;
+  const { path, line, diffed, drawn: Drawn, place, split, cursor, onPrevious, onNext, onFile, onMark } = props;
   const contents = diffed?.contents;
   const body = () => {
     switch (contents?.kind) {
@@ -62,7 +64,7 @@ export function FileDiff(props: {
           <Empty>{unchanged(diffed!.file, contents)}</Empty>
         ) : (
           // Another file starts from its own top.
-          <Drawn key={path} path={diffed!.file.path} text={contents} split={split} line={line} scroller={scroller} />
+          <Drawn key={path} path={diffed!.file.path} text={contents} split={split} line={line} cursor={cursor} />
         );
     }
   };
@@ -96,6 +98,11 @@ export function FileDiff(props: {
         {contents?.kind === "text" && (
           <button className="quiet" title="Unified or split (s)" onClick={props.onSplit}>
             {split ? "Unified" : "Split"}
+          </button>
+        )}
+        {onFile !== undefined && contents?.kind === "text" && (
+          <button className="quiet" title="Go to the file (↵)" onClick={onFile}>
+            Open file
           </button>
         )}
         {onMark !== undefined && diffed !== null && (

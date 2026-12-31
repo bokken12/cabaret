@@ -33,7 +33,7 @@ export function useCommands(commands: Command[]): string[] {
   const [pressed, setPressed] = useState<string[]>([]);
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const modifier = event.key === "Shift" || event.key === "Control" || event.key === "Alt" || event.key === "Meta";
-    if (modifier || event.ctrlKey || event.metaKey || event.altKey || typing(event.target)) {
+    if (modifier || event.ctrlKey || event.metaKey || event.altKey || typing(event.composedPath()[0] ?? null)) {
       return;
     }
     // A focused button or link keeps the keys that press it.
