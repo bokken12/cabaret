@@ -1,2 +1,2 @@
-{"action":"mark","reviewer":"me@joel.place","file":"ui/src/api.generated.ts","revision":"5de055676f15b95bfc3ecb07738f56dc242fb7ae"}
-{"action":"mark","reviewer":"me@joel.place","file":"ui/src/home/Home.tsx","revision":"5de055676f15b95bfc3ecb07738f56dc242fb7ae"}
+{"action":"endorse","endorser":"me@joel.place"}
+{"action":"set-reviewing","reviewing":"all"}
