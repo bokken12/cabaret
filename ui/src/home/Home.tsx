@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, useCallback, useMemo, useState } from "react";
 
-import type { Action, ChangeId, Concern, Concerns, Done, Safeguard, SafeguardKind } from "../api.generated";
+import type { Action, Concern, Create, Concerns, Done, Safeguard, SafeguardKind } from "../api.generated";
 import { type Command, Keys, Pending, useCommands } from "../commands";
+import { CreateDialog, type Start } from "../create";
 import { host } from "../host";
-import { Help, Menu, type Notice, type Point, Prompt, Refusal, Toast } from "../overlays";
+import { Help, Menu, type Notice, type Point, Refusal, Toast } from "../overlays";
 import { count, isStale, phrase, shortName, synced, tone, VERBS, WHY } from "../words";
 import { Graph } from "./Graph";
 import { layout } from "./layout";
@@ -68,12 +69,22 @@ function Detail({ section, concern, home }: { section: SectionName; concern: Con
   );
 }
 
+type Doing = Action | ({ kind: "create" } & Omit<Create, "allow">);
+
+function ask(doing: Doing, allow: SafeguardKind[]) {
+  if (doing.kind === "create") {
+    const { title, parents, children } = doing;
+    return host.call("create", { title, parents, children, allow });
+  }
+  return host.call("perform", { action: doing, allow });
+}
+
 type Over =
   | { kind: "help" }
   | { kind: "menu"; at: Point }
   | { kind: "page menu"; at: Point }
-  | { kind: "create"; title: string; note: string; action(title: string): Action }
-  | { kind: "refused"; safeguards: Safeguard[]; left: Action[]; allow: SafeguardKind[] };
+  | { kind: "create"; start: Start }
+  | { kind: "refused"; safeguards: Safeguard[]; left: Doing[]; allow: SafeguardKind[] };
 
 export function Home() {
   const query = useQuery({ queryKey: ["concerns"], queryFn: () => host.call("concerns", {}) });
@@ -126,10 +137,10 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
 
   const work = useMutation({
     /** Do `actions` one after another, up to one refused, `allow` being for the first. */
-    async mutationFn({ actions, allow }: { actions: Action[]; allow: SafeguardKind[] }) {
+    async mutationFn({ actions, allow }: { actions: Doing[]; allow: SafeguardKind[] }) {
       const done: Done[] = [];
       for (const [at, action] of actions.entries()) {
-        const performed = await host.call("perform", { action, allow: at === 0 ? allow : [] });
+        const performed = await ask(action, at === 0 ? allow : []);
         if (performed.kind === "refused") {
           return { done, refused: performed.safeguards, left: actions.slice(at) };
         }
@@ -144,6 +155,10 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
       if (done.length > 0) {
         setNotice({ text: done.map(({ report }) => report).join("; "), failed: false });
         setAnchor(undefined);
+        const created = done.at(-1)!.created;
+        if (created !== null) {
+          moveTo(created);
+        }
       }
       if (refused !== undefined) {
         // Those already allowed count for the action they were allowed for alone.
@@ -154,16 +169,11 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
     onError: (error) => setNotice({ text: error.message, failed: true }),
     onSettled: () => queries.invalidateQueries(),
   });
-  const perform = (actions: Action[], allow: SafeguardKind[] = []) => work.mutate({ actions, allow });
+  const perform = (actions: Doing[], allow: SafeguardKind[] = []) => work.mutate({ actions, allow });
 
   const called = namer(home);
-  const create = (kind: "createChild" | "createParent", change: ChangeId) =>
-    setOver({
-      kind: "create",
-      title: "New change",
-      note: kind === "createChild" ? `On ${called(change)}` : `Between ${called(change)} and what it is on`,
-      action: (title) => ({ kind, change, title }),
-    });
+  const create = (start: Start) => setOver({ kind: "create", start });
+  const these = targets.map(({ concern }) => concern.change);
   const each = (
     keys: string[],
     label: string,
@@ -192,19 +202,19 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
     { keys: ["Escape"], label: "Clear", run: () => (notice === undefined ? setAnchor(undefined) : dismiss()) },
     { keys: ["R"], label: "Reload", onPage: true, run: () => void queries.invalidateQueries() },
     { keys: ["?"], label: "Keys", onPage: true, run: () => setOver({ kind: "help" }) },
-    { keys: ["!", "n"], label: "New change", onPage: true, run: () => create("createChild", home.trunk) },
+    { keys: ["!", "n"], label: "New change", onPage: true, run: () => create({ on: [home.trunk] }) },
     { keys: ["Enter"], label: "Open", onChange: true, run: () => cursor !== undefined && open(cursor.key) },
     {
       keys: ["!", "c"],
       label: "New change on this",
       onChange: true,
-      run: () => cursor !== undefined && create("createChild", cursor.concern.change),
+      run: () => these.length > 0 && create({ on: these }),
     },
     {
       keys: ["!", "p", "c"],
       label: "New change under this",
       onChange: true,
-      run: () => cursor !== undefined && create("createParent", cursor.concern.change),
+      run: () => these.length > 0 && create({ under: these }),
     },
     each(["!", "r"], "Rebase", ({ change }) => ({ kind: "rebase", change })),
     each(["!", "l"], "Land", ({ change }) => ({ kind: "land", change })),
@@ -253,7 +263,7 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
           className="quiet"
           title="New change (!n)"
           aria-label="New change"
-          onClick={() => create("createChild", home.trunk)}
+          onClick={() => create({ on: [home.trunk] })}
         >
           +
         </button>
@@ -309,21 +319,21 @@ function Loaded({ home, stale }: { home: Concerns; stale: Error | null }) {
         />
       )}
       {over?.kind === "create" && (
-        <Prompt
-          title={over.title}
-          note={over.note}
-          confirm="Create"
+        <CreateDialog
+          start={over.start}
+          trunk={home.trunk}
+          called={called}
           onClose={close}
-          onDone={(title) => {
+          onDone={(made) => {
             close();
-            perform([over.action(title)]);
+            perform([{ kind: "create", ...made }]);
           }}
         />
       )}
       {over?.kind === "refused" && (
         <Refusal
           verb={VERBS[over.left[0]!.kind]}
-          change={called(over.left[0]!.change)}
+          change={over.left[0]!.kind === "create" ? over.left[0]!.title : called(over.left[0]!.change)}
           viewer={home.viewer}
           safeguards={over.safeguards}
           then={over.left.length - 1}

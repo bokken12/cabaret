@@ -37,7 +37,9 @@ fn safeguards_refuse_until_allowed() {
         &app,
         "perform",
         &archive(""),
-        &expect![[r#"200 {"kind":"refused","safeguards":[{"kind":"open-children","children":[{"id":"behind","title":"behind"},{"id":"top","title":"top"}]}]}"#]],
+        &expect![[
+            r#"200 {"kind":"refused","safeguards":[{"kind":"open-children","children":[{"id":"behind","title":"behind"},{"id":"top","title":"top"}]}]}"#
+        ]],
     );
     check(
         &app,
@@ -45,6 +47,31 @@ fn safeguards_refuse_until_allowed() {
         &archive(r#""open-children""#),
         &expect![[r#"200 {"kind":"done","report":"archived “bottom”","created":null,"complete":true}"#]],
     );
+}
+
+#[test]
+fn creates_between_changes() {
+    let fixture = stack();
+    let app = app(&fixture);
+    let create =
+        |parents: &str| format!(r#"{{"title":"Between","parents":[{parents}],"children":["top"],"allow":[]}}"#);
+    check(&app, "create", &create(""), &expect!["400 Given collection was empty at line 1 column 31"]);
+    let (_, made) = call(&app, "create", &create(r#""bottom""#));
+    let id = made.split(r#""created":""#).nth(1).and_then(|rest| rest.split('"').next()).expect(&made);
+    expect![[r#"{"kind":"done","report":"created “Between”","created":"<id>","complete":true}"#]]
+        .assert_eq(&made.replace(id, "<id>"));
+    // By id, which is random for the new one.
+    let (_, changes) = call(&app, "changes", "{}");
+    let changes = changes.replace(id, "<id>").replace("},{", "}\n{");
+    let mut changes: Vec<_> = changes.trim_matches(['[', ']']).lines().collect();
+    changes.sort_unstable();
+    expect![[r#"
+        {"change":"<id>","title":"Between","parents":["bottom"]}
+        {"change":"behind","title":"behind","parents":["bottom"]}
+        {"change":"bottom","title":"bottom","parents":["main"]}
+        {"change":"main","title":null,"parents":[]}
+        {"change":"top","title":"top","parents":["<id>"]}"#]]
+    .assert_eq(&changes.join("\n"));
 }
 
 #[test]

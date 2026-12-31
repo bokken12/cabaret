@@ -120,6 +120,15 @@ pub struct CheckedOutAt {
     pub state: WorkspaceState,
 }
 
+/// A change that others can be put on or under.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenChange {
+    pub change: ChangeId,
+    pub title: Option<String>,
+    pub parents: BTreeSet<ChangeId>,
+}
+
 impl Concern {
     fn of(change: &Change<'_>, known: &BTreeMap<ChangeId, &Change<'_>>) -> Self {
         Self {

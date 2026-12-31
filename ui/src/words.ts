@@ -130,7 +130,8 @@ export function synced(freshness: Freshness, now: Date): string | undefined {
 }
 
 /** What an action does, as a button says it. */
-export const VERBS: Record<Action["kind"], string> = {
+export const VERBS: Record<Action["kind"] | "create", string> = {
+  create: "Create",
   mark: "Mark",
   endorse: "Endorse",
   unendorse: "Withdraw",

@@ -3,7 +3,8 @@
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, Error, Identity, Landing, Pathspec, Rebase, RepoPaths, Result, Reviewing, RevisionId,
+    Cabaret, ChangeAt, ChangeId, Error, Identity, Landing, Pathspec, Place, Rebase, RepoPaths, Result, Reviewing,
+    RevisionId,
     safeguard::{Safeguard, SafeguardKind},
 };
 use nonempty_collections::NEBTreeSet;
@@ -272,16 +273,48 @@ pub enum Performed {
     },
 }
 
+fn performed(outcome: Result<Done>) -> Result<Performed> {
+    match outcome {
+        Ok(done) => Ok(Performed::Done(done)),
+        Err(Error::Refused(refused)) => Ok(Performed::Refused { safeguards: refused.into_iter().collect() }),
+        Err(error) => Err(error),
+    }
+}
+
 impl Call for Perform {
     type Response = Performed;
 
     fn answer(self, cabaret: &Cabaret) -> Result<Performed> {
         let Self { action, allow } = self;
-        match action.perform(cabaret, &allow) {
-            Ok(done) => Ok(Performed::Done(done)),
-            Err(Error::Refused(refused)) => Ok(Performed::Refused { safeguards: refused.into_iter().collect() }),
-            Err(error) => Err(error),
-        }
+        performed(action.perform(cabaret, &allow))
+    }
+
+    fn wrote(response: &Performed) -> bool { matches!(response, Performed::Done(_)) }
+}
+
+/// Create a change titled `title` on `parents` and under `children`, passing the safeguards in
+/// `allow` should they refuse it.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Create {
+    pub title: String,
+    #[ts(as = "BTreeSet<ChangeId>")]
+    pub parents: NEBTreeSet<ChangeId>,
+    pub children: BTreeSet<ChangeId>,
+    pub allow: BTreeSet<SafeguardKind>,
+}
+
+impl Call for Create {
+    type Response = Performed;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<Performed> {
+        let Self { title, parents, children, allow } = self;
+        let id = cabaret.generate_id()?;
+        let place = Place::Between { parents: &parents, children: &children };
+        performed(cabaret.create_placed(&id, &title, place, &cabaret.identity()?, &allow).and_then(|()| {
+            let report = format!("created {}", cabaret.called(&id)?);
+            Ok(Done { report, created: Some(id), complete: true })
+        }))
     }
 
     fn wrote(response: &Performed) -> bool { matches!(response, Performed::Done(_)) }

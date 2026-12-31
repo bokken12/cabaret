@@ -4,8 +4,8 @@
 mod action;
 mod typescript;
 
-pub use action::{Action, Done, Perform, Performed};
-use cabaret_lib::{Cabaret, Concerns, Result};
+pub use action::{Action, Create, Done, Perform, Performed};
+use cabaret_lib::{Cabaret, Concerns, OpenChange, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use ts_rs::TS;
 pub use typescript::typescript;
@@ -59,7 +59,9 @@ macro_rules! calls {
 }
 
 calls! {
+    "changes" => GetChanges,
     "concerns" => GetConcerns,
+    "create" => Create,
     "perform" => Perform,
 }
 
@@ -72,4 +74,15 @@ impl Call for GetConcerns {
     type Response = Concerns;
 
     fn answer(self, cabaret: &Cabaret) -> Result<Concerns> { cabaret.concerns() }
+}
+
+/// Every open change.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct GetChanges {}
+
+impl Call for GetChanges {
+    type Response = Vec<OpenChange>;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<Vec<OpenChange>> { cabaret.open_changes() }
 }

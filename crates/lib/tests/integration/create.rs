@@ -3,9 +3,9 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::safeguard::SafeguardKind;
+use cabaret_lib::{ChangeId, Place, safeguard::SafeguardKind};
 use expect_test::expect;
-use nonempty_collections::nebts;
+use nonempty_collections::{NEBTreeSet, nebts};
 
 use super::fixture::{Fixture, alice, bob, id, short_id};
 
@@ -138,4 +138,54 @@ fn titles_cover_changes_with_one() {
         }
     "#]]
     .assert_debug_eq(&fixture.cabaret.titles().unwrap());
+}
+
+#[test]
+fn goes_between_the_parents_and_children_given() {
+    let fixture = Fixture::new();
+    fixture.root("main", &[]);
+    fixture.create("other", "main", &alice());
+    fixture.create("child", "main", &alice());
+    fixture.create("grandchild", "child", &alice());
+    fixture.create("sibling", "other", &alice());
+    let between = |change: &str, parents: NEBTreeSet<ChangeId>, children: &[&str]| {
+        let children = children.iter().map(|child| id(child)).collect();
+        let place = Place::Between { parents: &parents, children: &children };
+        match fixture.cabaret.create_placed(&id(change), change, place, &alice(), &short_id()) {
+            Ok(()) => {
+                let open = fixture.cabaret.open_changes().unwrap();
+                let lines: Vec<_> =
+                    open.iter().map(|open| format!("{} on {:?}\n", open.change, open.parents)).collect();
+                lines.concat()
+            }
+            Err(error) => format!("{error:?}"),
+        }
+    };
+    // What a child was on besides, it stays on.
+    expect![[r#"
+        between on {"main"}
+        child on {"between"}
+        grandchild on {"child"}
+        main on {}
+        other on {"main"}
+        sibling on {"between", "other"}
+    "#]]
+    .assert_eq(&between("between", nebts![id("main")], &["child", "sibling"]));
+    // What it is on by way of another parent, it is not left on besides.
+    expect![[r#"
+        between on {"further"}
+        child on {"between"}
+        further on {"other"}
+        grandchild on {"child"}
+        main on {}
+        other on {"main"}
+        sibling on {"between", "other"}
+    "#]]
+    .assert_eq(&between("further", nebts![id("other")], &["between"]));
+    expect!["cycle cannot be both on and under child"].assert_eq(&between(
+        "cycle",
+        nebts![id("grandchild")],
+        &["child"],
+    ));
+    expect!["itself cannot be both on and under child"].assert_eq(&between("itself", nebts![id("child")], &["child"]));
 }

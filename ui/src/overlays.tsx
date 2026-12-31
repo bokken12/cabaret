@@ -31,38 +31,6 @@ export function Dialog({ title, onClose, children }: { title: string; onClose():
   );
 }
 
-/** Asks for a line of text. */
-export function Prompt(props: {
-  title: string;
-  note: string;
-  confirm: string;
-  onDone(text: string): void;
-  onClose(): void;
-}) {
-  const [text, setText] = useState("");
-  return (
-    <Dialog title={props.title} onClose={props.onClose}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          props.onDone(text.trim());
-        }}
-      >
-        <input autoFocus aria-label={props.title} value={text} onChange={(event) => setText(event.target.value)} />
-        <p className="note">{props.note}</p>
-        <footer>
-          <button type="button" onClick={props.onClose}>
-            Cancel
-          </button>
-          <button className="primary" disabled={text.trim() === ""}>
-            {props.confirm}
-          </button>
-        </footer>
-      </form>
-    </Dialog>
-  );
-}
-
 /** Files to list before only counting the rest. */
 const FILES = 5;
 

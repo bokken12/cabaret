@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use cabaret_lib::{
     Cabaret, ChangeBody, ChangePage, ChangeSnapshot, ChangedFile, CheckedOut, ConflictMarker, Cr, CrKind, DiffView,
-    FileEntry, FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NamedChange, NextStep, Overview,
+    FileEntry, FileTree, Hunks, Identity, Lands, LeftLanded, LineChange, LineCounts, NextStep, OpenChange, Overview,
     RepoPaths, Result, Reviewing, RevisionId, Route, Standing, name, origin,
 };
 use nonempty_collections::NEBTreeSet;
@@ -349,8 +349,11 @@ fn facts(
             // Those a cycle rules out are left for the core to refuse, with its reason.
             let open = cabaret.open_changes()?.into_iter();
             let candidates: Vec<_> = open
-                .filter(|candidate| candidate.id != page.id && !change.parents.contains(&candidate.id))
-                .map(|NamedChange { id, title }| Choice { value: id.to_string(), label: name(&id, title.as_deref()) })
+                .filter(|candidate| candidate.change != page.id && !change.parents.contains(&candidate.change))
+                .map(|OpenChange { change, title, .. }| Choice {
+                    value: change.to_string(),
+                    label: name(&change, title.as_deref()),
+                })
                 .collect();
             // The form asks which; the change stands in until it is filled in.
             let add = submission(Action::AddParent { change: id(), parent: id() });

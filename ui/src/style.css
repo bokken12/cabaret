@@ -31,8 +31,9 @@
   --muted: var(--vscode-descriptionForeground);
   --line: var(--vscode-tree-indentGuidesStroke);
   --accent: var(--vscode-textLink-foreground);
-  --warn: var(--vscode-list-warningForeground);
-  --bad: var(--vscode-list-errorForeground);
+  /* High contrast themes have no colors of their own for lists. */
+  --warn: var(--vscode-list-warningForeground, var(--vscode-editorWarning-foreground));
+  --bad: var(--vscode-list-errorForeground, var(--vscode-errorForeground));
   --good: var(--vscode-testing-iconPassed);
   --sans: var(--vscode-font-family);
   --mono: var(--vscode-editor-font-family);
@@ -378,6 +379,12 @@ button.person,
   background: var(--current);
 }
 
+/* How high contrast themes show it, which have no backgrounds to. */
+.editor .graph li.cursor {
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+  outline-offset: -1px;
+}
+
 .graph li.selected {
   background: var(--chosen);
 }
@@ -576,6 +583,121 @@ dialog::backdrop {
 .dialog footer .note {
   margin: 0 auto 0 0;
   align-self: center;
+}
+
+/* For its lists to hang out of. */
+dialog:has(.create) {
+  overflow: visible;
+}
+
+.field {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.field label {
+  flex: 0 0 4.5rem;
+  color: var(--muted);
+}
+
+.picker {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.3rem;
+  background: var(--background);
+}
+
+.picker:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.editor .picker {
+  border-color: var(--vscode-input-border, var(--border));
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+
+.editor .picker:focus-within {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.picker input,
+.editor .picker input {
+  flex: 1;
+  outline: none;
+  border: 0;
+  padding: 0.1em 0.3em;
+  min-width: 3rem;
+  width: 0;
+  background: none;
+}
+
+.chip {
+  display: flex;
+  max-width: 100%;
+  border-radius: calc(var(--radius) * 0.75);
+  padding-left: 0.5em;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip button,
+.editor .chip button {
+  border: 0;
+  padding: 0 0.45em;
+  background: none;
+  color: var(--muted);
+}
+
+[role="listbox"] {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px;
+  max-height: 15rem;
+  background: var(--raised);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 20%);
+}
+
+[role="listbox"] li {
+  overflow: hidden;
+  border-radius: calc(var(--radius) * 0.75);
+  padding: 0.3em 0.6em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[role="listbox"] li:hover {
+  background: var(--hover);
+}
+
+[role="listbox"] [aria-selected="true"] {
+  background: var(--current);
+}
+
+[role="listbox"] .none {
+  color: var(--muted);
+  cursor: default;
 }
 
 .help {
