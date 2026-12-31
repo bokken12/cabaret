@@ -3,18 +3,21 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroUsize,
+    ops::Range,
 };
 
 use cabaret_page::{DiffView, NextStep};
 use cabaret_types::{
-    ChangeAt, ChangeId, ChangeIdRef, ChangedFile, ConflictMarker, CrKind, FileVersion, Hunks, Identity, Land, Lands,
-    LineCounts, NamedChange, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
+    ChangeAt, ChangeId, ChangeIdRef, ChangedFile, ConflictMarker, Cr, CrKind, CrStanding, FileVersion, Hunks, Identity,
+    Land, Lands, LineCounts, NamedChange, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
 };
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::{
-    cabaret::{Audience, Cabaret, behind, landed_left, listed_files, next_step, sides, unordered_view_diff, viewed},
+    cabaret::{
+        Audience, Cabaret, behind, diffs, landed_left, listed_files, next_step, sides, unordered_view_diff, viewed,
+    },
     concerns::{CheckedOutAt, Freshness, checked_out_at},
     crs,
     transaction::{Change, Transaction},
@@ -165,7 +168,19 @@ pub enum Contents {
         after: String,
         /// How they differ, as the hunks of a unified diff.
         hunks: String,
+        /// Those of `after` that the change adds, rather than has from its parents, in line order.
+        crs: Vec<DiffedCr>,
     },
+}
+
+/// A `CR` in a file as it now is.
+#[derive(Debug, Serialize, TS)]
+pub struct DiffedCr {
+    /// Counted from one.
+    pub line: u32,
+    /// Where on the line it is, in UTF-16 code units.
+    pub marker: Range<u32>,
+    pub standing: CrStanding,
 }
 
 /// The most bytes that the files diffed together may have on both sides and still be shown.
@@ -173,7 +188,7 @@ const LARGE: usize = 8 << 20;
 
 impl Contents {
     /// Takes what it shows from the bytes that there is `room` for.
-    fn new(before: Option<&FileVersion>, after: Option<&FileVersion>, room: &mut usize) -> Self {
+    fn new(before: Option<&FileVersion>, after: Option<&FileVersion>, crs: Vec<DiffedCr>, room: &mut usize) -> Self {
         let size = [before, after].into_iter().flatten().map(|side| side.data.len()).sum();
         let Some(rest) = room.checked_sub(size) else { return Self::Large };
         let Hunks::Text(hunks) = Hunks::new(before, after) else { return Self::Binary };
@@ -183,7 +198,19 @@ impl Contents {
             before: text(before),
             after: text(after),
             hunks: hunks.iter().map(|hunk| hunk.unified().to_string()).collect(),
+            crs,
         }
+    }
+}
+
+/// The `CR`s that the change `at` is of has added by the after side of `view`.
+fn added_by<'txn>(txn: &'txn Transaction<'txn>, at: ChangeAt<'_>, view: DiffView) -> Result<Vec<Cr>> {
+    let change = viewed(txn, at)?;
+    match (view, at.land) {
+        (DiffView::Workspace, _) => crs::find(&change, &change.saved_diffs(change.checked_out()?)?),
+        // Those kept are of the change as it now is.
+        (DiffView::Diff | DiffView::Review, Some(_)) => crs::find(&change, &diffs(&change, &[])?),
+        (DiffView::Diff | DiffView::Review, None) => crs::added(&change),
     }
 }
 
@@ -231,9 +258,25 @@ impl Cabaret {
             let ViewDiff { tip, files } = unordered_view_diff(txn, self.audience, at, view, &[])?;
             let mut diffs: BTreeMap<_, _> = files.into_iter().map(|diff| (diff.file.path().clone(), diff)).collect();
             let mut room = LARGE;
+            let viewer = self.identity()?;
+            let change = viewed(txn, at)?;
+            let roles = change.roles()?;
+            // Which takes reading everything the change touches, and few files hold any.
+            let mut added = None;
             let files = paths.iter().filter_map(|path| diffs.remove(path)).map(|diff| {
                 let (before, after) = sides(txn, &diff)?;
-                let contents = Contents::new(before.as_ref(), after.as_ref(), &mut room);
+                let path = diff.file.path();
+                let holds = after.as_ref().is_some_and(|after| !Cr::all(path, &after.data, &roles).is_empty());
+                if holds && added.is_none() {
+                    added = Some(added_by(txn, at, view)?);
+                }
+                let crs = added.iter().flatten().filter(|cr| cr.path == *path).map(|cr| DiffedCr {
+                    line: cr.line,
+                    marker: cr.marker.clone(),
+                    standing: cr.standing(&viewer, &change.owners),
+                });
+                let crs = crs.collect();
+                let contents = Contents::new(before.as_ref(), after.as_ref(), crs, &mut room);
                 Ok(DiffedFile { file: diff.file, contents })
             });
             Ok(Diffed { tip, files: files.collect::<Result<_>>()? })

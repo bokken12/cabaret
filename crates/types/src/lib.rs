@@ -36,7 +36,7 @@ pub use change_id::{ChangeId, ChangeIdRef};
 pub use change_snapshot::ChangeSnapshot;
 pub use changed_file::ChangedFile;
 pub use conflict_marker::ConflictMarker;
-pub use cr::{Asked, Cr, CrKind};
+pub use cr::{Asked, Cr, CrKind, CrStanding};
 pub use error::{Error, Result};
 pub use file_diff::FileDiff;
 pub use file_version::FileVersion;

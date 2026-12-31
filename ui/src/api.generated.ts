@@ -95,7 +95,16 @@ before: string, after: string,
 /**
  * How they differ, as the hunks of a unified diff.
  */
-hunks: string, };
+hunks: string, 
+/**
+ * Those of `after` that the change adds, rather than has from its parents, in line order.
+ */
+crs: Array<DiffedCr>, };
+
+/**
+ * How a [`Cr`] stands to whoever reads it.
+ */
+export type CrStanding = "yours" | "others" | "later";
 
 /**
  * Create a change titled `title`, passing the safeguards in `allow` should they refuse it.
@@ -146,6 +155,19 @@ export type Diffed = {
  * The tip they were diffed at, which is what reading them reviews.
  */
 tip: RevisionId, files: Array<DiffedFile>, };
+
+/**
+ * A `CR` in a file as it now is.
+ */
+export type DiffedCr = { 
+/**
+ * Counted from one.
+ */
+line: number, 
+/**
+ * Where on the line it is, in UTF-16 code units.
+ */
+marker: { start: number, end: number, }, standing: CrStanding, };
 
 export type DiffedFile = { file: ChangedFile, contents: Contents, };
 

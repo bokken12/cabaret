@@ -8,7 +8,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use cabaret_api::Failure;
 use cabaret_lib::{
-    Actor, Cabaret, ChangeId, ChangeIdRef, Cr, CrKind, Error, Identity, RepoPath, Result, Roles, SyncInterval,
+    Actor, Cabaret, ChangeId, ChangeIdRef, Cr, CrStanding, Error, Identity, RepoPath, Result, Roles, SyncInterval,
 };
 use napi::bindgen_prelude::spawn_blocking;
 use napi_derive::napi;
@@ -41,10 +41,9 @@ pub struct PlacedCr {
     pub start: u32,
     pub end: u32,
     pub text: String,
-    #[napi(ts_type = "\"now\" | \"soon\" | \"someday\"")]
-    pub kind: &'static str,
-    /// Whether it asks git's user.email to act.
-    pub asks_you: bool,
+    /// How it stands to git's user.email.
+    #[napi(ts_type = "\"yours\" | \"others\" | \"later\"")]
+    pub standing: &'static str,
 }
 
 /// `crs` of `change`, whose owners a bare one asks; of no change, it asks nobody.
@@ -52,14 +51,13 @@ fn placed(cabaret: &Cabaret, change: Option<&ChangeIdRef>, crs: Vec<Cr>) -> Resu
     let you = cabaret.identity()?;
     let owners = change.map(|change| cabaret.snapshot(change)).transpose()?.map_or_default(|change| change.owners);
     let place = |cr: Cr| {
-        let asks_you = cr.asks(&you, &owners);
-        let Cr { path, line, marker, text, kind, .. } = cr;
-        let kind = match kind {
-            CrKind::Now => "now",
-            CrKind::Soon => "soon",
-            CrKind::Someday => "someday",
+        let standing = match cr.standing(&you, &owners) {
+            CrStanding::Yours => "yours",
+            CrStanding::Others => "others",
+            CrStanding::Later => "later",
         };
-        PlacedCr { path: path.to_string(), line: line - 1, start: marker.start, end: marker.end, text, kind, asks_you }
+        let Cr { path, line, marker, text, .. } = cr;
+        PlacedCr { path: path.to_string(), line: line - 1, start: marker.start, end: marker.end, text, standing }
     };
     Ok(crs.into_iter().map(place).collect())
 }

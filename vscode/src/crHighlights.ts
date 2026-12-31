@@ -1,7 +1,7 @@
 import { type PlacedCr } from "@cabaret/node";
 import * as vscode from "vscode";
 
-import { type CrStyle, crStyle, Inheritance } from "./crStyles.js";
+import { type CrStyle, Inheritance } from "./crStyles.js";
 import { openCabaret, reporting, workspaceFolder } from "./session.js";
 
 const ACCENT = new vscode.ThemeColor("cabaret.accentForeground");
@@ -100,7 +100,7 @@ export class CrHighlights implements vscode.Disposable {
     if (!isDirty) {
       inheritance.save(crs, new Set(added.get(path)?.map(({ line }) => line)));
     }
-    const styled = Map.groupBy(crs, (cr) => crStyle(cr, inheritance.has(cr, !isDirty)));
+    const styled = Map.groupBy(crs, (cr): CrStyle => (inheritance.has(cr, !isDirty) ? "inherited" : cr.standing));
     for (const style of CR_STYLES) {
       const ranges = styled.get(style)?.map(({ line, start, end }) => new vscode.Range(line, start, line, end));
       editor.setDecorations(this.decorations[style], ranges ?? []);

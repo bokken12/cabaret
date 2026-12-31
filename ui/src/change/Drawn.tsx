@@ -16,6 +16,7 @@ import {
 import type { DiffedFile, RepoPath } from "../api.generated";
 import { host } from "../host";
 import type { FileAt } from "../routes";
+import { CR_CSS, clearCrs, paintCrs } from "./crs";
 import { besideFile, firstChange, type LineAt, moved, present, rows } from "./lines";
 
 export type Cursor = {
@@ -108,6 +109,10 @@ export default function Drawn(props: {
     line === undefined ? firstChange(lines) : { path: files[0]!.file.path, side: "additions", line },
   );
   const headed = heading !== undefined;
+  const crs = useMemo(
+    () => new Map(files.map(({ file, contents }) => [file.path, contents.kind === "text" ? contents.crs : []])),
+    [files],
+  );
   const options = useMemo(
     () => ({
       theme,
@@ -117,12 +122,19 @@ export default function Drawn(props: {
       overflow: "wrap" as const,
       hunkSeparators: "line-info" as const,
       itemMetrics: { lineHeight: LINE_HEIGHT, diffHeaderHeight: HEADER_HEIGHT },
+      unsafeCSS: CR_CSS,
+      onPostRender: (
+        node: HTMLElement,
+        _: unknown,
+        phase: "mount" | "update" | "unmount",
+        { item }: { item: { id: string } },
+      ) => (phase === "unmount" ? clearCrs(node) : paintCrs(node, crs.get(item.id as RepoPath) ?? [])),
       onLineClick: (
         { lineNumber, annotationSide }: { lineNumber: number; annotationSide?: LineAt["side"] },
         { item }: { item: { id: string } },
       ) => setAt({ path: item.id as RepoPath, side: annotationSide ?? "additions", line: lineNumber }),
     }),
-    [split, theme, headed],
+    [split, theme, headed, crs],
   );
   const show = ({ path, side, line }: LineAt, align: "nearest" | "center") =>
     view.current!.scrollTo({
