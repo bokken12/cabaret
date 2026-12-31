@@ -1,0 +1,1 @@
+`! e` on the home page endorses the change under the cursor, or all those selected, and withdraws the endorsement where they already have it, as on a change's own page. Home is now told which changes the viewer has endorsed.
