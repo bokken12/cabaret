@@ -24,7 +24,7 @@ pub use cabaret_types::{
     WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
 pub use concerns::{CheckedOutAt, Concern, Concerns, Freshness, OpenChange, Shepherding, Task, What};
-pub use detail::{AddedCr, Contents, Detail, Diffed, Files, Landed, LeftLand, ListedFile, Now, Reviewer};
+pub use detail::{AddedCr, Contents, Detail, Diffed, DiffedFile, Files, Landed, LeftLand, ListedFile, Now, Reviewer};
 pub use gix;
 pub use sync::{Edit, Exported, ForgeExport, ForgeFields, ForgeMerge, ForgeWrite, Synced};
 pub use transaction::{ForgeChange, ForgeState};

@@ -1,13 +1,15 @@
 /** What the UI runs in: a browser, or an editor's webview. */
 
 import type { Calls } from "./api.generated";
-import type { CallName, FromWebview, Line, ToWebview } from "./messages";
+import type { CallName, FromWebview, Line, Theme, ToWebview } from "./messages";
 
 export type Host = {
   kind: "browser" | "editor";
   call<Name extends CallName>(name: Name, request: Calls[Name]["request"]): Promise<Calls[Name]["response"]>;
   /** Hear of anything the core is asked about having perhaps changed. */
   onMoved(moved: () => void): void;
+  /** Hear how the host highlights code, where it does, now and whenever that changes. */
+  onTheme?(told: (theme: Theme | null) => void): void;
   /** Go to a line of the code, where the host has code to go to. */
   line?(line: Line): void;
 };
@@ -43,6 +45,7 @@ function webview(api: WebviewApi): Host {
   const waiting = new Map<number, PromiseWithResolvers<string>>();
   let calls = 0;
   let onMoved = () => {};
+  let onTheme: (theme: Theme | null) => void = () => {};
   addEventListener("message", ({ data }: MessageEvent<ToWebview>) => {
     switch (data.kind) {
       case "answer":
@@ -55,6 +58,12 @@ function webview(api: WebviewApi): Host {
         break;
       case "moved":
         onMoved();
+        break;
+      case "theme":
+        // Unless it has changed since.
+        if (data.id === document.body.dataset.vscodeThemeId) {
+          onTheme(data.theme);
+        }
         break;
     }
   });
@@ -69,6 +78,12 @@ function webview(api: WebviewApi): Host {
     },
     onMoved(moved) {
       onMoved = moved;
+    },
+    onTheme(told) {
+      onTheme = told;
+      const ask = () => api.postMessage({ kind: "theme", id: document.body.dataset.vscodeThemeId! });
+      new MutationObserver(ask).observe(document.body, { attributeFilter: ["data-vscode-theme-id"] });
+      ask();
     },
     line(line) {
       api.postMessage({ kind: "line", ...line });

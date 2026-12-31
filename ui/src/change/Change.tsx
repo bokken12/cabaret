@@ -45,9 +45,14 @@ export function Change(route: Shown) {
       </main>
     );
   }
-  const file = route.tab === "overview" ? undefined : route.file;
-  return <Loaded detail={detail.data} open={open.data} stale={failure} tab={tab} file={file} />;
+  const { file, others } = route.tab === "overview" ? {} : route;
+  return <Loaded detail={detail.data} open={open.data} stale={failure} tab={tab} file={file} others={others} />;
 }
+
+/** The most files to diff together. */
+const TOGETHER = 100;
+
+const NONE: RepoPath[] = [];
 
 /** How many more of its relatives to show at a time. */
 const MORE = 50;
@@ -67,8 +72,15 @@ const NEXT: Record<Reviewing, { reviewing: Reviewing; label: string } | undefine
   all: undefined,
 };
 
-function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null; tab: Tab; file?: FileAt }) {
-  const { detail, open, stale, tab, file } = props;
+function Loaded(props: {
+  detail: Detail;
+  open: OpenChange[];
+  stale: Error | null;
+  tab: Tab;
+  file?: FileAt;
+  others?: RepoPath[];
+}) {
+  const { detail, open, stale, tab, file, others = NONE } = props;
   const { change, land, now, viewer, parents } = detail;
   const navigate = useNavigate();
   const [editing, setEditing] = useState<"title" | "description">();
@@ -84,7 +96,14 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
   );
   const called = (id: ChangeId) => (id === change ? detail.title : titles.get(id)) ?? id;
   const go = (to: ChangeId) => navigate({ kind: "change", change: to, land: null, tab: "overview" });
-  const show = (tab: Tab) => navigate({ kind: "change", change, land, tab }, "replace");
+  /** Between views, what is diffed stays, less any line, which the other may fold away. */
+  const show = (tab: Tab) =>
+    navigate(
+      tab === "overview" || file === undefined
+        ? { kind: "change", change, land, tab }
+        : { kind: "change", change, land, tab, file: { path: file.path }, others },
+      "replace",
+    );
   const shell = useShell({
     viewer,
     called,
@@ -128,13 +147,13 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
   const queries = useQueryClient();
   const cursor = useRef<Cursor>(null);
   const [split, setSplit] = useState(prefersSplit);
-  const diffOf = (path: RepoPath) => ({
-    queryKey: ["diff", change, land, view, path, detail.tip],
-    queryFn: () => host.call("diff", { change, land, view: view!, path }),
+  const diffOf = (paths: RepoPath[]) => ({
+    queryKey: ["diff", change, land, view, paths, detail.tip],
+    queryFn: () => host.call("diff", { change, land, view: view!, paths }),
     // Until told that something moved, so that the next file is asked for once, ahead of time.
     staleTime: Infinity,
   });
-  const diffed = useQuery({ ...diffOf(file?.path ?? ("" as RepoPath)), enabled: file !== undefined });
+  const diffed = useQuery({ ...diffOf(file === undefined ? [] : [file.path, ...others]), enabled: file !== undefined });
   // Most of the UI's code, so loaded apart, but by when a file is opened. Suspense would hold it
   // back for a while, to not flicker.
   const drawn = useQuery({
@@ -145,12 +164,13 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     structuralSharing: false,
   });
   const unshown = diffed.error ?? drawn.error;
+  const shown = file === undefined ? [] : [file.path, ...others];
   const nth = files.findIndex(({ file: { path } }) => path === file?.path);
-  const beside = (by: number) => (nth < 0 ? undefined : files[nth + by]?.file.path);
-  const [previous, next] = [beside(-1), beside(1)];
+  const last = files.findLastIndex(({ file: { path } }) => shown.includes(path));
+  const [previous, next] = nth < 0 ? [] : [files[nth - 1]?.file.path, files[last + 1]?.file.path];
   useEffect(() => {
     if (next !== undefined) {
-      void queries.prefetchQuery(diffOf(next));
+      void queries.prefetchQuery(diffOf([next]));
     }
   });
   const stepTo = (path: RepoPath | undefined) => {
@@ -166,19 +186,37 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     showFile(undefined, "replace");
   };
   const markShown = () => {
-    if (diffed.data == null) {
+    if (diffed.data === undefined || diffed.data.files.length === 0) {
       return;
     }
-    const { tip, file } = diffed.data;
+    const { tip } = diffed.data;
+    const paths = diffed.data.files.map(({ file }) => file.path);
     // Then on to what is left, from the first again after the last.
-    const then = next ?? files.map(({ file }) => file.path).find((path) => path !== file.path);
-    perform([{ kind: "mark", change, land, tip, paths: [file.path] }], [], () => stepTo(then));
+    const then = next ?? files.map(({ file }) => file.path).find((path) => !paths.includes(path));
+    perform([{ kind: "mark", change, land, tip, paths }], [], () => stepTo(then));
   };
+  const deleted = new Set(
+    diffed.data?.files.filter(({ file }) => file.kind === "Deleted").map(({ file }) => file.path),
+  );
   /** In the file itself, which one deleted has not, and a land is of no workspace. */
   const goToFile =
-    host.line === undefined || land !== null || diffed.data == null || diffed.data.file.kind === "Deleted"
+    host.line === undefined || land !== null || deleted.size === (diffed.data?.files.length ?? 0)
       ? undefined
-      : () => goToLine({ path: file!.path, line: cursor.current?.line() ?? 1 });
+      : () => {
+          const at = cursor.current?.at() ?? { path: file!.path, line: 1 };
+          if (deleted.has(at.path)) {
+            shell.setNotice({ text: `${at.path} is deleted`, failed: false });
+          } else {
+            goToLine(at);
+          }
+        };
+  const besideFile = (by: 1 | -1, path: RepoPath | undefined) => () => {
+    if (others.length > 0) {
+      cursor.current?.file(by);
+    } else if (path !== undefined) {
+      stepTo(path);
+    }
+  };
   const inFile: Command[] = [
     { keys: ["j"], label: "Down", run: () => cursor.current?.move(1) },
     { keys: ["k"], label: "Up", run: () => cursor.current?.move(-1) },
@@ -187,8 +225,8 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     { keys: ["G"], label: "To the bottom", run: () => cursor.current?.move(Infinity) },
     ...(goToFile === undefined ? [] : [{ keys: ["Enter"], label: "Go to the file", run: goToFile }]),
     { keys: ["/"], label: "Find", run: () => cursor.current?.find() },
-    { keys: ["$"], label: "Next file", run: () => next !== undefined && stepTo(next) },
-    { keys: ["^"], label: "Previous file", run: () => previous !== undefined && stepTo(previous) },
+    { keys: ["$"], label: "Next file", run: besideFile(1, next) },
+    { keys: ["^"], label: "Previous file", run: besideFile(-1, previous) },
     { keys: ["s"], label: split ? "Unified" : "Split", run: () => toggleSplit() },
   ];
   const toggleSplit = () => {
@@ -207,14 +245,25 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     navigate(to, how);
   };
   const diff = (files: ChangedFile[]) => {
-    const [first] = files;
+    const [first, ...rest] = files;
     if (first === undefined) {
+      return;
+    }
+    if (files.length > TOGETHER) {
+      shell.setNotice({ text: `Select at most ${TOGETHER} files to diff together`, failed: true });
       return;
     }
     if (view !== undefined) {
       moveToFile(first.path);
     }
-    showFile({ path: first.path });
+    navigate({
+      kind: "change",
+      change,
+      land,
+      tab: view ?? "diff",
+      file: { path: first.path },
+      others: rest.map(({ path }) => path),
+    });
   };
   const goToLine = (at: Required<FileAt>) =>
     host.line === undefined ? showFile(at, "push", "diff") : host.line({ change, ...at });
@@ -303,7 +352,14 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
     ...(file !== undefined ? inFile : list.commands.filter(({ keys }) => view !== undefined || keys[0] !== "V")),
     ...only(file === undefined, {
       keys: ["Enter"],
-      label: view === undefined ? "Go to change" : onFolder ? "Fold or unfold" : "Open diff",
+      label:
+        view === undefined
+          ? "Go to change"
+          : onFolder
+            ? "Fold or unfold"
+            : targets.length > 1
+              ? "Diff together"
+              : "Open diff",
       run: () =>
         onFolder
           ? fold(onFolder)
@@ -311,8 +367,6 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
             ? diff(targets)
             : list.cursor !== change && go(list.cursor as ChangeId),
     }),
-    { keys: ["d"], label: "Diff", run: () => show("diff") },
-    { keys: ["r"], label: "Review", run: () => show("review") },
     ...only(view === "review", {
       keys: ["!", "m"],
       label: "Mark reviewed",
@@ -433,11 +487,12 @@ function Loaded(props: { detail: Detail; open: OpenChange[]; stale: Error | null
           <main>{unshown !== null && <p className="failed">{unshown.message}</p>}</main>
         ) : (
           <FileDiff
-            path={file.path}
-            line={file.line}
+            key={view}
+            file={file}
+            others={others}
             diffed={diffed.data}
             drawn={drawn.data.default}
-            place={nth < 0 ? undefined : { nth: nth + 1, of: files.length }}
+            place={nth < 0 || others.length > 0 ? undefined : { nth: nth + 1, of: files.length }}
             split={split}
             cursor={cursor}
             onSplit={toggleSplit}

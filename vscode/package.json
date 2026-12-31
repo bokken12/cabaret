@@ -11,7 +11,7 @@
   "publisher": "cabaret",
   "main": "./out/extension.js",
   "scripts": {
-    "compile": "tsc --noEmit && rm -rf out/ui && cp -R ../ui/dist out/ui && esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --loader:.node=copy --asset-names=[name] --sourcemap --outfile=out/extension.js",
+    "compile": "tsc --noEmit && rm -rf out/ui && cp -R ../ui/dist out/ui && esbuild src/extension.ts --bundle --platform=node --main-fields=module,main --format=cjs --external:vscode --loader:.node=copy --asset-names=[name] --sourcemap --outfile=out/extension.js",
     "typecheck": "tsc --noEmit",
     "test:integration": "rm -rf out/test && esbuild test/*.test.ts --bundle --platform=node --format=cjs --external:vscode --sourcemap --outdir=out/test && vscode-test",
     "package": "vsce package --no-dependencies --allow-missing-repository --skip-license -o cabaret.vsix"
@@ -28,6 +28,7 @@
     "@vscode/test-electron": "catalog:",
     "@vscode/vsce": "catalog:",
     "esbuild": "catalog:",
+    "jsonc-parser": "catalog:",
     "typescript": "catalog:"
   },
   "contributes": {

@@ -22,6 +22,17 @@ test.each<[Route, string]>([
     },
     "/changes/wip%2F50%25%20faster/diff/src/what%3F%20100%25/%231%20%5Ba%5D.rs?line=12",
   ],
+  [
+    {
+      kind: "change",
+      change,
+      land: null,
+      tab: "review",
+      file: { path: "a.rs" as RepoPath },
+      others: ["b & c.rs", "d/e.rs"] as RepoPath[],
+    },
+    "/changes/wip%2F50%25%20faster/review/a.rs?with=b+%26+c.rs&with=d%2Fe.rs",
+  ],
 ])("%o is at %s", (route, at) => {
   expect(href(route)).toBe(at);
   expect(parse(new URL(at, "http://localhost"))).toEqual(route);

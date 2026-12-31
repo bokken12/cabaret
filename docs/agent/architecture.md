@@ -91,9 +91,9 @@ What is kept, having been thought through:
 
 Rust says what a view diffs, down to the hunks, so that line counts and every frontend agree. The UI draws them with `@pierre/diffs`, behind a component of our own since its API is still moving. It draws only the lines in view, which keeps a diff of tens of thousands of lines smooth, and loads only once a diff is opened, with each language on its own.
 
-One file is shown at a time, across the whole window, with the rest of its view a key away. That keeps marking a file and moving to the next one motion, and is how VS Code diffs a file.
+One file is shown at a time, across the whole window, with the rest of its view a key away. That keeps marking a file and moving to the next one motion. Several can be selected to be read, and marked, together. Changing tabs keeps to the same files, so that one can be compared as a whole and as what is left to review.
 
-The same page is VS Code's diff too, rather than its native one, so that both hosts look and work alike. What that gives up is editing in place and go-to-definition. In their stead a diff has a cursor, and Enter goes to its line in the file itself, in the change's workspace, offering to check the change out or create a workspace if it has none.
+The same page is VS Code's diff too, rather than its native one, so that both hosts look and work alike. What that gives up is editing in place and go-to-definition. In their stead a diff has a cursor, and Enter goes to its line in the file itself, in the change's workspace, offering to check the change out or create a workspace if it has none. Code is highlighted as the editor's theme does, which the extension reads from the theme's own file.
 
 ## The Hosts
 

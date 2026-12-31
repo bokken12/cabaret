@@ -16,6 +16,7 @@ catalog:
   "@types/node": 22.20.7
   typescript: 7.0.2
   esbuild: 0.28.2
+  jsonc-parser: 3.3.1
   "@vscode/vsce": 4.1.1
   "@vscode/test-cli": 0.0.15
   "@vscode/test-electron": 3.1.0

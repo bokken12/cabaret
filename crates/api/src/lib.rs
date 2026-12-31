@@ -129,21 +129,21 @@ impl Call for GetFiles {
     }
 }
 
-/// How `view` diffs one file of what [`GetChange`] has, if it does.
+/// How `view` diffs some files of what [`GetChange`] has, those that it does.
 #[derive(Debug, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct GetDiff {
     pub change: ChangeId,
     pub land: Option<RevisionId>,
     pub view: DiffView,
-    pub path: RepoPath,
+    pub paths: Vec<RepoPath>,
 }
 
 impl Call for GetDiff {
-    type Response = Option<Diffed>;
+    type Response = Diffed;
 
-    fn answer(self, cabaret: &Cabaret) -> Result<Option<Diffed>> {
-        cabaret.diffed(ChangeAt { change: &self.change, land: self.land }, self.view, &self.path)
+    fn answer(self, cabaret: &Cabaret) -> Result<Diffed> {
+        cabaret.diffed(ChangeAt { change: &self.change, land: self.land }, self.view, &self.paths)
     }
 }
 

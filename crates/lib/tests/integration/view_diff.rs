@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, fmt::Write};
 
-use cabaret_lib::{ChangeAt, DiffView, Diffed, FileDiff, Pathspec, RepoPath, RevisionId};
+use cabaret_lib::{ChangeAt, DiffView, Diffed, DiffedFile, FileDiff, Pathspec, RepoPath, RevisionId};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
@@ -243,39 +243,43 @@ fn files_are_in_reading_order_by_the_lines_the_change_adds() {
 }
 
 #[test]
-fn one_file_comes_with_its_hunks_until_it_is_reviewed() {
+fn files_come_with_their_hunks_until_reviewed() {
     let fixture = edited(
         &[("file.txt", "1\n2\n3\n4\n5\n6\n"), ("old.txt", "a\nb\nc\nd\n")],
         &[
             ("file.txt", "1\n2\n3\n4\n5\nsix"),
             ("new.txt", "a\nb\nc\nd\n"),
             ("data", "\0"),
-            ("large", &"x".repeat(5 << 20)),
+            ("large", &"x".repeat(9 << 20)),
         ],
     );
     fixture.remove("change", &["old.txt"]);
     let change = id("change");
-    let diffed = |view, path: &str| {
-        let diffed = fixture.cabaret.diffed(ChangeAt::from(&*change), view, &path.parse().unwrap()).unwrap();
-        diffed.map_or("not diffed\n".to_owned(), |Diffed { tip, file, contents }| {
-            assert_eq!(tip, fixture.tip("change"));
-            format!("{file:?}\n{contents:?}\n")
+    let diffed = |paths: &[&str]| {
+        let paths: Vec<_> = paths.iter().map(|path| path.parse().unwrap()).collect();
+        let Diffed { tip, files } = fixture.cabaret.diffed(ChangeAt::from(&*change), DiffView::Review, &paths).unwrap();
+        assert_eq!(tip, fixture.tip("change"));
+        files.iter().fold(String::new(), |mut out, DiffedFile { file, contents }| {
+            writeln!(out, "{file:?}\n{contents:?}").unwrap();
+            out
         })
     };
-    let mut out: String =
-        ["file.txt", "new.txt", "old.txt", "data", "large"].iter().map(|path| diffed(DiffView::Review, path)).collect();
+    // `old.txt` is only where `new.txt` came from.
+    let mut out = diffed(&["large", "file.txt", "new.txt", "old.txt", "data"]);
     fixture.cabaret.mark(&*change, &["file.txt".parse().unwrap()], None).unwrap();
-    out += &diffed(DiffView::Review, "file.txt");
+    out += "marked\n";
+    out += &diffed(&["file.txt", "data"]);
     expect![[r#"
+        Added { path: "large" }
+        Large
         Modified { path: "file.txt" }
         Text { before: "1\n2\n3\n4\n5\n6\n", after: "1\n2\n3\n4\n5\nsix", hunks: "@@ -3,4 +3,4 @@\n 3\n 4\n 5\n-6\n+six\n\\ No newline at end of file\n" }
         Renamed { from: "old.txt", path: "new.txt" }
         Text { before: "a\nb\nc\nd\n", after: "a\nb\nc\nd\n", hunks: "" }
-        not diffed
         Added { path: "data" }
         Binary
-        Added { path: "large" }
-        Large
-        not diffed
+        marked
+        Added { path: "data" }
+        Binary
     "#]].assert_eq(&out);
 }

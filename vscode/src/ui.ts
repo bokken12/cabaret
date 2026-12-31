@@ -4,6 +4,7 @@ import type { FromWebview, Line, ToWebview } from "@cabaret/ui/messages";
 import * as vscode from "vscode";
 
 import { errorMessage, reporting, viewedCabaret } from "./session.js";
+import { readTheme } from "./theme.js";
 
 /** The web UI in a panel, its calls answered from this window's repository. */
 export class Ui implements vscode.Disposable {
@@ -72,6 +73,10 @@ export class Ui implements vscode.Disposable {
   private async receive(message: FromWebview): Promise<void> {
     if (message.kind === "line") {
       await this.goTo(message);
+      return;
+    }
+    if (message.kind === "theme") {
+      this.post({ kind: "theme", id: message.id, theme: (await readTheme(message.id)) ?? null });
       return;
     }
     const { id, name, body } = message;

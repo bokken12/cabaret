@@ -27,6 +27,9 @@ catalogs:
     esbuild:
       specifier: 0.28.2
       version: 0.28.2
+    jsonc-parser:
+      specifier: 3.3.1
+      version: 3.3.1
     oxfmt:
       specifier: 0.82.0
       version: 0.82.0
@@ -118,6 +121,9 @@ importers:
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
+      jsonc-parser:
+        specifier: 'catalog:'
+        version: 3.3.1
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

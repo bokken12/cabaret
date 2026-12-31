@@ -1,6 +1,9 @@
 //! One change, with all there is to say of it.
 
-use std::{collections::BTreeSet, num::NonZeroUsize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroUsize,
+};
 
 use cabaret_page::{DiffView, NextStep};
 use cabaret_types::{
@@ -126,11 +129,16 @@ pub struct ListedFile {
     pub lines: Option<LineCounts>,
 }
 
-/// How a view diffs one file.
+/// How a view diffs some of its files.
 #[derive(Debug, Serialize, TS)]
 pub struct Diffed {
-    /// The tip it was diffed at, which is what reading it reviews.
+    /// The tip they were diffed at, which is what reading them reviews.
     pub tip: RevisionId,
+    pub files: Vec<DiffedFile>,
+}
+
+#[derive(Debug, Serialize, TS)]
+pub struct DiffedFile {
     pub file: ChangedFile,
     pub contents: Contents,
 }
@@ -150,15 +158,16 @@ pub enum Contents {
     },
 }
 
-/// The most bytes a side of a diff may have and still be shown.
-const LARGE: usize = 4 << 20;
+/// The most bytes that the files diffed together may have on both sides and still be shown.
+const LARGE: usize = 8 << 20;
 
 impl Contents {
-    fn new(before: Option<&FileVersion>, after: Option<&FileVersion>) -> Self {
-        if [before, after].into_iter().flatten().any(|side| side.data.len() > LARGE) {
-            return Self::Large;
-        }
+    /// Takes what it shows from the bytes that there is `room` for.
+    fn new(before: Option<&FileVersion>, after: Option<&FileVersion>, room: &mut usize) -> Self {
+        let size = [before, after].into_iter().flatten().map(|side| side.data.len()).sum();
+        let Some(rest) = room.checked_sub(size) else { return Self::Large };
         let Hunks::Text(hunks) = Hunks::new(before, after) else { return Self::Binary };
+        *room = rest;
         let text = |side: Option<&FileVersion>| side.map_or_default(|side| side.data.to_string());
         Self::Text {
             before: text(before),
@@ -204,14 +213,20 @@ impl Cabaret {
         })
     }
 
-    /// How `at`'s `view` diffs the file at `path`, or `None` when it does not, as once it is reviewed.
-    pub fn diffed(&self, at: ChangeAt<'_>, view: DiffView, path: &RepoPath) -> Result<Option<Diffed>> {
+    /// How `at`'s `view` diffs the files at `paths`, in their order, without any that it does not, as
+    /// once they are reviewed.
+    pub fn diffed(&self, at: ChangeAt<'_>, view: DiffView, paths: &[RepoPath]) -> Result<Diffed> {
         self.store.query(|txn| {
             // All of them, as a rename is only seen as one with its source in view.
             let ViewDiff { tip, files } = unordered_view_diff(txn, self.audience, at, view, &[])?;
-            let Some(diff) = files.into_iter().find(|diff| diff.file.path() == path) else { return Ok(None) };
-            let (before, after) = sides(txn, &diff)?;
-            Ok(Some(Diffed { tip, contents: Contents::new(before.as_ref(), after.as_ref()), file: diff.file }))
+            let mut diffs: BTreeMap<_, _> = files.into_iter().map(|diff| (diff.file.path().clone(), diff)).collect();
+            let mut room = LARGE;
+            let files = paths.iter().filter_map(|path| diffs.remove(path)).map(|diff| {
+                let (before, after) = sides(txn, &diff)?;
+                let contents = Contents::new(before.as_ref(), after.as_ref(), &mut room);
+                Ok(DiffedFile { file: diff.file, contents })
+            });
+            Ok(Diffed { tip, files: files.collect::<Result<_>>()? })
         })
     }
 

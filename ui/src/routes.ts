@@ -15,8 +15,8 @@ export type FileAt = { path: RepoPath; line?: number };
 
 export type Route = { kind: "home" } | ({ kind: "change"; tab: "overview" } & At) | FilesRoute;
 
-/** One of a change's views: its files, or one of them. */
-export type FilesRoute = { kind: "change"; tab: DiffView; file?: FileAt } & At;
+/** One of a change's views: its files, or how one of them differs, or several together. */
+export type FilesRoute = { kind: "change"; tab: DiffView; file?: FileAt; others?: RepoPath[] } & At;
 
 const TABS: Tab[] = ["overview", "diff", "review", "workspace"];
 const CHANGES = "/changes/";
@@ -39,6 +39,7 @@ export function href(route: Route): string {
       if (route.file.line !== undefined) {
         query.set("line", String(route.file.line));
       }
+      route.others?.forEach((path) => query.append("with", path));
     }
   }
   return query.size === 0 ? path : `${path}?${query}`;
@@ -64,7 +65,8 @@ export function parse({ pathname, searchParams }: URL): Route {
   if (Number.isSafeInteger(line) && line > 0) {
     file.line = line;
   }
-  return { ...at, tab, file };
+  const others = searchParams.getAll("with") as RepoPath[];
+  return others.length === 0 ? { ...at, tab, file } : { ...at, tab, file, others };
 }
 
 export type Navigate = (to: Route, how?: "push" | "replace") => void;

@@ -135,13 +135,15 @@ now: Now | null, };
 export type DiffView = "diff" | "review" | "workspace";
 
 /**
- * How a view diffs one file.
+ * How a view diffs some of its files.
  */
 export type Diffed = { 
 /**
- * The tip it was diffed at, which is what reading it reviews.
+ * The tip they were diffed at, which is what reading them reviews.
  */
-tip: RevisionId, file: ChangedFile, contents: Contents, };
+tip: RevisionId, files: Array<DiffedFile>, };
+
+export type DiffedFile = { file: ChangedFile, contents: Contents, };
 
 /**
  * What an action came to.
@@ -190,9 +192,9 @@ export type GetChanges = Record<symbol, never>;
 export type GetConcerns = Record<symbol, never>;
 
 /**
- * How `view` diffs one file of what [`GetChange`] has, if it does.
+ * How `view` diffs some files of what [`GetChange`] has, those that it does.
  */
-export type GetDiff = { change: ChangeId, land: RevisionId | null, view: DiffView, path: RepoPath, };
+export type GetDiff = { change: ChangeId, land: RevisionId | null, view: DiffView, paths: Array<RepoPath>, };
 
 /**
  * The files `view` diffs of what [`GetChange`] has.
@@ -355,7 +357,7 @@ export type Calls = {
   changes: { request: GetChanges; response: Array<OpenChange> };
   concerns: { request: GetConcerns; response: Concerns };
   create: { request: Create; response: Performed };
-  diff: { request: GetDiff; response: Diffed | null };
+  diff: { request: GetDiff; response: Diffed };
   files: { request: GetFiles; response: Files };
   people: { request: GetPeople; response: Array<Identity> };
   perform: { request: Perform; response: Performed };
