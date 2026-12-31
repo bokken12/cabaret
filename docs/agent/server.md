@@ -40,6 +40,4 @@ Sessions are kept in memory, so a restart signs everyone out, and last a week. A
 
 ## Not Yet
 
-- Live updates. A page asks again after an action and when its tab is returned to, not when something moves.
-- A page left open across a deployment noticing that its UI is old.
 - `cab` serving the web UI locally, rather than running `cabaret-server` with `local`.

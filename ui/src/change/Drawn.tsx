@@ -92,15 +92,16 @@ export default function Drawn(props: {
   const scroller = useRef<HTMLDivElement>(null);
   const theme = useTheme();
   const diffs = useMemo(() => files.map((file) => ({ path: file.file.path, diff: parsed(file) })), [files]);
-  const items = useMemo(
-    () =>
-      diffs.map(({ path, diff }) =>
-        diff === undefined
-          ? { id: path, type: "file" as const, file: { name: path, contents: "" }, collapsed: true }
-          : { id: path, type: "diff" as const, fileDiff: diff },
-      ),
-    [diffs],
-  );
+  // Without a new version, a file already drawn stays as it was.
+  const drawings = useRef(0);
+  const items = useMemo(() => {
+    const version = drawings.current++;
+    return diffs.map(({ path, diff }) =>
+      diff === undefined
+        ? { id: path, version, type: "file" as const, file: { name: path, contents: "" }, collapsed: true }
+        : { id: path, version, type: "diff" as const, fileDiff: diff },
+    );
+  }, [diffs]);
   const lines = useMemo(
     () => diffs.flatMap(({ path, diff }) => (diff === undefined ? [] : rows(path, diff, split))),
     [diffs, split],

@@ -68,7 +68,7 @@ awaited: number, workspace: CheckedOutAt | null, };
 /**
  * The changes that concern `viewer`, and every ancestor of those.
  */
-export type Concerns = { viewer: Identity, synced: Freshness, 
+export type Concerns = { viewer: Identity, version: Version, 
 /**
  * The parent of a new change unless told otherwise.
  */
@@ -114,7 +114,7 @@ export type Create = { title: string, place: Place, allow: Array<SafeguardKind>,
 /**
  * A change as it now is, or as a land left it.
  */
-export type Detail = { viewer: Identity, synced: Freshness, 
+export type Detail = { viewer: Identity, version: Version, 
 /**
  * The parent of a new change unless told otherwise.
  */
@@ -232,6 +232,11 @@ export type GetDiff = { change: ChangeId, land: RevisionId | null, view: DiffVie
 export type GetFiles = { change: ChangeId, land: RevisionId | null, view: DiffView, };
 
 /**
+ * Whether what was read of `change`, or of every change, is still as it was. Pages ask often.
+ */
+export type GetLatest = { change: ChangeId | null, };
+
+/**
  * Everyone who has had a part in a change.
  */
 export type GetPeople = Record<symbol, never>;
@@ -266,6 +271,11 @@ latest: Array<Land>,
  * Whether earlier ones were left out.
  */
 earlier: boolean, };
+
+/**
+ * How things stand, for whoever has read them before.
+ */
+export type Latest = { version: Version, synced: Freshness, };
 
 export type LeftLand = { land: Land, files: number, };
 
@@ -319,6 +329,11 @@ placement: Placement | null, };
  * A change that can be the parent or the child of others.
  */
 export type OpenChange = { change: ChangeId, title: string | null, parents: Array<ChangeId>, owners: Array<Identity>, };
+
+/**
+ * Every open change, by id.
+ */
+export type OpenChanges = { version: Version, open: Array<OpenChange>, };
 
 /**
  * Do `action`, passing the safeguards in `allow` should they refuse it.
@@ -396,6 +411,11 @@ export type Task = { what: What, urgency: Urgency, };
  */
 export type Urgency = "catchUp" | "chore" | "shared" | "sole" | "broken" | "asked";
 
+/**
+ * Of the refs something is read from: while they stay, so does it, but for uncommitted work.
+ */
+export type Version = string;
+
 export type What = { "kind": "review", files: number, } | { "kind": "endorse" } | { "kind": "fixCrs" } | { "kind": "nextStep" };
 
 /**
@@ -410,11 +430,12 @@ export type WorkspaceState = "clean" | "uncommitted" | "missing";
 /** Everything the core can be asked, by name. */
 export type Calls = {
   change: { request: GetChange; response: Detail };
-  changes: { request: GetChanges; response: Array<OpenChange> };
+  changes: { request: GetChanges; response: OpenChanges };
   concerns: { request: GetConcerns; response: Concerns };
   create: { request: Create; response: Performed };
   diff: { request: GetDiff; response: Diffed };
   files: { request: GetFiles; response: Files };
+  latest: { request: GetLatest; response: Latest };
   people: { request: GetPeople; response: Array<Identity> };
   perform: { request: Perform; response: Performed };
   performHere: { request: PerformHere; response: Performed };

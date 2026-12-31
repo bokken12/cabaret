@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 
 pub use action::{Action, Create, Done, Perform, PerformHere, Performed, WorkspaceAction};
 use cabaret_lib::{
-    Cabaret, ChangeAt, ChangeId, Concerns, Detail, DiffView, Diffed, Files, Identity, OpenChange, RepoPath, Result,
-    RevisionId,
+    Cabaret, ChangeAt, ChangeId, Concerns, Detail, DiffView, Diffed, Files, Identity, Latest, OpenChanges, RepoPath,
+    Result, RevisionId,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use ts_rs::TS;
@@ -69,6 +69,7 @@ calls! { answer_anywhere, declare_anywhere:
     "create" => Create,
     "diff" => GetDiff,
     "files" => GetFiles,
+    "latest" => GetLatest,
     "people" => GetPeople,
     "perform" => Perform,
 }
@@ -114,9 +115,22 @@ impl Call for GetConcerns {
 pub struct GetChanges {}
 
 impl Call for GetChanges {
-    type Response = Vec<OpenChange>;
+    type Response = OpenChanges;
 
-    fn answer(self, cabaret: &Cabaret) -> Result<Vec<OpenChange>> { cabaret.open_changes() }
+    fn answer(self, cabaret: &Cabaret) -> Result<OpenChanges> { cabaret.open_changes() }
+}
+
+/// Whether what was read of `change`, or of every change, is still as it was. Pages ask often.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct GetLatest {
+    pub change: Option<ChangeId>,
+}
+
+impl Call for GetLatest {
+    type Response = Latest;
+
+    fn answer(self, cabaret: &Cabaret) -> Result<Latest> { cabaret.latest(self.change.as_deref()) }
 }
 
 /// `change` as it now is, or as the land that the commit `land` made left it.

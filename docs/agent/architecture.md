@@ -69,7 +69,9 @@ The UI draws its own dialogs, pickers, prompts and menus, right-click menus incl
 
 Leanings:
 
-- Data from the core is a cache, refetched after an action or when told something moved, rather than edited in place.
+- Data from the core is a cache, refetched after an action or once something moved, rather than edited in place.
+- What pages show says the `Version` it was read at: a hash of the refs of a change and its parents, or of every change. A page in view asks for the latest one, and fetches again when it differs. A change's page asks often, since in a busy repository little of what moves is its own; home asks less often, since there something always has. Asking is cheap and needs no record of who is watching, where a connection held open for each tab would save only the asking.
+- A diff being read stays as it was until its reader asks for the latest.
 - URLs are whatever suits the UI and reads well when shared. None need outlive the old ones.
 - Page keys are handled by the UI in both hosts, from one list.
 - Colors are CSS variables, which VS Code's own fill in the webview.
@@ -99,7 +101,7 @@ The same page is VS Code's diff too, rather than its native one, so that both ho
 
 **The extension** becomes a host for the UI, along with what VS Code alone can do: opening a file to edit, `CR` highlights, and palette commands. Where a command and a page do the same thing, it is written once, in the UI: a command that has something to ask brings up the UI to ask it.
 
-**The server** keeps its auth, sync scheduling and exports. Pages it writes itself move to the UI. Telling open tabs of changes likely means holding a connection for each, which `tiny_http` and its few blocking workers are not suited to; `axum` is the likely replacement. A tab left open across a deployment must notice that its UI is old.
+**The server** keeps its auth, sync scheduling and exports. Pages it writes itself move to the UI. A tab in view asks every few seconds whether what it shows is still as it was, and says so when its UI is older than the server's.
 
 ## What Goes
 

@@ -148,7 +148,7 @@ pub fn home_facts(cabaret: &Cabaret, viewer: &Identity) -> String {
     if concerns.changes.iter().any(|concern| concern.workspace.is_some()) {
         sections.push(section("Workspaces", &workspaces));
     }
-    match concerns.synced {
+    match cabaret.latest(None).unwrap().synced {
         Freshness::Alone => {}
         Freshness::Never => sections.push("never synced with origin\n".to_owned()),
         Freshness::At { .. } => sections.push("synced with origin\n".to_owned()),

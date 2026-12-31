@@ -3,7 +3,7 @@ import type { ChangeId, Detail, Identity, RevisionId } from "../src/api.generate
 /** A change by alice with parent main, but for `facts`. */
 export const detail = (facts: Partial<Detail>): Detail => ({
   viewer: "alice" as Identity,
-  synced: { kind: "alone" },
+  version: "1",
   trunk: "main" as ChangeId,
   change: "change" as ChangeId,
   land: null,

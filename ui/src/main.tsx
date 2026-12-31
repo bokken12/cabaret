@@ -8,13 +8,15 @@ import type { Identity } from "./api.generated";
 import { Change } from "./change/Change";
 import { Home, type HomePlace } from "./home/Home";
 import { host } from "./host";
+import { refresh } from "./live";
 import { Navigation, useRoute } from "./routes";
 import { SignIn } from "./signing";
 import { Viewed } from "./viewing";
 
-// A failure is the core's answer, which asking again does not change.
+// A failure is the core's answer, which asking again does not change; what may have changed is
+// for `useLatest` to tell.
 const queries = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
-host.onMoved(() => void queries.invalidateQueries());
+host.onMoved?.(() => refresh(queries));
 document.documentElement.classList.add(host.kind);
 
 function App({ viewer }: { viewer: Identity | null }) {

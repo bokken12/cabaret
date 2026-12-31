@@ -8,13 +8,13 @@ use http::{Method, StatusCode};
 
 use super::{
     fixture::id,
-    site::{app, request, stack},
+    site::{app, request, stack, versionless},
 };
 
 fn call(app: &App, name: &str, body: &str) -> (StatusCode, String) {
     let request = request(Method::POST, &format!("/api/{name}")).body(body.to_owned()).unwrap();
     let response = app.respond(&request);
-    (response.status(), response.into_body())
+    (response.status(), versionless(response.body()))
 }
 
 fn check(app: &App, name: &str, body: &str, expected: &Expect) {
@@ -27,7 +27,7 @@ fn concerns_come_with_their_ancestors() {
     let (status, body) = call(&app(&stack()), "concerns", "{}");
     assert_eq!(status, 200, "{body}");
     expect![[r#"
-        {"viewer":"alice@example.com","synced":{"kind":"alone"},"trunk":"main","changes":[{"change":"behind","land":null,"title":"behind","archived":false,"owners":["alice@example.com","bob@example.com"],"parents":["bottom"],"task":{"what":{"kind":"nextStep"},"urgency":"chore"},"shepherding":{"nextStep":{"kind":"rebase","parents":["bottom"]}},"asking":0,"awaited":0,"workspace":null},
+        {"viewer":"alice@example.com","version":"<version>","trunk":"main","changes":[{"change":"behind","land":null,"title":"behind","archived":false,"owners":["alice@example.com","bob@example.com"],"parents":["bottom"],"task":{"what":{"kind":"nextStep"},"urgency":"chore"},"shepherding":{"nextStep":{"kind":"rebase","parents":["bottom"]}},"asking":0,"awaited":0,"workspace":null},
         {"change":"bottom","land":null,"title":"bottom","archived":false,"owners":["alice@example.com","bob@example.com"],"parents":["main"],"task":{"what":{"kind":"review","files":2},"urgency":"shared"},"shepherding":{"nextStep":{"kind":"review","reviewers":["alice@example.com","bob@example.com"]}},"asking":0,"awaited":0,"workspace":null},
         {"change":"main","land":null,"title":null,"archived":false,"owners":[],"parents":[],"task":null,"shepherding":null,"asking":0,"awaited":0,"workspace":null},
         {"change":"top","land":null,"title":"top","archived":false,"owners":["alice@example.com"],"parents":["bottom"],"task":{"what":{"kind":"nextStep"},"urgency":"chore"},"shepherding":{"nextStep":{"kind":"addCode"}},"asking":0,"awaited":0,"workspace":null}]}"#]].assert_eq(&body.replace("},{\"change\"", "},\n{\"change\""));
@@ -41,7 +41,7 @@ fn a_change_comes_with_who_reviews_it() {
     let [tip, base] = [fixture.tip("bottom"), fixture.tip("main")].map(|revision| revision.to_string());
     expect![[r#"
         {"viewer":"alice@example.com",
-        "synced":{"kind":"alone"},
+        "version":"<version>",
         "trunk":"main",
         "change":"bottom",
         "land":null,
@@ -128,10 +128,10 @@ fn creates_changes_where_placed() {
     changes.sort_unstable();
     expect![[r#"
         {"change":"<id>","title":"New","parents":["bottom"],"owners":["alice@example.com"]}
-        {"change":"behind","title":"behind","parents":["bottom"],"owners":["alice@example.com","bob@example.com"]}
         {"change":"bottom","title":"bottom","parents":["main"],"owners":["alice@example.com","bob@example.com"]}
         {"change":"main","title":null,"parents":[],"owners":[]}
-        {"change":"top","title":"top","parents":["<id>"],"owners":["alice@example.com"]}"#]]
+        {"change":"top","title":"top","parents":["<id>"],"owners":["alice@example.com"]}]}
+        {"version":"<version>","open":[{"change":"behind","title":"behind","parents":["bottom"],"owners":["alice@example.com","bob@example.com"]}"#]]
     .assert_eq(&changes.join("\n"));
 }
 

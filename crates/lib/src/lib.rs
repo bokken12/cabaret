@@ -7,6 +7,7 @@ mod detail;
 mod review;
 mod sync;
 mod transaction;
+mod version;
 mod workspace;
 
 pub use cabaret::{Audience, Cabaret, Place, Rebase};
@@ -20,8 +21,8 @@ pub use cabaret_types::{
     WorkspaceIdRef, is_binary, line_diff, log, safeguard,
 };
 pub use concerns::{
-    CheckedOutAt, Concern, Concerns, Freshness, OpenChange, Shepherding, Task, Urgency, What, WorkspaceRole,
-    WorkspaceState,
+    CheckedOutAt, Concern, Concerns, Freshness, OpenChange, OpenChanges, Shepherding, Task, Urgency, What,
+    WorkspaceRole, WorkspaceState,
 };
 pub use detail::{
     AddedCr, Contents, Detail, Diffed, DiffedCr, DiffedFile, Files, Landed, LeftLand, ListedFile, Now, Placement,
@@ -30,4 +31,5 @@ pub use detail::{
 pub use gix;
 pub use sync::{Edit, Exported, ForgeExport, ForgeFields, ForgeMerge, ForgeWrite, Synced};
 pub use transaction::{ForgeChange, ForgeState};
+pub use version::{Latest, Version};
 pub use workspace::Prune;

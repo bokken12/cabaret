@@ -10,6 +10,7 @@ import type {
   ChangeId,
   Detail,
   DiffView,
+  Freshness,
   Identity,
   OpenChange,
   RepoPath,
@@ -20,6 +21,7 @@ import { parentage } from "../create";
 import { layout } from "../graph/layout";
 import { host } from "../host";
 import { listing, type Spot } from "../list";
+import { useLatest } from "../live";
 import { type FileAt, type FilesRoute, type Route, type Tab, useNavigate } from "../routes";
 import { Frame, useShell } from "../shell";
 import { count, phrase, stepTone, why } from "../words";
@@ -37,7 +39,14 @@ export function Change(route: Shown) {
   const navigate = useNavigate();
   const detail = useQuery({ queryKey: ["change", change, land], queryFn: () => host.call("change", { change, land }) });
   const open = useQuery({ queryKey: ["changes"], queryFn: () => host.call("changes", {}) });
-  const failure = detail.error ?? open.error;
+  const latest = useLatest(change, detail, [
+    ["change", change],
+    ["files", change],
+    ["diff", change],
+  ]);
+  // For its relatives, of which any might become one.
+  const every = useLatest(null, open, [["changes"]]);
+  const failure = detail.error ?? open.error ?? latest.error ?? every.error;
   if (detail.data === undefined || open.data === undefined) {
     return failure === null ? null : (
       <main className="failed">
@@ -47,7 +56,17 @@ export function Change(route: Shown) {
     );
   }
   const { file, others } = route.tab === "overview" ? {} : route;
-  return <Loaded detail={detail.data} open={open.data} stale={failure} tab={tab} file={file} others={others} />;
+  return (
+    <Loaded
+      detail={detail.data}
+      open={open.data.open}
+      freshness={latest.data?.synced}
+      stale={failure}
+      tab={tab}
+      file={file}
+      others={others}
+    />
+  );
 }
 
 /** What to say in place of a view's files once it has none. */
@@ -90,12 +109,13 @@ const NEXT: Record<Reviewing, { reviewing: Reviewing; label: string } | undefine
 function Loaded(props: {
   detail: Detail;
   open: OpenChange[];
+  freshness?: Freshness;
   stale: Error | null;
   tab: Tab;
   file?: FileAt;
   others?: RepoPath[];
 }) {
-  const { detail, open, stale, tab, file, others = NONE } = props;
+  const { detail, open, freshness, stale, tab, file, others = NONE } = props;
   const { change, land, now, viewer, parents } = detail;
   const navigate = useNavigate();
   const [editing, setEditing] = useState<"title" | "description">();
@@ -135,10 +155,9 @@ function Loaded(props: {
   const { perform, choose, create } = shell;
   const act = (action: Action | WorkspaceAction) => perform([action]);
 
-  // Keyed by the tip too, as what is listed is of it.
   const view: DiffView | undefined = tab === "overview" ? undefined : tab;
   const listed = useQuery({
-    queryKey: ["files", change, land, view ?? "diff", detail.tip],
+    queryKey: ["files", change, land, view ?? "diff"],
     queryFn: () => host.call("files", { change, land, view: view ?? "diff" }),
   });
   const files = listed.data?.files ?? [];
@@ -164,7 +183,7 @@ function Loaded(props: {
   const cursor = useRef<Cursor>(null);
   const [split, setSplit] = useState(prefersSplit);
   const diffOf = (paths: RepoPath[]) => ({
-    queryKey: ["diff", change, land, view, paths, detail.tip],
+    queryKey: ["diff", change, land, view, paths],
     queryFn: () => host.call("diff", { change, land, view: view!, paths }),
     // Until told that something moved, so that the next file is asked for once, ahead of time.
     staleTime: Infinity,
@@ -611,7 +630,7 @@ function Loaded(props: {
               : { label: "Home", run: () => navigate({ kind: "home" }) }
       }
       trunk={detail.trunk}
-      freshness={detail.synced}
+      freshness={freshness}
       stale={stale}
     >
       {file !== undefined ? (
@@ -632,6 +651,7 @@ function Loaded(props: {
             onPrevious={previous && (() => stepTo(previous))}
             onNext={next && (() => stepTo(next))}
             onFile={goToFile}
+            onLatest={diffed.data.tip === detail.tip ? undefined : () => void diffed.refetch()}
             act={shownAct()}
             gone={GONE[view ?? "diff"]}
           />

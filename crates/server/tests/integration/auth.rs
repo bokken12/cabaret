@@ -16,7 +16,7 @@ use http::{
 
 use super::{
     fixture::{Fixture, alice, id},
-    site::{app, request},
+    site::{app, request, versionless},
 };
 
 /// Where `response` redirects to, if anywhere.
@@ -158,13 +158,13 @@ fn everyone_asks_and_writes_as_themselves() {
     assert_eq!(dana.sign_in(&app, "/", "dana"), "/");
     assert_eq!(erin.sign_in(&app, "/", "erin"), "/");
     let concerns = |browser: &mut Browser| {
-        let body = browser.post(&app, "/api/concerns", "{}").into_body();
+        let body = versionless(browser.post(&app, "/api/concerns", "{}").body());
         body.replace("},{\"change\"", "},\n{\"change\"")
     };
     expect![[r#"
-        {"viewer":"github:dana","synced":{"kind":"alone"},"trunk":"main","changes":[{"change":"danas","land":null,"title":"danas","archived":false,"owners":["github:dana"],"parents":["main"],"task":{"what":{"kind":"nextStep"},"urgency":"chore"},"shepherding":{"nextStep":{"kind":"addCode"}},"asking":0,"awaited":0,"workspace":null},
+        {"viewer":"github:dana","version":"<version>","trunk":"main","changes":[{"change":"danas","land":null,"title":"danas","archived":false,"owners":["github:dana"],"parents":["main"],"task":{"what":{"kind":"nextStep"},"urgency":"chore"},"shepherding":{"nextStep":{"kind":"addCode"}},"asking":0,"awaited":0,"workspace":null},
         {"change":"main","land":null,"title":null,"archived":false,"owners":[],"parents":[],"task":null,"shepherding":null,"asking":0,"awaited":0,"workspace":null}]}"#]].assert_eq(&concerns(&mut dana));
-    expect![[r#"{"viewer":"github:erin","synced":{"kind":"alone"},"trunk":"main","changes":[]}"#]]
+    expect![[r#"{"viewer":"github:erin","version":"<version>","trunk":"main","changes":[]}"#]]
         .assert_eq(&concerns(&mut erin));
 
     let mut perform = |action: &str| {

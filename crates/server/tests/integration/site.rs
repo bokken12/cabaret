@@ -34,6 +34,17 @@ pub fn app(fixture: &Fixture) -> App {
 }
 
 /// A request as a browser on the server's own device makes it.
+/// `body` without the version it says, a hash of commits that tests are free to make differently.
+pub fn versionless(body: &str) -> String {
+    match body.split_once(r#""version":""#) {
+        None => body.to_owned(),
+        Some((before, after)) => {
+            let (_, after) = after.split_once('"').expect("a string ends");
+            format!(r#"{before}"version":"<version>"{after}"#)
+        }
+    }
+}
+
 pub fn request(method: Method, url: &str) -> http::request::Builder {
     Request::builder().method(method).uri(url).header(HOST, "localhost")
 }
@@ -69,17 +80,25 @@ fn every_page_is_the_uis_document_and_nothing_else_is() {
         let response = get(&app, url);
         let header = |name| response.headers().get(name).map_or("", |value| value.to_str().unwrap());
         let (content_type, caching) = (header(CONTENT_TYPE), header(CACHE_CONTROL));
-        format!("{url}: {} {content_type} {caching} {}", response.status().as_u16(), response.body().trim_end())
+        let body = response.body().trim_end().replace(&app.ui.build, "<build>");
+        format!("{url}: {} {content_type} {caching} {body}", response.status().as_u16())
     };
     let served = ["/", "/changes/bottom/diff", "/ui.js", "/ui.css", "/assets/more.js", "/assets/none.js", "/nowhere"]
         .map(served);
     expect![[r#"
-        /: 200 text/html; charset=utf-8  <div id="root"></div>
-        /changes/bottom/diff: 200 text/html; charset=utf-8  <div id="root"></div>
+        /: 200 text/html; charset=utf-8  <div id="root" data-build="<build>"></div>
+        /changes/bottom/diff: 200 text/html; charset=utf-8  <div id="root" data-build="<build>"></div>
         /ui.js: 200 text/javascript; charset=utf-8  ui
         /ui.css: 200 text/css; charset=utf-8  style
         /assets/more.js: 200 text/javascript; charset=utf-8 max-age=31536000, immutable more
         /assets/none.js: 404 text/plain; charset=utf-8  no such page
         /nowhere: 404 text/plain; charset=utf-8  no such page"#]]
     .assert_eq(&served.join("\n"));
+}
+
+#[test]
+fn answers_say_which_build_of_the_ui_there_now_is() {
+    let app = app(&stack());
+    let response = app.respond(&request(Method::POST, "/api/people").body("{}".to_owned()).unwrap());
+    assert_eq!(response.headers()["cabaret-build"], *app.ui.build);
 }

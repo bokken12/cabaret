@@ -1,7 +1,7 @@
 /** What every page has around it: its bar, its keys, and what is asked and said over it. */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import type {
   Action,
@@ -234,6 +234,8 @@ export type TabItem = { name: string; label: string; count?: number; selected: b
 
 const ARROWS: Record<string, string> = { j: "ArrowDown", k: "ArrowUp", h: "ArrowLeft", l: "ArrowRight" };
 
+const unchanging = () => () => {};
+
 export function Frame(props: {
   shell: Shell;
   /** What to call the page. */
@@ -245,7 +247,8 @@ export function Frame(props: {
   /** Before the tabs. */
   lead?: ReactNode;
   trunk: ChangeId;
-  freshness: Freshness;
+  /** Unless yet to be known. */
+  freshness: Freshness | undefined;
   /** Why what is shown could not be brought up to date. */
   stale: Error | null;
   children: ReactNode;
@@ -277,7 +280,8 @@ export function Frame(props: {
   });
   const pressed = useCommands(over === undefined ? [...commands, ...aliases] : []);
   const now = new Date();
-  const freshness = synced(props.freshness, now);
+  const freshness = props.freshness && synced(props.freshness, now);
+  const outdated = useSyncExternalStore(host.outdated?.subscribe ?? unchanging, () => host.outdated?.now() ?? false);
   const doing = over?.kind === "refused" ? over.todo.actions[0]! : undefined;
   return (
     <>
@@ -293,7 +297,18 @@ export function Frame(props: {
         <Keys keys={["h", "l"]} />
         <span className="aside">
           {stale !== null && <span className="failed">Out of date: {stale.message}</span>}
-          {isStale(props.freshness, now) && <span className="tag warn">{freshness}</span>}
+          {outdated && (
+            <button
+              className="quiet"
+              title="This page is from before the server was updated"
+              onClick={() => location.reload()}
+            >
+              Reload to update
+            </button>
+          )}
+          {props.freshness !== undefined && isStale(props.freshness, now) && (
+            <span className="tag warn">{freshness}</span>
+          )}
         </span>
         <button className="quiet" title="New change (!n)" aria-label="New change" onClick={create}>
           +

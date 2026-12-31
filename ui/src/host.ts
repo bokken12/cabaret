@@ -17,8 +17,14 @@ export type Host = {
   title(title: string | undefined): void;
   /** Hear of the host leading elsewhere, to the page at a URL. */
   onGo(go: (to: URL) => void): () => void;
-  /** Hear of anything the core is asked about having perhaps changed. */
-  onMoved(moved: () => void): void;
+  /** Hear at once of anything the core is asked about having perhaps changed, where the host can tell. */
+  onMoved?(moved: () => void): void;
+  /** Whether the host has a newer UI than this, which reloading gets. */
+  outdated?: {
+    now(): boolean;
+    /** Hear of it becoming so. */
+    subscribe(changed: () => void): () => void;
+  };
   /** Hear how the host highlights code, where it does, now and whenever that changes. */
   onTheme?(told: (theme: Theme | null) => void): void;
   /** Go to workspaces, where the host is on the device that has them. */
@@ -37,10 +43,13 @@ const VIEWING = "viewing";
 
 /** A browser, whose server answers calls over HTTP. */
 function browser(): Host {
+  const root = () => document.getElementById("root")!;
+  let outdated = false;
+  const outdating = new Set<() => void>();
   return {
     kind: "browser",
     get signing() {
-      return document.getElementById("root")!.dataset.signing as Host["signing"];
+      return root().dataset.signing as Host["signing"];
     },
     start: () => new URL(location.href),
     get viewing() {
@@ -56,7 +65,15 @@ function browser(): Host {
     async call(name, request) {
       // Encoded, as a header holds little but ASCII.
       const headers = this.viewing === null ? undefined : { "Cabaret-Viewer": encodeURIComponent(this.viewing) };
-      const response = await fetch(`/api/${name}`, { method: "POST", headers, body: JSON.stringify(request) });
+      const body = JSON.stringify(request);
+      const response = await fetch(`/api/${name}`, { method: "POST", headers, body }).catch(() => {
+        throw new Error("The server cannot be reached.");
+      });
+      const build = response.headers.get("Cabaret-Build");
+      if (!outdated && build !== null && build !== root().dataset.build) {
+        outdated = true;
+        outdating.forEach((changed) => changed());
+      }
       if (response.status === 401) {
         throw new Error("You are signed out. Reload to sign in again.");
       }
@@ -73,12 +90,12 @@ function browser(): Host {
       addEventListener("popstate", back);
       return () => removeEventListener("popstate", back);
     },
-    onMoved(moved) {
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") {
-          moved();
-        }
-      });
+    outdated: {
+      now: () => outdated,
+      subscribe(changed) {
+        outdating.add(changed);
+        return () => outdating.delete(changed);
+      },
     },
   };
 }

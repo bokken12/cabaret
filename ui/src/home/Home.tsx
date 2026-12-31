@@ -3,11 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { type MouseEvent, useMemo, useState } from "react";
 
-import type { Action, Concern, Concerns, WorkspaceAction } from "../api.generated";
+import type { Action, Concern, Concerns, Freshness, WorkspaceAction } from "../api.generated";
 import type { Command } from "../commands";
 import { layout } from "../graph/layout";
 import { host } from "../host";
 import { listing, type Spot } from "../list";
+import { useLatest } from "../live";
 import { useNavigate } from "../routes";
 import { Frame, useShell } from "../shell";
 import { count, phrase, shortName, tone, WHY } from "../words";
@@ -79,13 +80,15 @@ type Placed = { place: HomePlace; onPlace(place: HomePlace): void };
 
 export function Home(placed: Placed) {
   const query = useQuery({ queryKey: ["concerns"], queryFn: () => host.call("concerns", {}) });
+  const latest = useLatest(null, query, [["concerns"]]);
   if (query.data === undefined) {
     return query.error === null ? null : <main className="failed">{query.error.message}</main>;
   }
-  return <Loaded home={query.data} stale={query.error} {...placed} />;
+  return <Loaded home={query.data} freshness={latest.data?.synced} stale={query.error ?? latest.error} {...placed} />;
 }
 
-function Loaded({ home, stale, place, onPlace }: { home: Concerns; stale: Error | null } & Placed) {
+function Loaded(props: { home: Concerns; freshness?: Freshness; stale: Error | null } & Placed) {
+  const { home, freshness, stale, place, onPlace } = props;
   const navigate = useNavigate();
   const all = useMemo(() => sections(home), [home]);
   const [first] = useState<SectionName>(() => (all[0]!.count > 0 ? "inbox" : "outbox"));
@@ -219,7 +222,7 @@ function Loaded({ home, stale, place, onPlace }: { home: Concerns; stale: Error 
       commands={commands}
       escape={{ label: "Clear", run: list.clear }}
       trunk={home.trunk}
-      freshness={home.synced}
+      freshness={freshness}
       stale={stale}
     >
       <main>

@@ -83,12 +83,28 @@ export function FileDiff(props: {
   onNext?(): void;
   /** Go to the file itself, at the cursor. */
   onFile?(): void;
+  /** Show it as it now is, which this no longer is. */
+  onLatest?(): void;
   /** What to do with what is shown, once read. */
   act?: { label: string; title: string; run(): void };
   /** What to say once the view has none of it. */
   gone: string;
 }) {
-  const { file, others, diffed, drawn: Drawn, place, split, cursor, onPrevious, onNext, onFile, act, gone } = props;
+  const {
+    file,
+    others,
+    diffed,
+    drawn: Drawn,
+    place,
+    split,
+    cursor,
+    onPrevious,
+    onNext,
+    onFile,
+    onLatest,
+    act,
+    gone,
+  } = props;
   const { files } = diffed;
   const together = others.length > 0;
   const [first] = files;
@@ -128,6 +144,11 @@ export function FileDiff(props: {
         {lines && (
           <button className="quiet" title="Unified or split (s)" onClick={props.onSplit}>
             {split ? "Unified" : "Split"}
+          </button>
+        )}
+        {onLatest !== undefined && (
+          <button className="quiet warn" title="The change has new commits (R)" onClick={onLatest}>
+            Show latest
           </button>
         )}
         {onFile !== undefined && lines && (

@@ -22,6 +22,9 @@ const API: &str = "/api/";
 /// Whom a call is to be answered as, percent-encoded, where that is not who makes it.
 const VIEWER: HeaderName = HeaderName::from_static("cabaret-viewer");
 
+/// Which build of the UI is served, said with every answer to a call.
+const BUILD: HeaderName = HeaderName::from_static("cabaret-build");
+
 const HTML: &str = "text/html; charset=utf-8";
 
 const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
@@ -197,7 +200,9 @@ impl App {
     fn visit(&self, visitor: Actor, signing: Option<Signing>, request: &Request<String>) -> Response<String> {
         let path = request.uri().path();
         if let Some(name) = path.strip_prefix(API) {
-            return self.call(name, visitor, request);
+            let mut response = self.call(name, visitor, request);
+            response.headers_mut().insert(BUILD, header(&self.ui.build));
+            return response;
         }
         match (request.method(), path) {
             (&Method::GET, exports::PATH) => match self.cabaret.forge_exports() {

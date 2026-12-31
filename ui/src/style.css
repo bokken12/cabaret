@@ -268,6 +268,10 @@ button.quiet,
   line-height: 1.2;
 }
 
+button.quiet.warn {
+  color: var(--warn);
+}
+
 button.quiet:hover {
   color: var(--text);
 }

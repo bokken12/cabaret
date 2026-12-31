@@ -15,6 +15,7 @@ use crate::{
     cabaret::{Audience, Cabaret, checked_out, landed_left, next_step},
     crs,
     transaction::{Change, Transaction},
+    version::Version,
     workspace::is_dedicated,
 };
 
@@ -23,7 +24,7 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub struct Concerns {
     pub viewer: Identity,
-    pub synced: Freshness,
+    pub version: Version,
     /// The parent of a new change unless told otherwise.
     pub trunk: ChangeId,
     /// By id, each as it now is before as lands left it.
@@ -145,6 +146,13 @@ pub enum WorkspaceRole {
     Shared,
 }
 
+/// Every open change, by id.
+#[derive(Debug, Serialize, TS)]
+pub struct OpenChanges {
+    pub version: Version,
+    pub open: Vec<OpenChange>,
+}
+
 /// A change that can be the parent or the child of others.
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -187,7 +195,7 @@ impl Cabaret {
     /// not, since those are still active here.
     pub fn concerns(&self) -> Result<Concerns> {
         let viewer = self.identity()?;
-        let synced = self.freshness()?;
+        let version = self.version(None)?;
         let changes = self.store.query(|txn| {
             let mut known = BTreeMap::new();
             for id in txn.changes()? {
@@ -216,7 +224,7 @@ impl Cabaret {
             changes.sort_by(|a, b| a.change.cmp(&b.change));
             Ok(changes)
         })?;
-        Ok(Concerns { viewer, synced, trunk: self.trunk()?, changes })
+        Ok(Concerns { viewer, version, trunk: self.trunk()?, changes })
     }
 
     pub(crate) fn freshness(&self) -> Result<Freshness> {

@@ -7,5 +7,6 @@ mod fixture;
 mod auth;
 mod calls;
 mod exports;
+mod latest;
 mod site;
 mod sync;

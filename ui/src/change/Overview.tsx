@@ -1,6 +1,6 @@
 /** What there is to know of a change besides its code. */
 
-import type { FormEvent, KeyboardEvent, ReactNode } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from "react";
 
 import type { Detail, Identity, Placement, Reviewing } from "../api.generated";
 import type { Layout } from "../graph/layout";
@@ -54,7 +54,9 @@ export function Editor(props: {
   onSave(text: string): void;
   onClose(): void;
 }) {
-  const { label, text, onSave, onClose } = props;
+  const { label, onSave, onClose } = props;
+  // As when opened: someone else may change it meanwhile, which closing this is not to undo.
+  const [text] = useState(props.text);
   const submit = (form: HTMLFormElement) => {
     const next = String(new FormData(form).get("text")).trim();
     if (next === text) {

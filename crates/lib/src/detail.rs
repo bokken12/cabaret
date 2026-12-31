@@ -18,9 +18,10 @@ use crate::{
     cabaret::{
         Audience, Cabaret, behind, diffs, landed_left, listed_files, next_step, sides, unordered_view_diff, viewed,
     },
-    concerns::{CheckedOutAt, Freshness, checked_out_at},
+    concerns::{CheckedOutAt, checked_out_at},
     crs,
     transaction::{Change, Transaction},
+    version::Version,
     workspace::is_dedicated,
 };
 
@@ -29,7 +30,7 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub struct Detail {
     pub viewer: Identity,
-    pub synced: Freshness,
+    pub version: Version,
     /// The parent of a new change unless told otherwise.
     pub trunk: ChangeId,
     pub change: ChangeId,
@@ -217,7 +218,7 @@ fn added_by<'txn>(txn: &'txn Transaction<'txn>, at: ChangeAt<'_>, view: DiffView
 impl Cabaret {
     pub fn detail(&self, at: ChangeAt<'_>) -> Result<Detail> {
         let viewer = self.identity()?;
-        let (synced, trunk) = (self.freshness()?, self.trunk()?);
+        let (version, trunk) = (self.version(Some(at.change))?, self.trunk()?);
         self.store.query(|txn| {
             let change = viewed(txn, at)?;
             let snapshot = change.snapshot()?;
@@ -227,7 +228,7 @@ impl Cabaret {
             };
             let Lands { latest, earlier } = change.lands()?;
             Ok(Detail {
-                synced,
+                version,
                 trunk,
                 change: at.change.to_owned(),
                 land: at.land,

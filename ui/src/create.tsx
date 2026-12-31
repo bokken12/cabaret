@@ -149,7 +149,10 @@ export function CreateDialog(props: {
   onClose(): void;
 }) {
   const { start } = props;
-  const { data: open = [], error } = useQuery({ queryKey: ["changes"], queryFn: () => host.call("changes", {}) });
+  const { data: { open } = { open: [] }, error } = useQuery({
+    queryKey: ["changes"],
+    queryFn: () => host.call("changes", {}),
+  });
   const [title, setTitle] = useState("");
   const [chosen, setChosen] = useState(start.kind === "childOf" ? start.parents : []);
   const [child, setChild] = useState(start.kind === "parentOf" ? start.child : undefined);

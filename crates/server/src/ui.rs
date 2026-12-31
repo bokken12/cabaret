@@ -1,6 +1,10 @@
 //! The web UI's files, as its build leaves them.
 
-use std::{borrow::Cow, collections::BTreeMap};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 
 use cabaret_lib::Result;
 
@@ -21,10 +25,12 @@ pub enum Signing {
     Out,
 }
 
-/// What the UI is drawn in, which says what of signing it offers.
+/// What the UI is drawn in, which says which build it is and what of signing it offers.
 const ROOT: &str = "<div id=\"root\"";
 
 pub struct Ui {
+    /// What tells this build from others, for a page to notice that it is of an earlier one.
+    pub build: String,
     document: Cow<'static, str>,
     /// By the path each is served at, with its type.
     assets: BTreeMap<String, (&'static str, Cow<'static, str>)>,
@@ -75,8 +81,11 @@ impl Ui {
             assets.insert(format!("/{path}"), (content_type, text));
         }
         let document = document.expect("the UI has a document");
+        let mut hasher = DefaultHasher::new();
+        (&document, &assets).hash(&mut hasher);
+        let build = format!("{:016x}", hasher.finish());
         assert_eq!(document.matches(ROOT).count(), 1, "the UI is drawn in one place");
-        Self { document, assets }
+        Self { build, document, assets }
     }
 
     /// Whether the UI has a page at `path`.
@@ -85,11 +94,11 @@ impl Ui {
     /// The one document of every page, for a visitor who can do `signing`.
     pub fn document(&self, signing: Option<Signing>) -> String {
         let signing = match signing {
-            None => return self.document.clone().into_owned(),
-            Some(Signing::In) => "in",
-            Some(Signing::Out) => "out",
+            None => "",
+            Some(Signing::In) => " data-signing=\"in\"",
+            Some(Signing::Out) => " data-signing=\"out\"",
         };
-        self.document.replacen(ROOT, &format!("{ROOT} data-signing=\"{signing}\""), 1)
+        self.document.replacen(ROOT, &format!("{ROOT} data-build=\"{}\"{signing}", self.build), 1)
     }
 
     /// What is at `path`, with its type.

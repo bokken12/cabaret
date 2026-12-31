@@ -19,7 +19,7 @@ use cabaret_types::{
 use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
 use crate::{
-    concerns::{OpenChange, WorkspaceState},
+    concerns::{OpenChange, OpenChanges, WorkspaceState},
     crs,
     review::carry_review,
     sync::Exported,
@@ -146,7 +146,8 @@ impl Cabaret {
     pub fn changes(&self) -> Result<BTreeSet<ChangeId>> { self.store.query(|txn| txn.changes()) }
 
     /// The changes not archived, by id.
-    pub fn open_changes(&self) -> Result<Vec<OpenChange>> {
+    pub fn open_changes(&self) -> Result<OpenChanges> {
+        let version = self.version(None)?;
         self.store.query(|txn| {
             let mut open = Vec::new();
             for id in txn.changes()? {
@@ -160,7 +161,7 @@ impl Cabaret {
                     });
                 }
             }
-            Ok(open)
+            Ok(OpenChanges { version, open })
         })
     }
 
