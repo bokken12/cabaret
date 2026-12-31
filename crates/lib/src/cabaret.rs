@@ -1320,6 +1320,8 @@ fn track_origin_head(repo: &gix::Repository) -> Result<()> {
     Ok(())
 }
 
+// CR-someday(joel): It would seem better if `next_step` could just be a function of a change rather than depend on the
+// viewer. Perhaps the results could contain information about who the next steps were for.
 /// What stands between a change adding `crs` and landing; `None` for one that cannot land: a root,
 /// or an archived one, unless it was since pushed past.
 fn next_step<'txn>(
