@@ -5,6 +5,7 @@ use gix::{
     diff::blob::{InternedInput, Token},
 };
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use crate::{
     comments::Comments,
@@ -17,7 +18,6 @@ use crate::{
 
 /// How soon a `CR` asks to be done, as what follows the word says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "lowercase"))]
 pub enum CrKind {
     /// A bare `CR`: within the change that adds it.
     Now,
@@ -25,6 +25,18 @@ pub enum CrKind {
     Soon,
     /// `CR-someday`
     Someday,
+}
+
+/// How a [`Cr`] stands to whoever reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum CrStanding {
+    /// It asks them to act within the change.
+    Yours,
+    /// It asks only others to.
+    Others,
+    /// It is put off, whoever it asks.
+    Later,
 }
 
 /// Whom a [`Cr`] asks to act.
@@ -125,6 +137,15 @@ impl Cr {
     /// Whether this asks `viewer`, as one of the `owners` of the change it is read in or not.
     pub fn asks(&self, viewer: &Identity, owners: &BTreeSet<Identity>) -> bool {
         self.asked_of(owners).contains(viewer)
+    }
+
+    /// How this stands to `viewer`, read in a change of `owners`.
+    pub fn standing(&self, viewer: &Identity, owners: &BTreeSet<Identity>) -> CrStanding {
+        match self.kind {
+            CrKind::Now if self.asks(viewer, owners) => CrStanding::Yours,
+            CrKind::Now => CrStanding::Others,
+            CrKind::Soon | CrKind::Someday => CrStanding::Later,
+        }
     }
 
     /// Whether `viewer` wrote this and waits on another to act on it.

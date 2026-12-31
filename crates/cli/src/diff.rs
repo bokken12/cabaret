@@ -1,7 +1,7 @@
 //! Diffs as `git diff` shows them, so that people, agents and git tools alike can read them.
 
 use cabaret_lib::{
-    ChangedFile, FileVersion, Hunk, Hunks,
+    ChangedFile, FileVersion, Hunks,
     gix::bstr::{BString, ByteVec},
 };
 
@@ -39,16 +39,8 @@ pub fn unified(file: &ChangedFile, before: Option<&FileVersion>, after: Option<&
         Hunks::Text(hunks) => hunks,
     };
     diff.push_str(format!("--- {a}\n+++ {b}\n"));
-    for Hunk { header, lines } in hunks {
-        diff.push_str(format!("{header}\n"));
-        for (change, line) in lines {
-            diff.push_char(change.prefix());
-            diff.extend_from_slice(&line);
-            // As git marks a line its file ends without ending.
-            if !line.ends_with(b"\n") {
-                diff.push_str("\n\\ No newline at end of file\n");
-            }
-        }
+    for hunk in hunks {
+        diff.extend_from_slice(&hunk.unified());
     }
     diff
 }

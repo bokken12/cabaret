@@ -17,8 +17,8 @@ use std::{
 };
 
 use cabaret_lib::{
-    Cabaret, ChangeId, ChangeSnapshot, ChangedFile, DiffView, Error, ForgeChangeId, HomeDetail, HomeStatus, Identity,
-    Landing, Pathspec, Result, Reviewing, RevisionId, TreeId, WorkspaceState,
+    Actor, Cabaret, ChangeId, ChangeSnapshot, ChangedFile, CheckedOutAt, Concern, DiffView, Error, ForgeChangeId,
+    Freshness, Identity, Landing, Pathspec, Result, Reviewing, RevisionId, Task, TreeId, What, WorkspaceState,
     log::{self, EventPlace, ForgeEvent, Format, LogAction},
     safeguard::SafeguardKind,
 };
@@ -73,50 +73,87 @@ pub fn outcome<T>(attempt: Result<T>, done: impl FnOnce(T) -> String) -> String 
 /// [`outcome`] of what has nothing to say when done.
 pub fn shown(attempt: Result<()>) -> String { outcome(attempt, |()| "done".to_owned()) }
 
-/// Each section of `viewer`'s home, its changes a line each: those it is about with what it says of
-/// them, and their ancestors with only the changes they are on.
+/// What concerns `viewer`, by why: what waits on them, what they wait on, and what is checked out here. Each
+/// has its changes a line each: those it is about with what there is to say of them, and their ancestors with only
+/// their parents.
 pub fn home_facts(cabaret: &Cabaret, viewer: &Identity) -> String {
-    let home = cabaret.home(viewer).unwrap();
-    let sections = home.sections().map(|(section, graph)| {
-        let mut out = format!("{}\n", section.heading());
-        for (key, node) in &graph.nodes {
-            out.push_str(&cabaret_lib::name(&key.change, node.title.as_deref()));
-            if key.land.is_some() {
+    let concerns = cabaret.acting_as(Actor::Viewer(viewer.clone())).concerns().unwrap();
+    let step = |concern: &Concern| Some(concern.shepherding.as_ref()?.next_step.as_ref()?.to_string());
+    let crs = |crs: usize| (crs > 0).then(|| format!("CRs: {crs}"));
+    let inbox = |concern: &Concern| {
+        let Task { what, urgency } = concern.task.as_ref()?;
+        let (what, asking) = match what {
+            What::Review { files } => (Some(format!("{files} to review")), concern.asking),
+            What::Endorse => (Some("endorse".to_owned()), concern.asking),
+            What::FixCrs => (Some("fix CRs".to_owned()), 0),
+            What::NextStep => (step(concern), concern.asking),
+        };
+        Some(what.into_iter().chain(crs(asking)).chain([format!("{urgency:?}")]).collect())
+    };
+    let outbox = |concern: &Concern| {
+        (concern.shepherding.is_some() || concern.awaited > 0)
+            .then(|| step(concern).into_iter().chain(crs(concern.awaited)).collect())
+    };
+    let workspaces = |concern: &Concern| {
+        let CheckedOutAt { path, state, .. } = concern.workspace.as_ref()?;
+        let state = match state {
+            WorkspaceState::Clean => "",
+            WorkspaceState::Uncommitted => " uncommitted",
+            WorkspaceState::Missing => " missing",
+        };
+        Some(vec![format!("in {path}{state}")])
+    };
+    let section = |heading: &str, about: &dyn Fn(&Concern) -> Option<Vec<String>>| {
+        let changes = &concerns.changes;
+        let mut shown: BTreeSet<&ChangeId> = BTreeSet::new();
+        let mut frontier: Vec<&ChangeId> = Vec::new();
+        for concern in changes.iter().filter(|concern| about(concern).is_some()) {
+            // A land is shown by itself, over the parents of the change as it was then.
+            match concern.land {
+                Some(_) => frontier.extend(&concern.parents),
+                None => frontier.push(&concern.change),
+            }
+        }
+        while let Some(id) = frontier.pop() {
+            if shown.insert(id) {
+                let current = changes.iter().find(|concern| concern.land.is_none() && concern.change == *id);
+                frontier.extend(&current.unwrap().parents);
+            }
+        }
+        let mut out = format!("{heading}\n");
+        for concern in changes {
+            let facts = about(concern);
+            if facts.is_none() && (concern.land.is_some() || !shown.contains(&concern.change)) {
+                continue;
+            }
+            out.push_str(&cabaret_lib::name(&concern.change, concern.title.as_deref()));
+            if concern.land.is_some() {
                 out.push_str(" (as landed)");
             }
-            if node.archived {
+            if concern.archived {
                 out.push_str(" (archived)");
             }
-            if !node.parents.is_empty() {
-                let parents = node.parents.iter().map(|parent| parent.change.to_string()).collect::<Vec<_>>();
+            if !concern.parents.is_empty() {
+                let parents = concern.parents.iter().map(ToString::to_string).collect::<Vec<_>>();
                 write!(out, " on {}", parents.join(", ")).unwrap();
             }
-            if let Some(HomeDetail { status, crs, urgency }) = &node.detail {
-                let status = status.as_ref().map(|status| match status {
-                    HomeStatus::Review { files } => format!("{files} to review"),
-                    HomeStatus::Endorse => "endorse".to_owned(),
-                    HomeStatus::FixCrs => "fix CRs".to_owned(),
-                    HomeStatus::Owned { next_step } => next_step.to_string(),
-                    HomeStatus::Workspace { path, state } => {
-                        let state = match state {
-                            WorkspaceState::Clean => "",
-                            WorkspaceState::Uncommitted => " uncommitted",
-                            WorkspaceState::Missing => " missing",
-                        };
-                        format!("in {}{state}", path.display())
-                    }
-                });
-                let crs = (*crs > 0).then(|| format!("CRs: {crs}"));
-                let urgency = urgency.map(|urgency| format!("{urgency:?}"));
-                let facts = status.into_iter().chain(crs).chain(urgency).collect::<Vec<_>>();
+            if let Some(facts) = facts {
                 write!(out, ": {}", facts.join(" · ")).unwrap();
             }
             out.push('\n');
         }
         out
-    });
-    let freshness = home.freshness().map(|freshness| freshness + "\n");
-    sections.chain(freshness).collect::<Vec<_>>().join("\n")
+    };
+    let mut sections = vec![section("Inbox", &inbox), section("Outbox", &outbox)];
+    if concerns.changes.iter().any(|concern| concern.workspace.is_some()) {
+        sections.push(section("Workspaces", &workspaces));
+    }
+    match cabaret.latest(None).unwrap().synced {
+        Freshness::Alone => {}
+        Freshness::Never => sections.push("never synced with origin\n".to_owned()),
+        Freshness::At { .. } => sections.push("synced with origin\n".to_owned()),
+    }
+    sections.join("\n")
 }
 
 /// Picks below the number asked for, the same ones each time for a `seed`.

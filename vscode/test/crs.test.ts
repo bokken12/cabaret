@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { type PlacedCr } from "@cabaret/node";
 import * as vscode from "vscode";
 
-import { crStyle, Inheritance } from "../src/crStyles.js";
+import { Inheritance } from "../src/crStyles.js";
 import { feature } from "./fixture.js";
 
 suite("CRs", () => {
@@ -50,10 +50,11 @@ suite("CRs", () => {
     const file = join(folder, "src/crs.txt");
     writeFileSync(file, "first\n// CR: second\n");
     try {
-      await vscode.commands.executeCommand("cabaret.openLine", feature, {
-        kind: "file",
+      await vscode.commands.executeCommand("cabaret.goTo", {
+        kind: "line",
+        change: feature,
         path: "src/crs.txt",
-        line: 1,
+        line: 2,
       });
       const editor = vscode.window.activeTextEditor;
       assert.equal(editor?.document.uri.fsPath, file);
@@ -66,16 +67,16 @@ suite("CRs", () => {
 });
 
 suite("CR styles", () => {
-  const cr = (line: number, text: string, asksYou = true, kind: PlacedCr["kind"] = "now"): PlacedCr => {
-    return { path: "f", line, start: 0, end: 2, text, kind, asksYou };
+  const cr = (line: number, text: string, standing: PlacedCr["standing"] = "yours"): PlacedCr => {
+    return { path: "f", line, start: 0, end: 2, text, standing };
   };
 
   test("inherited ones stay so through unsaved edits", () => {
     const inheritance = new Inheritance();
-    const saved = [cr(0, "parent's"), cr(1, "own"), cr(2, "copied"), cr(3, "copied"), cr(4, "off", true, "soon")];
+    const saved = [cr(0, "parent's"), cr(1, "own"), cr(2, "copied"), cr(3, "copied"), cr(4, "off", "later")];
     inheritance.save(saved, new Set([1, 3, 4]));
     const styles = (crs: PlacedCr[], clean: boolean) =>
-      crs.map((each) => `${each.text}: ${crStyle(each, inheritance.has(each, clean))}`);
+      crs.map((each) => `${each.text}: ${inheritance.has(each, clean) ? "inherited" : each.standing}`);
     assert.deepEqual(styles(saved, true), [
       "parent's: inherited",
       "own: yours",
@@ -83,7 +84,7 @@ suite("CR styles", () => {
       "copied: yours",
       "off: later",
     ]);
-    assert.deepEqual(styles([cr(3, "parent's"), cr(4, "own"), cr(9, "new"), cr(10, "for another", false)], false), [
+    assert.deepEqual(styles([cr(3, "parent's"), cr(4, "own"), cr(9, "new"), cr(10, "for another", "others")], false), [
       "parent's: inherited",
       "own: yours",
       "new: yours",

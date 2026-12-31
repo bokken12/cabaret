@@ -1,122 +1,65 @@
-import { type ChangeId, type Route } from "@cabaret/node";
+import type { ChangeId } from "@cabaret/ui/messages";
 import * as vscode from "vscode";
 
-import {
-  addOwner,
-  addParent,
-  createChild,
-  createParent,
-  planDeleteWorkspaces,
-  planLand,
-  planToggleArchived,
-  removeOwner,
-  removeParent,
-} from "./actions.js";
-import { commitAll, commitSelected, discardSelected } from "./commits.js";
 import { CrHighlights } from "./crHighlights.js";
 import { CrProblems } from "./crs.js";
-import { DESCRIPTION_SCHEME, DescriptionProvider, editDescription, editTitle } from "./descriptions.js";
-import { BLOB_SCHEME, BlobProvider } from "./fileDiffs.js";
-import { mark, step, stepIn, stepOut, switchView } from "./navigate.js";
-import { updatePageContext } from "./pageContext.js";
-import { registerPerspective } from "./perspective.js";
-import { onChange, parentForNewChange } from "./pickChange.js";
 import { syncPeriodically, watchRepository } from "./repository.js";
-import { HOME, type Location } from "./routes.js";
-import { action, doEach, sequence } from "./sequence.js";
-import { Pages } from "./pages.js";
-import { command, perform, reporting, viewedCabaret } from "./session.js";
-import { gotoWorkspace, openInWorkspace, takeHandoff } from "./workspaces.js";
+import { openCabaret, reporting } from "./session.js";
+import { changePage, HOME, Ui } from "./ui.js";
+import { type Destination, goTo, takeHandoff } from "./workspaces.js";
 
 export function activate(context: vscode.ExtensionContext) {
   let watching: vscode.Disposable | undefined;
-  const rendering = () => {
-    // From the first page rendered, as a window not on a repository has none to watch or sync with.
-    watching ??= vscode.Disposable.from(
-      watchRepository(() => pages.refreshOpen()),
-      syncPeriodically(),
-    );
-  };
-  const pages: Pages = new Pages(context.extensionUri, rendering);
+  const ui: Ui = new Ui(context.extensionUri, {
+    // From when it is first shown, as a window not on a repository has none to watch or sync with.
+    onShow: () => {
+      watching ??= vscode.Disposable.from(
+        watchRepository(async () => ui.moved()),
+        syncPeriodically(),
+      );
+    },
+    goTo: (destination) => goTo(context, ui, destination),
+  });
   const problems = new CrProblems();
-  const highlights = new CrHighlights(problems.onDidFind);
+  const command = (name: string, run: () => Promise<void>) =>
+    vscode.commands.registerCommand(name, () => reporting(run));
   context.subscriptions.push(
     problems,
-    highlights,
-    pages.register(),
+    new CrHighlights(problems.onDidFind),
+    ui,
     new vscode.Disposable(() => watching?.dispose()),
-    vscode.workspace.registerTextDocumentContentProvider(BLOB_SCHEME, new BlobProvider()),
-    vscode.workspace.registerFileSystemProvider(DESCRIPTION_SCHEME, new DescriptionProvider(), {
-      isCaseSensitive: true,
-    }),
     // Coming back to the window, as from a terminal, is when changes made outside it show up.
     vscode.window.onDidChangeWindowState(({ focused }) => {
       if (focused) {
-        void reporting(() => pages.refreshOpen());
+        ui.moved();
         void problems.refresh();
       }
     }),
-    // Saving a file changes what the workspace page shows, saving a description the show page.
     vscode.workspace.onDidSaveTextDocument(() => {
-      void reporting(() => pages.refreshOpen());
+      ui.moved();
       void problems.refresh();
     }),
-    // A switch updates the active editor and the tab model separately, so recompute on either.
-    vscode.window.onDidChangeActiveTextEditor(() => updatePageContext()),
-    vscode.window.tabGroups.onDidChangeTabs(() => updatePageContext()),
-    vscode.commands.registerCommand("cabaret.openPage", (route: Route) => reporting(() => pages.open(route))),
-    vscode.commands.registerCommand("cabaret.openLine", (change: ChangeId, location: Location) =>
-      reporting(() => openInWorkspace(context, viewedCabaret(), change, location)),
-    ),
-    registerPerspective(pages),
-    command("cabaret.home", () => pages.open(HOME)),
-    onChange("cabaret.showChange", pages, (_, change) => pages.open({ kind: "Show", change })),
-    command("cabaret.diff", (cabaret) => switchView(cabaret, pages, "diff")),
-    command("cabaret.review", (cabaret) => switchView(cabaret, pages, "review")),
-    onChange("cabaret.workspaceDiff", pages, (_, change) => pages.open({ kind: "Files", view: "workspace", change })),
+    command("cabaret.home", async () => ui.show(HOME)),
+    command("cabaret.showChange", async () => ui.show(changePage(await checkedOutHere()))),
+    command("cabaret.workspaceDiff", async () => ui.show(changePage(await checkedOutHere(), "workspace"))),
     command("cabaret.showCrs", () => problems.show()),
-    action("cabaret.editTitle", pages, editTitle),
-    onChange("cabaret.editDescription", pages, (_, change) => editDescription(change)),
-    command("cabaret.stepIn", (cabaret) => stepIn(context, cabaret, pages)),
-    command("cabaret.stepOut", () => stepOut(pages)),
-    command("cabaret.refresh", () => pages.refreshOpen()),
-    vscode.commands.registerCommand("cabaret.mark", (clicked?: unknown) =>
-      // A page's context menu passes what was clicked too, but its cursor is already there.
-      reporting(() => mark(viewedCabaret(), pages, clicked instanceof vscode.Uri ? clicked : undefined)),
+    vscode.commands.registerCommand("cabaret.goTo", (destination: Destination) =>
+      reporting(() => goTo(context, ui, destination)),
     ),
-    command("cabaret.stepUp", (cabaret) => step(cabaret, pages, "up")),
-    command("cabaret.stepDown", (cabaret) => step(cabaret, pages, "down")),
-    action("cabaret.createChange", pages, createChild, (cabaret) => cabaret.trunk()),
-    action("cabaret.createChild", pages, createChild, parentForNewChange),
-    action("cabaret.createParent", pages, createParent),
-    action("cabaret.addOwner", pages, addOwner),
-    action("cabaret.removeOwner", pages, removeOwner),
-    action("cabaret.addParent", pages, addParent),
-    action("cabaret.removeParent", pages, removeParent),
-    action("cabaret.fixParents", pages, (cabaret, change) => perform(cabaret, { kind: "FixParents", change })),
-    sequence("cabaret.land", pages, planLand),
-    sequence("cabaret.rebase", pages, (cabaret) => doEach(cabaret, "rebase")),
-    sequence("cabaret.toggleArchived", pages, planToggleArchived),
-    sequence("cabaret.toggleEndorsed", pages, (cabaret) => doEach(cabaret, "toggle-endorsed")),
-    sequence("cabaret.widenReviewing", pages, (cabaret) => doEach(cabaret, "widen-reviewing")),
-    action("cabaret.commitAll", pages, commitAll),
-    action("cabaret.commitSelected", pages, (cabaret, change) => commitSelected(cabaret, pages, change)),
-    action("cabaret.discardSelected", pages, (cabaret, change) => discardSelected(cabaret, pages, change)),
-    sequence("cabaret.createWorkspace", pages, (cabaret) => ({
-      step: async (change) => ({
-        report: `created a workspace for ${await cabaret.called(change)} at ${await cabaret.workspaceAdd(change)}`,
-        complete: true,
-      }),
-    })),
-    sequence("cabaret.deleteWorkspace", pages, planDeleteWorkspaces),
-    command("cabaret.gotoWorkspace", (cabaret) => gotoWorkspace(context, cabaret, pages)),
   );
-  updatePageContext();
   // Leaderkey scans `leaderkey.overrides.*` contributions when it activates, which can precede
   // this extension registering its own; a rescan picks the bindings up either way.
   if (vscode.extensions.getExtension("JimmyZJX.leaderkey") !== undefined) {
     void vscode.commands.executeCommand("leaderkey.refreshConfigs").then(undefined, () => undefined);
   }
   problems.start();
-  void reporting(() => takeHandoff(context, pages));
+  void reporting(() => takeHandoff(context, ui));
+}
+
+async function checkedOutHere(): Promise<ChangeId> {
+  const change = await openCabaret().currentChange();
+  if (change === null) {
+    throw new Error("no change is checked out here");
+  }
+  return change as ChangeId;
 }

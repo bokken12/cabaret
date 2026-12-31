@@ -1,49 +1,19 @@
-//! What pages show, as data for each frontend to present in its own way.
+//! What there is to know of a change, as data.
 
-use std::{collections::BTreeSet, fmt, num::NonZeroUsize, path::PathBuf};
-
-use cabaret_types::{
-    ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, Hunks, Identity, Land, Lands,
-    LineCounts, RepoPath, RevisionId,
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    num::NonZeroUsize,
+    path::PathBuf,
 };
+
+use cabaret_types::{ChangeId, ChangeIdRef, ChangeSnapshot, ConflictMarker, Cr, Identity, Land, Lands, RepoPath};
 use nonempty_collections::{NEBTreeMap, NEBTreeSet};
+use serde::{Deserialize, Serialize};
 use strum::{Display, EnumString};
+use ts_rs::TS;
 
-use crate::{
-    home::{Home, HomeSection},
-    text,
-};
-
-/// What a [`Route`] leads to.
-pub enum Page {
-    Home { home: Home, section: HomeSection },
-    Change(ChangePage),
-}
-
-/// One page of a change, which its tabs lead between.
-pub struct ChangePage {
-    pub id: ChangeId,
-    /// The commit that made the land the change is shown as left by; `None` for as it now is.
-    pub land: Option<RevisionId>,
-    pub title: Option<String>,
-    pub tip: RevisionId,
-    pub counts: TabCounts,
-    pub body: ChangeBody,
-}
-
-pub enum ChangeBody {
-    Overview(Box<Overview>),
-    /// The files `view` diffs, with their line counts where they were counted.
-    Files {
-        view: DiffView,
-        files: Vec<(ChangedFile, Option<LineCounts>)>,
-    },
-    /// The lines `view` diffs in each file.
-    Diff {
-        view: DiffView,
-        files: Vec<(ChangedFile, Hunks)>,
-    },
-}
+use crate::text;
 
 /// A change as a whole, over the changes landed in it.
 pub struct Overview {
@@ -76,18 +46,6 @@ pub struct LeftLanded {
     pub files: NonZeroUsize,
 }
 
-impl ChangePage {
-    pub fn at(&self) -> ChangeAt<'_> { ChangeAt { change: &self.id, land: self.land } }
-
-    /// The view it lists or diffs the files of; `None` for the overview.
-    pub fn view(&self) -> Option<DiffView> {
-        match &self.body {
-            ChangeBody::Overview(_) => None,
-            ChangeBody::Files { view, .. } | ChangeBody::Diff { view, .. } => Some(*view),
-        }
-    }
-}
-
 impl Overview {
     /// It drawn as text.
     pub fn text(&self, id: &ChangeIdRef) -> String {
@@ -100,7 +58,8 @@ impl Overview {
 }
 
 /// The first thing standing between a change and landing, in the order they must be resolved.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum NextStep {
     /// It is archived, and its branch has since gained commits that nothing took in.
     Unarchive,
@@ -110,19 +69,23 @@ pub enum NextStep {
     FixParents,
     /// Files its tip holds conflict markers in; they are resolved before anything more is merged.
     ResolveConflicts {
+        #[ts(as = "Vec<RepoPath>")]
         files: NEBTreeSet<RepoPath>,
     },
     /// Parents it lags behind that hold conflict markers of their own, which a rebase would take on.
     ResolveParentConflicts {
+        #[ts(as = "Vec<ChangeId>")]
         parents: NEBTreeSet<ChangeId>,
     },
     /// Parents whose tips its bases lag behind.
     Rebase {
+        #[ts(as = "Vec<ChangeId>")]
         parents: NEBTreeSet<ChangeId>,
     },
     /// Obligations or role files at its tip that cannot be read, each with why; until they can,
     /// who must review is unknown.
     FixObligations {
+        #[ts(as = "BTreeMap<RepoPath, String>")]
         broken: NEBTreeMap<RepoPath, String>,
     },
     /// Origin's branch has commits this one does not, as where a workspace's uncommitted changes
@@ -137,16 +100,19 @@ pub enum NextStep {
     RequestReview,
     /// Owners with files left to review, since owners are to review every file of their changes.
     Review {
+        #[ts(as = "Vec<Identity>")]
         reviewers: NEBTreeSet<Identity>,
     },
     /// Its owners are done, and too few for it to go up for review by all.
     AddOwners,
     /// Owners yet to endorse it, since every owner is to approve a change before it lands.
     Endorse {
+        #[ts(as = "Vec<Identity>")]
         owners: NEBTreeSet<Identity>,
     },
     /// A change lands into one parent, so several must first coalesce by landing.
     LandParents {
+        #[ts(as = "Vec<ChangeId>")]
         parents: NEBTreeSet<ChangeId>,
     },
     Land {
@@ -193,7 +159,7 @@ impl NextStep {
     }
 
     /// What to do, followed by the changes it is to do with.
-    pub fn phrase(&self) -> (String, BTreeSet<ChangeId>) {
+    pub(crate) fn phrase(&self) -> (String, BTreeSet<ChangeId>) {
         match self {
             Self::Unarchive => ("unarchive for commits made since".to_owned(), BTreeSet::new()),
             Self::AddCode => ("add code".to_owned(), BTreeSet::new()),
@@ -228,9 +194,9 @@ impl NextStep {
 /// The three diffs of a change: `Diff` from its base to its tip, `Review` from the merge of its
 /// bases with what the reviewer last marked reviewed to its tip, and `Workspace` from its tip to
 /// what the workspace holding it has on disk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, EnumString, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
 #[strum(serialize_all = "lowercase")]
-#[cfg_attr(feature = "napi", napi_derive::napi(string_enum = "lowercase"))]
 pub enum DiffView {
     Diff,
     Review,
@@ -248,18 +214,6 @@ impl DiffView {
     }
 }
 
-/// A page a frontend opens.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(discriminant = "kind"))]
-pub enum Route {
-    /// One section of the home page.
-    Home { section: HomeSection },
-    /// `change` as it now is, or as the land that the commit `land` made left it.
-    Show { change: ChangeId, land: Option<RevisionId> },
-    /// The page listing the files `change`'s `view` diffs, of the change as [`Self::Show`] has it.
-    Files { view: DiffView, change: ChangeId, land: Option<RevisionId> },
-}
-
 /// Something of the workspace holding a change, on the device rendering its pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CheckedOut<T> {
@@ -267,12 +221,4 @@ pub enum CheckedOut<T> {
     Hidden,
     Nowhere,
     In(T),
-}
-
-/// How many files each view of a change diffs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TabCounts {
-    pub diff: usize,
-    pub review: usize,
-    pub workspace: CheckedOut<usize>,
 }

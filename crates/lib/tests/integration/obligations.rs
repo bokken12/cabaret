@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use cabaret_lib::{DiffView, Identity, Pathspec, Reviewing, Scope, safeguard::SafeguardKind};
+use cabaret_lib::{ChangeAt, DiffView, Identity, Pathspec, Reviewer, Reviewing, Scope, safeguard::SafeguardKind};
 use expect_test::expect;
 
 use super::fixture::{Fixture, alice, bob, carol, home_facts, id, landed_into, outcome};
@@ -560,4 +560,38 @@ fn rule_parent_gained_since_refuses_land_of_role_it_may_ask_for() {
     );
     expect!["refused: main has since changed obligations in services/.cabaret/obligations.toml; rebase first"]
         .assert_eq(&land(&fixture));
+}
+
+#[test]
+fn reviewers_come_with_how_far_they_are() {
+    let mut fixture = governed(&[(
+        ".cabaret/obligations.toml",
+        "[[rule]]\nfiles = [\"db/**\", \"docs/**\"]\nblock = \"bob@example.com & carol@example.com\"\n",
+    )]);
+    fixture.cabaret.add_owner(&id("child"), &"dana@example.com".parse().unwrap()).unwrap();
+    let progress = |fixture: &Fixture| -> String {
+        let id = id("child");
+        let detail = fixture.cabaret.detail(ChangeAt { change: &id, land: None }).unwrap();
+        let line = |Reviewer { who, owner, endorsed, files, left, blocks }: Reviewer| {
+            format!("{who}: {left} of {files} left, owner: {owner}, endorsed: {endorsed}, blocks: {blocks}\n")
+        };
+        detail.reviewers.into_iter().map(line).collect()
+    };
+    expect![[r#"
+        alice@example.com: 0 of 3 left, owner: true, endorsed: true, blocks: false
+        dana@example.com: 3 of 3 left, owner: true, endorsed: false, blocks: true
+        bob@example.com: 2 of 2 left, owner: false, endorsed: false, blocks: true
+        carol@example.com: 2 of 2 left, owner: false, endorsed: false, blocks: true
+    "#]]
+    .assert_eq(&progress(&fixture));
+    for (reviewer, file) in [(bob(), "db/schema.sql"), (carol(), "db/schema.sql"), (carol(), "docs/guide.md")] {
+        assert!(!mark(&mut fixture, &reviewer, file).starts_with("error"));
+    }
+    expect![[r#"
+        alice@example.com: 0 of 3 left, owner: true, endorsed: true, blocks: false
+        dana@example.com: 3 of 3 left, owner: true, endorsed: false, blocks: true
+        bob@example.com: 1 of 2 left, owner: false, endorsed: false, blocks: true
+        carol@example.com: 0 of 2 left, owner: false, endorsed: false, blocks: false
+    "#]]
+    .assert_eq(&progress(&fixture));
 }

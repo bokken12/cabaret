@@ -56,7 +56,7 @@ Leanings: JSON on the wire, a request type for each thing asked that names its r
 
 The UI does not know which transport it runs over. What differs between hosts, such as opening a file in an editor, it is given or not given, rather than given a stub.
 
-- **The browser** uses HTTP, from the Rust server, which also serves the UI's built files. Node builds those files but does not run in the deployment.
+- **The browser** uses HTTP, from the Rust server, which also serves the UI's built files. A release of the server has them built into it, so there is one file to deploy; Node builds them but does not run in the deployment.
 - **VS Code** uses NAPI, through the extension host. A local server would unify the transports, but needs starting, stopping, a port, authentication and version matching, for the reasons `vscode.md` chose NAPI. If NAPI proves the more awkward, this can be revisited without the UI noticing.
 
 `cab` may later serve the same UI locally.
@@ -69,7 +69,9 @@ The UI draws its own dialogs, pickers, prompts and menus, right-click menus incl
 
 Leanings:
 
-- Data from the core is a cache, refetched after an action or when told something moved, rather than edited in place.
+- Data from the core is a cache, refetched after an action or once something moved, rather than edited in place.
+- What pages show says the `Version` it was read at: a hash of the refs of a change and its parents, or of every change. A page in view asks for the latest one, and fetches again when it differs. A change's page asks often, since in a busy repository little of what moves is its own; home asks less often, since there something always has. Asking is cheap and needs no record of who is watching, where a connection held open for each tab would save only the asking.
+- A diff being read stays as it was until its reader asks for the latest.
 - URLs are whatever suits the UI and reads well when shared. None need outlive the old ones.
 - Page keys are handled by the UI in both hosts, from one list.
 - Colors are CSS variables, which VS Code's own fill in the webview.
@@ -84,25 +86,28 @@ What is kept, having been thought through:
 
 - **An inbox and an outbox.** What waits on you, and what you wait on.
 - **Home as a graph.** Each change is one row, set in by its depth in the stack, with lines drawn to every one of its parents. No change is repeated, and no parent is left to a note beside it. Where each change has one parent this reads as a simple tree. Ancestors there only for context are set apart from the changes a section is about. `home.md` has the reasoning.
+- **A change's page answers "what now?" first.** Its next step comes with why and one button to take it, then its life as stages (draft, owners, everyone, land), each a way to put it there. Review shows how far each person is, those waited on standing out. Sections with nothing in them are left out, so that what there is stays findable. Everything is edited where it is shown.
 - **Keys for everything, and everything without keys.** As `keybindings.md` has it.
 
 ### Diffs
 
-Rust says what a view diffs, and the UI draws it. The leaning is to draw with `@pierre/diffs`, behind a component of our own since its API is still moving.
+Rust says what a view diffs, down to the hunks, so that line counts and every frontend agree. The UI draws them with `@pierre/diffs`, behind a component of our own since its API is still moving. It draws only the lines in view, which keeps a diff of tens of thousands of lines smooth, and loads only once a diff is opened, with each language on its own.
 
-VS Code keeps its native diffs for now, since they can be edited in place and have go-to-definition. The page's own diff is built for the browser first. Whether it should replace the native one is a question for once it can be tried.
+One file is shown at a time, across the whole window, with the rest of its view a key away. That keeps marking a file and moving to the next one motion. Several can be selected to be read, and marked, together. Changing tabs keeps to the same files, so that one can be compared as a whole and as what is left to review.
+
+The same page is VS Code's diff too, rather than its native one, so that both hosts look and work alike. What that gives up is editing in place and go-to-definition. In their stead a diff has a cursor, and Enter goes to its line in the file itself, in the change's workspace, offering to check the change out or create a workspace if it has none. Code is highlighted as the editor's theme does, which the extension reads from the theme's own file.
 
 ## The Hosts
 
-**The extension** becomes a host for the UI, along with what VS Code alone can do: native diffs and the keys on them, `CR` highlights, and palette commands. Where a command and a page do the same thing, it is written once, in the UI: a command that has something to ask, even one run from a native diff, brings up the UI to ask it.
+**The extension** becomes a host for the UI, along with what VS Code alone can do: opening a file to edit, `CR` highlights, and palette commands. Where a command and a page do the same thing, it is written once, in the UI: a command that has something to ask brings up the UI to ask it.
 
-**The server** keeps its auth, sync scheduling and exports. Pages it writes itself move to the UI. Telling open tabs of changes likely means holding a connection for each, which `tiny_http` and its few blocking workers are not suited to; `axum` is the likely replacement. A tab left open across a deployment must notice that its UI is old.
+**The server** keeps its auth, sync scheduling and exports. Pages it writes itself move to the UI. A tab in view asks every few seconds whether what it shows is still as it was, and says so when its UI is older than the server's.
 
 ## What Goes
 
 HTML written in Rust, and what exists to work around it: forms as the encoding of actions, notices in cookies, pages fetched to find a button in, and rendering that branches on its host. Much of the NAPI surface should go with it.
 
-`cabaret-page` goes too, its facts moving to the API and what the CLI prints moving to the CLI.
+`cabaret-page` stays only for what `cab` prints: a change and its files, as text.
 
 ## Testing
 

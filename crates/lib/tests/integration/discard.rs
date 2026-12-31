@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use cabaret_lib::{DiffView, Pathspec};
 use expect_test::expect;
+use nonempty_collections::NEBTreeSet;
 
 use super::{
     fixture::{Fixture, id, worktree},
@@ -151,4 +152,28 @@ fn linked_workspace_discards_its_own_files() {
 fn change_without_workspace_refuses() {
     let fixture = two_changes();
     expect!["error: two is not checked out in any workspace"].assert_eq(&discard(&fixture, "two", &[]));
+}
+
+#[test]
+fn what_was_saved_since_it_was_shown_is_kept() {
+    let fixture = two_changes();
+    fixture.write("one.txt", "one, edited\n");
+    fixture.write("added.txt", "added\n");
+    let shown = fixture.cabaret.view_diff(&id("one"), DiffView::Workspace, &[]).unwrap().saved.unwrap();
+    let discard = |path: &str| {
+        let paths = NEBTreeSet::new(path.parse().unwrap());
+        match fixture.cabaret.discard_shown(&id("one"), &paths, shown) {
+            Ok(()) => "discarded".to_owned(),
+            Err(error) => format!("{error:?}"),
+        }
+    };
+    fixture.write("one.txt", "one, edited again\n");
+    expect!["one.txt has changed since it was shown, so nothing was discarded"].assert_eq(&discard("one.txt"));
+    expect!["discarded"].assert_eq(&discard("added.txt"));
+    expect![[r#"
+        dirty
+        main.txt "main\n"
+        one.txt "one, edited again\n"
+    "#]]
+    .assert_eq(&fixture.worktree());
 }

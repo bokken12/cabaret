@@ -8,7 +8,6 @@ use crate::{
 /// A change's state as of some instant, its log and branch read together, detached from any
 /// transaction.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct ChangeSnapshot {
     pub tip: RevisionId,
     /// What the tip is measured against.

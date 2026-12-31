@@ -556,12 +556,9 @@ fn base_on_two_parents_is_same_commit_everywhere() {
 }
 
 #[test]
-fn joins_come_after_every_parent_and_land_once_left_with_one() {
+fn joins_land_once_left_with_one_parent() {
     let fixture = scene();
     let changes = ["fork-join", "fork-right", "fork-left", "fork-base", "single"].map(id);
-    let order = fixture.cabaret.parents_first(changes.clone().into()).unwrap();
-    expect![[r#"["fork-base", "single", "fork-left", "fork-right", "fork-join"]"#]].assert_eq(&format!("{order:?}"));
-
     let mut left = BTreeSet::from(changes);
     let mut landed = Vec::new();
     let allow = BTreeSet::from([

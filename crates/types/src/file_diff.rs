@@ -3,7 +3,6 @@ use crate::{changed_file::ChangedFile, revision::RevisionId};
 /// A file with the revisions holding each side of its diff, the before side at the path it
 /// comes from: `before` is `None` just when it is added, and `after` just when it is deleted.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "napi", napi_derive::napi(object, object_from_js = false))]
 pub struct FileDiff {
     pub file: ChangedFile,
     pub before: Option<RevisionId>,

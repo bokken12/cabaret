@@ -1,8 +1,8 @@
 //! Both sides of each file a change's view diffs, as of the tip they were read at.
 
-use std::{collections::BTreeSet, fmt::Write};
+use std::{collections::BTreeSet, fmt::Write, fs};
 
-use cabaret_lib::{DiffView, FileDiff, Pathspec, RepoPath, RevisionId};
+use cabaret_lib::{ChangeAt, Contents, DiffView, Diffed, DiffedFile, FileDiff, Pathspec, RepoPath, RevisionId};
 use expect_test::expect;
 use nonempty_collections::nebts;
 
@@ -240,4 +240,86 @@ fn files_are_in_reading_order_by_the_lines_the_change_adds() {
     let files = fixture.cabaret.view_files(&id("change"), DiffView::Diff, &[]).unwrap();
     expect![[r#"["store.rs", "app.rs"]"#]]
         .assert_eq(&format!("{:?}", files.iter().map(|file| file.path().to_string()).collect::<Vec<_>>()));
+}
+
+#[test]
+fn files_come_with_their_hunks_until_reviewed() {
+    let fixture = edited(
+        &[("file.txt", "1\n2\n3\n4\n5\n6\n"), ("old.txt", "a\nb\nc\nd\n")],
+        &[
+            ("file.txt", "1\n2\n3\n4\n5\nsix"),
+            ("new.txt", "a\nb\nc\nd\n"),
+            ("data", "\0"),
+            ("large", &"x".repeat(9 << 20)),
+        ],
+    );
+    fixture.remove("change", &["old.txt"]);
+    let change = id("change");
+    let diffed = |paths: &[&str]| {
+        let paths: Vec<_> = paths.iter().map(|path| path.parse().unwrap()).collect();
+        let Diffed { tip, files, .. } =
+            fixture.cabaret.diffed(ChangeAt::from(&*change), DiffView::Review, &paths).unwrap();
+        assert_eq!(tip, fixture.tip("change"));
+        files.iter().fold(String::new(), |mut out, DiffedFile { file, contents }| {
+            writeln!(out, "{file:?}\n{contents:?}").unwrap();
+            out
+        })
+    };
+    // `old.txt` is only where `new.txt` came from.
+    let mut out = diffed(&["large", "file.txt", "new.txt", "old.txt", "data"]);
+    fixture.cabaret.mark(&*change, &["file.txt".parse().unwrap()], None).unwrap();
+    out += "marked\n";
+    out += &diffed(&["file.txt", "data"]);
+    expect![[r#"
+        Added { path: "large" }
+        Large
+        Modified { path: "file.txt" }
+        Text { before: "1\n2\n3\n4\n5\n6\n", after: "1\n2\n3\n4\n5\nsix", hunks: "@@ -3,4 +3,4 @@\n 3\n 4\n 5\n-6\n+six\n\\ No newline at end of file\n", crs: [] }
+        Renamed { from: "old.txt", path: "new.txt" }
+        Text { before: "a\nb\nc\nd\n", after: "a\nb\nc\nd\n", hunks: "", crs: [] }
+        Added { path: "data" }
+        Binary
+        marked
+        Added { path: "data" }
+        Binary
+    "#]].assert_eq(&out);
+}
+
+/// Seen by the change's owner, with one from its parent, and more uncommitted.
+#[test]
+fn a_diffed_file_has_each_cr_the_change_adds_as_it_stands_to_the_reader() {
+    let inherited = "// CR: inherited\n";
+    let committed = format!("{inherited}let é = 1; // CR(bob@example.com): own\n// CR-soon: later\n");
+    let fixture = edited(&[("file.rs", inherited), ("other.rs", "")], &[("file.rs", &committed), ("other.rs", "//\n")]);
+    let change = id("change");
+    let workspace = fixture.cabaret.workspace_add(&change, None).unwrap();
+    let saved = format!("// CR(alice@example.com for bob@example.com): saved\n{committed}");
+    fs::write(workspace.join("file.rs"), saved).unwrap();
+    let mut out = String::new();
+    for view in [DiffView::Diff, DiffView::Workspace] {
+        let paths = ["file.rs", "other.rs"].map(|path| path.parse().unwrap());
+        writeln!(out, "{view}").unwrap();
+        for DiffedFile { file, contents } in
+            fixture.cabaret.diffed(ChangeAt::from(&*change), view, &paths).unwrap().files
+        {
+            let Contents::Text { crs, .. } = contents else { panic!("{file:?} is text") };
+            writeln!(out, "{}", file.path()).unwrap();
+            for cr in crs {
+                writeln!(out, "  {cr:?}").unwrap();
+            }
+        }
+    }
+    expect![[r#"
+        diff
+        file.rs
+          DiffedCr { line: 2, marker: 14..33, standing: Yours }
+          DiffedCr { line: 3, marker: 3..10, standing: Later }
+        other.rs
+        workspace
+        file.rs
+          DiffedCr { line: 1, marker: 3..44, standing: Others }
+          DiffedCr { line: 3, marker: 14..33, standing: Yours }
+          DiffedCr { line: 4, marker: 3..10, standing: Later }
+    "#]]
+    .assert_eq(&out);
 }

@@ -6,15 +6,12 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
-[features]
-napi = ["dep:napi", "dep:napi-derive", "cabaret-types/napi"]
-
 [dependencies]
 cabaret-types.workspace = true
-napi = { workspace = true, optional = true }
-napi-derive = { workspace = true, optional = true }
 nonempty-collections.workspace = true
+serde.workspace = true
 strum.workspace = true
+ts-rs.workspace = true
 
 [dev-dependencies]
 expect-test.workspace = true

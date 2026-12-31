@@ -1,6 +1,6 @@
 //! Pages drawn as plain text, for a terminal.
 
-use std::fmt;
+use std::{fmt, time::Duration};
 
 use cabaret_types::{
     ChangeAt, ChangeIdRef, ChangeSnapshot, ChangedFile, ConflictMarker, Cr, Lands, LineCounts, RevisionId,
@@ -153,3 +153,16 @@ fn as_landed(land: Option<RevisionId>) -> &'static str { land.map_or("", |_| AS_
 
 /// What a change is called wherever it is shown: its title, or its id when it has none.
 pub fn name(id: &ChangeIdRef, title: Option<&str>) -> String { title.map_or_else(|| id.to_string(), str::to_owned) }
+
+/// `age` in its largest whole unit, up to days.
+pub fn ago(age: Duration) -> String {
+    const UNITS: [(u64, &str); 3] = [(86400, "day"), (3600, "hour"), (60, "minute")];
+    let seconds = age.as_secs();
+    match UNITS.into_iter().find(|(unit, _)| seconds >= *unit) {
+        Some((unit, name)) => {
+            let count = seconds / unit;
+            format!("{count} {name}{} ago", if count == 1 { "" } else { "s" })
+        }
+        None => "just now".to_owned(),
+    }
+}

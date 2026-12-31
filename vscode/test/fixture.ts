@@ -1,11 +1,7 @@
 import * as assert from "node:assert/strict";
 
-/** The id of the change `.vscode-test.mjs` gave as `name`. */
-function change(name: string): string {
-  const id = process.env[name];
-  assert.ok(id, `no ${name}`);
-  return id;
-}
+const id = process.env["FEATURE"];
+assert.ok(id, "no FEATURE");
 
-export const early = change("EARLY");
-export const feature = change("FEATURE");
+/** The change `.vscode-test.mjs` has checked out, titled "feature". */
+export const feature = id;

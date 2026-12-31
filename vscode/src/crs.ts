@@ -63,7 +63,7 @@ export class CrProblems implements vscode.Disposable {
     if (search !== this.latest) {
       return;
     }
-    const asking = crs.filter(({ kind, asksYou }) => kind === "now" && asksYou);
+    const asking = crs.filter(({ standing }) => standing === "yours");
     this.problems.clear();
     for (const [path, inFile] of Map.groupBy(asking, (cr) => cr.path)) {
       const problems = inFile.map(({ line, start, end, text }) => {

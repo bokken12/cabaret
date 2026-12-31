@@ -13,7 +13,7 @@ pub struct FileTree<'a> {
 }
 
 /// A row of a [`FileTree`].
-pub enum FileEntry<'a> {
+enum FileEntry<'a> {
     File {
         name: String,
         file: &'a ChangedFile,
@@ -21,8 +21,6 @@ pub enum FileEntry<'a> {
     },
     Folder {
         name: String,
-        /// Every file under it, however deep.
-        files: Vec<&'a ChangedFile>,
         /// The lines of those counted, together.
         counts: Option<LineCounts>,
         entries: Vec<FileEntry<'a>>,
@@ -49,7 +47,7 @@ impl<'a> FileTree<'a> {
 
     /// Its files and folders in order. Only branching directories are folders of their own, so a
     /// lone path within one is part of the name it leads to.
-    pub fn entries(&self) -> Vec<FileEntry<'a>> {
+    fn entries(&self) -> Vec<FileEntry<'a>> {
         let mut entries = Vec::new();
         for (name, child) in &self.children {
             let mut name = (*name).to_owned();
@@ -74,7 +72,6 @@ impl<'a> FileTree<'a> {
                 let counts = text.reduce(|(a1, r1), (a2, r2)| (a1 + a2, r1 + r2));
                 entries.push(FileEntry::Folder {
                     name: format!("{name}/"),
-                    files: child.listed_files(),
                     counts: counts.map(|(added, removed)| LineCounts::Text { added, removed }),
                     entries: child.entries(),
                 });
@@ -82,9 +79,6 @@ impl<'a> FileTree<'a> {
         }
         entries
     }
-
-    /// Every file in the tree, in the order it draws them.
-    pub fn listed_files(&self) -> Vec<&'a ChangedFile> { self.listed().into_iter().map(|(file, _)| file).collect() }
 
     fn listed(&self) -> Vec<&'a (ChangedFile, Option<LineCounts>)> {
         self.children.iter().flat_map(|(_, child)| [child.files.clone(), child.listed()].concat()).collect()
@@ -123,7 +117,7 @@ fn draw(entries: &[FileEntry<'_>], f: &mut fmt::Formatter<'_>, prefix: Option<&s
 
 /// What happened to a file besides changing in place: how it got there, and from where, named
 /// alone when it stayed in its folder.
-pub fn origin(file: &ChangedFile) -> Option<String> {
+fn origin(file: &ChangedFile) -> Option<String> {
     let (verb, from) = match file {
         ChangedFile::Added { .. } | ChangedFile::Deleted { .. } | ChangedFile::Modified { .. } => return None,
         ChangedFile::Renamed { from, .. } => ("moved", from),

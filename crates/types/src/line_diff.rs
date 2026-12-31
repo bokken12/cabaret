@@ -1,15 +1,18 @@
 use gix::{
-    bstr::BString,
+    bstr::{BString, ByteVec},
     diff::blob::{
         Algorithm, Diff, InternedInput, UnifiedDiff, diff_with_slider_heuristics,
         unified_diff::{ConsumeHunk, ContextSize, DiffLineKind, HunkHeader},
     },
 };
+use serde::Serialize;
+use ts_rs::TS;
 
 use crate::file_version::FileVersion;
 
 /// The lines a file's diff adds and removes, counted as its unified diff shows them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum LineCounts {
     Binary,
     Text { added: u32, removed: u32 },
@@ -60,6 +63,22 @@ pub struct Hunk {
     pub header: String,
     /// Each line as its file has it, with the newline ending it unless the file ends without one.
     pub lines: Vec<(LineChange, BString)>,
+}
+
+impl Hunk {
+    /// As a unified diff has it.
+    pub fn unified(&self) -> BString {
+        let mut text = BString::from(format!("{}\n", self.header));
+        for (change, line) in &self.lines {
+            text.push_char(change.prefix());
+            text.extend_from_slice(line);
+            // As git marks a line its file ends without ending.
+            if !line.ends_with(b"\n") {
+                text.push_str("\n\\ No newline at end of file\n");
+            }
+        }
+        text
+    }
 }
 
 /// How a file's sides differ, as a unified diff shows it.

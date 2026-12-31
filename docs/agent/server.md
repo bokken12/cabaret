@@ -1,16 +1,20 @@
 # Server
 
-The server in `server/` is the host `monorepo-deployment.md` describes: it keeps one clone synced and serves the web UI from it. It adds no behaviour of its own. Review logic, page content and sync are the core's; the server schedules them, says who is asking, and writes pages as HTML.
+The server in `crates/server` is the host `monorepo-deployment.md` describes: it keeps one clone synced and serves the web UI from it. It adds no behaviour of its own. Review logic, page content and sync are the core's; the server schedules them, says who is asking, and passes on what the UI asks. `architecture.md` has why.
 
 ## Shape
 
-- **One process of blocking threads.** A sync thread, and a few workers answering HTTP. The core blocks, so a request is a call into it.
-- **The sync loop** runs `Cabaret::sync` at start, every interval, and soon after any write from the web UI. A failed sync is logged, shown at the foot of every page, and retried. If the loop itself dies the process exits, so that nothing is served by a server that has stopped syncing.
-- **Pages** are the core's `Page`s, which are data: `cabaret-html` writes them as HTML, as the CLI has them drawn as text. Clicking anywhere on a row follows it, and `keys.js` moves a cursor over the rows for whoever prefers keys. A URL parses into a `View`, and links are written from the same type. A change is named in the query, since its id may hold slashes.
-- **`/exports`**, which nothing links to, shows what syncing lately wrote to the forge, over what the next would write. The former is kept in memory, so a restart forgets it; each export is also logged.
-- **Actions** are forms posted to `/act`, each parsed into an `Action` that is one call into the core. One refused by safeguards shows them and offers to proceed with them allowed. Marking carries the tip the reader was shown. Only forms posted from the server's own pages are taken. One posted to `/act-each` is a `Sequence`: the same done to each change selected at home, in turn, stopping at the first that is refused or left with conflicts. Proceeding goes on from there, and allows only what refused that change.
-- **Who is asking** is an `Actor` chosen per request, which the core then attributes and authors writes by and renders pages for.
-- **No workspaces.** Whoever a server answers is not at its device, so its pages are rendered for an `Audience` elsewhere: home has no workspaces section, and a change shows neither its workspace nor what is uncommitted there. An app serving the same pages on someone's own device would render them for an audience here and keep all three.
+- **One process.** A sync thread, and an async one for HTTP that hands each request to one of a few blocking workers, since the core blocks.
+- **The sync loop** runs `Cabaret::sync` at start, every interval, and soon after any write from the web UI. A failed sync is logged, shown on `/exports`, and retried; the UI says how old what it shows is. If the loop itself dies the process exits, so that nothing is served by a server that has stopped syncing.
+- **The UI** is the built files of `ui`. A release holds its own, built along with it by `build.rs`, so that the binary is all there is to deploy; other builds read `ui/dist`. Every page's URL answers with the same document, and the UI reads the URL.
+- **Calls** are posted to `/api/<name>` as JSON, each answered by `cabaret-api`. Only those from the server's own pages are taken. What needs the user's device, such as committing, is not among those it can be asked for.
+- **`/exports`**, which nothing links to, shows in plain text what syncing lately wrote to the forge, over what the next would write. The former is kept in memory, so a restart forgets it; each export is also logged.
+- **Who is asking** is an `Actor` chosen per request, which the core then attributes and authors writes by and answers for. A call can ask to be answered as someone else, to see what they see; it can then change nothing.
+- **No workspaces.** Whoever a server answers is not at its device, so the core answers for an `Audience` elsewhere, leaving out where changes are checked out and what is uncommitted there. An app serving the UI on someone's own device would answer for an audience here and keep both.
+
+## Building
+
+`pnpm install`, then `cargo build --release -p cabaret-server`. That takes Node and pnpm, which running it does not.
 
 ## Configuration
 
@@ -36,6 +40,4 @@ Sessions are kept in memory, so a restart signs everyone out, and last a week. A
 
 ## Not Yet
 
-- Syntax highlighting and a diff that reads like an editor's. The diff page is plain lines for now.
-- Live updates. Pages are as of when they were loaded.
 - `cab` serving the web UI locally, rather than running `cabaret-server` with `local`.

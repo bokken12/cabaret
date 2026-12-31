@@ -5,18 +5,19 @@
   "license": "MIT OR Apache-2.0",
   "scripts": {
     "cab": "cargo run -q -p cabaret-cli --",
-    "test": "cargo test --workspace",
+    "test": "cargo test --workspace && pnpm --filter @cabaret/ui test",
     "test:vscode": "pnpm build && pnpm --filter cabaret test:integration",
-    "check": "cargo check --workspace --all-features && pnpm --filter cabaret typecheck",
+    "check": "cargo check --workspace --all-features && pnpm --parallel --filter cabaret --filter @cabaret/ui typecheck",
     "lint": "cargo clippy --workspace --all-targets --all-features && oxlint",
     "fmt": "cargo +nightly fmt && oxfmt",
     "fix": "cargo clippy --fix --allow-dirty --allow-staged --workspace --all-targets --all-features && oxlint --fix && oxfmt",
-    "build": "pnpm --filter @cabaret/node build && pnpm --filter cabaret compile",
+    "generate": "UPDATE_EXPECT=1 cargo test -p cabaret-api --test typescript",
+    "build": "pnpm --filter @cabaret/ui build && pnpm --filter @cabaret/node build && pnpm --filter cabaret compile",
     "install:vscode": "pnpm build && pnpm --filter cabaret package && code --install-extension vscode/cabaret.vsix --force"
   },
   "devDependencies": {
     "oxfmt": "catalog:",
     "oxlint": "catalog:"
   },
-  "packageManager": "pnpm@11.29.0"
+  "packageManager": "pnpm@12.31.0"
 }

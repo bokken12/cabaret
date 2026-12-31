@@ -1,10 +1,9 @@
 mod error;
 pub mod log;
-#[cfg(feature = "napi")]
-mod napi;
 pub mod safeguard;
 
 mod actor;
+mod branded;
 mod change_id;
 mod change_snapshot;
 mod changed_file;
@@ -37,7 +36,7 @@ pub use change_id::{ChangeId, ChangeIdRef};
 pub use change_snapshot::ChangeSnapshot;
 pub use changed_file::ChangedFile;
 pub use conflict_marker::ConflictMarker;
-pub use cr::{Asked, Cr, CrKind};
+pub use cr::{Asked, Cr, CrKind, CrStanding};
 pub use error::{Error, Result};
 pub use file_diff::FileDiff;
 pub use file_version::FileVersion;
@@ -50,7 +49,7 @@ pub use named_change::NamedChange;
 pub use obligations::{Alternative, Demand, Obligations, Part, Rule};
 pub use pathspec::Pathspec;
 pub use reading_order::reading_order;
-pub use repo_path::{RepoPath, RepoPaths};
+pub use repo_path::RepoPath;
 pub use reviewing::Reviewing;
 pub use revision::RevisionId;
 pub use roles::{Member, Role, RoleName, Roles};

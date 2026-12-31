@@ -346,10 +346,7 @@ impl ChangeCommand {
                     }
                 } else {
                     let title = title.expect("clap requires a title");
-                    match place {
-                        Place::ChildOf(parents) => cabaret.create(&id, &title, parents, owner, allow)?,
-                        Place::ParentOf(child) => cabaret.create_parent(&id, &title, child, owner, allow)?,
-                    }
+                    cabaret.create_placed(&id, &title, place, owner, allow)?;
                     println!("created {id} {placed}");
                 }
             }

@@ -1,7 +1,6 @@
 use std::{fmt, str::FromStr};
 
 use gix::bstr::BStr;
-use nonempty_collections::NEBTreeSet;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Repo-relative path: UTF-8, `/`-separated, no empty, `.`, or `..` components.
@@ -56,7 +55,3 @@ impl<'de> Deserialize<'de> for RepoPath {
         String::deserialize(deserializer)?.parse().map_err(serde::de::Error::custom)
     }
 }
-
-/// Some files, never none, as a napi enum can hold them.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RepoPaths(pub NEBTreeSet<RepoPath>);

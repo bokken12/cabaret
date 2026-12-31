@@ -1,17 +1,7 @@
 import { type PlacedCr } from "@cabaret/node";
 
-/**
- * How a `CR` stands to the reader: asking them or another to act within the change, put off until
- * later, or already in the change's base, so its parent's to resolve.
- */
-export type CrStyle = "yours" | "others" | "later" | "inherited";
-
-export function crStyle({ kind, asksYou }: PlacedCr, inherited: boolean): CrStyle {
-  if (inherited) {
-    return "inherited";
-  }
-  return kind !== "now" ? "later" : asksYou ? "yours" : "others";
-}
+/** How a `CR` is painted: as it stands to the reader, or as already in the change's base, so its parent's to resolve. */
+export type CrStyle = PlacedCr["standing"] | "inherited";
 
 /**
  * Tells which `CR`s of one file the change did not add. What it adds is known only of what is

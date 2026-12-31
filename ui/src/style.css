@@ -1,0 +1,1517 @@
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#ffffff, #101216);
+  --raised: light-dark(#ffffff, #1b1e24);
+  --hover: light-dark(#f4f5f7, #181b21);
+  --current: light-dark(#eceff4, #20242c);
+  --chosen: light-dark(#dde8fb, #1d3050);
+  --border: light-dark(#e2e5ea, #2a2e37);
+  --text: light-dark(#1c2026, #e4e7ec);
+  --muted: light-dark(#69707d, #8b93a1);
+  --line: light-dark(#c3c9d3, #434a57);
+  --accent: light-dark(#2563c9, #6ea8fe);
+  --on-accent: light-dark(#ffffff, #0c1420);
+  --warn: light-dark(#a15c00, #e0a243);
+  --bad: light-dark(#c4313a, #f2777a);
+  --good: light-dark(#1f7a3d, #5cc27a);
+  --sans: system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --size: 14px;
+  --radius: 6px;
+}
+
+:root.editor:has(> body:is(.vscode-light, .vscode-high-contrast-light)) {
+  color-scheme: light;
+}
+
+:root.editor:has(> body:is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light))) {
+  color-scheme: dark;
+}
+
+:root.editor {
+  --background: var(--vscode-editor-background);
+  --raised: var(--vscode-menu-background);
+  --hover: var(--vscode-list-hoverBackground);
+  --current: var(--vscode-list-inactiveSelectionBackground);
+  --chosen: var(--vscode-list-activeSelectionBackground);
+  --border: var(--vscode-panel-border, var(--vscode-contrastBorder, transparent));
+  --text: var(--vscode-foreground);
+  --muted: var(--vscode-descriptionForeground);
+  --line: var(--vscode-tree-indentGuidesStroke);
+  --accent: var(--vscode-textLink-foreground);
+  /* High contrast themes have no colors of their own for lists. */
+  --warn: var(--vscode-list-warningForeground, var(--vscode-editorWarning-foreground));
+  --bad: var(--vscode-list-errorForeground, var(--vscode-errorForeground));
+  --good: var(--vscode-testing-iconPassed);
+  --sans: var(--vscode-font-family);
+  --mono: var(--vscode-editor-font-family);
+  --size: var(--vscode-font-size);
+  --radius: 3px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--background);
+  color: var(--text);
+  font: var(--size) / 1.45 var(--sans);
+}
+
+h2,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+h2 {
+  font-size: 1.1em;
+  font-weight: 600;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.editor :focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+button {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.3em 0.85em;
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--hover);
+}
+
+button.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+button.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.editor button {
+  border-color: var(--vscode-button-border, transparent);
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+
+.editor button.primary {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.45em 0.6em;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
+
+.editor button.danger {
+  border-color: transparent;
+  background: var(--vscode-inputValidation-errorBackground);
+  color: var(--vscode-inputValidation-errorForeground, var(--text));
+}
+
+.editor input {
+  border-color: var(--vscode-input-border, var(--border));
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 0.35em;
+  color: var(--muted);
+  font: 0.82em / 1.5 var(--sans);
+  text-align: center;
+}
+
+.keys {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.failed {
+  color: var(--bad);
+}
+
+/* The bar over a page. */
+
+.bar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0 max(1rem, calc(50vw - 36rem));
+  background: var(--background);
+}
+
+.bar nav {
+  display: flex;
+  gap: 1.25rem;
+}
+
+.bar [role="tab"] {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 0.85rem 0 calc(0.85rem - 2px);
+  background: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.bar [role="tab"]:hover,
+.bar [aria-selected="true"] {
+  color: var(--text);
+}
+
+.bar [aria-selected="true"] {
+  border-color: var(--accent);
+}
+
+.count {
+  margin-left: 0.15em;
+  color: var(--muted);
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
+}
+
+.aside {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  justify-content: end;
+  gap: 1rem;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.92em;
+  white-space: nowrap;
+}
+
+.editor .bar {
+  padding: 0 1rem;
+}
+
+.editor .bar [role="tab"] {
+  padding: 0.5rem 0 calc(0.5rem - 2px);
+}
+
+.editor .bar .primary {
+  padding: 0.15em 0.75em;
+}
+
+main {
+  margin: 0 auto;
+  max-width: 74rem;
+  padding: 0.75rem 1rem 4rem;
+}
+
+.editor main {
+  max-width: none;
+  padding: 0.35rem 0 3rem;
+}
+
+.empty {
+  padding: 5rem 1rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty h2 {
+  color: var(--text);
+}
+
+button.quiet,
+.editor button.quiet {
+  border: 0;
+  padding: 0 0.4em;
+  background: none;
+  color: var(--muted);
+  font-size: 1.35em;
+  line-height: 1.2;
+}
+
+button.quiet.warn {
+  color: var(--warn);
+}
+
+button.quiet:hover {
+  color: var(--text);
+}
+
+button.person,
+.editor button.person {
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  width: 1.9em;
+  height: 1.9em;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+button.viewing {
+  overflow: hidden;
+  border-color: transparent;
+  border-radius: 1em;
+  padding: 0.15em 0.75em;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-size: 0.92em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar > button.quiet {
+  margin-right: -0.75rem;
+}
+
+.bar > .keys {
+  opacity: 0.7;
+}
+
+.welcome {
+  display: grid;
+  justify-items: center;
+  gap: 1.5rem;
+  padding-top: 30vh;
+}
+
+/* Changes as a graph. */
+
+.labels {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0 0.35rem 0.35rem 7px;
+  color: var(--muted);
+}
+
+/* Not the row itself, whose columns are to be as wide as those below. */
+.labels span {
+  font-size: 0.85em;
+}
+
+.editor .labels {
+  padding-top: 0.2rem;
+}
+
+.graph {
+  position: relative;
+}
+
+.graph svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.graph path {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+.graph path.lit {
+  stroke: var(--accent);
+}
+
+.graph circle {
+  fill: var(--muted);
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+.graph circle.context {
+  fill: var(--background);
+  stroke: var(--line);
+}
+
+/* Blue is for where the cursor is; these are for what state a change is in. */
+.graph .broken {
+  color: var(--bad);
+}
+
+.graph .crs {
+  color: var(--warn);
+}
+
+.graph .ready {
+  color: var(--good);
+}
+
+.graph circle:is(.broken, .crs, .ready) {
+  fill: currentcolor;
+  stroke: currentcolor;
+}
+
+.graph circle.context.lit {
+  stroke: var(--accent);
+}
+
+.graph li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: var(--radius);
+  padding-right: 0.35rem;
+  white-space: nowrap;
+}
+
+.editor .graph li {
+  border-radius: 0;
+}
+
+.graph li:hover {
+  background: var(--hover);
+}
+
+.graph li.cursor {
+  background: var(--current);
+}
+
+/* How high contrast themes show it, which have no backgrounds to. */
+.editor .graph li.cursor {
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+  outline-offset: -1px;
+}
+
+.graph li.selected {
+  background: var(--chosen);
+}
+
+.graph .title {
+  color: inherit;
+  overflow: hidden;
+  min-width: 6em;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.graph .title:hover {
+  text-decoration: underline;
+}
+
+.graph .context .title {
+  color: var(--muted);
+}
+
+.tag {
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 1em;
+  padding: 0 0.55em;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.tag.warn {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: var(--warn);
+}
+
+/* Columns, so that they can be read down. */
+.name {
+  display: flex;
+  overflow: hidden;
+  flex: 1;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.detail {
+  display: flex;
+  overflow: hidden;
+  flex: 0 1 21rem;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.detail > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.theirs,
+.owners,
+.path {
+  color: var(--muted);
+}
+
+.path {
+  font: 0.9em var(--mono);
+}
+
+.owners {
+  overflow: hidden;
+  flex: 0 0 8rem;
+  text-overflow: ellipsis;
+}
+
+.more {
+  visibility: hidden;
+  border: 0;
+  padding: 0 0.4em;
+  background: none;
+  color: var(--muted);
+}
+
+:is(li:hover, li.cursor) .more {
+  visibility: visible;
+}
+
+@media (max-width: 45rem) {
+  .owners,
+  .aside {
+    display: none;
+  }
+
+  .bar > .keys {
+    display: none;
+  }
+
+  .bar nav {
+    flex: 1;
+  }
+}
+
+/* Over the page. */
+
+dialog {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.6);
+  margin-top: 16vh;
+  padding: 0;
+  width: min(30rem, calc(100vw - 2rem));
+  background: var(--raised);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 28%);
+  color: inherit;
+}
+
+dialog:has(.help) {
+  margin-top: 8vh;
+  width: min(44rem, calc(100vw - 2rem));
+}
+
+/* Focused itself only when nothing in it can be. */
+dialog:focus-visible,
+.editor dialog:focus-visible {
+  outline: none;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.dialog {
+  padding: 1.1rem 1.25rem 1.25rem;
+}
+
+.dialog h2 {
+  margin-bottom: 0.8rem;
+}
+
+.dialog footer {
+  display: flex;
+  justify-content: end;
+  gap: 0.5rem;
+  margin-top: 1.1rem;
+}
+
+.note {
+  margin-top: 0.5rem;
+  color: var(--muted);
+}
+
+.dialog:has(.reasons) h2 {
+  margin-bottom: 0.15rem;
+}
+
+.subject {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reasons {
+  display: grid;
+  gap: 0.9rem;
+  margin: 1.1rem 0 1.4rem;
+}
+
+.reasons li {
+  position: relative;
+  padding-left: 1.3rem;
+}
+
+.reasons li::before {
+  position: absolute;
+  top: 0.45em;
+  left: 0;
+  border-radius: 50%;
+  width: 0.55em;
+  height: 0.55em;
+  background: var(--warn);
+  content: "";
+}
+
+.reasons strong {
+  font-weight: 600;
+}
+
+.reasons p {
+  color: var(--muted);
+}
+
+.reasons code {
+  display: block;
+  overflow: hidden;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font: 0.9em / 1.6 var(--mono);
+  text-overflow: ellipsis;
+}
+
+.dialog footer .note {
+  margin: 0 auto 0 0;
+  align-self: center;
+}
+
+/* For its lists to hang out of. */
+dialog:has(.create) {
+  overflow: visible;
+}
+
+.field {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.field label {
+  flex: 0 0 4.5rem;
+  color: var(--muted);
+}
+
+.picker {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.3rem;
+  background: var(--background);
+}
+
+.picker:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.editor .picker:not(.settled) {
+  border-color: var(--vscode-input-border, var(--border));
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+
+.editor .picker:focus-within {
+  outline: 1px solid var(--vscode-focusBorder);
+}
+
+.picker input,
+.editor .picker input {
+  flex: 1;
+  outline: none;
+  border: 0;
+  padding: 0.1em 0.3em;
+  min-width: 3rem;
+  width: 0;
+  background: none;
+}
+
+.picker.settled {
+  border-color: transparent;
+  background: none;
+}
+
+.chip {
+  display: flex;
+  max-width: 100%;
+  border-radius: calc(var(--radius) * 0.75);
+  padding-left: 0.5em;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settled .chip {
+  padding-right: 0.5em;
+}
+
+.chip button,
+.editor .chip button {
+  border: 0;
+  padding: 0 0.45em;
+  background: none;
+  color: var(--muted);
+}
+
+[role="listbox"] {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 4px;
+  max-height: 15rem;
+  background: var(--raised);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 20%);
+}
+
+[role="listbox"] li {
+  overflow: hidden;
+  border-radius: calc(var(--radius) * 0.75);
+  padding: 0.3em 0.6em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[role="listbox"] li:hover {
+  background: var(--hover);
+}
+
+[role="listbox"] [aria-selected="true"] {
+  background: var(--current);
+}
+
+[role="listbox"] .none {
+  color: var(--muted);
+  cursor: default;
+}
+
+.help {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem;
+}
+
+.help div {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.2rem 0;
+}
+
+[role="menu"] {
+  position: fixed;
+  z-index: 2;
+  display: grid;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.3);
+  padding: 4px;
+  width: max-content;
+  min-width: 15rem;
+  max-width: 26rem;
+  background: var(--raised);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 20%);
+}
+
+[role="menu"] header {
+  overflow: hidden;
+  padding: 0.3em 0.7em;
+  color: var(--muted);
+  font-size: 0.88em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[role="menuitem"],
+.editor [role="menuitem"] {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
+[role="menuitem"]:focus,
+.editor [role="menuitem"]:focus {
+  outline: none;
+  background: var(--current);
+}
+
+.editor [role="menuitem"]:focus {
+  background: var(--vscode-menu-selectionBackground);
+  color: var(--vscode-menu-selectionForeground);
+}
+
+.pending,
+.toast {
+  position: fixed;
+  z-index: 3;
+  bottom: 1.25rem;
+  left: 50%;
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.3);
+  padding: 0.55em 1em;
+  max-width: calc(100vw - 2rem);
+  background: var(--raised);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 20%);
+  transform: translateX(-50%);
+}
+
+.pending {
+  align-items: baseline;
+  gap: 1.1rem;
+  width: max-content;
+  /* Only for whoever pauses. */
+  animation: appear 0.1s 0.25s both;
+}
+
+.pending > .keys kbd {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pending ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.toast {
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.toast.failed {
+  border-color: var(--bad);
+}
+
+.toast button,
+.editor .toast button {
+  border: 0;
+  padding: 0 0.3em;
+  background: none;
+  color: var(--muted);
+}
+
+.working {
+  position: fixed;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  width: 30%;
+  height: 2px;
+  background: var(--accent);
+  animation: working 1s infinite ease-in-out alternate;
+}
+
+@keyframes working {
+  to {
+    left: 70%;
+  }
+}
+
+.choose [role="listbox"] {
+  position: static;
+  border: 0;
+  margin-top: 0.5rem;
+  padding: 0;
+  max-height: 20rem;
+  background: none;
+  box-shadow: none;
+}
+
+/* A change. */
+
+h1,
+h3 {
+  margin: 0;
+}
+
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bar > button.home,
+.editor .bar > button.home {
+  margin-right: -0.5rem;
+  margin-left: -0.6rem;
+  font-size: 1.6em;
+}
+
+.change {
+  padding-top: 1.5rem;
+}
+
+.editor .change {
+  padding: 1rem 1rem 3rem;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.heading h1 {
+  font-size: 1.6em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.heading .menu {
+  margin-left: auto;
+}
+
+.editable {
+  border-radius: var(--radius);
+  margin: 0 -0.4rem;
+  padding: 0.1rem 0.4rem;
+  cursor: text;
+}
+
+.editable:hover {
+  background: var(--hover);
+}
+
+.editing {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* As the title it stands in for, so that nothing moves. */
+.editing.one {
+  margin-left: -0.4rem;
+}
+
+.editing input {
+  flex: 1;
+  padding: calc(0.1rem - 1px) calc(0.4rem - 1px);
+  width: 0;
+  font-size: 1.6em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+textarea {
+  flex: 1 0 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.6em 0.7em;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.editor textarea {
+  border-color: var(--vscode-input-border, var(--border));
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+}
+
+.next {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.9rem;
+}
+
+.next > div {
+  flex: 1;
+}
+
+.next .note {
+  margin: 0;
+}
+
+.next strong {
+  font-weight: 600;
+}
+
+:is(.next, .places) .broken,
+.places.broken a {
+  color: var(--bad);
+}
+
+.next .crs {
+  color: var(--warn);
+}
+
+.next .ready {
+  color: var(--good);
+}
+
+.track {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 1.6rem;
+}
+
+.track li {
+  position: relative;
+}
+
+.stage,
+.editor .stage {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  border: 0;
+  padding: 0 0.75rem 0 0;
+  width: 100%;
+  height: 100%;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+button.stage:hover {
+  background: none;
+}
+
+button.stage:hover .node {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+button.stage:hover strong {
+  color: var(--text);
+}
+
+/* What a click does, in place of how the stage is. */
+.stage .move {
+  display: none;
+  color: var(--accent);
+  font-size: 0.92em;
+}
+
+button.stage:is(:hover, :focus-visible) .move {
+  display: inline;
+}
+
+button.stage:is(:hover, :focus-visible) .note {
+  display: none;
+}
+
+/* On to the next stage. */
+.track li:not(:last-child)::after {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.35rem;
+  left: 1.7rem;
+  height: 1.5px;
+  background: var(--line);
+  content: "";
+  pointer-events: none;
+}
+
+.track .node {
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  margin-bottom: 0.45rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  color: var(--muted);
+  font-size: 0.8em;
+}
+
+.track .current .node {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 4px var(--background);
+}
+
+/* Passed by, and still to be seen to. */
+.track .unfinished .node {
+  border-color: var(--muted);
+  border-style: dashed;
+}
+
+.track strong {
+  font-weight: 600;
+}
+
+.track li:not(.current) strong {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.track .note {
+  margin: 0;
+  font-size: 0.92em;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: 3rem;
+  margin-top: 1.9rem;
+}
+
+.description {
+  margin-top: -0.1rem;
+  max-width: 48rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.columns .note {
+  margin: 0;
+}
+
+section + section,
+.description + section,
+section + .facts {
+  margin-top: 1.6rem;
+}
+
+h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.35rem;
+  min-height: 1.7em;
+  color: var(--muted);
+  font-size: 0.92em;
+  font-weight: 500;
+}
+
+.graph.small li {
+  gap: 0;
+}
+
+.graph.small .title {
+  min-width: 0;
+}
+
+button.rest,
+.editor button.rest {
+  border: 0;
+  padding: 0.3em 0.45rem;
+  background: none;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+button.rest:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.graph li.here .title {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.graph.small li:not(.here) .title {
+  color: var(--muted);
+}
+
+.graph circle.here {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+h3 .note {
+  flex: 1;
+  font-weight: 400;
+}
+
+h3 button:last-child {
+  margin-left: auto;
+}
+
+/* Its columns are the rows' too, so that how far each is can be compared. */
+.review {
+  display: grid;
+  grid-template-columns: 1em max-content max-content minmax(4rem, 1fr) max-content max-content max-content;
+  column-gap: 0.75rem;
+}
+
+.review li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 2.1em;
+  color: var(--muted);
+}
+
+.review .waiting .who {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.review .waiting .node,
+.review .unasked .node {
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  margin: 0 0.15em;
+  width: 0.7em;
+  height: 0.7em;
+}
+
+.review .note {
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress {
+  overflow: hidden;
+  border-radius: 3px;
+  height: 6px;
+  background: var(--current);
+}
+
+.progress span {
+  display: block;
+  border-radius: 3px;
+  height: 100%;
+  background: var(--line);
+}
+
+.waiting .progress span {
+  background: var(--muted);
+}
+
+.does {
+  display: flex;
+  justify-content: end;
+}
+
+button.small {
+  padding: 0.05em 0.6em;
+  font-size: 0.92em;
+}
+
+.places li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  padding: 0.3rem 0;
+}
+
+.places p {
+  flex: 1 0 100%;
+}
+
+/* VS Code colors links itself. */
+.places a,
+.files a {
+  color: inherit;
+  cursor: pointer;
+}
+
+.places a:hover {
+  text-decoration: underline;
+}
+
+.places:is(.broken) a,
+.places p + a {
+  font: 0.9em var(--mono);
+}
+
+.places p + a {
+  color: var(--muted);
+}
+
+.places .crs {
+  border-left: 2px solid var(--warn);
+  margin-bottom: 0.4rem;
+  padding: 0 0 0 0.75rem;
+}
+
+.facts {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+.facts div {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.1rem 0;
+}
+
+.facts dt {
+  flex: 0 0 5rem;
+}
+
+.facts dd {
+  overflow-wrap: anywhere;
+  font: 0.95em var(--mono);
+}
+
+.workspace {
+  margin-bottom: 1.6rem;
+}
+
+.workspace p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  margin: 0;
+}
+
+.workspace .path {
+  overflow-wrap: anywhere;
+  font: 0.9em var(--mono);
+}
+
+.workspace footer {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0.2rem 0 0 -0.45em;
+}
+
+.workspace button.quiet {
+  padding: 0.3em 0.45em;
+  font-size: 0.93em;
+}
+
+/* Files. */
+
+.change > .files {
+  margin-top: 1.25rem;
+}
+
+/* Its letters in line with the words around it. */
+section .files {
+  margin: 0 -0.6rem;
+}
+
+.files li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: var(--radius);
+  padding: 0 0.35rem 0 0.6rem;
+  min-height: 2.1em;
+}
+
+.files li:hover {
+  background: var(--hover);
+}
+
+.files li.cursor {
+  background: var(--current);
+}
+
+.editor .files li.cursor {
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+  outline-offset: -1px;
+}
+
+.files li.selected {
+  background: var(--chosen);
+}
+
+.files .title {
+  overflow: hidden;
+  flex: 1;
+  font: 0.93em var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.files .kind,
+.files .folder {
+  color: var(--muted);
+}
+
+.files .kind {
+  width: 1ch;
+  font: 0.85em var(--mono);
+}
+
+.files .origin {
+  margin-left: 1ch;
+  color: var(--muted);
+}
+
+.lines {
+  display: flex;
+  gap: 0.5rem;
+  color: var(--muted);
+  font: 0.88em var(--mono);
+}
+
+@media (max-width: 40rem) {
+  .review li > .note:nth-child(3) {
+    display: none;
+  }
+
+  .review {
+    grid-template-columns: 1em max-content minmax(3rem, 1fr) max-content max-content max-content;
+  }
+}
+
+@media (max-width: 55rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.6rem;
+  }
+}
+
+/* A diff has the window to itself, and scrolls within it. */
+#root:has(> main.diff) {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+main.diff {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin: 0;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+
+.diff > header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.35rem 1rem;
+  min-height: 2.75rem;
+}
+
+.diff h1 {
+  overflow: hidden;
+  flex: 1;
+  font: 0.93em var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff .kind,
+.diff .folder {
+  color: var(--muted);
+}
+
+.diff .kind {
+  font: 0.85em var(--mono);
+}
+
+.diff nav {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawn {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.drawn .file {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-block: 1px solid var(--border);
+  background: var(--background);
+  padding: 0 1rem;
+  height: 40px;
+}
+
+.drawn .file h2 {
+  font: 0.93em var(--mono);
+}
+
+/* As the page around it is, which it would otherwise not ask. */
+.drawn diffs-container {
+  --diffs-bg: var(--background);
+  --diffs-font-family: var(--mono);
+  --diffs-addition-color-override: var(--good);
+  --diffs-deletion-color-override: var(--bad);
+  --diffs-modified-color-override: var(--accent);
+  /* Light enough to read grey text on. */
+  --diffs-bg-selection-override: color-mix(in lab, var(--accent) 50%, var(--background));
+  color-scheme: inherit;
+}
+
+.diff button.quiet {
+  padding: 0.3em 0.45em;
+  font-size: 0.93em;
+}
+
+/* In line with a page as wide as the window. */
+#root:has(> main.diff) > .bar {
+  padding: 0 1rem;
+}

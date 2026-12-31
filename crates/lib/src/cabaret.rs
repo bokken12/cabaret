@@ -1,22 +1,17 @@
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
-use cabaret_config::{Hints, SyncedAt};
-use cabaret_page::{
-    ChangeBody, ChangePage, CheckedOut, DiffView, Home, HomeDetail, HomeGraph, HomeKey, HomeLand, HomeNode, HomeStatus,
-    LastSync, LeftLanded, NextStep, Overview, Page, Route, Standing, TabCounts, Urgency, WorkspaceState, name, text,
-};
+use cabaret_page::{CheckedOut, DiffView, LeftLanded, NextStep, Overview, Standing, name, text};
 use cabaret_types::{
     Actor, ChangeAt, ChangeId, ChangeIdRef, ChangeSnapshot, ChangedFile, Cr, CrKind, Error, FileDiff, FileVersion,
-    Hunks, Identity, Land, Landing, LineCounts, NamedChange, Pathspec, RepoPath, Result, Reviewing, RevisionId,
-    ViewDiff,
+    Hunks, Identity, Land, Landing, LineCounts, Pathspec, RepoPath, Result, Reviewing, RevisionId, ViewDiff,
+    WorkspaceId,
     log::LogAction,
     reading_order,
     safeguard::{MIN_CHOSEN_ID, Safeguard, SafeguardKind},
@@ -24,6 +19,7 @@ use cabaret_types::{
 use nonempty_collections::{NEBTreeMap, NEBTreeSet, NonEmptyIterator, nebts};
 
 use crate::{
+    concerns::{OpenChange, OpenChanges, WorkspaceState},
     crs,
     review::carry_review,
     sync::Exported,
@@ -60,7 +56,7 @@ pub struct Rebase {
 /// Cabaret provides the external-facing interface, with actions at the level a porcelain performs.
 pub struct Cabaret {
     pub(crate) store: Store,
-    audience: Audience,
+    pub(crate) audience: Audience,
     pub(crate) on_export: OnExport,
 }
 
@@ -149,16 +145,23 @@ impl Cabaret {
 
     pub fn changes(&self) -> Result<BTreeSet<ChangeId>> { self.store.query(|txn| txn.changes()) }
 
-    /// The changes not archived.
-    pub fn open_changes(&self) -> Result<Vec<NamedChange>> {
+    /// The changes not archived, by id.
+    pub fn open_changes(&self) -> Result<OpenChanges> {
+        let version = self.version(None)?;
         self.store.query(|txn| {
             let mut open = Vec::new();
-            for change in txn.changes()? {
-                if !txn.change(&change)?.archived {
-                    open.push(txn.named(&change)?);
+            for id in txn.changes()? {
+                let change = txn.change(&id)?;
+                if !change.archived {
+                    open.push(OpenChange {
+                        title: change.title.clone(),
+                        parents: change.parents.clone(),
+                        change: id,
+                        owners: change.owners.clone(),
+                    });
                 }
             }
-            Ok(open)
+            Ok(OpenChanges { version, open })
         })
     }
 
@@ -247,11 +250,6 @@ impl Cabaret {
         })
     }
 
-    /// `changes`, each after all of its ancestors among them.
-    pub fn parents_first(&self, changes: BTreeSet<ChangeId>) -> Result<Vec<ChangeId>> {
-        self.store.query(|txn| parents_first(txn, changes))
-    }
-
     /// Which of `changes` to land first to land them all: the deepest with one parent, so that a
     /// stack gathers into its lowest change before that lands. One with several parents waits until
     /// their landing leaves it one, and is the answer only when nothing else is left.
@@ -280,27 +278,6 @@ impl Cabaret {
         self.store.query(|txn| txn.change(change_id)?.base())
     }
 
-    /// The page `route` names, as this repository's identity sees it.
-    pub fn page(&self, route: &Route) -> Result<Page> {
-        let (at, view) = match route {
-            Route::Home { section } => {
-                return Ok(Page::Home { home: self.home(&self.identity()?)?, section: *section });
-            }
-            Route::Show { change, land } => (ChangeAt { change, land: *land }, None),
-            Route::Files { view, change, land } => (ChangeAt { change, land: *land }, Some(*view)),
-        };
-        self.store.query(|txn| {
-            let body = match view {
-                None => ChangeBody::Overview(Box::new(overview(txn, self.audience, at)?)),
-                Some(view) => ChangeBody::Files { view, files: listed_files(txn, self.audience, at, view, &[])? },
-            };
-            Ok(Page::Change(change_page(txn, self.audience, at, body)?))
-        })
-    }
-
-    /// Whether pages name the keys that act on them.
-    pub fn hints(&self) -> Result<Hints> { Ok(self.config::<Hints>()?.unwrap_or_default()) }
-
     /// The change's overview drawn as text: as it now is, or as a land left it.
     pub fn show_text<'a>(&self, at: impl Into<ChangeAt<'a>>) -> Result<String> {
         let at = at.into();
@@ -326,25 +303,8 @@ impl Cabaret {
     ) -> Result<String> {
         let at = at.into();
         self.store.query(|txn| {
-            let files = listed_files(txn, self.audience, at, view, pathspecs)?;
+            let files = listed_files(txn, view_diff(txn, self.audience, at, view, pathspecs)?.files)?;
             Ok(text::files(at, viewed(txn, at)?.title.as_deref(), view, &files))
-        })
-    }
-
-    /// The diffs of the files `at`'s `view` diffs, restricted to `pathspecs` (all when empty).
-    // TODO-someday(joel): a huge diff makes a huge page; cut it short as `COUNTED_FILES` does counting.
-    pub fn diff_page<'a>(&self, at: impl Into<ChangeAt<'a>>, view: DiffView, pathspecs: &[Pathspec]) -> Result<Page> {
-        let at = at.into();
-        self.store.query(|txn| {
-            let files = view_diff(txn, self.audience, at, view, pathspecs)?
-                .files
-                .into_iter()
-                .map(|diff| {
-                    let (before, after) = sides(txn, &diff)?;
-                    Ok((diff.file, Hunks::new(before.as_ref(), after.as_ref())))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            Ok(Page::Change(change_page(txn, self.audience, at, ChangeBody::Diff { view, files })?))
         })
     }
 
@@ -395,8 +355,8 @@ impl Cabaret {
     }
 
     /// Every `CR` in `text`, that of the file at `path` in `at`, whether or not the change adds it.
-    pub fn text_crs(&self, at: ChangeAt<'_>, path: &RepoPath, text: &str) -> Result<Vec<Cr>> {
-        self.store.query(|txn| Ok(Cr::all(path, text.as_bytes(), &viewed(txn, at)?.roles()?)))
+    pub fn text_crs(&self, change_id: &ChangeIdRef, path: &RepoPath, text: &str) -> Result<Vec<Cr>> {
+        self.store.query(|txn| Ok(Cr::all(path, text.as_bytes(), &txn.change(change_id)?.roles()?)))
     }
 
     /// Create `change_id`, titled `title`, on `parent_ids`.
@@ -408,9 +368,7 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.create_at(change_id, Place::ChildOf(parent_ids), owner, allow, |change| {
-            change.set_title(Some(title.to_owned()))
-        })
+        self.create_placed(change_id, title, Place::ChildOf(parent_ids), owner, allow)
     }
 
     /// Create `change_id`, titled `title`, between `child_id` and its parents.
@@ -422,9 +380,19 @@ impl Cabaret {
         owner: &Identity,
         allow: &BTreeSet<SafeguardKind>,
     ) -> Result<()> {
-        self.create_at(change_id, Place::ParentOf(child_id), owner, allow, |change| {
-            change.set_title(Some(title.to_owned()))
-        })
+        self.create_placed(change_id, title, Place::ParentOf(child_id), owner, allow)
+    }
+
+    /// Create `change_id`, titled `title`, at `place`.
+    pub fn create_placed(
+        &self,
+        change_id: &ChangeIdRef,
+        title: &str,
+        place: Place<'_>,
+        owner: &Identity,
+        allow: &BTreeSet<SafeguardKind>,
+    ) -> Result<()> {
+        self.create_at(change_id, place, owner, allow, |change| change.set_title(Some(title.to_owned())))
     }
 
     /// Create `change_id` at `place` undoing what `reverted_id` brought: its latest land, or for one
@@ -548,6 +516,32 @@ impl Cabaret {
             txn.defer(move |txn| txn.workspace(workspace_id.to_ref())?.discard(&pathspecs));
             Ok(())
         })
+    }
+
+    /// [`Self::discard`] exactly `paths`, unless one is no longer as it was in `shown`, a
+    /// [`ViewDiff::saved`]: what was saved since is not what the reader chose to lose.
+    pub fn discard_shown(
+        &self,
+        change_id: &ChangeIdRef,
+        paths: &NEBTreeSet<RepoPath>,
+        shown: RevisionId,
+    ) -> Result<()> {
+        let pathspecs: Vec<Pathspec> = paths.iter().map(Pathspec::literal).collect();
+        self.store.query(|txn| {
+            let saved = txn.change(change_id)?.checked_out()?.saved_tree(&pathspecs)?;
+            let (saved, shown) = (txn.repo.find_tree(saved.0)?, txn.repo.find_commit(shown)?.tree()?);
+            for path in paths {
+                let at = |tree: &gix::Tree<'_>| -> Result<_> {
+                    let entry = tree.lookup_entry_by_path(gix::path::from_bstr(path.as_bstr())?)?;
+                    Ok(entry.map(|entry| (entry.object_id(), entry.mode())))
+                };
+                if at(&saved)? != at(&shown)? {
+                    Err(format!("{path} has changed since it was shown, so nothing was discarded"))?;
+                }
+            }
+            Ok(())
+        })?;
+        self.discard(change_id, &pathspecs)
     }
 
     /// Merge `change_id` into its one parent and archive it unless it is permanent. Conflicts landing in a root are
@@ -1008,92 +1002,6 @@ impl Cabaret {
     }
 }
 
-impl Cabaret {
-    /// The changes waiting on `viewer`: those up for review with files they have left to review
-    /// (see `review_diffs`), open or landed, since review left on a change stays due after its
-    /// land, whatever has become of the change since; the open ones they own whose next step is theirs
-    /// to take; and the open ones adding a `CR` that asks them. The changes `viewer` waits on: every open one they own,
-    /// since owners are to see those through, whoever they wait on, and the open ones adding a `CR` they wrote for
-    /// another to act on. And every change checked out in this device's workspaces, archived or not, since those
-    /// are still active here. Each comes with its ancestors as context. Also how long ago this device last synced,
-    /// since every section is only as fresh as that.
-    pub fn home(&self, viewer: &Identity) -> Result<Home> {
-        let last_sync = match self.has_origin() {
-            // Reloaded, since another instance may have synced since this one read config.
-            true => Some(match cabaret_config::get::<SyncedAt>(&self.reloaded()?)? {
-                // Clamped, as the clock may have moved back since.
-                Some(SyncedAt(at)) => LastSync::Ago(Duration::from_secs(
-                    u64::try_from(jiff::Timestamp::now().as_second() - at).unwrap_or(0),
-                )),
-                None => LastSync::Never,
-            }),
-            false => None,
-        };
-        self.store.query(|txn| {
-            let mut changes = BTreeMap::new();
-            for id in txn.changes()? {
-                changes.insert(id.clone(), txn.change(&id)?);
-            }
-            // TODO-someday(joel): a next step, the files left to review and a workspace's status are each worked out
-            // afresh for every change on every render; keep them by the refs they were read from.
-            let mut landed = BTreeMap::new();
-            let mut inbox = BTreeMap::new();
-            let mut outbox = BTreeMap::new();
-            for (id, change) in &changes {
-                let owner = change.owners.contains(viewer);
-                let pending = owner && (!change.archived || txn.pushed_past(id)?);
-                // Those of a change no longer open went with it, or were dropped.
-                let mut crs = if change.archived { Vec::new() } else { crs::added(change)? };
-                crs.retain(|cr| cr.kind == CrKind::Now);
-                let step = if pending { next_step(txn, id, viewer, &crs)? } else { None };
-                let reviewing = change.up_for_review_by();
-                let asked = match owner {
-                    true => reviewing != Reviewing::None,
-                    false => reviewing == Reviewing::All,
-                };
-                // Review left on a change stays due after its land, unlike on one archived unlanded.
-                let due = asked && (!change.archived || change.landed_at().is_some());
-                let files = if due { NonZeroUsize::new(change.review_diffs(viewer, &[])?.len()) } else { None };
-                let asking = crs.iter().filter(|cr| cr.asks(viewer, &change.owners)).count();
-                let status = match (step.as_ref().filter(|step| step.awaits(viewer)), files) {
-                    (Some(NextStep::Review { .. }) | None, Some(files)) => Some(HomeStatus::Review { files }),
-                    (Some(NextStep::Endorse { .. }), _) => Some(HomeStatus::Endorse),
-                    (Some(NextStep::FixCrs { .. }), _) => Some(HomeStatus::FixCrs),
-                    (Some(step), _) => Some(HomeStatus::Owned { next_step: step.clone() }),
-                    (None, None) => (asking > 0).then_some(HomeStatus::FixCrs),
-                };
-                if let Some(status) = status {
-                    let urgency = Some(urgency(change, viewer, &status, &crs)?);
-                    let crs = if matches!(status, HomeStatus::FixCrs) { 0 } else { asking };
-                    inbox.insert(id.clone().into(), HomeDetail { status: Some(status), crs, urgency });
-                }
-                for (land, version, files) in landed_left(txn, change, viewer)? {
-                    let key = HomeKey { change: id.clone(), land: Some(land) };
-                    landed.insert(key.clone(), version);
-                    let status = Some(HomeStatus::Review { files });
-                    inbox.insert(key, HomeDetail { status, crs: 0, urgency: Some(Urgency::CatchUp) });
-                }
-                let awaited = crs.iter().filter(|cr| cr.awaited_by(viewer, &change.owners)).count();
-                if pending || awaited > 0 {
-                    let status = step.map(|next_step| HomeStatus::Owned { next_step });
-                    outbox.insert(id.clone().into(), HomeDetail { status, crs: awaited, urgency: None });
-                }
-            }
-            let checked_out = match self.audience {
-                Audience::Elsewhere => None,
-                Audience::Here => Some(checked_out(txn, &changes)?),
-            };
-            Ok(Home {
-                viewer: viewer.clone(),
-                last_sync,
-                inbox: home_graph(&changes, &landed, inbox),
-                outbox: home_graph(&changes, &landed, outbox),
-                workspaces: checked_out.map(|checked_out| home_graph(&changes, &landed, checked_out)),
-            })
-        })
-    }
-}
-
 /// Check the parents of `change` once some are added.
 fn check_parents<'txn>(txn: &'txn Transaction<'txn>, change: &Change<'txn>) -> Result<()> {
     for parent_id in &change.parents {
@@ -1154,7 +1062,7 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
             let next_step = next_step(txn, change_id, &viewer, &crs)?;
             let left_landed = landed_left(txn, txn.change(change_id)?, &viewer)?
                 .into_iter()
-                .map(|(HomeLand { commit, .. }, landed, files)| {
+                .map(|(commit, landed, files)| {
                     let title = name(change_id, landed.title.as_deref());
                     LeftLanded { land: Land { change: change_id.to_owned(), commit, title }, files }
                 })
@@ -1170,21 +1078,21 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
 /// The lands of `change` since moved on from whose files `viewer` has yet to finish reviewing, in
 /// the order they were made: each with the change as it left it and how many files those are. One
 /// that `change` still stands at is not among them, being `change` itself.
-fn landed_left<'txn>(
+pub(crate) fn landed_left<'txn>(
     txn: &'txn Transaction<'txn>,
     change: &Change<'txn>,
     viewer: &Identity,
-) -> Result<Vec<(HomeLand, Change<'txn>, NonZeroUsize)>> {
+) -> Result<Vec<(RevisionId, Change<'txn>, NonZeroUsize)>> {
     let current = change.landed_at().map(|landed| landed.commit);
     let mut left = Vec::new();
-    for (nth, land) in change.lands.iter().enumerate() {
+    for land in &change.lands {
         // Logs of the first format did not hold on to what landed, which can be gone with its branch.
         if Some(land.commit) == current || !txn.repo.has_object(land.revision.0) {
             continue;
         }
         let landed = Change::at_land(txn, change.id(), land.commit)?.expect("the log records the land");
         if let Some(files) = NonZeroUsize::new(landed.review_diffs(viewer, &[])?.len()) {
-            left.push((HomeLand { nth, commit: land.commit }, landed, files));
+            left.push((land.commit, landed, files));
         }
     }
     Ok(left)
@@ -1192,16 +1100,12 @@ fn landed_left<'txn>(
 
 /// The files `at`'s `view` diffs, restricted to `pathspecs` (all when empty), with the lines of
 /// each counted unless they are many.
-fn listed_files<'txn>(
+pub(crate) fn listed_files<'txn>(
     txn: &'txn Transaction<'txn>,
-    audience: Audience,
-    at: ChangeAt<'_>,
-    view: DiffView,
-    pathspecs: &[Pathspec],
+    files: Vec<FileDiff>,
 ) -> Result<Vec<(ChangedFile, Option<LineCounts>)>> {
-    let diff = view_diff(txn, audience, at, view, pathspecs)?;
-    let counted = diff.files.len() <= COUNTED_FILES;
-    diff.files
+    let counted = files.len() <= COUNTED_FILES;
+    files
         .into_iter()
         .map(|diff| {
             let counts = match counted {
@@ -1217,7 +1121,19 @@ fn listed_files<'txn>(
 }
 
 /// See [`Cabaret::view_diff`].
-fn view_diff<'txn>(
+pub(crate) fn view_diff<'txn>(
+    txn: &'txn Transaction<'txn>,
+    audience: Audience,
+    at: ChangeAt<'_>,
+    view: DiffView,
+    pathspecs: &[Pathspec],
+) -> Result<ViewDiff> {
+    let ViewDiff { tip, saved, files } = unordered_view_diff(txn, audience, at, view, pathspecs)?;
+    Ok(ViewDiff { tip, saved, files: in_reading_order(txn, files)? })
+}
+
+/// See [`Cabaret::view_diff`]. Ordering its files is most of the work, which one file has no use for.
+pub(crate) fn unordered_view_diff<'txn>(
     txn: &'txn Transaction<'txn>,
     audience: Audience,
     at: ChangeAt<'_>,
@@ -1226,6 +1142,7 @@ fn view_diff<'txn>(
 ) -> Result<ViewDiff> {
     let change = viewed(txn, at)?;
     let tip = change.tip;
+    let mut saved = None;
     let files = match view {
         DiffView::Diff => diffs(&change, pathspecs)?,
         DiffView::Review => change.review_diffs(&txn.identity()?, pathspecs)?,
@@ -1235,53 +1152,24 @@ fn view_diff<'txn>(
             let workspace = change.checked_out()?;
             // One read of the disk, so every file listed is in the saved commit.
             let tree = workspace.saved_tree(pathspecs)?;
-            let saved = txn.commit(tree, vec![tip], change_id.as_bstr())?;
-            workspace.saved_changes(tree)?.into_iter().map(|file| FileDiff::new(file, tip, saved)).collect()
+            let commit = txn.commit(tree, vec![tip], change_id.as_bstr())?;
+            saved = Some(commit);
+            workspace.saved_changes(tree)?.into_iter().map(|file| FileDiff::new(file, tip, commit)).collect()
         }
     };
-    Ok(ViewDiff { tip, files: in_reading_order(txn, files)? })
+    Ok(ViewDiff { tip, saved, files })
 }
 
-/// `body` as a page of `at`. A land has no workspace to show.
-fn change_page<'txn>(
+/// The changes `wanted` that are checked out in this device's workspaces, each with where and how it is there.
+pub(crate) fn checked_out<'txn>(
     txn: &'txn Transaction<'txn>,
-    audience: Audience,
-    at: ChangeAt<'_>,
-    body: ChangeBody,
-) -> Result<ChangePage> {
-    let change = viewed(txn, at)?;
-    let workspace = match (audience, at.land) {
-        (Audience::Elsewhere, _) | (_, Some(_)) => CheckedOut::Hidden,
-        (Audience::Here, None) => match change.workspace()? {
-            Some(workspace) => CheckedOut::In(txn.workspace(workspace.to_ref())?.changed_files(&[])?.len()),
-            None => CheckedOut::Nowhere,
-        },
-    };
-    let counts = TabCounts {
-        diff: change.changed_files(&[])?.len(),
-        review: change.review_diffs(&txn.identity()?, &[])?.len(),
-        workspace,
-    };
-    Ok(ChangePage {
-        id: at.change.to_owned(),
-        land: at.land,
-        title: change.title.clone(),
-        tip: change.tip,
-        counts,
-        body,
-    })
-}
-
-/// What each of `changes` checked out in one of this device's workspaces is to be found as there.
-fn checked_out<'txn, V>(
-    txn: &'txn Transaction<'txn>,
-    changes: &BTreeMap<ChangeId, V>,
-) -> Result<BTreeMap<HomeKey, HomeDetail>> {
+    wanted: impl Fn(&ChangeId) -> bool,
+) -> Result<BTreeMap<ChangeId, (WorkspaceId, PathBuf, WorkspaceState)>> {
     let project = project_directory(&txn.repo)?;
     let mut checked_out = BTreeMap::new();
-    for workspace in txn.workspaces()? {
-        let workspace = txn.workspace(workspace.to_ref())?;
-        if let Some(id) = workspace.change().filter(|id| changes.contains_key(*id)) {
+    for workspace_id in txn.workspaces()? {
+        let workspace = txn.workspace(workspace_id.to_ref())?;
+        if let Some(id) = workspace.change().filter(|id| wanted(id)) {
             let (path, state) = match fs::canonicalize(workspace.path()) {
                 Ok(path) if workspace.status()? == Status::Clean => (path, WorkspaceState::Clean),
                 Ok(path) => (path, WorkspaceState::Uncommitted),
@@ -1291,7 +1179,7 @@ fn checked_out<'txn, V>(
                 Err(error) => return Err(error.into()),
             };
             let path = path.strip_prefix(&project).map(Path::to_owned).unwrap_or(path);
-            checked_out.insert(id.clone().into(), HomeStatus::Workspace { path, state }.into());
+            checked_out.insert(id.clone(), (workspace_id, path, state));
         }
     }
     Ok(checked_out)
@@ -1324,7 +1212,7 @@ fn track_origin_head(repo: &gix::Repository) -> Result<()> {
 // viewer. Perhaps the results could contain information about who the next steps were for.
 /// What stands between a change adding `crs` and landing; `None` for one that cannot land: a root,
 /// or an archived one, unless it was since pushed past.
-fn next_step<'txn>(
+pub(crate) fn next_step<'txn>(
     txn: &'txn Transaction<'txn>,
     change_id: &ChangeIdRef,
     viewer: &Identity,
@@ -1421,33 +1309,8 @@ fn next_step<'txn>(
     }))
 }
 
-/// How soon `viewer` should act on `change`, which adds `crs` and is in their inbox for `status`.
-fn urgency(change: &Change<'_>, viewer: &Identity, status: &HomeStatus, crs: &[Cr]) -> Result<Urgency> {
-    // One they left themselves keeps nobody waiting.
-    let own = |cr: &Cr| cr.author.as_ref().is_some_and(|author| author.contains(viewer));
-    if crs.iter().any(|cr| cr.asks(viewer, &change.owners) && !own(cr)) {
-        return Ok(Urgency::Asked);
-    }
-    match status {
-        HomeStatus::Owned { next_step } if next_step.blocked() => return Ok(Urgency::Broken),
-        HomeStatus::Owned { .. } | HomeStatus::FixCrs => return Ok(Urgency::Chore),
-        HomeStatus::Workspace { .. } => unreachable!("workspaces have a section of their own"),
-        HomeStatus::Review { .. } | HomeStatus::Endorse => {}
-    }
-    if change.archived {
-        return Ok(Urgency::CatchUp);
-    }
-    let mut awaited = change.unreviewed()?;
-    awaited.extend(change.unendorsed());
-    if !awaited.contains(viewer) {
-        return Ok(Urgency::CatchUp);
-    }
-    awaited.extend(crs.iter().flat_map(|cr| cr.asked_of(&change.owners)).cloned());
-    Ok(if awaited.len() == 1 { Urgency::Sole } else { Urgency::Shared })
-}
-
 /// The parents of `change_id` that have moved on since it last took them in, none once archived.
-fn behind<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
+pub(crate) fn behind<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) -> Result<BTreeSet<ChangeId>> {
     let change = txn.change(change_id)?;
     if change.archived { Ok(BTreeSet::new()) } else { stale(change) }
 }
@@ -1501,7 +1364,7 @@ fn open_children<'txn>(txn: &'txn Transaction<'txn>, change_id: &ChangeIdRef) ->
 }
 
 /// `at`'s change: as committed, or as its land left it; see [`Change::at_land`].
-fn viewed<'txn>(txn: &'txn Transaction<'txn>, at: ChangeAt<'_>) -> Result<Cow<'txn, Change<'txn>>> {
+pub(crate) fn viewed<'txn>(txn: &'txn Transaction<'txn>, at: ChangeAt<'_>) -> Result<Cow<'txn, Change<'txn>>> {
     let ChangeAt { change, land } = at;
     let Some(commit) = land else { return Ok(Cow::Borrowed(txn.change(change)?)) };
     let landed = Change::at_land(txn, change, commit)?;
@@ -1588,29 +1451,4 @@ fn project_directory(repo: &gix::Repository) -> Result<PathBuf> {
     let main = repo.main_repo()?;
     let inside = fs::canonicalize(main.workdir().unwrap_or(main.git_dir()))?;
     Ok(inside.parent().ok_or("the repository has no parent directory")?.to_owned())
-}
-
-/// `selected`, each with what its section says of it, and their ancestors within `changes`; those
-/// that a land since moved on from left are read from `landed`. An archived change hangs off what
-/// it landed into.
-fn home_graph<'txn>(
-    changes: &BTreeMap<ChangeId, &Change<'txn>>,
-    landed: &BTreeMap<HomeKey, Change<'txn>>,
-    mut selected: BTreeMap<HomeKey, HomeDetail>,
-) -> HomeGraph {
-    let mut nodes = BTreeMap::new();
-    let mut frontier: VecDeque<HomeKey> = selected.keys().cloned().collect();
-    while let Some(key) = frontier.pop_front() {
-        if nodes.contains_key(&key) {
-            continue;
-        }
-        let change = landed.get(&key).unwrap_or_else(|| changes[&key.change]);
-        let parents: BTreeSet<HomeKey> =
-            change.parents.iter().filter(|id| changes.contains_key(*id)).cloned().map(HomeKey::from).collect();
-        frontier.extend(parents.iter().cloned());
-        let node =
-            HomeNode { title: change.title.clone(), detail: selected.remove(&key), archived: change.archived, parents };
-        nodes.insert(key, node);
-    }
-    HomeGraph { nodes }
 }
