@@ -8,6 +8,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+axum.workspace = true
 cabaret-api.workspace = true
 cabaret-forge.workspace = true
 cabaret-lib.workspace = true
@@ -16,13 +17,14 @@ form_urlencoded.workspace = true
 getrandom.workspace = true
 http.workspace = true
 jiff.workspace = true
-tiny_http.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 expect-test.workspace = true
 gix.workspace = true
 nonempty-collections.workspace = true
 tempfile.workspace = true
+tiny_http.workspace = true
 
 [lints]
 workspace = true

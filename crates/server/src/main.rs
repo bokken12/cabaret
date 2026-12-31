@@ -1,4 +1,4 @@
-use std::{sync::Arc, thread};
+use std::{net::TcpListener, sync::Arc, thread};
 
 use cabaret_lib::{Audience, Cabaret, Result};
 use cabaret_server::{
@@ -11,9 +11,6 @@ use cabaret_server::{
     ui::Ui,
 };
 use clap::Parser;
-
-/// Requests answered at once; each waits mostly on the disk.
-const WORKERS: usize = 8;
 
 /// Ends the process if the thread holding it unwinds, rather than leave the rest running without it.
 struct AbortOnUnwind;
@@ -35,7 +32,7 @@ fn main() -> Result<()> {
     }
     let (schedule, woken) = Schedule::new();
     let schedule = Arc::new(schedule);
-    let server = tiny_http::Server::http(config.listen)?;
+    let listener = TcpListener::bind(config.listen)?;
     log(format_args!("serving {} on http://{}", config.repo.display(), config.listen));
     // Whoever a server answers is not at its device, whatever they act as.
     let app = App {
@@ -51,9 +48,9 @@ fn main() -> Result<()> {
             let _syncing = AbortOnUnwind;
             sync::run(cabaret, schedule, &woken, interval)
         });
-        for _ in 0..WORKERS {
-            scope.spawn(|| http::serve(&server, &app));
-        }
+        // Returning would wait for the sync loop, which never ends.
+        let _serving = AbortOnUnwind;
+        http::serve(listener, app).expect("the server can serve");
     });
     Ok(())
 }

@@ -34,6 +34,7 @@ cabaret-lib = { path = "crates/lib" }
 cabaret-page = { path = "crates/page" }
 cabaret-types = { path = "crates/types" }
 
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 clap = { version = "4.6.10", features = ["derive"] }
 elsa = "1.11.2"
 expect-test = "1.5.1"
@@ -55,5 +56,6 @@ serde_json = "1.0.157"
 strum = { version = "0.28.0", features = ["derive"] }
 tempfile = "3.27.0"
 tiny_http = "0.12.0"
+tokio = { version = "1.54.1", features = ["net", "rt"] }
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
