@@ -23,7 +23,7 @@
   "devDependencies": {
     "@types/mocha": "catalog:",
     "@types/node": "catalog:",
-    "@types/vscode": "1.125.0",
+    "@types/vscode": "1.150.0",
     "@vscode/test-cli": "catalog:",
     "@vscode/test-electron": "catalog:",
     "@vscode/vsce": "catalog:",
@@ -97,6 +97,6 @@
     "onStartupFinished"
   ],
   "engines": {
-    "vscode": "^1.125.0"
+    "vscode": "^1.150.0"
   }
 }
