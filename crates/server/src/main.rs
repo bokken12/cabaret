@@ -50,7 +50,7 @@ fn main() -> Result<()> {
         });
         // Returning would wait for the sync loop, which never ends.
         let _serving = AbortOnUnwind;
-        http::serve(listener, app).expect("the server can serve");
+        http::serve(listener, http::router(app)).expect("the server can serve");
     });
     Ok(())
 }

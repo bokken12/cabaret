@@ -35,12 +35,12 @@ async fn respond(State(app): State<Arc<App>>, request: Request<Body>) -> Respons
     response
 }
 
-/// Answer the requests made of `listener`, forever.
-pub fn serve(listener: std::net::TcpListener, app: App) -> std::io::Result<()> {
+/// What answers any request as `app` does.
+pub fn router(app: App) -> Router { Router::new().fallback(respond).with_state(Arc::new(app)) }
+
+/// Answer the requests made of `listener` with `router`, forever.
+pub fn serve(listener: std::net::TcpListener, router: Router) -> std::io::Result<()> {
     listener.set_nonblocking(true)?;
     let runtime = runtime::Builder::new_current_thread().enable_all().max_blocking_threads(WORKERS).build()?;
-    runtime.block_on(async {
-        let app = Router::new().fallback(respond).with_state(Arc::new(app));
-        axum::serve(TcpListener::from_std(listener)?, app).await
-    })
+    runtime.block_on(async { axum::serve(TcpListener::from_std(listener)?, router).await })
 }

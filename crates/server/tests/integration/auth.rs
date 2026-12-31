@@ -1,17 +1,22 @@
 //! Signing in with GitHub, against a stand-in for it served here.
 
-use std::{sync::Arc, thread};
+use std::{net::TcpListener, thread};
 
+use axum::{
+    Router,
+    routing::{get, post},
+};
 use cabaret_forge::github::OAuthApp;
 use cabaret_lib::Identity;
 use cabaret_server::{
     app::App,
     auth::{Auth, Sessions},
+    http::serve,
 };
 use expect_test::expect;
 use http::{
-    Method, Request, Response,
-    header::{COOKIE, HOST, LOCATION, SET_COOKIE},
+    HeaderMap, Method, Request, Response,
+    header::{AUTHORIZATION, COOKIE, HOST, LOCATION, SET_COOKIE},
 };
 
 use super::{
@@ -27,42 +32,28 @@ fn location(response: &Response<String>) -> Option<&str> {
 /// Whether `response` has the UI offer strangers to sign in.
 fn welcomed(response: &Response<String>) -> bool { response.body().contains(r#"data-signing="in""#) }
 
+/// What the stand-in for GitHub answers someone's code with.
+async fn grant(body: String) -> String {
+    assert!(body.contains(r#""client_id":"id""#) && body.contains(r#""client_secret":"secret""#), "{body}");
+    match body.split_once(r#""code":"code-of-"#) {
+        Some((_, rest)) => format!(r#"{{"access_token":"token-of-{}"}}"#, rest.split_once('"').unwrap().0),
+        None => r#"{"error":"bad_verification_code","error_description":"The code is wrong."}"#.to_owned(),
+    }
+}
+
+/// Whose token it is asked with.
+async fn user(headers: HeaderMap) -> String {
+    let token = headers[AUTHORIZATION].to_str().unwrap();
+    format!(r#"{{"login":"{}"}}"#, token.strip_prefix("Bearer token-of-").unwrap())
+}
+
 /// A stand-in for GitHub that grants the code `code-of-<login>` to `<login>`, and the server on
 /// `fixture` that signs in through it.
 fn signing_in(fixture: &Fixture) -> App {
-    let github = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
-    let url = format!("http://{}", github.server_addr());
-    thread::spawn(move || {
-        for mut request in github.incoming_requests() {
-            let mut body = String::new();
-            request.as_reader().read_to_string(&mut body).unwrap();
-            let header = |name: &'static str| {
-                request.headers().iter().find(|header| header.field.equiv(name)).map(|header| header.value.to_string())
-            };
-            let answer = match request.url() {
-                "/login/oauth/access_token" => {
-                    assert!(
-                        body.contains(r#""client_id":"id""#) && body.contains(r#""client_secret":"secret""#),
-                        "{body}"
-                    );
-                    match body.split_once(r#""code":"code-of-"#) {
-                        Some((_, rest)) => {
-                            format!(r#"{{"access_token":"token-of-{}"}}"#, rest.split_once('"').unwrap().0)
-                        }
-                        None => {
-                            r#"{"error":"bad_verification_code","error_description":"The code is wrong."}"#.to_owned()
-                        }
-                    }
-                }
-                "/user" => {
-                    let token = header("Authorization").unwrap();
-                    format!(r#"{{"login":"{}"}}"#, token.strip_prefix("Bearer token-of-").unwrap())
-                }
-                other => panic!("GitHub was asked for {other}"),
-            };
-            request.respond(tiny_http::Response::from_string(answer)).unwrap();
-        }
-    });
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let github = Router::new().route("/login/oauth/access_token", post(grant)).route("/user", get(user));
+    thread::spawn(|| serve(listener, github).unwrap());
     let github = OAuthApp::at("id".to_owned(), "secret".to_owned(), url.clone(), url);
     App { auth: Auth::GitHub(Sessions::new(github)), ..app(fixture) }
 }
