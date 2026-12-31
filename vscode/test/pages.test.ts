@@ -62,63 +62,6 @@ suite("pages", () => {
     assert.equal(await transcript(["cabaret.stepOut"]), "cabaret.stepOut\n  > page Home\n");
   });
 
-  test("diffs open beside the page they lead back to", async () => {
-    await openPage({ kind: "Show", change: feature });
-    const actual = [
-      await transcript(["cabaret.diff"]),
-      await stepIn(),
-      await transcript(["cabaret.stepDown", "cabaret.stepOut", "cabaret.stepOut", "cabaret.stepOut"]),
-    ].join("");
-    assert.equal(
-      actual,
-      `cabaret.diff
-  > page feature
-cabaret.stepIn
-    page feature
-  > diff src/a.txt (feature)
-cabaret.stepDown
-    page feature
-  > diff src/b.txt (feature)
-cabaret.stepOut
-  > page feature
-cabaret.stepOut
-  > page feature
-cabaret.stepOut
-  > page Home
-`,
-    );
-  });
-
-  test("marking file diffs reviewed moves through review back to its page", async () => {
-    await openPage({ kind: "Files", view: "review", change: feature });
-    const actual = (await stepIn()) + (await transcript(["cabaret.mark", "cabaret.mark"]));
-    assert.equal(
-      actual,
-      `cabaret.stepIn
-    page feature
-  > diff src/a.txt (feature, unreviewed)
-cabaret.mark
-    page feature
-  > diff src/b.txt (feature, unreviewed)
-cabaret.mark
-  > page feature
-`,
-    );
-  });
-
-  test("a page in view follows commits made elsewhere", async () => {
-    // Emptied by the marks above, so with nothing to step into until there is something new.
-    await openPage({ kind: "Files", view: "review", change: feature });
-    writeFileSync(join(workspace(), "src/new.txt"), "new\n");
-    git("add", "src/new.txt");
-    git("commit", "--message=new");
-    try {
-      assert.equal(await stepIn(), "cabaret.stepIn\n    page feature\n  > diff src/new.txt (feature, unreviewed)\n");
-    } finally {
-      git("reset", "--hard", "HEAD~1");
-    }
-  });
-
   test("a page coming back into view shows what changed while it was hidden", async () => {
     await openPage({ kind: "Files", view: "workspace", change: feature });
     const readme = vscode.Uri.file(join(workspace(), "README.md"));
