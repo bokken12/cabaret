@@ -27,8 +27,8 @@ fn concerns_come_with_their_ancestors() {
     let (status, body) = call(&app(&stack()), "concerns", "{}");
     assert_eq!(status, 200, "{body}");
     expect![[r#"
-        {"viewer":"alice@example.com","version":"<version>","trunk":"main","changes":[{"change":"behind","land":null,"title":"behind","archived":false,"owners":["alice@example.com","bob@example.com"],"parents":["bottom"],"task":{"what":{"kind":"nextStep"},"urgency":"chore"},"shepherding":{"nextStep":{"kind":"rebase","parents":["bottom"]}},"asking":0,"awaited":0,"workspace":null},
-        {"change":"bottom","land":null,"title":"bottom","archived":false,"owners":["alice@example.com","bob@example.com"],"parents":["main"],"task":{"what":{"kind":"review","files":2},"urgency":"shared"},"shepherding":{"nextStep":{"kind":"review","reviewers":["alice@example.com","bob@example.com"]}},"asking":0,"awaited":0,"workspace":null},
+        {"viewer":"alice@example.com","version":"<version>","trunk":"main","changes":[{"change":"behind","land":null,"title":"behind","archived":false,"owners":["alice@example.com","bob@example.com"],"parents":["bottom"],"task":null,"shepherding":{"nextStep":{"kind":"review","reviewers":["bob@example.com"],"endorsers":[]}},"asking":0,"awaited":0,"workspace":null},
+        {"change":"bottom","land":null,"title":"bottom","archived":false,"owners":["alice@example.com","bob@example.com"],"parents":["main"],"task":{"what":{"kind":"review","files":2},"urgency":"shared"},"shepherding":{"nextStep":{"kind":"review","reviewers":["alice@example.com","bob@example.com"],"endorsers":[]}},"asking":0,"awaited":0,"workspace":null},
         {"change":"main","land":null,"title":null,"archived":false,"owners":[],"parents":[],"task":null,"shepherding":null,"asking":0,"awaited":0,"workspace":null},
         {"change":"top","land":null,"title":"top","archived":false,"owners":["alice@example.com"],"parents":["bottom"],"task":{"what":{"kind":"nextStep"},"urgency":"chore"},"shepherding":{"nextStep":{"kind":"addCode"}},"asking":0,"awaited":0,"workspace":null}]}"#]].assert_eq(&body.replace("},{\"change\"", "},\n{\"change\""));
 }
@@ -72,7 +72,8 @@ fn a_change_comes_with_who_reviews_it() {
         "earlier":false},
         "now":{"nextStep":{"kind":"review",
         "reviewers":["alice@example.com",
-        "bob@example.com"]},
+        "bob@example.com"],
+        "endorsers":[]},
         "behind":[],
         "leftLanded":[],
         "conflicts":[],

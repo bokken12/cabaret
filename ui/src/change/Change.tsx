@@ -467,8 +467,9 @@ function Loaded(props: {
         return { label: "Request review", run: () => act({ kind: "setReviewing", change, reviewing: "owners" }) };
       case "addOwners":
         return { label: "Add owner", run: addOwner };
+      case "review":
       case "endorse":
-        if (step.owners.includes(viewer)) {
+        if ((step.kind === "review" ? step.endorsers : step.owners).includes(viewer)) {
           return { label: "Endorse", run: endorse };
         }
         break;

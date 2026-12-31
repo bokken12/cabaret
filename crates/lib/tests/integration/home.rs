@@ -319,12 +319,10 @@ fn owned_changes_waiting_on_others_leave_the_inbox() {
     fixture.commit("main", &[("main.txt", "main\n")]);
     expect![[r#"
         Inbox
-        main
-        shared on main: rebase onto main · Chore
 
         Outbox
         main
-        shared on main: rebase onto main
+        shared on main: review by bob@example.com
 
         Workspaces
         main: in main uncommitted
@@ -333,13 +331,26 @@ fn owned_changes_waiting_on_others_leave_the_inbox() {
 }
 
 #[test]
-fn change_leaves_the_inbox_of_an_owner_whose_crs_await_another() {
+fn change_whose_crs_await_another_leaves_the_inbox_of_an_owner_once_reviewed() {
     let fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("change", "main", &bob());
     fixture.cabaret.add_owner(&id("change"), &alice()).unwrap();
     fixture.commit("change", &[("file.txt", "CR(alice@example.com for bob@example.com): rename\n")]);
     fixture.request_review("change");
+    expect![[r#"
+        Inbox
+        change on main: 1 to review · Shared
+        main
+
+        Outbox
+        change on main: CR fixes by bob@example.com · CRs: 1
+        main
+
+        Workspaces
+        main: in main
+    "#]]
+    .assert_eq(&home(&fixture));
     fixture.mark_all("change");
     expect![[r#"
         Inbox
@@ -360,7 +371,7 @@ fn change_leaves_the_inbox_of_an_owner_whose_crs_await_another() {
         main
 
         Outbox
-        change on main: endorsement by alice@example.com, bob@example.com
+        change on main: review by bob@example.com and endorsement by alice@example.com
         main
 
         Workspaces

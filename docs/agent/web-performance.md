@@ -12,6 +12,7 @@ Pages should feel instant on a repository with thousands of changes. Most slow p
   2. where the refs pointed. It is right until one moves. Read the refs before computing, so that one moving meanwhile costs a recomputation rather than leaving a stale answer.
 
   Do not keep things for a length of time: that is both stale and slow. What depends on more, such as the clock, the viewer or files on disk, has that in its key or is not kept.
+
 - **Fix the work before hiding it.** Prefetching, spinners and background rendering make waste harder to see, and the server still pays for it. Reach for them once what remains is needed.
 
 ## Finding what is slow

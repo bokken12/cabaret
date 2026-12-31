@@ -98,10 +98,12 @@ pub enum NextStep {
     },
     /// It is up for review by no one, yet owners have files left to review.
     RequestReview,
-    /// Owners with files left to review, since owners are to review every file of their changes.
+    /// Those it is up for review by with files left to review.
     Review {
         #[ts(as = "Vec<Identity>")]
         reviewers: NEBTreeSet<Identity>,
+        /// Owners with none left, who can endorse it meanwhile.
+        endorsers: BTreeSet<Identity>,
     },
     /// Its owners are done, and too few for it to go up for review by all.
     AddOwners,
@@ -141,7 +143,7 @@ impl NextStep {
     pub fn awaits(&self, viewer: &Identity) -> bool {
         match self {
             Self::FixCrs { asked } => asked.is_empty() || asked.contains(viewer),
-            Self::Review { reviewers } => reviewers.contains(viewer),
+            Self::Review { reviewers, endorsers } => reviewers.contains(viewer) || endorsers.contains(viewer),
             Self::Endorse { owners } => owners.contains(viewer),
             Self::ResolveParentConflicts { .. } | Self::LandParents { .. } | Self::Queued { .. } => false,
             Self::Unarchive
@@ -174,7 +176,12 @@ impl NextStep {
             Self::FixCrs { asked } if asked.is_empty() => ("fix CRs".to_owned(), BTreeSet::new()),
             Self::FixCrs { asked } => (format!("CR fixes by {}", joined(asked)), BTreeSet::new()),
             Self::RequestReview => ("request review".to_owned(), BTreeSet::new()),
-            Self::Review { reviewers } => (format!("review by {}", joined(reviewers)), BTreeSet::new()),
+            Self::Review { reviewers, endorsers } if endorsers.is_empty() => {
+                (format!("review by {}", joined(reviewers)), BTreeSet::new())
+            }
+            Self::Review { reviewers, endorsers } => {
+                (format!("review by {} and endorsement by {}", joined(reviewers), joined(endorsers)), BTreeSet::new())
+            }
             Self::AddOwners => ("add owners".to_owned(), BTreeSet::new()),
             Self::Endorse { owners } => (format!("endorsement by {}", joined(owners)), BTreeSet::new()),
             Self::LandParents { parents } => ("land parents".to_owned(), parents.clone().into()),

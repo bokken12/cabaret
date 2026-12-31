@@ -94,7 +94,7 @@ fn reviewed_change_with_several_parents_waits_for_them_to_land() {
 }
 
 #[test]
-fn crs_are_fixed_before_anything_but_review_of_your_own() {
+fn crs_are_fixed_before_review() {
     let mut fixture = Fixture::new();
     fixture.root("main", &[]);
     fixture.create("change", "main", &alice());
@@ -106,13 +106,12 @@ fn crs_are_fixed_before_anything_but_review_of_your_own() {
     expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "change"));
 
     fixture.cabaret.set_config(Scope::Local, &bob()).unwrap();
-    expect!["review by alice@example.com, bob@example.com"].assert_eq(&next_step(&fixture, "change"));
     fixture.mark_all("change");
     expect!["CR fixes by alice@example.com"].assert_eq(&next_step(&fixture, "change"));
 
     fixture.commit("change", &[("file.txt", "CR-soon(bob@example.com for alice@example.com): rename\n")]);
     fixture.mark_all("change");
-    expect!["endorsement by alice@example.com, bob@example.com"].assert_eq(&next_step(&fixture, "change"));
+    expect!["review by alice@example.com and endorsement by bob@example.com"].assert_eq(&next_step(&fixture, "change"));
 }
 
 #[test]
@@ -209,7 +208,7 @@ fn unfixed_parents_are_fixed_first() {
 }
 
 #[test]
-fn rebase_comes_after_own_tasks_and_before_waiting_on_others() {
+fn rebase_waits_for_everyone_to_review_and_endorse() {
     let mut fixture = Fixture::new();
     fixture.root("main", &[("main.txt", "main\n")]);
     fixture.create("child", "main", &alice());
@@ -220,10 +219,14 @@ fn rebase_comes_after_own_tasks_and_before_waiting_on_others() {
     expect!["request review"].assert_eq(&next_step(&fixture, "child"));
     fixture.mark_all("child");
     fixture.endorse("child");
-    expect!["rebase onto main"].assert_eq(&next_step(&fixture, "child"));
+    expect!["review by bob@example.com"].assert_eq(&next_step(&fixture, "child"));
 
     fixture.cabaret.set_config(Scope::Local, &bob()).unwrap();
     expect!["review by bob@example.com"].assert_eq(&next_step(&fixture, "child"));
+    fixture.mark_all("child");
+    expect!["endorsement by bob@example.com"].assert_eq(&next_step(&fixture, "child"));
+    fixture.endorse("child");
+    expect!["rebase onto main"].assert_eq(&next_step(&fixture, "child"));
 }
 
 #[test]

@@ -270,9 +270,11 @@ The move to `all` is weighed when an owner endorses, and at no other moment: a m
 
 Once landed, a change is past being held back from anyone, so whoever its obligations ask has their review of it left whatever stage it landed at. This is derived from the land, and writes nothing.
 
-### Catching up with parents comes after one's own tasks, before waiting on others
+### The next step is the same whoever is looking
 
-The next step depends on who is looking. Review and endorsement that are the viewer's own to do come before rebasing, since parents move all the time and a clean rebase alters nothing anyone has reviewed. Review and endorsement awaited from others come after it, so that an owner rebases a stack before its reviewers read a version about to move. Broken states, obligations among them, come before all of these.
+It says whom it is for, from which each viewer's own part follows: a step for them is in their inbox, and one for others is in the outbox of the change's owners. Review names both those with files left and the owners who have none, who can endorse meanwhile. A `CR` to fix comes before review, though whoever has files left still has them in their inbox.
+
+Catching up with parents comes once everyone has reviewed and endorsed, since parents move all the time and a clean rebase alters nothing anyone has reviewed. Broken states, obligations among them, come before all of these.
 
 ### A role edit is weighed by how the role is used
 

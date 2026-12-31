@@ -1,15 +1,15 @@
 [[rule]]
 files = [
-    ".cabaret/**",
-    "crates/cli/**",
-    "crates/config/**",
-    "crates/lib/**",
-    "crates/types/**",
-    "rustfmt.toml",
-    "clippy.toml",
-    "Cargo.toml",
-    "AGENTS.md",
-    "README.md",
-    ".gitignore",
+  ".cabaret/**",
+  "crates/cli/**",
+  "crates/config/**",
+  "crates/lib/**",
+  "crates/types/**",
+  "rustfmt.toml",
+  "clippy.toml",
+  "Cargo.toml",
+  "AGENTS.md",
+  "README.md",
+  ".gitignore",
 ]
 block = "me@joel.place"

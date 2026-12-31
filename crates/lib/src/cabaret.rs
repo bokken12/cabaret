@@ -1059,7 +1059,7 @@ fn overview<'txn>(txn: &'txn Transaction<'txn>, audience: Audience, at: ChangeAt
             // Those of a change no longer open went with it, or were dropped.
             let current = txn.change(change_id)?;
             let crs = if change.archived { Vec::new() } else { crs::added(current)? };
-            let next_step = next_step(txn, change_id, &viewer, &crs)?;
+            let next_step = next_step(current, &crs)?;
             let left_landed = landed_left(txn, txn.change(change_id)?, &viewer)?
                 .into_iter()
                 .map(|(commit, landed, files)| {
@@ -1208,19 +1208,12 @@ fn track_origin_head(repo: &gix::Repository) -> Result<()> {
     Ok(())
 }
 
-// CR-someday(joel): It would seem better if `next_step` could just be a function of a change rather than depend on the
-// viewer. Perhaps the results could contain information about who the next steps were for.
-/// What stands between a change adding `crs` and landing; `None` for one that cannot land: a root,
-/// or an archived one, unless it was since pushed past.
-pub(crate) fn next_step<'txn>(
-    txn: &'txn Transaction<'txn>,
-    change_id: &ChangeIdRef,
-    viewer: &Identity,
-    crs: &[Cr],
-) -> Result<Option<NextStep>> {
-    let change = txn.change(change_id)?;
+/// What stands between `change`, which adds `crs`, and landing, whoever is looking; `None` for one that
+/// cannot land: a root, or an archived one, unless it was since pushed past.
+pub(crate) fn next_step(change: &Change<'_>, crs: &[Cr]) -> Result<Option<NextStep>> {
+    let txn = change.txn();
     if change.archived {
-        return Ok(txn.pushed_past(change_id)?.then_some(NextStep::Unarchive));
+        return Ok(txn.pushed_past(change.id())?.then_some(NextStep::Unarchive));
     }
     let Some(parents) = NEBTreeSet::try_from_set(change.parents.clone()) else { return Ok(None) };
 
@@ -1241,7 +1234,7 @@ pub(crate) fn next_step<'txn>(
     }
 
     // Work towards landing, all of which is to be of what everyone else has
-    if let Some(origin) = txn.origin_branch(change_id)?
+    if let Some(origin) = txn.origin_branch(change.id())?
         && !txn.is_predecessor(origin, change.tip)?
     {
         return Ok(Some(NextStep::Sync));
@@ -1249,51 +1242,39 @@ pub(crate) fn next_step<'txn>(
     if change.changed_files(&[])?.is_empty() {
         return Ok(Some(NextStep::AddCode));
     }
-    let mut unreviewed = change.unreviewed()?;
-    let awaited = !unreviewed.is_empty();
-    match change.reviewing {
-        Reviewing::None => unreviewed.clear(),
-        Reviewing::Owners => unreviewed.retain(|reviewer| change.owners.contains(reviewer)),
-        Reviewing::All => {}
-    }
     let crs: Vec<&Cr> = crs.iter().filter(|cr| cr.kind == CrKind::Now).collect();
     if !crs.is_empty() {
-        let asked: BTreeSet<Identity> = crs.iter().flat_map(|cr| cr.asked_of(&change.owners)).cloned().collect();
-        // What `viewer` has to review need not wait on others to fix theirs.
-        if asked.contains(viewer) || !unreviewed.contains(viewer) {
-            return Ok(Some(NextStep::FixCrs { asked }));
-        }
+        let asked = crs.iter().flat_map(|cr| cr.asked_of(&change.owners)).cloned().collect();
+        return Ok(Some(NextStep::FixCrs { asked }));
     }
-    if change.reviewing == Reviewing::Owners
-        && unreviewed.is_empty()
-        && change.unendorsed().is_empty()
-        && change.owners.len() < change.minimum_owners()?
-    {
+    let unreviewed = change.unreviewed()?;
+    let unendorsed = change.unendorsed();
+    let few_owners = change.owners.len() < change.minimum_owners()?;
+    let reviewers = match change.reviewing {
+        Reviewing::None => BTreeSet::new(),
+        Reviewing::Owners => &unreviewed & &change.owners,
+        Reviewing::All => unreviewed.clone(),
+    };
+    if let Some(reviewers) = NEBTreeSet::try_from_set(reviewers) {
+        // Having read every file, an owner need not wait on other reviewers to endorse.
+        return Ok(Some(NextStep::Review { reviewers, endorsers: &unendorsed - &unreviewed }));
+    }
+    if change.reviewing == Reviewing::Owners && unendorsed.is_empty() && few_owners {
         return Ok(Some(NextStep::AddOwners));
     }
-    // Parents keep moving, so catching up with them waits behind what `viewer` has to do
-    // themselves, but goes ahead of waiting on others, who are then spared reviewing twice.
-    let catch_up = || catching_up(change);
-    let unendorsed = NEBTreeSet::try_from_set(change.unendorsed());
-    let yours = unendorsed.clone().filter(|owners| owners.contains(viewer));
-    match (NEBTreeSet::try_from_set(unreviewed), yours) {
-        (Some(reviewers), _) if reviewers.contains(viewer) => return Ok(Some(NextStep::Review { reviewers })),
-        // Having read every file, `viewer` need not wait on other reviewers to endorse.
-        (Some(_), Some(owners)) => return Ok(Some(NextStep::Endorse { owners })),
-        (Some(reviewers), None) => return Ok(Some(catch_up()?.unwrap_or(NextStep::Review { reviewers }))),
-        (None, _) if awaited => return Ok(Some(NextStep::RequestReview)),
-        (None, _) => {}
+    if !unreviewed.is_empty() {
+        return Ok(Some(NextStep::RequestReview));
     }
-    match unendorsed {
-        Some(owners) if owners.contains(viewer) => return Ok(Some(NextStep::Endorse { owners })),
-        Some(owners) => return Ok(Some(catch_up()?.unwrap_or(NextStep::Endorse { owners }))),
-        None => {}
+    if let Some(owners) = NEBTreeSet::try_from_set(unendorsed) {
+        return Ok(Some(NextStep::Endorse { owners }));
     }
-    if let Some(step) = catch_up()? {
+    // Parents keep moving, and a clean rebase alters nothing anyone has read, so catching up with
+    // them waits until people are done.
+    if let Some(step) = catching_up(change)? {
         return Ok(Some(step));
     }
     // Up for review by all with too few owners only by allowing it, which landing asks again.
-    if change.owners.len() < change.minimum_owners()? {
+    if few_owners {
         return Ok(Some(NextStep::AddOwners));
     }
     Ok(Some(match parents.iter().collect::<Vec<_>>().as_slice() {
